@@ -1877,7 +1877,7 @@ Each diagnostic has a stable code and a severity. [API.md](API.md#diagnostics) d
 
 ### Diagnostic Codes
 
-Codes are stable identifiers for programmatic matching. The Neo4j codes are registered when their package is linked: `neo4j` for `E_NEO4J_INVALID_REMOTE_OBJECT`, and `schema/cypher` for the others. `E_COMMAND_FAILED`, `E_INVALID_TYPE_TAG`, `E_DATA_PARSE` and `W_SNAPSHOT_PATH_EXTENSION` are the `yammm` command's own, and no library call reports them.
+Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnostics) names the Go package that declares each. `E_COMMAND_FAILED`, `E_INVALID_TYPE_TAG`, `E_DATA_PARSE` and `W_SNAPSHOT_PATH_EXTENSION` are the `yammm` command's own, and no library call reports them.
 
 **Sentinel** — internal conditions:
 

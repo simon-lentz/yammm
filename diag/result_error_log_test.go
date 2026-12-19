@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -16,9 +20,9 @@ import (
 
 // Codes diag already registers, since [TestRegisteredCodesDocumented] reads every registered one.
 var (
-	testCodeError       = diag.E_SYNTAX
-	testCodeDuplicatePK = diag.E_DUPLICATE_PK
-	testCodeWarning     = diag.W_SNAPSHOT_UNRESOLVED_REQUIRED
+	testCodeError       = schema.E_SYNTAX
+	testCodeDuplicatePK = graph.E_DUPLICATE_PK
+	testCodeWarning     = snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED
 	testCodeFatal       = diag.E_INTERNAL
 )
 

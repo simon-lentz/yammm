@@ -183,7 +183,7 @@ func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Prov
 			continue
 		}
 		if h := g.bySource[slot]; n+h.targets() > 1 {
-			issue := diag.NewIssue(diag.Error, diag.E_GRAPH_CARDINALITY,
+			issue := diag.NewIssue(diag.Error, E_GRAPH_CARDINALITY,
 				fmt.Sprintf("association %q on type %q is (one), and %s[%s] already holds a target the duplicate does not name",
 					slot.relation, held.TypeName(), held.TypeName(), diag.CutValue(held.PrimaryKey().String()))).
 				WithDetail(diag.DetailKeyType, held.TypeName()).

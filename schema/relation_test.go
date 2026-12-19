@@ -73,14 +73,14 @@ func TestRelation_AnswersWhatItsSourceStates(t *testing.T) {
 
 func TestLoad_RelationNameIsUpperSnake(t *testing.T) {
 	t.Parallel()
-	wantCounts(t, issuesOf(t, targetB+"type C {\n\tid String primary\n\t--> worksAt (one) B\n}\n"), map[diag.Code]int{diag.E_INVALID_NAME: 1})
+	wantCounts(t, issuesOf(t, targetB+"type C {\n\tid String primary\n\t--> worksAt (one) B\n}\n"), map[diag.Code]int{schema.E_INVALID_NAME: 1})
 }
 
 // [TestProperty_Equal] holds the equality of an edge property.
 func TestRelation_Equal(t *testing.T) {
 	t.Parallel()
 	const others = "type D {\n\tid String primary\n}\npart type K {\n\tid String primary\n}\n"
-	collision := map[diag.Code]int{diag.E_RELATION_COLLISION: 1}
+	collision := map[diag.Code]int{schema.E_RELATION_COLLISION: 1}
 	for _, tt := range []struct {
 		a, b string
 		want map[diag.Code]int
@@ -88,12 +88,12 @@ func TestRelation_Equal(t *testing.T) {
 		{"--> LINK (one) B", "--> LINK (one) B", nil},
 		{"--> LINK (one) B", "/* Another doc. */\n\t--> LINK (one) B", nil},
 		{"*-> LINK (many) K", "*-> LINK (many) K", nil},
-		{"--> LINK (one) B", "--> Link (one) B", map[diag.Code]int{diag.E_RELATION_COLLISION: 1, diag.E_INVALID_NAME: 1}},
+		{"--> LINK (one) B", "--> Link (one) B", map[diag.Code]int{schema.E_RELATION_COLLISION: 1, schema.E_INVALID_NAME: 1}},
 		{"--> LINK (one) B", "--> LINK (one) D", collision},
 		{"--> LINK (one) B", "--> LINK (_) B", collision},
 		{"--> LINK (_) B", "--> LINK (many) B", collision},
 		{"--> LINK (one) B", "*-> LINK (one) K", collision},
-		{"--> LINK (one) B", "*-> LINK (one) B", map[diag.Code]int{diag.E_RELATION_COLLISION: 1, diag.E_INVALID_COMPOSITION_TARGET: 1}},
+		{"--> LINK (one) B", "*-> LINK (one) B", map[diag.Code]int{schema.E_RELATION_COLLISION: 1, schema.E_INVALID_COMPOSITION_TARGET: 1}},
 		{link("w String"), "--> LINK (one) B", collision},
 		{link("w String"), link("w String  v String"), collision},
 		{link("w String  v Integer"), link("v Integer  w String"), nil},
@@ -111,7 +111,7 @@ func TestRelation_EqualComparesTheResolvedTarget(t *testing.T) {
 	t.Parallel()
 	const child = "type C extends a.P {\n\tid String primary\n\t--> LINK (one) %s\n}\n"
 	for target, want := range map[string]map[diag.Code]int{
-		"B":   {diag.E_RELATION_COLLISION: 1},
+		"B":   {schema.E_RELATION_COLLISION: 1},
 		"a.B": {},
 	} {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -132,7 +132,7 @@ func TestRelation_TwoUnresolvedTargetsAreTwoDefinitions(t *testing.T) {
 		"abstract type M2 {\n\t--> LINK (_) B\n}\n" +
 		"abstract type S extends M1, M2 {\n}\n" +
 		"abstract type M3 {\n\t--> LINK (one) Gone\n}\n" + extends("S, M3")
-	wantCounts(t, issuesOf(t, body), map[diag.Code]int{diag.E_UNKNOWN_TYPE: 2, diag.E_RELATION_COLLISION: 2})
+	wantCounts(t, issuesOf(t, body), map[diag.Code]int{schema.E_UNKNOWN_TYPE: 2, schema.E_RELATION_COLLISION: 2})
 }
 
 // The unresolved target already carries its own diagnostic.
@@ -143,6 +143,6 @@ func TestRelation_AnUnresolvedTargetIsNoCollision(t *testing.T) {
 		parent, child string
 		unknown       int
 	}{{missing, found, 1}, {found, missing, 1}, {missing, missing, 2}} {
-		wantCounts(t, issuesOf(t, redeclares(tt.parent, tt.child)), map[diag.Code]int{diag.E_UNKNOWN_TYPE: tt.unknown})
+		wantCounts(t, issuesOf(t, redeclares(tt.parent, tt.child)), map[diag.Code]int{schema.E_UNKNOWN_TYPE: tt.unknown})
 	}
 }

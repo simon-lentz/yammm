@@ -82,7 +82,7 @@ func assertOneMalformed(t *testing.T, res diag.Result, want, where string) {
 	t.Helper()
 	if assert.Equal(t, 1, res.Len(), "%s: %s", where, res) {
 		for issue := range res.Issues() {
-			assert.Equal(t, diag.E_SNAPSHOT_MALFORMED, issue.Code(), where)
+			assert.Equal(t, snapshot.E_SNAPSHOT_MALFORMED, issue.Code(), where)
 			assert.Contains(t, issue.Message(), want, where)
 		}
 	}
@@ -301,7 +301,7 @@ func TestHeaderReaders_LeaveBadTextPastTheTypesUnread(t *testing.T) {
 				require.NoError(t, diagtest.Err(res), where)
 				assert.NotNil(t, info, where)
 				_, err := snapshot.Stat(t.Context(), edited)
-				assert.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED, "Stat, "+where)
+				assert.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED, "Stat, "+where)
 			}
 		}
 	}
@@ -335,11 +335,11 @@ func TestReaders_JudgeTextBeforeVersionOverTheWholeDocument(t *testing.T) {
 	for _, r := range wholeDocumentReaders {
 		assertOneMalformed(t, r.read(t, badText, s), "not valid UTF-8", r.name+", bad text under an unsupported version")
 		res := r.read(t, onlyVersion, s)
-		assert.True(t, res.HasCode(diag.E_SNAPSHOT_UNSUPPORTED_VERSION), "%s, an unsupported version alone: %s", r.name, res)
+		assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION), "%s, an unsupported version alone: %s", r.name, res)
 	}
 	_, res := headerIssues(t, bytes.NewReader(badText))
 	assert.Equal(t, 1, res.Len(), "%s", res)
-	assert.True(t, res.HasCode(diag.E_SNAPSHOT_UNSUPPORTED_VERSION), "%s", res)
+	assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION), "%s", res)
 }
 
 // encoding/json would keep the last of two members, or match a recased name to the declared one. Each edit is
@@ -379,7 +379,7 @@ func TestReaders_RefuseAnObjectThatRepeatsAMember(t *testing.T) {
 		for _, r := range wholeDocumentReaders {
 			res := r.read(t, edited, s)
 			assert.True(t, slices.ContainsFunc(slices.Collect(res.Issues()), func(issue diag.Issue) bool {
-				return issue.Code() == diag.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), `"`+c.member+`"`)
+				return issue.Code() == snapshot.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), `"`+c.member+`"`)
 			}), "%s, %s: want E_SNAPSHOT_MALFORMED naming %q, got %s", c.name, r.name, c.member, res)
 		}
 	}

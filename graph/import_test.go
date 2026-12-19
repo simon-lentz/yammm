@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -27,7 +26,7 @@ func TestNewFromSnapshot_InstallsTheRecordsAsTheyStand(t *testing.T) {
 	inst, ok := seeded.Snapshot().InstanceByKey(mustTypeID(t, s, "Issue"), `["i1"]`)
 	require.True(t, ok)
 	assert.Equal(t, 2, inst.ComposedCount("NOTES"))
-	assert.ErrorIs(t, seeded.Check(t.Context()), diag.E_UNRESOLVED_REQUIRED)
+	assert.ErrorIs(t, seeded.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED)
 }
 
 func TestNewFromSnapshot_KeepsTheAddressAddStored(t *testing.T) {
@@ -50,10 +49,10 @@ func TestNewFromSnapshot_AnAddMeetsWhatTheSeedHolds(t *testing.T) {
 	require.Equal(t, unresolved, unresolvedOf(seed))
 
 	g := graph.NewFromSnapshot(seed)
-	require.ErrorIs(t, g.Check(t.Context()), diag.E_UNRESOLVED_REQUIRED)
+	require.ErrorIs(t, g.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED)
 	addValid(t, g, s, "Person", object{"id": "bob", "employer": to("c1")})
 	addValid(t, g, s, "Company", object{"id": "late"})
-	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Company", object{"id": "c1"})), diag.E_DUPLICATE_PK)
+	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Company", object{"id": "c1"})), graph.E_DUPLICATE_PK)
 	require.NoError(t, g.Check(t.Context()), "a duplicate is no Check finding")
 
 	snap := g.Snapshot()

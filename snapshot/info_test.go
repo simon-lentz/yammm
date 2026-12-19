@@ -116,7 +116,7 @@ func TestStat_ReportsAnUnresolvableInstancesEntry(t *testing.T) {
 	require.Error(t, err)
 
 	info, infoRes := statIssues(t, edited)
-	assert.True(t, infoRes.HasCode(diag.E_SNAPSHOT_MALFORMED), "Info summarized an out-of-range instances row without %s: %v", diag.E_SNAPSHOT_MALFORMED, infoRes)
+	assert.True(t, infoRes.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "Info summarized an out-of-range instances row without %s: %v", snapshot.E_SNAPSHOT_MALFORMED, infoRes)
 	if info != nil {
 		assert.Less(t, info.TotalInstances, clean.TotalInstances, "the document misses a group")
 	}
@@ -317,7 +317,7 @@ func TestStat_ReturnsAnInfoBesideABodyFailure(t *testing.T) {
 	data := makeSnapshotBytes(t)
 
 	info, err := snapshot.Stat(ctx, editOnce(t, data, `"Alice"`, `"Alicf"`))
-	require.ErrorIs(t, err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH)
+	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH)
 	require.NotNil(t, info, "Stat of an edited body")
 	assert.Equal(t, snapshot.IntegrityMismatch, info.IntegrityStatus)
 	assert.Equal(t, 2, info.TotalInstances)

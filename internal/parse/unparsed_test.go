@@ -50,7 +50,7 @@ func TestParse_UnparsedHoldsTheGrammarFailuresAlone(t *testing.T) {
 			at := 0
 			for _, u := range f.Unparsed {
 				got = append(got, u.Message())
-				if u.Code() != diag.E_SYNTAX {
+				if u.Code() != InvalidSyntax {
 					t.Errorf("Unparsed holds a %s", u.Code())
 				}
 				found := slices.IndexFunc(issues[at:], func(iss diag.Issue) bool {
@@ -78,7 +78,7 @@ func TestParse_ACommaBeforeAnyConstraintValueIsUnparsed(t *testing.T) {
 			src := "schema \"s\"\ntype E = " + c + "[,]\n"
 			f, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			at := strings.Index(src, ",")
-			if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX || issues[0].Span().Start.Offset != at {
+			if len(issues) != 1 || issues[0].Code() != InvalidSyntax || issues[0].Span().Start.Offset != at {
 				t.Errorf("issues = %s, want one E_SYNTAX at the comma", messages(issues))
 			}
 			if want := `unexpected token "," in a declaration`; len(f.Unparsed) != 1 || f.Unparsed[0].Message() != want {

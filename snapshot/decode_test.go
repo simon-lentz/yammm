@@ -1378,7 +1378,7 @@ func sbOptional(source string) string {
 
 // sbRows lists one row per check of the structural pass, then the documents two rules could both claim.
 func sbRows() []sbRow {
-	malformed := func(phrase string) []sbWant { return []sbWant{sbError(diag.E_SNAPSHOT_MALFORMED, phrase)} }
+	malformed := func(phrase string) []sbWant { return []sbWant{sbError(snapshot.E_SNAPSHOT_MALFORMED, phrase)} }
 	one := func(code diag.Code, phrase string) []sbWant { return []sbWant{sbError(code, phrase)} }
 	revalued := func(code diag.Code, phrase string) []sbWant {
 		return []sbWant{{code: code, phrase: phrase, onlyReval: true}}
@@ -1408,25 +1408,25 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "group of a part type", edits: edit(sbLastGroup, `}]},{"type":6,"items":[]}],"diagnostics"`),
-			want: one(diag.E_SNAPSHOT_INVALID_ROOT, "is a part type"),
+			want: one(snapshot.E_SNAPSHOT_INVALID_ROOT, "is a part type"),
 		},
 		{
 			name: "root of a part type", edits: edit(sbLastGroup, `}]},{"type":6,"items":[{"key":["t7"],"properties":{"code":"t7"},"provenance":null}]}],"diagnostics"`),
-			want: one(diag.E_SNAPSHOT_INVALID_ROOT, "is a part type"),
+			want: one(snapshot.E_SNAPSHOT_INVALID_ROOT, "is a part type"),
 		},
 
 		// One instance.
 		{
 			name: "nesting past the depth limit", edits: edit(sbInnerBox, sbNestedBoxes(instance.MaxComposedDepth-1)),
-			want: one(diag.E_SNAPSHOT_DEPTH_EXCEEDED, "exceeds limit"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DEPTH_EXCEEDED, "exceeds limit"), schemaless: true,
 		},
 		{
 			name: "root stating another row", edits: edit(sbP2, `{"key":["p2"],"type":1,"properties":{"id":"p2"},"provenance":null}`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "declares type row 1"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "declares type row 1"), schemaless: true,
 		},
 		{
 			name: "composed child with edges", edits: edit(sbTagT2, `{"key":["t2"],"type":6,"properties":{"code":"t2"},"edges":{"X":[{"target_type":1,"target_key":["c1"],"properties":{}}]},"provenance":null}`),
-			want: one(diag.E_SNAPSHOT_INVALID_COMPOSED, "composed children must not carry edges"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_INVALID_COMPOSED, "composed children must not carry edges"), schemaless: true,
 		},
 		{
 			name: "stored key component not a scalar", edits: edit(sbP1, `{"key":[["p1"]],"properties":{"age":30,"id":"p1"},"edges":{`),
@@ -1450,11 +1450,11 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "two roots at one address", edits: edit(sbC2, sbC2+`,`+sbC2),
-			want: one(diag.E_DUPLICATE_PK, `duplicate primary key ["c2"]`), schemaless: true,
+			want: one(graph.E_DUPLICATE_PK, `duplicate primary key ["c2"]`), schemaless: true,
 		},
 		{
 			name: "value outside its bounds", edits: edit(`"age":30`, `"age":500`),
-			want: []sbWant{{code: diag.E_CONSTRAINT_FAIL, phrase: "revalidation of sb#Person", onlyReval: true}},
+			want: []sbWant{{code: instance.E_CONSTRAINT_FAIL, phrase: "revalidation of sb#Person", onlyReval: true}},
 		},
 
 		// One edge.
@@ -1476,23 +1476,23 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "edge under an undeclared relation", edits: edit(sbMentor, sbMentor+`,"XA":[{"target_type":1,"target_key":["c1"],"properties":{}}]`),
-			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "XA"`),
+			want: one(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "XA"`),
 		},
 		{
 			name: "edge to another type", edits: edit(sbMentor, `"MENTOR":[{"target_type":1,"target_key":["c1"],"properties":{}}]`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
 		},
 		{
 			name: "edge to another type whose target key has another arity", edits: edit(sbMentor, `"MENTOR":[{"target_type":1,"target_key":["c1","x"],"properties":{}}]`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
 		},
 		{
 			name: "edge to another type whose target key holds no scalar", edits: edit(sbMentor, `"MENTOR":[{"target_type":1,"target_key":[["c1"]],"properties":{}}]`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
 		},
 		{
 			name: "record of another target type whose target key has another arity", edits: edit(sbMentorLost, strings.Replace(strings.Replace(sbMentorLost, `"target_type":4`, `"target_type":1`, 1), `["p9"]`, `["p9","x"]`, 1)),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
 		},
 		{
 			name: "edge target key of another arity", edits: edit(sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p2","x"],"properties":{}}]`),
@@ -1500,27 +1500,27 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "edge to no root", edits: edit(sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p7"],"properties":{}}]`),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, `edge target sb#Person[["p7"]] in sb#Person[["p1"]] names no root instance`), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, `edge target sb#Person[["p7"]] in sb#Person[["p1"]] names no root instance`), schemaless: true,
 		},
 		{
 			name: "two edges under a (one) association", edits: edit(sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p2"],"properties":{}},{"target_type":4,"target_key":["p1"],"properties":{}}]`),
-			want: one(diag.E_GRAPH_CARDINALITY, `(one) association "MENTOR"`),
+			want: one(graph.E_GRAPH_CARDINALITY, `(one) association "MENTOR"`),
 		},
 
 		// One composition slot.
 		{
 			name: "children under an undeclared composition", edits: edit(sbSeal, `"NOPE":[{"key":["t9"],"type":6,"properties":{"code":"t9"},"provenance":null}],`+sbSeal),
-			want: one(diag.E_SNAPSHOT_INVALID_COMPOSED, "does not declare as a composition"),
+			want: one(snapshot.E_SNAPSHOT_INVALID_COMPOSED, "does not declare as a composition"),
 		},
 		{
 			name: "two children under a (one) composition", edits: [][2]string{
 				{sbSeal, `"SEAL":[{"key":["s1"],"type":5,"properties":{"code":"s1"},"provenance":null},{"key":["s3"],"type":5,"properties":{"code":"s3"},"provenance":null}]`},
 			},
-			want: one(diag.E_DUPLICATE_COMPOSED_PK, "(one) cardinality violated"),
+			want: one(instance.E_DUPLICATE_COMPOSED_PK, "(one) cardinality violated"),
 		},
 		{
 			name: "two (many) siblings at one key", edits: edit(sbTagT2, sbTagT1),
-			want: one(diag.E_DUPLICATE_COMPOSED_PK, "holds children 0 and 1 at key"),
+			want: one(instance.E_DUPLICATE_COMPOSED_PK, "holds children 0 and 1 at key"),
 		},
 		{
 			name: "composed child with no row", edits: edit(sbTagT2, `{"key":["t2"],"type":null,"properties":{"code":"t2"},"provenance":null}`),
@@ -1528,7 +1528,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "composed child of another type", edits: edit(sbTagT2, `{"key":["t2"],"type":5,"properties":{"code":"t2"},"provenance":null}`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the composition declares as sb#Tag"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the composition declares as sb#Tag"),
 		},
 
 		// One duplicate record.
@@ -1538,7 +1538,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "duplicate instance stating another row", edits: edit(sbDupInstance, `"instance":{"key":["c1"],"type":4,"properties":{"id":"c1"},"provenance":null}`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "but its record states row 1"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "but its record states row 1"), schemaless: true,
 		},
 		{
 			name: "duplicate stating another key than its instance", edits: edit(`{"type":1,"key":["c1"],"instance"`, `{"type":1,"key":["cx"],"instance"`),
@@ -1554,15 +1554,15 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "duplicate of a part type", edits: edit(sbDups, sbDups+`{"type":6,"key":["t1"],"instance":{"key":["t1"],"properties":{"code":"t1"},"provenance":null},"conflict":{"type":6,"key":["t1"]}},`),
-			want: one(diag.E_SNAPSHOT_INVALID_ROOT, "duplicate record 0 denotes sb#Tag"),
+			want: one(snapshot.E_SNAPSHOT_INVALID_ROOT, "duplicate record 0 denotes sb#Tag"),
 		},
 		{
 			name: "duplicate instance with composed children", edits: edit(sbDupInstance, `"instance":{"key":["c1"],"properties":{"id":"c1"},"composed":{"X":[]},"provenance":null}`),
-			want: one(diag.E_SNAPSHOT_COMPOSED_ON_DUPLICATE, "must not have composed children"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_COMPOSED_ON_DUPLICATE, "must not have composed children"), schemaless: true,
 		},
 		{
 			name: "duplicate instance with edges", edits: edit(sbDupInstance, `"instance":{"key":["c1"],"properties":{"id":"c1"},"edges":{"X":[]},"provenance":null}`),
-			want: one(diag.E_SNAPSHOT_EDGES_ON_DUPLICATE, "must not have edges"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE, "must not have edges"), schemaless: true,
 		},
 		{
 			name: "duplicate with no conflict block", edits: edit(sbDupInstance+`,"conflict":{"type":1,"key":["c1"]}`, sbDupInstance+`,"conflict":null`),
@@ -1620,8 +1620,8 @@ func sbRows() []sbRow {
 				{sbAbsent + `,`, ``},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "source carries no types-table row"),
-				sbError(diag.E_SNAPSHOT_MALFORMED, `holds no edge and no record under the required association "EMPLOYER"`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "source carries no types-table row"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `holds no edge and no record under the required association "EMPLOYER"`),
 			}, required: 1,
 		},
 		{
@@ -1630,8 +1630,8 @@ func sbRows() []sbRow {
 				{sbEmployer + `,`, ``},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "source carries no types-table row"),
-				sbError(diag.E_SNAPSHOT_MALFORMED, `p1"]] holds no edge and no record under the required association "EMPLOYER"`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "source carries no types-table row"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `p1"]] holds no edge and no record under the required association "EMPLOYER"`),
 			}, required: 1,
 		},
 		{
@@ -1640,11 +1640,11 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "record under an undeclared relation", edits: edit(sbMentorLost, strings.Replace(sbMentorLost, "MENTOR", "NOPE", 1)),
-			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "NOPE"`),
+			want: one(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "NOPE"`),
 		},
 		{
 			name: "record of another target type", edits: edit(sbMentorLost, strings.Replace(sbMentorLost, `"target_type":4`, `"target_type":1`, 1)),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
 		},
 		{
 			name: "record target key of another arity", edits: edit(sbMentorLost, strings.Replace(sbMentorLost, `["p9"]`, `["p9","x"]`, 1)),
@@ -1656,7 +1656,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "record sourced at no root", edits: edit(sbMentorLost, strings.Replace(sbMentorLost, `["p2"]`, `["p7"]`, 1)),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, "unresolved edge source"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, "unresolved edge source"), schemaless: true,
 		},
 		{
 			name: "record source row out of range", edits: edit(sbMentorLost, strings.Replace(sbMentorLost, `"source_type":4`, `"source_type":99`, 1)),
@@ -1670,15 +1670,15 @@ func sbRows() []sbRow {
 		// One unresolved record's values, which the revalidator judges as an edge's.
 		{
 			name: "record edge property outside its bounds", edits: edit(sbAbsent, sbLost("p2", "EMPLOYER", 1, `["c9"]`, `{"since":9999}`)),
-			want: revalued(diag.E_CONSTRAINT_FAIL, `revalidation of sb#Person[["p2"]]: edge property "since"`),
+			want: revalued(instance.E_CONSTRAINT_FAIL, `revalidation of sb#Person[["p2"]]: edge property "since"`),
 		},
 		{
 			name: "record edge property of another kind under a (many) association", edits: edit(sbKnowsLost, strings.Replace(sbKnowsLost, `{"note":"m"}`, `{"note":7}`, 1)),
-			want: revalued(diag.E_TYPE_MISMATCH, `revalidation of sb#Person[["p2"]]: edge property "note"`),
+			want: revalued(instance.E_TYPE_MISMATCH, `revalidation of sb#Person[["p2"]]: edge property "note"`),
 		},
 		{
 			name: "record edge property of another kind beside an edge", edits: edit(sbUnresolved, sbUnresolved+sbLost("p1", "KNOWS", 4, `["p8"]`, `{"note":7}`)+`,`),
-			want: revalued(diag.E_TYPE_MISMATCH, `revalidation of sb#Person[["p1"]]: edge property "note"`),
+			want: revalued(instance.E_TYPE_MISMATCH, `revalidation of sb#Person[["p1"]]: edge property "note"`),
 		},
 		{name: "record edge property within its bounds", edits: edit(sbAbsent, sbLost("p2", "EMPLOYER", 1, `["c9"]`, `{"since":3000}`))},
 		{
@@ -1695,15 +1695,15 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "record under an undeclared relation with an edge property", edits: edit(sbUnresolved, sbUnresolved+sbLost("p2", "NOPE", 1, `["c9"]`, `{"since":9999}`)+`,`),
-			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "NOPE"`),
+			want: one(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "NOPE"`),
 		},
 		{
 			name: "record under a composition with an edge property", edits: edit(sbUnresolved, sbUnresolved+sbLost("o1", "TAGS", 6, `["t9"]`, `{"since":9999}`)+`,`),
-			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "TAGS"`),
+			want: one(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "TAGS"`),
 		},
 		{
 			name: "record of another target type with an edge property of another kind", edits: edit(sbUnresolved, sbUnresolved+sbLost("p2", "KNOWS", 1, `["c9"]`, `{"note":7}`)+`,`),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as sb#Person"),
 		},
 		{
 			name: "record with an undocumented reason and an edge property outside its bounds", edits: edit(sbAbsent, strings.Replace(sbLost("p2", "EMPLOYER", 1, `["c9"]`, `{"since":9999}`), "target_missing", "bogus", 1)),
@@ -1711,7 +1711,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "record outside its bounds beside an edge under a (one) association", edits: edit(sbUnresolved, sbUnresolved+sbLost("p1", "EMPLOYER", 1, `["c9"]`, `{"since":9999}`)+`,`),
-			want: one(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER"`), required: 3,
+			want: one(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER"`), required: 3,
 		},
 		{
 			name: "record outside its bounds of a root the walk refused", edits: [][2]string{
@@ -1722,7 +1722,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "two records outside their bounds under a (one) association", edits: edit(sbAbsent, sbLost("p2", "EMPLOYER", 1, `["c8"]`, `{"since":8888}`)+`,`+sbLost("p2", "EMPLOYER", 1, `["c9"]`, `{"since":9999}`)),
-			want: []sbWant{sbError(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER"`)}, required: 3,
+			want: []sbWant{sbError(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER"`)}, required: 3,
 		},
 
 		// The records together.
@@ -1750,7 +1750,7 @@ func sbRows() []sbRow {
 		// One break that two rules could claim.
 		{
 			name: "refused edge whose target is no root", edits: edit(sbMentor, sbMentor+`,"XA":[{"target_type":1,"target_key":["gone"],"properties":{}}]`),
-			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "XA"`),
+			want: one(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "XA"`),
 		},
 		{
 			name: "edge target key of another arity holding a non-scalar", edits: edit(sbMentor, `"MENTOR":[{"target_type":4,"target_key":[["x"],"y"],"properties":{}}]`),
@@ -1758,7 +1758,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "required record whose source names no root beside the fixture's", edits: edit(sbAbsent, sbAbsent+`,`+sbRecord("p77", "EMPLOYER", "absent")),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, `p77`), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, `p77`), schemaless: true,
 		},
 		{
 			name: "absent record with no target row under a required association", edits: edit(sbAbsent, strings.Replace(sbAbsent, `"target_type":1`, `"target_type":null`, 1)),
@@ -1766,7 +1766,7 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "required record of another target type", edits: edit(sbAbsent, sbLost("p2", "EMPLOYER", 4, `["c9"]`, `{}`)),
-			want: one(diag.E_SNAPSHOT_TYPE_MISMATCH, `EMPLOYER`), required: 1,
+			want: one(snapshot.E_SNAPSHOT_TYPE_MISMATCH, `EMPLOYER`), required: 1,
 		},
 		{
 			name: "required record naming a non-scalar target key", edits: edit(sbAbsent, sbLost("p2", "EMPLOYER", 1, `[["c9"]]`, `{}`)),
@@ -1778,25 +1778,25 @@ func sbRows() []sbRow {
 		},
 		{
 			name: "record under an undeclared relation with a non-scalar target key", edits: edit(sbMentorLost, strings.Replace(strings.Replace(sbMentorLost, "MENTOR", "NOPE", 1), `["p9"]`, `[["p9"]]`, 1)),
-			want: one(diag.E_GRAPH_UNKNOWN_RELATION, `under "NOPE"`),
+			want: one(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "NOPE"`),
 		},
 		{
 			name: "two children of a (one) composition at one key", edits: [][2]string{
 				{sbSeal, `"SEAL":[{"key":["s1"],"type":5,"properties":{"code":"s1"},"provenance":null},{"key":["s1"],"type":5,"properties":{"code":"s1"},"provenance":null}]`},
 			},
-			want: one(diag.E_DUPLICATE_COMPOSED_PK, "(one) cardinality violated"),
+			want: one(instance.E_DUPLICATE_COMPOSED_PK, "(one) cardinality violated"),
 		},
 		{
 			name: "duplicate whose conflict is no root", edits: edit(sbDupInstance+`,"conflict":{"type":1,"key":["c1"]}`, sbDupInstance+`,"conflict":{"type":1,"key":["zz"]}`),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, "duplicate conflict"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, "duplicate conflict"), schemaless: true,
 		},
 		{
 			name: "duplicate whose conflict key is empty", edits: edit(sbDupInstance+`,"conflict":{"type":1,"key":["c1"]}`, sbDupInstance+`,"conflict":{"type":1,"key":[]}`),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, "duplicate conflict"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, "duplicate conflict"), schemaless: true,
 		},
 		{
 			name: "duplicate whose conflict key has another arity", edits: edit(sbDupInstance+`,"conflict":{"type":1,"key":["c1"]}`, sbDupInstance+`,"conflict":{"type":1,"key":["c1","x"]}`),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, "duplicate conflict"), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, "duplicate conflict"), schemaless: true,
 		},
 		{
 			name: "absent record beside an edge under a (one) association", edits: edit(sbUnresolved, sbUnresolved+sbRecord("p1", "EMPLOYER", "absent")+`,`),
@@ -1819,16 +1819,16 @@ func sbRows() []sbRow {
 				{sbUnresolved, sbUnresolved + sbRecord("p1", "EMPLOYER", "absent") + `,`},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "holds an absent record beside another record"),
-				sbError(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "holds an absent record beside another record"),
+				sbError(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
 			},
 		},
 		{
 			name: "empty record under a (one) association beside an edge and a target_missing record", edits: edit(sbUnresolved,
 				sbUnresolved+sbLost("p1", "EMPLOYER", 1, `["c9"]`, `{"since":1999}`)+`,`+sbRecord("p1", "EMPLOYER", "empty")+`,`),
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, `states reason "empty" under (one) association "EMPLOYER"`),
-				sbError(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `states reason "empty" under (one) association "EMPLOYER"`),
+				sbError(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
 			}, required: 3,
 		},
 		{
@@ -1837,8 +1837,8 @@ func sbRows() []sbRow {
 				{sbUnresolved, sbUnresolved + sbRecord("p1", "EMPLOYER", "absent") + `,` + sbRecord("p1", "EMPLOYER", "absent") + `,`},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "holds an absent record beside another record"),
-				sbError(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "holds an absent record beside another record"),
+				sbError(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
 			},
 		},
 
@@ -1853,15 +1853,15 @@ func sbRows() []sbRow {
 				{sbUnresolved, sbUnresolved + sbOptional("p1") + `,`},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is optional"),
-				sbError(diag.E_GRAPH_CARDINALITY, `(one) association "MENTOR" of sb#Person[["p1"]] holds 2 records`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is optional"),
+				sbError(graph.E_GRAPH_CARDINALITY, `(one) association "MENTOR" of sb#Person[["p1"]] holds 2 records`),
 			},
 		},
 		{
 			name: "absent record twice under an optional (one) association", edits: edit(sbMentorLost, sbOptional("p2")+`,`+sbOptional("p2")),
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is optional"),
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is optional"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is optional"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is optional"),
 			},
 		},
 		{
@@ -1882,14 +1882,14 @@ func sbRows() []sbRow {
 				{sbUnresolved, sbUnresolved + strings.Replace(sbRecord("p1", "EMPLOYER", "absent"), `"target_key":null`, `"target_key":["c1"]`, 1) + `,` + sbRecord("p1", "EMPLOYER", "absent") + `,`},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "but carries a target key"),
-				sbError(diag.E_SNAPSHOT_MALFORMED, "holds an absent record beside another record"),
-				sbError(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "but carries a target key"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "holds an absent record beside another record"),
+				sbError(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER" of sb#Person[["p1"]] holds 2 records`),
 			},
 		},
 		{
 			name: "two roots at one address each with a (one) edge", edits: edit(sbP2, sbP2+`,`+p3+`,`+p3),
-			want: one(diag.E_DUPLICATE_PK, `duplicate primary key ["p3"]`), schemaless: true,
+			want: one(graph.E_DUPLICATE_PK, `duplicate primary key ["p3"]`), schemaless: true,
 		},
 		{
 			name: "record with an undocumented reason and no target key", edits: edit(sbAbsent, strings.Replace(sbAbsent, `"absent"`, `"bogus"`, 1)),
@@ -1902,15 +1902,15 @@ func sbRows() []sbRow {
 
 		{
 			name: "two children of a keyless (one) composition", edits: edit(sbOuterBox, `"BOX":[{"key":null,"type":0,"properties":{"n":7},"provenance":null},`+sbOuterBox[len(`"BOX":[`):]),
-			want: one(diag.E_DUPLICATE_COMPOSED_PK, "(one) cardinality violated"),
+			want: one(instance.E_DUPLICATE_COMPOSED_PK, "(one) cardinality violated"),
 		},
 		{
 			name: "two roots at one address, the second holding a child", edits: edit(sbLastOrder, `,"provenance":null},{"key":["o1"],"properties":{"id":"o1"},"composed":{"BOX":[{"key":null,"type":0,"properties":{"n":9},"provenance":null}]},"provenance":null}]},{"type":4,"items":[`),
-			want: one(diag.E_DUPLICATE_PK, `duplicate primary key ["o1"]`), schemaless: true,
+			want: one(graph.E_DUPLICATE_PK, `duplicate primary key ["o1"]`), schemaless: true,
 		},
 		{
 			name: "two roots at one address, the second holding an edge the first has an absent record for", edits: edit(sbP2, sbP2+`,{"key":["p2"],"properties":{"id":"p2"},"edges":{"EMPLOYER":[{"target_type":1,"target_key":["c1"],"properties":{}}]},"provenance":null}`),
-			want: one(diag.E_DUPLICATE_PK, `duplicate primary key ["p2"]`), schemaless: true,
+			want: one(graph.E_DUPLICATE_PK, `duplicate primary key ["p2"]`), schemaless: true,
 		},
 		{
 			name: "refused record that names a root", edits: edit(sbKnowsLost, strings.Replace(strings.Replace(sbKnowsLost, `{"note":"m"}`, `{"ghost":1,"note":"m"}`, 1), `["p8"]`, `["p1"]`, 1)),
@@ -1971,14 +1971,14 @@ func sbRows() []sbRow {
 		// Every reference check runs before the (one) count and the record facts.
 		{
 			name: "edge to no root beside an accepted one under a (one) association", edits: edit(sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p2"],"properties":{}},{"target_type":4,"target_key":["p7"],"properties":{}}]`),
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, `edge target sb#Person[["p7"]]`), schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, `edge target sb#Person[["p7"]]`), schemaless: true,
 		},
 		{
 			name: "edge to no root beside an absent record", edits: [][2]string{
 				{sbEmployer, `"EMPLOYER":[{"target_type":1,"target_key":["c7"],"properties":{"since":1999}}]`},
 				{sbUnresolved, sbUnresolved + sbRecord("p1", "EMPLOYER", "absent") + `,`},
 			},
-			want: one(diag.E_SNAPSHOT_DANGLING_REFERENCE, `edge target sb#Company[["c7"]]`), required: 3, schemaless: true,
+			want: one(snapshot.E_SNAPSHOT_DANGLING_REFERENCE, `edge target sb#Company[["c7"]]`), required: 3, schemaless: true,
 		},
 		{
 			name: "edge to a refused root's stated address beside an accepted one under a (one) association", edits: [][2]string{
@@ -1986,8 +1986,8 @@ func sbRows() []sbRow {
 				{sbEmployer, sbEmployerTwice},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, `disagrees with property "id"`),
-				sbError(diag.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER"`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `disagrees with property "id"`),
+				sbError(graph.E_GRAPH_CARDINALITY, `(one) association "EMPLOYER"`),
 			},
 		},
 
@@ -1997,23 +1997,23 @@ func sbRows() []sbRow {
 				{sbTagT1, `{"key":["t2"],"type":6,"properties":{"code":"t1"},"provenance":null},` + sbTagT2},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, `disagrees with property "code"`),
-				sbError(diag.E_DUPLICATE_COMPOSED_PK, "holds children 1 and 2 at key"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `disagrees with property "code"`),
+				sbError(instance.E_DUPLICATE_COMPOSED_PK, "holds children 1 and 2 at key"),
 			},
 		},
 		{
 			name: "two roots at one address with no record under their required associations", edits: edit(sbP2, sbP2+`,`+sbP4+`,`+sbP4),
 			want: []sbWant{
-				sbError(diag.E_DUPLICATE_PK, `duplicate primary key ["p4"]`),
-				sbError(diag.E_SNAPSHOT_MALFORMED, `holds no edge and no record under the required association "CLIENTS"`),
-				sbError(diag.E_SNAPSHOT_MALFORMED, `holds no edge and no record under the required association "EMPLOYER"`),
+				sbError(graph.E_DUPLICATE_PK, `duplicate primary key ["p4"]`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `holds no edge and no record under the required association "CLIENTS"`),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, `holds no edge and no record under the required association "EMPLOYER"`),
 			},
 		},
 		{
 			name: "two roots with empty keys", edits: edit(sbC2, sbC2+`,{"key":[],"properties":{"id":"c8"},"provenance":null},{"key":[],"properties":{"id":"c9"},"provenance":null}`),
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is empty"),
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is empty"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is empty"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is empty"),
 			},
 		},
 		{
@@ -2021,8 +2021,8 @@ func sbRows() []sbRow {
 				{sbTags, `"TAGS":[{"key":[],"type":6,"properties":{"code":"t1"},"provenance":null},{"key":[],"type":6,"properties":{"code":"t2"},"provenance":null}]`},
 			},
 			want: []sbWant{
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is empty"),
-				sbError(diag.E_SNAPSHOT_MALFORMED, "which is empty"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is empty"),
+				sbError(snapshot.E_SNAPSHOT_MALFORMED, "which is empty"),
 			},
 		},
 		{
@@ -2064,15 +2064,15 @@ func TestRead_OneElementDrawsEachOfItsBreaks(t *testing.T) {
 	}{
 		"a duplicate instance with edges and composed children": {
 			sbDupInstance, `"instance":{"key":["c1"],"properties":{"id":"c1"},"edges":{"X":[]},"composed":{"X":[]},"provenance":null}`,
-			map[diag.Code]int{diag.E_SNAPSHOT_EDGES_ON_DUPLICATE: 1, diag.E_SNAPSHOT_COMPOSED_ON_DUPLICATE: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE: 1, snapshot.E_SNAPSHOT_COMPOSED_ON_DUPLICATE: 1},
 		},
 		"a duplicate of a part type with an undeclared property": {
 			sbDups, sbDups + `{"type":6,"key":["t1"],"instance":{"key":["t1"],"properties":{"code":"t1","ghost":1},"provenance":null},"conflict":{"type":6,"key":["t1"]}},`,
-			map[diag.Code]int{diag.E_SNAPSHOT_INVALID_ROOT: 1, diag.E_SNAPSHOT_MALFORMED: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_INVALID_ROOT: 1, snapshot.E_SNAPSHOT_MALFORMED: 1},
 		},
 		"a composed child of another type with an undeclared property": {
 			sbTagT2, `{"key":["t2"],"type":5,"properties":{"code":"t2","ghost":1},"provenance":null}`,
-			map[diag.Code]int{diag.E_SNAPSHOT_TYPE_MISMATCH: 1, diag.E_SNAPSHOT_MALFORMED: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_TYPE_MISMATCH: 1, snapshot.E_SNAPSHOT_MALFORMED: 1},
 		},
 	} {
 		for surface, res := range readBoth(t, s, editOnce(t, doc, c.from, c.to)) {
@@ -2086,7 +2086,7 @@ func sbCheck(t *testing.T, res diag.Result, want []sbWant, mode sbMode, required
 	var got []diag.Issue
 	byRule := 0
 	for issue := range res.Issues() {
-		if mode.reval && issue.Code() == diag.W_SNAPSHOT_UNRESOLVED_REQUIRED && issue.Severity() == mode.sev {
+		if mode.reval && issue.Code() == snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED && issue.Severity() == mode.sev {
 			byRule++
 			continue
 		}
@@ -2389,8 +2389,8 @@ func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diag
 	require.Len(t, schemaHashField.FindAllIndex(data, -1), 1)
 	data = schemaHashField.ReplaceAll(data, fmt.Appendf(nil, `"schema_hash":%q`, schema.StructuralHash(s)))
 	_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false))
-	require.False(t, res.HasCode(diag.E_SNAPSHOT_INCOMPATIBLE_SCHEMA), "Load refused the header, not the contents: %s", res)
-	require.False(t, res.HasCode(diag.E_SNAPSHOT_INTEGRITY_MISMATCH), "Load refused the header, not the contents: %s", res)
+	require.False(t, res.HasCode(snapshot.E_SNAPSHOT_INCOMPATIBLE_SCHEMA), "Load refused the header, not the contents: %s", res)
+	require.False(t, res.HasCode(snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH), "Load refused the header, not the contents: %s", res)
 	return res
 }
 
@@ -2412,35 +2412,35 @@ func wantRules(r revision) []rule {
 	}
 	switch r.key {
 	case 1:
-		load(diag.E_SNAPSHOT_MALFORMED, `component 0 disagrees with property "code"`)
+		load(snapshot.E_SNAPSHOT_MALFORMED, `component 0 disagrees with property "code"`)
 	case 2:
-		load(diag.E_SNAPSHOT_MALFORMED, "has 1 components; the type declares 2")
+		load(snapshot.E_SNAPSHOT_MALFORMED, "has 1 components; the type declares 2")
 	case 3:
-		load(diag.E_SNAPSHOT_MALFORMED, `key property "vat": it is absent or null`)
+		load(snapshot.E_SNAPSHOT_MALFORMED, `key property "vat": it is absent or null`)
 	}
 	if r.key == 2 && r.works == 0 {
-		load(diag.E_SNAPSHOT_MALFORMED, "carries a 1-part target key; the target declares 2")
+		load(snapshot.E_SNAPSHOT_MALFORMED, "carries a 1-part target key; the target declares 2")
 	}
 	switch r.badges {
 	case 1:
-		load(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the composition declares as")
+		load(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the composition declares as")
 	case 2:
-		load(diag.E_SNAPSHOT_INVALID_COMPOSED, "which the type does not declare as a composition")
+		load(snapshot.E_SNAPSHOT_INVALID_COMPOSED, "which the type does not declare as a composition")
 	}
 	if r.nickname == 1 {
-		load(diag.E_SNAPSHOT_MALFORMED, `holds property "nickname", which its type does not declare`)
+		load(snapshot.E_SNAPSHOT_MALFORMED, `holds property "nickname", which its type does not declare`)
 	}
 	if r.since == 1 && r.works != 1 {
-		load(diag.E_SNAPSHOT_MALFORMED, `holds edge property "since", which the association does not declare`)
+		load(snapshot.E_SNAPSHOT_MALFORMED, `holds edge property "since", which the association does not declare`)
 	}
 	switch r.works {
 	case 1:
-		load(diag.E_GRAPH_UNKNOWN_RELATION, `under "WORKS_AT", which the type does not declare as an association`)
+		load(snapshot.E_GRAPH_UNKNOWN_RELATION, `under "WORKS_AT", which the type does not declare as an association`)
 	case 2:
-		load(diag.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as")
+		load(snapshot.E_SNAPSHOT_TYPE_MISMATCH, "which the association declares as")
 	}
 	if r.mentors == 1 {
-		load(diag.E_GRAPH_CARDINALITY, `(one) association "MENTORS"`)
+		load(graph.E_GRAPH_CARDINALITY, `(one) association "MENTORS"`)
 	}
 	return want
 }
@@ -2718,7 +2718,7 @@ func sbUnderCause(a, b string) (string, bool) {
 func sbJudged(res diag.Result) int {
 	n := 0
 	for issue := range res.Issues() {
-		if (issue.Severity() == diag.Fatal || issue.Severity() == diag.Error) && issue.Code() != diag.W_SNAPSHOT_UNRESOLVED_REQUIRED {
+		if (issue.Severity() == diag.Fatal || issue.Severity() == diag.Error) && issue.Code() != snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED {
 			n++
 		}
 	}
@@ -2818,11 +2818,11 @@ func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
 		record string
 		want   []diag.Code
 	}{
-		{"the sound edge first", sound + `,` + dangling, "", []diag.Code{diag.E_SNAPSHOT_DANGLING_REFERENCE}},
-		{"the sound edge last", dangling + `,` + sound, "", []diag.Code{diag.E_SNAPSHOT_DANGLING_REFERENCE}},
-		{"two edges that name no root", dangling + `,` + other, "", []diag.Code{diag.E_SNAPSHOT_DANGLING_REFERENCE, diag.E_SNAPSHOT_DANGLING_REFERENCE}},
-		{"one edge that names no root beside a record", dangling, sbLost("p1", "EMPLOYER", 1, `["c9"]`, `{"since":99999}`), []diag.Code{diag.E_SNAPSHOT_DANGLING_REFERENCE, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED}},
-		{"one edge that names no root", other, "", []diag.Code{diag.E_SNAPSHOT_DANGLING_REFERENCE, diag.E_CONSTRAINT_FAIL}},
+		{"the sound edge first", sound + `,` + dangling, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
+		{"the sound edge last", dangling + `,` + sound, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
+		{"two edges that name no root", dangling + `,` + other, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
+		{"one edge that names no root beside a record", dangling, sbLost("p1", "EMPLOYER", 1, `["c9"]`, `{"since":99999}`), []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED}},
+		{"one edge that names no root", other, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, instance.E_CONSTRAINT_FAIL}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

@@ -134,7 +134,7 @@ func (sd *streamDecoder) resolveTypeTable() {
 		firstRow[i] = i
 		if first, dup := seen[e]; dup {
 			firstRow[i] = first
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+			sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("types table rows %d and %d carry one identity %s", first, i, sd.duplicateEntryText(e))).Build())
 			continue
 		}
@@ -153,7 +153,7 @@ func (sd *streamDecoder) resolveTypeTable() {
 			sd.tableIDs[i] = t.ID()
 			continue
 		}
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNKNOWN_TYPE,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNKNOWN_TYPE,
 			fmt.Sprintf("types table row %d names %s, which the import closure does not declare",
 				i, sd.entryText(e))).
 			WithDetail(diag.DetailKeyType, TypeRef(e).String()).
@@ -185,11 +185,11 @@ func (sd *streamDecoder) requireRow(row *int, position func() string) (int, bool
 		return r, true
 	}
 	if row == nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			position()+" carries no types-table row").Build())
 		return 0, false
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("%s references types table row %d, which holds %d rows",
 			position(), *row, len(sd.typeTable))).Build())
 	return 0, false

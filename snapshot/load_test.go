@@ -142,7 +142,7 @@ func TestRead_TheIssueLimitBoundsTheStoredIssuesAlone(t *testing.T) {
 func findingProperties(res diag.Result) []string {
 	var props []string
 	for issue := range res.Issues() {
-		if issue.Code() != diag.E_CONSTRAINT_FAIL {
+		if issue.Code() != instance.E_CONSTRAINT_FAIL {
 			continue
 		}
 		for _, d := range issue.Details() {
@@ -207,7 +207,7 @@ func TestLoad_WarningsArriveInTheOrderFound(t *testing.T) {
 		snapshot.WithWarnings(func(issue diag.Issue) {
 			assert.True(t, inCall, "a warning arrived after Unmarshal returned")
 			for _, d := range issue.Details() {
-				if issue.Code() == diag.E_CONSTRAINT_FAIL && d.Key == diag.DetailKeyProperty {
+				if issue.Code() == instance.E_CONSTRAINT_FAIL && d.Key == diag.DetailKeyProperty {
 					order = append(order, d.Value)
 				}
 			}
@@ -249,6 +249,6 @@ func TestUnmarshal_RefusesADocumentCutAnywhere(t *testing.T) {
 	for n := range data {
 		loaded, res := loadIssues(t, data[:n], s)
 		require.True(t, loaded.IsZero(), "cut at %d", n)
-		require.True(t, res.HasCode(diag.E_SNAPSHOT_MALFORMED), "cut at %d: %s", n, res)
+		require.True(t, res.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "cut at %d: %s", n, res)
 	}
 }

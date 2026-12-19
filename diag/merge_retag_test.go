@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// retag turns E_CONSTRAINT_FAIL into a warning, for an issue the source dropped too.
+// retag turns codeA into a warning, for an issue the source dropped too.
 func TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation(t *testing.T) {
 	t.Parallel()
 
 	src := NewCollector(2)
 	src.Collect(NewIssue(Fatal, E_INTERNAL, "internal").Build())
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "stored").Build())
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "dropped").Build())
+	src.Collect(NewIssue(Error, codeA, "stored").Build())
+	src.Collect(NewIssue(Error, codeA, "dropped").Build())
 	res := src.Result()
 	if res.Len() != 2 || res.DroppedCount() != 1 {
 		t.Fatalf("the source result is not truncated as expected: %s", res)
@@ -21,13 +21,13 @@ func TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation(t *testi
 	c := NewCollector(NoLimit)
 	c.MergeRetag(res,
 		func(sev Severity, code Code) (Severity, bool) {
-			if code == E_CONSTRAINT_FAIL {
+			if code == codeA {
 				return Warning, true
 			}
 			return sev, true
 		},
 		func(is Issue) Issue {
-			if is.Code() == E_CONSTRAINT_FAIL {
+			if is.Code() == codeA {
 				return NewIssue(Warning, is.Code(), is.Message()).Build()
 			}
 			return is
@@ -40,7 +40,7 @@ func TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation(t *testi
 	for sev, want := range map[Severity]map[Code]int{
 		Fatal:   {E_INTERNAL: 1},
 		Error:   {},
-		Warning: {E_CONSTRAINT_FAIL: 2},
+		Warning: {codeA: 2},
 	} {
 		if got := out.CodeCounts(sev); !maps.Equal(got, want) {
 			t.Errorf("CodeCounts(%s) = %v; want %v", sev, got, want)
@@ -53,7 +53,7 @@ func TestCollector_MergeRetag_CountsFollowTheDeclarationUnderTruncation(t *testi
 		t.Errorf("Len = %d; want 2", out.Len())
 	}
 	for is := range out.Issues() {
-		if is.Code() == E_CONSTRAINT_FAIL && is.Severity() != Warning {
+		if is.Code() == codeA && is.Severity() != Warning {
 			t.Errorf("stored %s at %s; want Warning", is.Code(), is.Severity())
 		}
 	}
@@ -65,10 +65,10 @@ func TestCollector_MergeRetag_DropsWhatTheDeclarationDoesNotKeep(t *testing.T) {
 
 	src := NewCollector(2)
 	src.Collect(NewIssue(Fatal, E_INTERNAL, "internal").Build())
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "not kept").Build())
-	src.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "not kept, dropped").Build())
+	src.Collect(NewIssue(Error, codeA, "not kept").Build())
+	src.Collect(NewIssue(Warning, warningA, "not kept, dropped").Build())
 	res := src.Result()
-	if res.Len() != 2 || res.DroppedCount() != 1 || res.HasCode(W_ANNOTATION_SHADOWED) {
+	if res.Len() != 2 || res.DroppedCount() != 1 || res.HasCode(warningA) {
 		t.Fatalf("the source result did not drop its warning as expected: %s", res)
 	}
 
@@ -98,8 +98,8 @@ func TestCollector_MergeRetag_CountsEveryIssueOfACodeAtTheDeclaredSeverity(t *te
 	t.Parallel()
 
 	src := NewCollector(NoLimit)
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "a").Build())
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "b").Build())
+	src.Collect(NewIssue(Error, codeA, "a").Build())
+	src.Collect(NewIssue(Error, codeA, "b").Build())
 	res := src.Result()
 
 	rows := []struct {
@@ -124,7 +124,7 @@ func TestCollector_MergeRetag_CountsEveryIssueOfACodeAtTheDeclaredSeverity(t *te
 			if got := out.SeverityCounts(); got != row.want {
 				t.Errorf("SeverityCounts = %+v; want %+v", got, row.want)
 			}
-			if got, want := out.CodeCounts(row.to), (map[Code]int{E_CONSTRAINT_FAIL: 2}); !maps.Equal(got, want) {
+			if got, want := out.CodeCounts(row.to), (map[Code]int{codeA: 2}); !maps.Equal(got, want) {
 				t.Errorf("CodeCounts(%s) = %v; want %v", row.to, got, want)
 			}
 			if out.Len() != 2 {
@@ -143,7 +143,7 @@ func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueIsZeroOrInvalid(t *testing.
 	t.Parallel()
 
 	src := NewCollector(NoLimit)
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "a").Build())
+	src.Collect(NewIssue(Error, codeA, "a").Build())
 	res := src.Result()
 	toWarning := func(Severity, Code) (Severity, bool) { return Warning, true }
 
@@ -153,7 +153,7 @@ func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueIsZeroOrInvalid(t *testing.
 		want string
 	}{
 		{"a zero issue", func(Issue) Issue { return Issue{} }, "diag.Collector.MergeRetag: zero-value Issue"},
-		{"an issue with no message", func(Issue) Issue { return Issue{severity: Warning, code: E_CONSTRAINT_FAIL} }, "diag.Collector.MergeRetag: invalid Issue"},
+		{"an issue with no message", func(Issue) Issue { return Issue{severity: Warning, code: codeA} }, "diag.Collector.MergeRetag: invalid Issue"},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -169,7 +169,7 @@ func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueDisagreesWithTheDeclaration
 	t.Parallel()
 
 	src := NewCollector(NoLimit)
-	src.Collect(NewIssue(Error, E_CONSTRAINT_FAIL, "a").Build())
+	src.Collect(NewIssue(Error, codeA, "a").Build())
 	res := src.Result()
 	toWarning := func(Severity, Code) (Severity, bool) { return Warning, true }
 
@@ -178,7 +178,7 @@ func TestCollector_MergeRetag_PanicsWhenTheBuiltIssueDisagreesWithTheDeclaration
 		fn   func(Issue) Issue
 	}{
 		{"a severity other than the declared one", func(is Issue) Issue { return is }},
-		{"a code other than the issue's", func(is Issue) Issue { return NewIssue(Warning, E_TYPE_MISMATCH, is.Message()).Build() }},
+		{"a code other than the issue's", func(is Issue) Issue { return NewIssue(Warning, codeD, is.Message()).Build() }},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -196,7 +196,7 @@ func TestCollector_MergeRetag_PanicsWhenACountedCodeIsDeclaredInvalid(t *testing
 
 	src := NewCollector(1)
 	src.Collect(NewIssue(Error, E_INTERNAL, "stored").Build())
-	src.Collect(NewIssue(Error, E_SYNTAX, "dropped").Build())
+	src.Collect(NewIssue(Error, codeC, "dropped").Build())
 	res := src.Result()
 	if res.Len() != 1 || res.DroppedCount() != 1 {
 		t.Fatalf("the source result is not truncated as expected: %s", res)
@@ -205,7 +205,7 @@ func TestCollector_MergeRetag_PanicsWhenACountedCodeIsDeclaredInvalid(t *testing
 	wantPanic(t, "invalid severity 0", func() {
 		NewCollector(NoLimit).MergeRetag(res,
 			func(_ Severity, code Code) (Severity, bool) {
-				if code == E_SYNTAX {
+				if code == codeC {
 					return 0, true
 				}
 				return Warning, true

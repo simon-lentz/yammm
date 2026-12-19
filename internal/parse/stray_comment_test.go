@@ -132,7 +132,7 @@ func TestParse_ABlockCommentIsAbsentToTheLineRule(t *testing.T) {
 			src := "schema \"s\"\ntype T {\n\tid String primary\n" + tc.body + "}\n"
 			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			if len(issues) != strings.Count(tc.body, "/*") ||
-				slices.ContainsFunc(issues, func(i diag.Issue) bool { return i.Code() != diag.E_SYNTAX }) {
+				slices.ContainsFunc(issues, func(i diag.Issue) bool { return i.Code() != InvalidSyntax }) {
 				t.Fatalf("issues = %v, want one E_SYNTAX at each comment alone", issues)
 			}
 			anns := file.Types[0].Properties[1].Annotations

@@ -399,7 +399,7 @@ func TestLoad_AnAnnotationWhoseArgumentsDoNotParseDrawsOneIssue(t *testing.T) {
 			})
 			issues := slices.Collect(res.Issues())
 			if assert.Len(t, issues, 1, "%v", res) {
-				assert.Equal(t, diag.E_SYNTAX, issues[0].Code(), "%v", res)
+				assert.Equal(t, schema.E_SYNTAX, issues[0].Code(), "%v", res)
 			}
 		})
 	}
@@ -419,7 +419,7 @@ func TestLoad_ABlockCommentBeforeAnnotationArgumentsIsTheOneIssue(t *testing.T) 
 			})
 			issues := slices.Collect(res.Issues())
 			if assert.Len(t, issues, 1, "%v", res) {
-				assert.Equal(t, diag.E_SYNTAX, issues[0].Code(), "%v", res)
+				assert.Equal(t, schema.E_SYNTAX, issues[0].Code(), "%v", res)
 				assert.Equal(t, at, issues[0].Span().Start.Column, "%v", res)
 			}
 		})
@@ -500,10 +500,10 @@ func TestExcerpt_MarksTheParsersSpan(t *testing.T) {
 		code  diag.Code
 		marks string
 	}{
-		{"a tab-indented property of an unknown type", "\tname Strin", diag.E_UNKNOWN_TYPE, "\t" + strings.Repeat(" ", 5) + strings.Repeat("^", 5)},
-		{"an invariant holding wide runes and a combining mark", "\t! \"\u6f22\u5b57 cafe\u0301\" nme -> Len > 0", diag.E_UNKNOWN_PROPERTY, "\t" + strings.Repeat("^", 28)},
-		{"an invalid pattern holding wide runes, mid-line", "\tname Pattern[\"\u6f22\u5b57(\"] required", diag.E_INVALID_CONSTRAINT, "\t" + strings.Repeat(" ", 13) + strings.Repeat("^", 7)},
-		{"an invalid pattern holding a combining mark, mid-line", "\tname Pattern[\"cafe\u0301(\"] required", diag.E_INVALID_CONSTRAINT, "\t" + strings.Repeat(" ", 13) + strings.Repeat("^", 7)},
+		{"a tab-indented property of an unknown type", "\tname Strin", schema.E_UNKNOWN_TYPE, "\t" + strings.Repeat(" ", 5) + strings.Repeat("^", 5)},
+		{"an invariant holding wide runes and a combining mark", "\t! \"\u6f22\u5b57 cafe\u0301\" nme -> Len > 0", schema.E_UNKNOWN_PROPERTY, "\t" + strings.Repeat("^", 28)},
+		{"an invalid pattern holding wide runes, mid-line", "\tname Pattern[\"\u6f22\u5b57(\"] required", schema.E_INVALID_CONSTRAINT, "\t" + strings.Repeat(" ", 13) + strings.Repeat("^", 7)},
+		{"an invalid pattern holding a combining mark, mid-line", "\tname Pattern[\"cafe\u0301(\"] required", schema.E_INVALID_CONSTRAINT, "\t" + strings.Repeat(" ", 13) + strings.Repeat("^", 7)},
 	}
 
 	for _, row := range rows {
@@ -804,7 +804,7 @@ func TestLoad_ASourceWithNoRefusedTextAnswersAsV0210(t *testing.T) {
 func TestLoad_RegexLiteralCannotCrossALine(t *testing.T) {
 	t.Parallel()
 	_, err := schema.LoadString(t.Context(), "schema \"s\"\n\ntype T {\n\tid String primary\n\tcode String\n\t! \"code shape\" code =~ /a\\\nb/\n}\n", "re.yammm")
-	require.ErrorIs(t, err, diag.E_SYNTAX)
+	require.ErrorIs(t, err, schema.E_SYNTAX)
 }
 
 // escaped writes every byte of v as a \xHH escape, so the DSL can write any byte string as a literal, whether
@@ -862,7 +862,7 @@ func TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse(t *testing.T) {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadString(context.Background(), src, "s.yammm", schema.WithWarnings(warn))
 		})
-		assert.True(t, res.HasCode(diag.E_SYNTAX), "the DSL loads a doc comment holding %q: %s", doc, res.String())
+		assert.True(t, res.HasCode(schema.E_SYNTAX), "the DSL loads a doc comment holding %q: %s", doc, res.String())
 	}
 }
 

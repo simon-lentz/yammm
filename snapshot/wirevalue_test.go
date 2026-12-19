@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -147,7 +149,7 @@ func TestMarshal_AFloatHeldUnderAnIntegerReadsBackAsHeld(t *testing.T) {
 	assert.Equal(t, float64(6), n.Any())
 
 	_, res := loadIssues(t, data, s, snapshot.WithRevalidation(diag.Error))
-	assert.True(t, res.HasCode(diag.E_TYPE_MISMATCH), "revalidation drew %s", res)
+	assert.True(t, res.HasCode(instance.E_TYPE_MISMATCH), "revalidation drew %s", res)
 }
 
 func TestMarshal_ANumberNoFloatHoldsReadsBackAsTheLiteral(t *testing.T) {

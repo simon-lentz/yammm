@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -177,7 +176,7 @@ func TestParse_AFloatLiteralIsRefusedAtAnInteger(t *testing.T) {
 			_, vres := diagtest.Issues(t, func() ([]instance.ValidInstance, error) {
 				return instance.NewValidator(s).Validate(ctx, "T", rawsOf(parsed["T"].Elements))
 			})
-			if !vres.HasCode(diag.E_TYPE_MISMATCH) || !strings.Contains(vres.String(), "got float") ||
+			if !vres.HasCode(instance.E_TYPE_MISMATCH) || !strings.Contains(vres.String(), "got float") ||
 				strings.Contains(vres.String(), "int64 range") {
 				t.Errorf("%s drew %s, want E_TYPE_MISMATCH naming a float", literal, vres.String())
 			}

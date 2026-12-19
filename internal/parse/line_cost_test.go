@@ -7,7 +7,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -35,7 +34,7 @@ func TestParse_ARunOfRefusedTextIsOneIssue(t *testing.T) {
 			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 			var got []string
 			for _, iss := range issues {
-				if iss.Code() != diag.E_SYNTAX {
+				if iss.Code() != InvalidSyntax {
 					t.Errorf("unexpected %s", iss.Code())
 				}
 				got = append(got, src[iss.Span().Start.Offset:iss.Span().End.Offset])

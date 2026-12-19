@@ -56,7 +56,7 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc validat
 					prov:           valid.Provenance(),
 					valid:          valid,
 					installed:      err == nil,
-					graphDuplicate: errors.Is(err, diag.E_DUPLICATE_PK),
+					graphDuplicate: errors.Is(err, graph.E_DUPLICATE_PK),
 				})
 				continue
 			}
@@ -115,7 +115,7 @@ type firstHolder struct {
 // explain returns check without each E_UNRESOLVED_REQUIRED whose missing target is a root the document holds
 // and the pipeline refused: the target's own refusal states the cause. A truncated result is returned whole.
 func (v verdict) explain(check diag.Result) diag.Result {
-	if len(v.refused) == 0 || !check.HasCode(diag.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
+	if len(v.refused) == 0 || !check.HasCode(graph.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
 		return check
 	}
 	v.rendered = make(map[string]schema.TypeID)
@@ -126,7 +126,7 @@ func (v verdict) explain(check diag.Result) diag.Result {
 	}
 	collector := diag.NewCollector(diag.NoLimit)
 	for issue := range check.Issues() {
-		if issue.Code() == diag.E_UNRESOLVED_REQUIRED && v.refused[v.missingTarget(issue)] {
+		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && v.refused[v.missingTarget(issue)] {
 			continue
 		}
 		collector.Collect(issue)
@@ -137,12 +137,12 @@ func (v verdict) explain(check diag.Result) diag.Result {
 // withoutMissingTargets returns check without each E_UNRESOLVED_REQUIRED whose reason is target_missing. A
 // truncated check is returned whole, since a filter cannot keep its dropped counts.
 func withoutMissingTargets(check diag.Result) diag.Result {
-	if !check.HasCode(diag.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
+	if !check.HasCode(graph.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
 		return check
 	}
 	collector := diag.NewCollector(diag.NoLimit)
 	for issue := range check.Issues() {
-		if issue.Code() == diag.E_UNRESOLVED_REQUIRED && reasonOf(issue) == "target_missing" {
+		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && reasonOf(issue) == "target_missing" {
 			continue
 		}
 		collector.Collect(issue)

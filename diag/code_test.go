@@ -1,9 +1,6 @@
 package diag
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"strings"
 	"testing"
 )
@@ -14,10 +11,7 @@ func TestCode_String(t *testing.T) {
 		want string
 	}{
 		{E_INTERNAL, "E_INTERNAL"},
-		{E_SYNTAX, "E_SYNTAX"},
-		{E_IMPORT_CYCLE, "E_IMPORT_CYCLE"},
-		{E_TYPE_MISMATCH, "E_TYPE_MISMATCH"},
-		{E_DUPLICATE_PK, "E_DUPLICATE_PK"},
+		{E_CONTEXT_CANCELLED, "E_CONTEXT_CANCELLED"},
 	}
 
 	for _, tt := range tests {
@@ -36,7 +30,7 @@ func TestCode_IsZero(t *testing.T) {
 		want bool
 	}{
 		{"zero value", Code{}, true},
-		{"valid code", E_DUPLICATE_TYPE, false},
+		{"valid code", codeA, false},
 		{"sentinel code", E_INTERNAL, false},
 	}
 
@@ -76,60 +70,6 @@ func TestAllCodes_NoZeroValues(t *testing.T) {
 			t.Errorf("AllCodes() contains zero-value code")
 		}
 	}
-}
-
-// Every E_* or W_* variable code.go declares is registered under its own name.
-func TestAllCodes_MatchesDefinedCodes(t *testing.T) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "code.go", nil, 0)
-	if err != nil {
-		t.Fatalf("failed to parse code.go: %v", err)
-	}
-
-	definedCodes := make(map[string]bool)
-	ast.Inspect(f, func(n ast.Node) bool {
-		genDecl, ok := n.(*ast.GenDecl)
-		if !ok || genDecl.Tok != token.VAR {
-			return true
-		}
-
-		for _, spec := range genDecl.Specs {
-			valueSpec, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for _, name := range valueSpec.Names {
-				if !name.IsExported() {
-					continue
-				}
-				if strings.HasPrefix(name.Name, "E_") || strings.HasPrefix(name.Name, "W_") {
-					definedCodes[name.Name] = true
-				}
-			}
-		}
-		return true
-	})
-
-	if len(definedCodes) == 0 {
-		t.Fatal("no E_* or W_* variables found in code.go")
-	}
-
-	registeredMap := make(map[string]bool)
-	for _, c := range AllCodes() {
-		str := c.String()
-		if registeredMap[str] {
-			t.Errorf("registry contains duplicate: %s", str)
-		}
-		registeredMap[str] = true
-	}
-
-	for name := range definedCodes {
-		if !registeredMap[name] {
-			t.Errorf("diagnostic code variable %s defined in code.go but missing from AllCodes()", name)
-		}
-	}
-
-	t.Logf("found %d E_*/W_* definitions in code.go, %d total registered codes", len(definedCodes), len(registeredMap))
 }
 
 func TestNewCodeDuplicatePanics(t *testing.T) {

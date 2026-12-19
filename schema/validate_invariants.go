@@ -414,7 +414,7 @@ func (c *completer) checkOperand(op, what string, t staticType, owner Type, inv 
 	case "@":
 		name = "indexing"
 	}
-	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+	c.invariantErrorf(inv, E_INVALID_INVARIANT,
 		"%s takes %s as %s, and it is not one in invariant %q on type %q", name, kind, what, inv.Name(), c.typeRef(owner))
 }
 
@@ -506,7 +506,7 @@ func (c *completer) typeBinary(op string, children []expr.Expression, sc *static
 		c.checkOperand(op, "its left operand", l, owner, inv)
 		if !c.isPattern(children[1]) && !c.hasNoValue(children[1]) {
 			c.typeAtPatternPosition(children[1], sc, owner, inv)
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"%s takes a pattern literal as its right operand, and it is not one in invariant %q on type %q", op, inv.Name(), c.typeRef(owner))
 		}
 		return boolType.present()
@@ -523,7 +523,7 @@ func (c *completer) typeBinary(op string, children []expr.Expression, sc *static
 	case "in":
 		// The evaluator answers false for a nil right operand, so nil is admitted.
 		if r.kind == kindScalar || r.kind == kindInstance {
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"in takes a list as its right operand, and it is not one in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 		}
 		return boolType.present()
@@ -593,7 +593,7 @@ func (c *completer) refuseFold(err error, owner Type, inv Invariant) bool {
 	if err == nil {
 		return false
 	}
-	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+	c.invariantErrorf(inv, E_INVALID_INVARIANT,
 		"%v in invariant %q on type %q", err, inv.Name(), c.typeRef(owner))
 	return true
 }
@@ -634,7 +634,7 @@ func (c *completer) isPattern(e expr.Expression) bool {
 // typePlus types `+`. A pair that holds an operand of unknown kind is admitted, and its result is unknown.
 func (c *completer) typePlus(l, r staticType, owner Type, inv Invariant) staticType {
 	refuse := func() staticType {
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"+ takes two numbers, two strings or two lists in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 		return unknownType
 	}
@@ -702,7 +702,7 @@ func (c *completer) checkResult(result staticType, owner Type, inv Invariant) {
 	case kindUnknown, kindNil, kindMemberless:
 		return
 	}
-	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+	c.invariantErrorf(inv, E_INVALID_INVARIANT,
 		"invariant %q on type %q evaluates to %s, and an invariant evaluates to a boolean", inv.Name(), c.typeRef(owner), what)
 }
 
@@ -715,7 +715,7 @@ func (c *completer) typeExpr(e expr.Expression, sc *staticScope, owner Type, inv
 		if c.isPattern(ex) {
 			// A pattern literal with no value has its own issue, the one break.
 			if _, noValue := c.noValue[ex]; !noValue && c.patternPosition == 0 {
-				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				c.invariantErrorf(inv, E_INVALID_INVARIANT,
 					"a pattern literal stands only on the right of =~ or !~ and as the argument of Match in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 			}
 			return unknownType
@@ -794,7 +794,7 @@ func (c *completer) typeSExpr(sexpr expr.SExpr, sc *staticScope, owner Type, inv
 		return c.typeCall(spec, children, sc, owner, inv)
 	}
 
-	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+	c.invariantErrorf(inv, E_INVALID_INVARIANT,
 		"unknown function %q in invariant %q on type %q", op, inv.Name(), c.typeRef(owner))
 	c.walkCallParts(children, sc, owner, inv)
 	return unknownType
@@ -852,7 +852,7 @@ func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, ow
 	if c.relationMiscased(owner, owner, name, inv) || c.chainIncomplete(owner) {
 		return unknownType
 	}
-	c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
+	c.invariantErrorf(inv, E_UNKNOWN_PROPERTY,
 		"unknown property %q in invariant %q on type %q", name, inv.Name(), c.typeRef(owner))
 	return unknownType
 }
@@ -864,7 +864,7 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 	if !ok {
 		return false
 	}
-	c.invariantErrorf(inv, diag.E_INVALID_NAME,
+	c.invariantErrorf(inv, E_INVALID_NAME,
 		"relation %s on type %q is read as %q in invariant %q on type %q: a relation is read by its declared name %s",
 		rel.Name(), c.typeRef(t), name, inv.Name(), c.typeRef(owner), rel.Name())
 	return true
@@ -886,7 +886,7 @@ func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, ow
 	if c.relationMiscased(owner, owner, name, inv) || c.chainIncomplete(owner) {
 		return unknownType
 	}
-	c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+	c.invariantErrorf(inv, E_INVALID_INVARIANT,
 		"undefined variable $%s in invariant %q on type %q", name, inv.Name(), c.typeRef(owner))
 	return unknownType
 }
@@ -907,23 +907,23 @@ func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owne
 	memberless := recv.kind != kindUnknown && recv.kind != kindInstance
 	switch part := recv.memberlessPart(); {
 	case memberless && recv.viaAssociation:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%q is read through an association in invariant %q on type %q: an association evaluates to the target key, and the target's properties are not in this instance",
 			name, inv.Name(), c.typeRef(owner))
 	case recv.kind == kindList:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%q is read from a list in invariant %q on type %q: index or pipe the list first",
 			name, inv.Name(), c.typeRef(owner))
 	case memberless:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%q is read from a value that has no members in invariant %q on type %q",
 			name, inv.Name(), c.typeRef(owner))
 	case part != nil && part.viaAssociation:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%q is read from a value that may be an association's key in invariant %q on type %q: an association evaluates to the target key, and the target's properties are not in this instance",
 			name, inv.Name(), c.typeRef(owner))
 	case part != nil:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%q is read from a value that may be a scalar or a list in invariant %q on type %q",
 			name, inv.Name(), c.typeRef(owner))
 	case recv.kind == kindInstance:
@@ -948,11 +948,11 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 				continue
 			}
 			if len(recv.typs) == 1 {
-				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
+				c.invariantErrorf(inv, E_UNKNOWN_PROPERTY,
 					"unknown property %q on type %q in invariant %q on type %q",
 					name, c.typeRef(ty), inv.Name(), c.typeRef(owner))
 			} else {
-				c.invariantErrorf(inv, diag.E_UNKNOWN_PROPERTY,
+				c.invariantErrorf(inv, E_UNKNOWN_PROPERTY,
 					"unknown property %q on type %q, one of the types the value may be (%s), in invariant %q on type %q",
 					name, c.typeRef(ty), c.typeNames(recv), inv.Name(), c.typeRef(owner))
 			}
@@ -963,7 +963,7 @@ func (c *completer) typeInstanceMember(recv staticType, name string, owner Type,
 	for i, a := range declared {
 		for _, b := range declared[i+1:] {
 			if _, disjoint := join(a, b); disjoint {
-				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				c.invariantErrorf(inv, E_INVALID_INVARIANT,
 					"the types the value may be (%s) declare %q with disjoint kinds in invariant %q on type %q",
 					c.typeNames(recv), name, inv.Name(), c.typeRef(owner))
 				return unknownType
@@ -998,7 +998,7 @@ func (c *completer) typeIndexExpr(children []expr.Expression, sc *staticScope, o
 		case scalarString:
 			return stringType
 		case scalarNumber, scalarFloat, scalarBoolean:
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"%s cannot be indexed in invariant %q on type %q", recv.scalar, inv.Name(), c.typeRef(owner))
 			return unknownType
 		case scalarAny:
@@ -1006,14 +1006,14 @@ func (c *completer) typeIndexExpr(children []expr.Expression, sc *staticScope, o
 		return scalarType
 	case kindInstance:
 		if len(recv.typs) == 1 {
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"type %q cannot be indexed in invariant %q on type %q", c.typeRef(recv.typs[0]), inv.Name(), c.typeRef(owner))
 		} else {
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"the types the value may be (%s) cannot be indexed in invariant %q on type %q", c.typeNames(recv), inv.Name(), c.typeRef(owner))
 		}
 	case kindNil:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"nil cannot be indexed in invariant %q on type %q", inv.Name(), c.typeRef(owner))
 	case kindUnknown, kindMemberless:
 	}
@@ -1055,10 +1055,10 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 	arityHolds := false
 	switch {
 	case len(args) < spec.MinArgs:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s requires at least %d argument(s) in invariant %q on type %q", spec.Name, spec.MinArgs, inv.Name(), c.typeRef(owner))
 	case spec.MaxArgs >= 0 && len(args) > spec.MaxArgs:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s accepts at most %d argument(s) in invariant %q on type %q", spec.Name, spec.MaxArgs, inv.Name(), c.typeRef(owner))
 	default:
 		arityHolds = true
@@ -1069,17 +1069,17 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 	misshapen := body != nil
 	switch {
 	case body != nil && !spec.AcceptBody:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s does not accept a lambda in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 	case body == nil && spec.AcceptBody:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s requires a lambda in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 	case len(params) > spec.MaxParams:
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s accepts at most %d lambda parameter(s) in invariant %q on type %q", spec.Name, spec.MaxParams, inv.Name(), c.typeRef(owner))
 	case spec.Params == expr.BindAccumulatorElement && paramOr(params, 0, "0") == paramOr(params, 1, "1"):
 		// The evaluator binds the element over the accumulator, so the body would read the element for both.
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s binds $%s twice in invariant %q on type %q", spec.Name, paramOr(params, 0, "0"), inv.Name(), c.typeRef(owner))
 	default:
 		misshapen = false
@@ -1110,7 +1110,7 @@ func (c *completer) typeCall(spec expr.BuiltinSpec, children []expr.Expression, 
 		}
 		bodyType = c.typeExpr(body, child, owner, inv)
 		if !admits(spec.Body, bodyType) {
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"%s takes %s as its body, and it is not one in invariant %q on type %q", spec.Name, spec.Body, inv.Name(), c.typeRef(owner))
 		}
 	}
@@ -1251,7 +1251,7 @@ func (c *completer) typeGuard(spec expr.BuiltinSpec, what string, alts []staticT
 				if i > 0 {
 					takes = "fallbacks of one kind"
 				}
-				c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+				c.invariantErrorf(inv, E_INVALID_INVARIANT,
 					"%s takes %s in invariant %q on type %q", spec.Name, takes, inv.Name(), c.typeRef(owner))
 				return unknownType
 			}
@@ -1337,7 +1337,7 @@ func (c *completer) checkArgs(spec expr.BuiltinSpec, args []expr.Expression, arg
 		if admits(kind, at) || (kind == expr.ArgPattern && (c.isPattern(args[i]) || c.hasNoValue(args[i]))) {
 			continue
 		}
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s takes %s as its argument, and argument %d is not one in invariant %q on type %q",
 			spec.Name, kind, i+1, inv.Name(), c.typeRef(owner))
 	}
@@ -1347,7 +1347,7 @@ func (c *completer) checkArgs(spec expr.BuiltinSpec, args []expr.Expression, arg
 // what it does not know, and refuses nil only where the builtin errors on it.
 func (c *completer) checkReceiver(spec expr.BuiltinSpec, recv staticType, nargs int, owner Type, inv Invariant) {
 	refuse := func(what string) {
-		c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+		c.invariantErrorf(inv, E_INVALID_INVARIANT,
 			"%s takes %s, and its receiver is not one in invariant %q on type %q", spec.Name, what, inv.Name(), c.typeRef(owner))
 	}
 	isNil := recv.kind == kindNil
@@ -1424,10 +1424,10 @@ func (c *completer) checkReceiver(spec expr.BuiltinSpec, recv staticType, nargs 
 		case nargs == 0 && !orderable(elem):
 			refuse("a list of values the total order ranks")
 		case nargs > 0 && recv.kind == kindInstance:
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"%s ranks its receiver against its argument, and an instance cannot be ordered in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 		case nargs > 0 && isList:
-			c.invariantErrorf(inv, diag.E_INVALID_INVARIANT,
+			c.invariantErrorf(inv, E_INVALID_INVARIANT,
 				"%s takes a scalar when it has an argument, and its receiver is a list in invariant %q on type %q", spec.Name, inv.Name(), c.typeRef(owner))
 		}
 	}

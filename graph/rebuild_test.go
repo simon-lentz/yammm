@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
@@ -114,7 +113,7 @@ func TestRebuild_HoldsEachPropertyInTheFormAddStores(t *testing.T) {
 			"steps":    []any{object{"at": rawInstant, "seen": parsed}},
 		},
 	)
-	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Run", object{"at": rawInstant, "seen": rawInstant})), diag.E_DUPLICATE_PK)
+	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Run", object{"at": rawInstant, "seen": rawInstant})), graph.E_DUPLICATE_PK)
 	added := g.Snapshot()
 
 	key := wrapKey(canonInstant)
@@ -208,7 +207,7 @@ func TestRebuild_JudgesTheKeyComponentsAfterOneItCannotRender(t *testing.T) {
 	}
 	assert.Equal(t, []string{`C["not a time","` + lowerUUID + `"]`}, instancesOf(snappartstest.Loaded(t, s, parts(lowerUUID))))
 	_, err = snapshot.Unmarshal(t.Context(), snappartstest.Document(t, s, parts(upperUUID)), s)
-	assert.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED)
+	assert.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED)
 }
 
 // A document's {} cannot say which empty value the writer held. Only runs has a value to canonicalize.

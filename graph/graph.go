@@ -121,7 +121,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	// A validator refuses a part type at a root, so only a child read out of
 	// [instance.ValidInstance.Composed] arrives here.
 	if !typ.HasPrimaryKey() {
-		issue := diag.NewIssue(diag.Error, diag.E_GRAPH_MISSING_PK,
+		issue := diag.NewIssue(diag.Error, E_GRAPH_MISSING_PK,
 			fmt.Sprintf("type %s has no primary key; cannot add to graph", diag.QuoteValue(g.tagForm(typeID)))).
 			WithDetail(diag.DetailKeyType, g.tagForm(typeID))
 		opCollector.Collect(diagbuild.Place(issue, inst.Provenance()).Build())
@@ -129,7 +129,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	}
 
 	if typ.IsPart() {
-		issue := diag.NewIssue(diag.Error, diag.E_GRAPH_INVALID_COMPOSITION,
+		issue := diag.NewIssue(diag.Error, E_GRAPH_INVALID_COMPOSITION,
 			fmt.Sprintf("part type %s cannot be added directly; add it in its parent's composition", diag.QuoteValue(g.tagForm(typeID)))).
 			WithDetail(diag.DetailKeyType, g.tagForm(typeID))
 		opCollector.Collect(diagbuild.Place(issue, inst.Provenance()).Build())
@@ -241,7 +241,7 @@ func (g *Graph) Check(ctx context.Context) error {
 			}
 
 			typeName, key := pend.source.TypeName(), pend.source.PrimaryKey().String()
-			builder := diag.NewIssue(diag.Error, diag.E_UNRESOLVED_REQUIRED,
+			builder := diag.NewIssue(diag.Error, E_UNRESOLVED_REQUIRED,
 				fmt.Sprintf("required association %q of %s[%s] is unresolved: %s", pend.relation, typeName, diag.CutValue(key), reason)).
 				WithDetail(diag.DetailKeyType, typeName).
 				WithDetail(diag.DetailKeyPK, key).

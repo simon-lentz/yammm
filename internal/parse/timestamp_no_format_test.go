@@ -35,7 +35,7 @@ func TestParse_TimestampTakesNoFormat(t *testing.T) {
 				t.Fatalf("got %d diagnostics, want 1: %v", len(issues), issues)
 			}
 			iss := issues[0]
-			if iss.Code() != diag.E_SYNTAX || iss.Severity() != diag.Error {
+			if iss.Code() != InvalidSyntax || iss.Severity() != diag.Error {
 				t.Errorf("got %s at %v, want E_SYNTAX at error", iss.Code(), iss.Severity())
 			}
 			if iss.Message() != row.want {

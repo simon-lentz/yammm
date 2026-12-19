@@ -108,7 +108,7 @@ func TestResultError_UnwrapsToEveryFailuresCause(t *testing.T) {
 
 func TestResultError_UnwrapsToNoCauseOutsideTheFailure(t *testing.T) {
 	t.Parallel()
-	failure := NewIssue(Error, E_SYNTAX, "m").Build()
+	failure := NewIssue(Error, codeC, "m").Build()
 	for name, err := range map[string]error{
 		"a stored warning": func() error {
 			c := NewCollector(NoLimit)
@@ -182,7 +182,7 @@ func TestCollector_ARoutedMergeKeepsADroppedCause(t *testing.T) {
 	c.Collect(NewIssue(Fatal, E_INTERNAL, "n").Build())
 	c.Collect(caused(Fatal, "cancelled", context.Canceled))
 	both := NewCollector(NoLimit)
-	both.Collect(NewIssue(Warning, E_INVALID_NAME, "w").Build())
+	both.Collect(NewIssue(Warning, codeB, "w").Build())
 	both.Merge(c.Result())
 	routed := NewCollector(NoLimit)
 	warned := 0

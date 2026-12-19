@@ -136,7 +136,7 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 	})
-	if !hasCode(res, diag.E_LOAD_MODULE_ROOT_MALFORMED) {
+	if !hasCode(res, schema.E_LOAD_MODULE_ROOT_MALFORMED) {
 		t.Fatalf("Load did not report the malformed marker: %v", res)
 	}
 
@@ -146,7 +146,7 @@ func TestModuleRoot_MalformedMarkerReachesTheEditor(t *testing.T) {
 		t.Fatal("Workspace.FindModuleRoot returned no error for a malformed marker")
 	} else {
 		issue := moduleroot.Issue(err)
-		if issue.Code() != diag.E_LOAD_MODULE_ROOT_MALFORMED {
+		if issue.Code() != schema.E_LOAD_MODULE_ROOT_MALFORMED {
 			t.Errorf("editor issue code = %v, want E_LOAD_MODULE_ROOT_MALFORMED", issue.Code())
 		}
 		if issue.Severity() != diag.Error {
@@ -182,7 +182,7 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 	entry := testutil.DocumentAt(entryPath, nil)
 	open := []analysis.Document{entry}
 
-	errorOnly := singleIssueResult(diag.NewIssue(diag.Error, diag.E_LOAD_MODULE_ROOT_MALFORMED, "bad marker").Build())
+	errorOnly := singleIssueResult(diag.NewIssue(diag.Error, schema.E_LOAD_MODULE_ROOT_MALFORMED, "bad marker").Build())
 	snap, err := a.SnapshotForResult(entry, open, errorOnly)
 	if err != nil {
 		t.Errorf("SnapshotForResult on an Error-only result returned %v, want nil", err)
@@ -200,7 +200,7 @@ func TestSnapshotForResult_KeepsAnalyzeContract(t *testing.T) {
 		t.Errorf("diagnostic URI = %q, want the entry document %q", snap.LSPDiagnostics[0].URI, want)
 	}
 
-	fatal := singleIssueResult(diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, "cannot read marker").Build())
+	fatal := singleIssueResult(diag.NewIssue(diag.Fatal, schema.E_LOAD_IO_FAILURE, "cannot read marker").Build())
 	if _, err := a.SnapshotForResult(entry, open, fatal); err == nil {
 		t.Error("SnapshotForResult on a Fatal result returned nil, want the error Analyze returns")
 	}
@@ -268,8 +268,8 @@ func TestAnalyzeAndPublish_PublishesTheRefusalOfAnUnresolvablePath(t *testing.T)
 	if len(diags) != 1 {
 		t.Fatalf("published %d diagnostics on %s, want the refusal alone: %+v", len(diags), uri, diags)
 	}
-	if code, _ := diags[0].Code.Value.(string); diags[0].Code == nil || code != diag.E_LOAD_IO_FAILURE.String() {
-		t.Errorf("diagnostic code = %v, want %v", diags[0].Code, diag.E_LOAD_IO_FAILURE)
+	if code, _ := diags[0].Code.Value.(string); diags[0].Code == nil || code != schema.E_LOAD_IO_FAILURE.String() {
+		t.Errorf("diagnostic code = %v, want %v", diags[0].Code, schema.E_LOAD_IO_FAILURE)
 	}
 	if !strings.Contains(diags[0].Message, location.ErrInvalidUTF8Path.Error()) {
 		t.Errorf("diagnostic message = %q, want the resolver's refusal %q", diags[0].Message, location.ErrInvalidUTF8Path)

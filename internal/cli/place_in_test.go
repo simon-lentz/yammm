@@ -5,6 +5,9 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -24,11 +27,11 @@ func TestPlaceIn_PlacesOnlyAFileFactWithNoSpan(t *testing.T) {
 	}
 	spanned := location.Span{Source: other, Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 2}}
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "file fact").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "spanned").WithSpan(spanned).Build())
-	c.Collect(diag.NewIssue(diag.Warning, diag.E_CONSTRAINT_FAIL, "sourced").WithPath("people.json", "$.Person[0].age").Build())
-	c.Collect(diag.NewIssue(diag.Warning, diag.E_CONSTRAINT_FAIL, "unsourced").WithPath("", "$.age").Build())
-	for _, code := range []diag.Code{diag.E_SNAPSHOT_IO, diag.E_CONTEXT_CANCELLED, diag.E_INTERNAL} {
+	c.Collect(diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact").Build())
+	c.Collect(diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "spanned").WithSpan(spanned).Build())
+	c.Collect(diag.NewIssue(diag.Warning, instance.E_CONSTRAINT_FAIL, "sourced").WithPath("people.json", "$.Person[0].age").Build())
+	c.Collect(diag.NewIssue(diag.Warning, instance.E_CONSTRAINT_FAIL, "unsourced").WithPath("", "$.age").Build())
+	for _, code := range []diag.Code{snapshot.E_SNAPSHOT_IO, diag.E_CONTEXT_CANCELLED, diag.E_INTERNAL} {
 		c.Collect(diag.NewIssue(diag.Error, code, code.String()).Build())
 	}
 	for iss := range PlaceIn(path, c.Result()).Issues() {
@@ -61,7 +64,7 @@ func TestPlaceIn_PlacesOnlyAFileFactWithNoSpan(t *testing.T) {
 		t.Fatalf("%q has an identity; the case needs a path none names", unnamed)
 	}
 	c = diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "file fact").Build())
+	c.Collect(diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact").Build())
 	for iss := range PlaceIn(unnamed, c.Result()).Issues() {
 		if !iss.HasSpan() || iss.Span().Source.String() != strconv.Quote(unnamed) {
 			t.Errorf("a path no identity names is placed at %v, want its quoted spelling", iss.Span())

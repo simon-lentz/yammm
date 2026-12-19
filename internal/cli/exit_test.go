@@ -11,6 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/schematest"
@@ -192,12 +196,12 @@ func TestExitForResult_RuntimeCodeOutranksValidation(t *testing.T) {
 		code diag.Code
 		want int
 	}{
-		{"a schema load I/O failure", diag.E_LOAD_IO_FAILURE, ExitRuntime},
-		{"a snapshot I/O failure", diag.E_SNAPSHOT_IO, ExitRuntime},
+		{"a schema load I/O failure", schema.E_LOAD_IO_FAILURE, ExitRuntime},
+		{"a snapshot I/O failure", snapshot.E_SNAPSHOT_IO, ExitRuntime},
 		{"a database answer the diff cannot plan from", neo4j.E_NEO4J_INVALID_REMOTE_OBJECT, ExitRuntime},
 		{"an internal fault", diag.E_INTERNAL, ExitRuntime},
 		{"a cancelled context", diag.E_CONTEXT_CANCELLED, ExitRuntime},
-		{"an ordinary error", diag.E_MISSING_REQUIRED, ExitValidation},
+		{"an ordinary error", instance.E_MISSING_REQUIRED, ExitValidation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,7 +225,7 @@ func TestExitForResult_RuntimeCodeOutranksValidation(t *testing.T) {
 	t.Run("a runtime code the collector dropped still decides", func(t *testing.T) {
 		t.Parallel()
 		c := diag.NewCollector(1)
-		c.Collect(diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "kept").Build())
+		c.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "kept").Build())
 		c.Collect(diag.NewIssue(diag.Error, diag.E_INTERNAL, "dropped").Build())
 		if c.Result().HasCode(diag.E_INTERNAL) {
 			t.Fatal("precondition: the collector kept the second issue")
@@ -234,7 +238,7 @@ func TestExitForResult_RuntimeCodeOutranksValidation(t *testing.T) {
 	t.Run("an I/O code at Warning severity is still a runtime failure", func(t *testing.T) {
 		t.Parallel()
 		c := diag.NewCollector(diag.NoLimit)
-		c.Collect(diag.NewIssue(diag.Warning, diag.E_LOAD_IO_FAILURE, "boom").Build())
+		c.Collect(diag.NewIssue(diag.Warning, schema.E_LOAD_IO_FAILURE, "boom").Build())
 		if got := ExitForResult(c.Result()); got != ExitRuntime {
 			t.Errorf("ExitForResult = %d, want %d — an I/O code counts at whatever severity the loader chose", got, ExitRuntime)
 		}

@@ -18,7 +18,7 @@ import (
 
 // Marshal writes snap as a .ys document. The same snapshot and options always give the same bytes. It takes
 // [WithIndent], [WithCreatedAt] and [WithMetadata], and refuses a provenance source name or path that is not
-// valid UTF-8 with [diag.E_SNAPSHOT_MALFORMED]. It panics if snap is zero.
+// valid UTF-8 with [E_SNAPSHOT_MALFORMED]. It panics if snap is zero.
 func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, error) {
 	if snap.IsZero() {
 		panic("snapshot.Marshal: zero Snapshot")
@@ -412,7 +412,7 @@ func assembleIndented(headerJSON, typesJSON, instancesJSON, diagJSON []byte, ind
 // other failure is a broken invariant of the snapshot.
 func marshalFatalErr(section string, err error) error {
 	if errors.Is(err, errInvalidProvenance) {
-		return failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
+		return failure(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
 	}
 	return failure(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
 		fmt.Sprintf("snapshot.Marshal: failed to serialize %s: %v", section, err)).Build())

@@ -38,11 +38,11 @@ func wantDetail(v string) string {
 
 func TestIssueBuilder_HoldsEveryDetailValueToValidUTF8(t *testing.T) {
 	t.Parallel()
-	base := NewIssue(Error, E_UNKNOWN_FIELD, "m").Build()
+	base := NewIssue(Error, codeE, "m").Build()
 	for _, v := range detailInputs {
 		builds := map[string]Issue{
-			"WithDetail":  NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetail(DetailKeyField, v).Build(),
-			"WithDetails": NewIssue(Error, E_UNKNOWN_FIELD, "m").WithDetails(Detail{Key: DetailKeyField, Value: v}).Build(),
+			"WithDetail":  NewIssue(Error, codeE, "m").WithDetail(DetailKeyField, v).Build(),
+			"WithDetails": NewIssue(Error, codeE, "m").WithDetails(Detail{Key: DetailKeyField, Value: v}).Build(),
 			"FromIssue":   FromIssue(base).WithDetail(DetailKeyField, v).Build(),
 		}
 		for how, issue := range builds {

@@ -34,7 +34,7 @@ func (b *builder) checkRelationName(name string, span location.Span) {
 	if relationNameRE.MatchString(name) {
 		return
 	}
-	b.reportf(diag.E_INVALID_NAME, span,
+	b.reportf(InvalidName, span,
 		"relation name %q is not UPPER_SNAKE: an uppercase letter, then uppercase letters, digits or underscores", name)
 }
 
@@ -104,7 +104,7 @@ func (b *builder) intConstraint(c *intC, span location.Span) *Constraint {
 	out.IntMin, out.IntMax = minV, maxV
 	out.MinRefused, out.MaxRefused = badMin, badMax
 	if minV != nil && maxV != nil && *minV > *maxV {
-		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
+		b.reportf(InvalidConstraint, whole,
 			"integer bounds inverted: min %d > max %d", *minV, *maxV)
 	}
 	return out
@@ -123,7 +123,7 @@ func (b *builder) intBound(t *boundTok) (*int64, bool) {
 	}
 	v, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
-		b.reportf(diag.E_INVALID_CONSTRAINT, b.spanOf(t.Pos, t.EndPos),
+		b.reportf(InvalidConstraint, b.spanOf(t.Pos, t.EndPos),
 			"invalid integer bound: %v", err)
 		return nil, true
 	}
@@ -143,7 +143,7 @@ func (b *builder) floatConstraint(c *fltC, span location.Span) *Constraint {
 	out.FloatMin, out.FloatMax = minV, maxV
 	out.MinRefused, out.MaxRefused = badMin, badMax
 	if minV != nil && maxV != nil && *minV > *maxV {
-		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
+		b.reportf(InvalidConstraint, whole,
 			"float bounds inverted: min %v > max %v", *minV, *maxV)
 	}
 	return out
@@ -160,7 +160,7 @@ func (b *builder) floatBound(t *fltBoundTok) (*float64, bool) {
 	}
 	v, err := strconv.ParseFloat(text, 64)
 	if err != nil {
-		b.reportf(diag.E_INVALID_CONSTRAINT, b.spanOf(t.Pos, t.EndPos),
+		b.reportf(InvalidConstraint, b.spanOf(t.Pos, t.EndPos),
 			"invalid float bound: %v", err)
 		return nil, true
 	}
@@ -174,7 +174,7 @@ func (b *builder) warnPointlessMinus(neg bool, at int) {
 		return
 	}
 	span := b.spanFromOffsets(at, at+1)
-	b.report(diag.Warning, diag.E_INVALID_CONSTRAINT, span,
+	b.report(diag.Warning, InvalidConstraint, span,
 		"minus sign before '_' (unbounded) has no effect")
 }
 
@@ -209,7 +209,7 @@ func (b *builder) lengthBounds(bd *lenBoundsC, whole location.Span, kind string)
 	minV, badMin := b.lengthBound(&bd.MinTok, kind)
 	maxV, badMax := b.lengthBound(&bd.MaxTok, kind)
 	if minV != nil && maxV != nil && *minV > *maxV {
-		b.reportf(diag.E_INVALID_CONSTRAINT, whole,
+		b.reportf(InvalidConstraint, whole,
 			"%s length bounds inverted: min %d > max %d", kind, *minV, *maxV)
 	}
 	return minV, maxV, badMin, badMax
@@ -223,7 +223,7 @@ func (b *builder) lengthBound(t *lenTok, kind string) (*int64, bool) {
 	span := b.spanOf(t.Pos, t.EndPos)
 	v, err := strconv.ParseInt(t.Text, 10, 64)
 	if err != nil {
-		b.reportf(diag.E_INVALID_CONSTRAINT, span,
+		b.reportf(InvalidConstraint, span,
 			"invalid %s length bound: %v", kind, err)
 		return nil, true
 	}
@@ -243,9 +243,9 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 		case err != nil:
 			b.reportUnquote(lit.Span, "invalid enum value", err)
 		case text == "":
-			b.report(diag.Error, diag.E_INVALID_CONSTRAINT, lit.Span, "enum value cannot be empty")
+			b.report(diag.Error, InvalidConstraint, lit.Span, "enum value cannot be empty")
 		case seen[text]:
-			b.reportf(diag.E_INVALID_CONSTRAINT, lit.Span, "duplicate enum value %q", text)
+			b.reportf(InvalidConstraint, lit.Span, "duplicate enum value %q", text)
 		default:
 			seen[text] = true
 			lit.Text, lit.Kept = text, true
@@ -253,7 +253,7 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 		out.EnumLits = append(out.EnumLits, lit)
 	}
 	if len(c.Values) < 2 {
-		b.reportf(diag.E_INVALID_CONSTRAINT, b.spanOf(c.Pos, c.EndPos),
+		b.reportf(InvalidConstraint, b.spanOf(c.Pos, c.EndPos),
 			"enum must have at least two values (got %d)", len(c.Values))
 	}
 	return out
@@ -286,7 +286,7 @@ func (b *builder) patternLiteral(p *strTok) *Literal {
 	re, err := regexp.Compile(written)
 	switch {
 	case err != nil:
-		b.reportf(diag.E_INVALID_CONSTRAINT, lit.Span,
+		b.reportf(InvalidConstraint, lit.Span,
 			"invalid regex pattern %q: %v", written, err)
 	case !refused:
 		lit.Regex, lit.Kept = re, true
@@ -301,16 +301,16 @@ func (b *builder) vectorConstraint(c *vecC, span location.Span) *Constraint {
 
 	dim, err := strconv.Atoi(c.Dims.Text)
 	if err != nil {
-		b.reportf(diag.E_INVALID_CONSTRAINT, b.spanOf(c.Pos, c.EndPos),
+		b.reportf(InvalidConstraint, b.spanOf(c.Pos, c.EndPos),
 			"invalid vector dimensions: %v", err)
 		return out
 	}
 	switch {
 	case dim < MinVectorDimensions:
-		b.reportf(diag.E_INVALID_CONSTRAINT, dimSpan,
+		b.reportf(InvalidConstraint, dimSpan,
 			"vector dimensions must be at least %d (got %d)", MinVectorDimensions, dim)
 	case dim > MaxVectorDimensions:
-		b.reportf(diag.E_INVALID_CONSTRAINT, dimSpan,
+		b.reportf(InvalidConstraint, dimSpan,
 			"vector dimensions exceed maximum of %d (got %d)", MaxVectorDimensions, dim)
 	default:
 		out.VectorDims = &dim
@@ -360,7 +360,7 @@ func (b *builder) reportUnquote(span location.Span, what string, err error) {
 	case errors.Is(err, errUnquoteSyntax):
 		b.reportUnparsed(diag.Error, span, fmt.Sprintf("%s: %v", what, err))
 	default:
-		b.reportf(diag.E_SYNTAX, span, "%s: %v", what, err)
+		b.reportf(InvalidSyntax, span, "%s: %v", what, err)
 	}
 }
 

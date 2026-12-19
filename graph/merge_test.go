@@ -122,8 +122,8 @@ func TestAddOrMerge_RefusesASecondTargetOnAOneAssociation(t *testing.T) {
 	)
 	seeded := graph.NewFromSnapshot(g.Snapshot())
 	for _, g := range []*graph.Graph{g, seeded} {
-		assertMergeRefused(t, g, issue(t, s, "edge", object{"lead": to("b"), "issued_by": toAll("a")}), diag.E_GRAPH_CARDINALITY)
-		assertMergeRefused(t, g, issue(t, s, "pending", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+		assertMergeRefused(t, g, issue(t, s, "edge", object{"lead": to("b"), "issued_by": toAll("a")}), graph.E_GRAPH_CARDINALITY)
+		assertMergeRefused(t, g, issue(t, s, "pending", object{"lead": to("b")}), graph.E_GRAPH_CARDINALITY)
 		mustMerge(
 			t, g,
 			issue(t, s, "edge", object{"lead": to("a"), "issued_by": toAll("b")}),
@@ -165,7 +165,7 @@ func TestAddOrMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 		require.Equal(t, 2, refused.Len(), "%v", err)
 		for i, relation := range []string{"HOME", "LEAD"} {
 			is := slices.Collect(refused.Issues())[i]
-			require.Equal(t, diag.E_GRAPH_CARDINALITY, is.Code())
+			require.Equal(t, graph.E_GRAPH_CARDINALITY, is.Code())
 			assert.Equal(t, `association "`+relation+`" on type "Issue" is (one), and Issue[["i"]] already holds a target the duplicate does not name`, is.Message())
 			assert.Equal(t, map[string]string{diag.DetailKeyType: "Issue", diag.DetailKeyPK: `["i"]`, diag.DetailKeyRelation: relation}, detailsOf(t, is))
 			assertPlacedAt(t, is, rowAt(5))
@@ -178,7 +178,7 @@ func TestAddOrMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 	unplaced := graph.New(s)
 	mustAdd(t, unplaced, issue(t, s, "i", object{"lead": to("a")}))
 	_, err := unplaced.AddOrMerge(t.Context(), issue(t, s, "i", object{"lead": to("b")}))
-	assert.Empty(t, onlyIssue(t, err, diag.E_GRAPH_CARDINALITY).Related(), "a held root that states no place")
+	assert.Empty(t, onlyIssue(t, err, graph.E_GRAPH_CARDINALITY).Related(), "a held root that states no place")
 }
 
 func TestAddOrMerge_CarriesAForwardReference(t *testing.T) {
@@ -191,7 +191,7 @@ func TestAddOrMerge_CarriesAForwardReference(t *testing.T) {
 		`Issue["i"] LISTED_ON Page["gone"] target_missing required`,
 	}, unresolvedOf(g.Snapshot()))
 	assert.False(t, g.Snapshot().Attestation().Associations)
-	assert.Equal(t, "listed_on", detailsOf(t, onlyIssue(t, g.Check(t.Context()), diag.E_UNRESOLVED_REQUIRED))[diag.DetailKeyJSONField])
+	assert.Equal(t, "listed_on", detailsOf(t, onlyIssue(t, g.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED))[diag.DetailKeyJSONField])
 
 	addValid(t, g, s, "Issuer", object{"id": "late"})
 	addValid(t, g, s, "Page", object{"id": "gone"})
@@ -251,7 +251,7 @@ func TestAddOrMerge_RefusesADuplicateThatComposesChildren(t *testing.T) {
 	t.Parallel()
 	s, g := newsroom(t)
 	mustAdd(t, g, issue(t, s, "i", nil))
-	assertMergeRefused(t, g, issue(t, s, "i", object{"issued_by": toAll("a"), "notes": []any{object{"id": "n"}}}), diag.E_DUPLICATE_PK)
+	assertMergeRefused(t, g, issue(t, s, "i", object{"issued_by": toAll("a"), "notes": []any{object{"id": "n"}}}), graph.E_DUPLICATE_PK)
 	assert.Equal(t, []string{`Issue["i"] of Issue["i"]`}, duplicatesOf(g.Snapshot()))
 }
 
@@ -261,7 +261,7 @@ func TestAdd_RefusesAHeldKeyWhereAddOrMergeMerges(t *testing.T) {
 	mustAdd(t, g, issue(t, s, "i", nil))
 	before := edgesOf(g.Snapshot())
 	listing := issue(t, s, "i", object{"issued_by": toAll("a")})
-	require.ErrorIs(t, g.Add(t.Context(), listing), diag.E_DUPLICATE_PK)
+	require.ErrorIs(t, g.Add(t.Context(), listing), graph.E_DUPLICATE_PK)
 	assert.Equal(t, before, edgesOf(g.Snapshot()))
 	assert.Len(t, duplicatesOf(g.Snapshot()), 1)
 	mustMerge(t, g, listing)
@@ -338,8 +338,8 @@ func TestAddOrMerge_FindsTheRecordsInstalledAfterTheFirstMerge(t *testing.T) {
 		issue(t, s, "i3", object{"listed_on": nil}),
 	)
 	mustMerge(t, g, issue(t, s, "i1", object{"issued_by": toAll("a", "gone")}), issue(t, s, "i3", nil))
-	assertMergeRefused(t, g, issue(t, s, "i1", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
-	assertMergeRefused(t, g, issue(t, s, "i2", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+	assertMergeRefused(t, g, issue(t, s, "i1", object{"lead": to("b")}), graph.E_GRAPH_CARDINALITY)
+	assertMergeRefused(t, g, issue(t, s, "i2", object{"lead": to("b")}), graph.E_GRAPH_CARDINALITY)
 
 	addValid(t, g, s, "Issuer", object{"id": "late"})
 	mustMerge(
@@ -348,7 +348,7 @@ func TestAddOrMerge_FindsTheRecordsInstalledAfterTheFirstMerge(t *testing.T) {
 		issue(t, s, "i0", object{"issued_by": toAll("a"), "lead": to("a")}),
 		issue(t, s, "i0", object{"issued_by": toAll("a")}),
 	)
-	assertMergeRefused(t, g, issue(t, s, "i0", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+	assertMergeRefused(t, g, issue(t, s, "i0", object{"lead": to("b")}), graph.E_GRAPH_CARDINALITY)
 
 	assert.Equal(t, []string{
 		`Issue["i0"] HOME Page["p1"]`,

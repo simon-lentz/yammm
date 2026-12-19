@@ -60,7 +60,7 @@ func TestReaders_RefuseADocumentThatIsNoSnapshot(t *testing.T) {
 	} {
 		for _, r := range wholeDocumentReaders {
 			res := r.read(t, row.doc, s)
-			assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s, %s", row.name, r.name)
+			assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s, %s", row.name, r.name)
 			assert.Equal(t, []string{row.whole}, malformedMessages(res), "%s, %s", row.name, r.name)
 			assert.Equal(t, 1, res.Len(), "%s, %s: %s", row.name, r.name, res)
 		}
@@ -88,7 +88,7 @@ func TestReaders_RefuseADocumentOfAnotherSchema(t *testing.T) {
 	for _, r := range wholeDocumentReaders[:2] {
 		res := r.read(t, data, other)
 		i := slices.IndexFunc(slices.Collect(res.Errors()), func(issue diag.Issue) bool {
-			return issue.Code() == diag.E_SNAPSHOT_INCOMPATIBLE_SCHEMA
+			return issue.Code() == snapshot.E_SNAPSHOT_INCOMPATIBLE_SCHEMA
 		})
 		require.GreaterOrEqual(t, i, 0, "%s: %s", r.name, res)
 		issue := slices.Collect(res.Errors())[i]
@@ -110,9 +110,9 @@ func TestReaders_RefuseAnOldHashAlgorithm(t *testing.T) {
 	old := stored.ReplaceAll(relabelled, []byte(`"schema_hash":"sha256:`+strings.Repeat("0", 64)+`"`))
 
 	_, err := snapshot.Unmarshal(t.Context(), old, s, snapshot.WithIntegrityCheck(false))
-	require.ErrorIs(t, err, diag.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM, "Unmarshal")
-	require.NotErrorIs(t, err, diag.E_SNAPSHOT_INCOMPATIBLE_SCHEMA, "an old algorithm skips the hash comparison")
-	require.ErrorIs(t, snapshot.Verify(t.Context(), old, s, snapshot.WithIntegrityCheck(false)), diag.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM, "Verify")
+	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM, "Unmarshal")
+	require.NotErrorIs(t, err, snapshot.E_SNAPSHOT_INCOMPATIBLE_SCHEMA, "an old algorithm skips the hash comparison")
+	require.ErrorIs(t, snapshot.Verify(t.Context(), old, s, snapshot.WithIntegrityCheck(false)), snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM, "Verify")
 
 	// The relabelled document keeps the hash of s, so the algorithm alone refuses the match.
 	header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(relabelled))
@@ -150,7 +150,7 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 			t.Parallel()
 			doc := stampedDoc(t, member)
 			for surface, res := range everyRead(t, doc, s) {
-				assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s: %s", surface, res)
+				assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s: %s", surface, res)
 			}
 			out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			require.Error(t, err)
@@ -217,7 +217,7 @@ func TestReaders_RefuseAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 	doc := stampedDoc(t, `"yesterday"`)
 	doc = rehashDocument(t, editOnce(t, doc, `"version":4`, `"version":5`))
 	for surface, res := range everyRead(t, doc, s) {
-		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_UNSUPPORTED_VERSION: 1}, errorCodes(res), "%s: %s", surface, res)
+		assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION: 1}, errorCodes(res), "%s: %s", surface, res)
 	}
 }
 
@@ -227,7 +227,7 @@ func TestReaders_ReportACreatedAtFaultBesideTheHeadersOthers(t *testing.T) {
 	doc := stampedDoc(t, `"nope"`)
 	doc = rehashDocument(t, editOnce(t, doc, `"features":[]`, `"features":["x"]`))
 	for surface, res := range everyRead(t, doc, s) {
-		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_UNSUPPORTED_FEATURE: 1}, errorCodes(res), "%s: %s", surface, res)
+		assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_UNSUPPORTED_FEATURE: 1}, errorCodes(res), "%s: %s", surface, res)
 	}
 }
 

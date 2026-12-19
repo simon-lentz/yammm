@@ -4,7 +4,6 @@ import (
 	"math"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -95,7 +94,7 @@ func TestParse_SignedLiteralOutOfRangeIsNamedFromItsSign(t *testing.T) {
 	} {
 		full := invariantSource(src)
 		file, issues := Parse([]byte(full), yammmtest.Must(location.NewSourceID("s.yammm")))
-		if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_INVARIANT || issues[0].Message() != want.message {
+		if len(issues) != 1 || issues[0].Code() != InvalidInvariant || issues[0].Message() != want.message {
 			t.Errorf("%q: %s; want one E_INVALID_INVARIANT %q", src, messages(issues), want.message)
 			continue
 		}

@@ -139,7 +139,7 @@ func TestLoad_HoldsRecordsToTheFactsAddDerivesThemBy(t *testing.T) {
 			edited := applyReaderEdits(t, doc, c.edits)
 			g, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
 			assert.True(t, g.IsZero(), "Load returned a graph Add could not build")
-			assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
+			assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
 			assert.Contains(t, res.String(), c.want)
 		})
 	}
@@ -182,7 +182,7 @@ func TestVerify_ReportsAStandingAloneBreakOncePerSlot(t *testing.T) {
 	absent := unresolvedAt("AUDITS", "absent", true, "null")
 	edited := applyReaderEdits(t, doc, [][2]string{{auditsEdge, ""}, records(absent, absent, absent)})
 	res := verifyEvery(t, s, edited)
-	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
+	assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
 	assert.Contains(t, res.String(), "beside another record")
 }
 
@@ -266,7 +266,7 @@ func TestVerify_RecordFactsCompareKeysAsWrittenAndReadInheritedAssociations(t *t
 			t.Parallel()
 			edited := edited(t, doc, c.edits...)
 			res := verifyEvery(t, s, edited)
-			assert.Equal(t, len(c.want), errorCodes(res)[diag.E_SNAPSHOT_MALFORMED], "%s", res)
+			assert.Equal(t, len(c.want), errorCodes(res)[snapshot.E_SNAPSHOT_MALFORMED], "%s", res)
 			assert.Equal(t, len(c.want), failureCount(res), "%s", res)
 			for _, phrase := range c.want {
 				assert.Contains(t, res.String(), phrase)
@@ -280,7 +280,7 @@ func TestRead_ARecordOfAnotherTargetTypeDrawsTheMismatchAlone(t *testing.T) {
 	t.Parallel()
 	s, doc := readerFactsDoc(t)
 	res := verifyEvery(t, s, applyReaderEdits(t, doc, [][2]string{records(`{"source_type":{Employee},"source_key":["e1"],"relation":"KNOWS","target_type":{Employee},"target_key":["e1"],"required":false,"reason":"target_missing"}`)}))
-	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_TYPE_MISMATCH: 1}, errorCodes(res), "%s", res)
+	assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_TYPE_MISMATCH: 1}, errorCodes(res), "%s", res)
 }
 
 func TestReader_RefusesAnUnresolvedRecordTheGraphCannotStage(t *testing.T) {
@@ -295,13 +295,13 @@ func TestReader_RefusesAnUnresolvedRecordTheGraphCannotStage(t *testing.T) {
 		name, from, to, phrase string
 		code                   diag.Code
 	}{
-		{"an undeclared relation", `"relation":"WORKS_AT"`, `"relation":"BOGUS"`, `under "BOGUS", which the type does not declare as an association`, diag.E_GRAPH_UNKNOWN_RELATION},
-		{"a composition's name", `"relation":"WORKS_AT"`, `"relation":"TAGS"`, `under "TAGS", which the type does not declare as an association`, diag.E_GRAPH_UNKNOWN_RELATION},
+		{"an undeclared relation", `"relation":"WORKS_AT"`, `"relation":"BOGUS"`, `under "BOGUS", which the type does not declare as an association`, snapshot.E_GRAPH_UNKNOWN_RELATION},
+		{"a composition's name", `"relation":"WORKS_AT"`, `"relation":"TAGS"`, `under "TAGS", which the type does not declare as an association`, snapshot.E_GRAPH_UNKNOWN_RELATION},
 		{
 			"another target type", fmt.Sprintf(`"relation":"WORKS_AT","target_type":%d`, company),
-			fmt.Sprintf(`"relation":"WORKS_AT","target_type":%d`, office), "which the association declares as", diag.E_SNAPSHOT_TYPE_MISMATCH,
+			fmt.Sprintf(`"relation":"WORKS_AT","target_type":%d`, office), "which the association declares as", snapshot.E_SNAPSHOT_TYPE_MISMATCH,
 		},
-		{"a target key of the wrong arity", `"target_key":["c9"]`, `"target_key":["c9","x"]`, "carries a 2-part target key; the target declares 1", diag.E_SNAPSHOT_MALFORMED},
+		{"a target key of the wrong arity", `"target_key":["c9"]`, `"target_key":["c9","x"]`, "carries a 2-part target key; the target declares 1", snapshot.E_SNAPSHOT_MALFORMED},
 	} {
 		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), c.code, c.phrase)
 	}
@@ -317,7 +317,7 @@ func TestReader_CountsAOneOnceAtItsSource(t *testing.T) {
 	)
 	moved := editOnce(t, doc, `"source_key":["2021-01-01T00:00:00Z"]`, `"source_key":["`+canonicalStamp+`"]`)
 	for surface, res := range readBoth(t, s, moved) {
-		assert.Equal(t, 1, issueCodes(res)[diag.E_GRAPH_CARDINALITY], "%s: %s", surface, res)
+		assert.Equal(t, 1, issueCodes(res)[graph.E_GRAPH_CARDINALITY], "%s: %s", surface, res)
 	}
 }
 
@@ -349,7 +349,7 @@ func TestReader_TakesRequiredFromTheSchema(t *testing.T) {
 	require.NotEqual(t, doc, flipped, "fixture is vacuous: no optional record to flip")
 	for _, d := range []string{doc, flipped} {
 		_, res := loadIssues(t, d, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Warning))
-		assert.False(t, res.HasCode(diag.W_SNAPSHOT_UNRESOLVED_REQUIRED), "%s", res)
+		assert.False(t, res.HasCode(snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED), "%s", res)
 	}
 }
 
@@ -374,7 +374,7 @@ type T {
 		assert.Empty(t, errorCodes(res), "%s: %s", surface, res)
 	}
 	carried := editOnce(t, doc, `"reason":"absent"`, `"reason":"absent","properties":{"w":"v"}`)
-	requireReaderRule(t, "an absent record carrying a property", readBoth(t, s, carried), diag.E_SNAPSHOT_MALFORMED, "carries edge properties")
+	requireReaderRule(t, "an absent record carrying a property", readBoth(t, s, carried), snapshot.E_SNAPSHOT_MALFORMED, "carries edge properties")
 }
 
 func TestRead_ARefusedRecordNamesNoSource(t *testing.T) {
@@ -389,7 +389,7 @@ func TestRead_ARefusedRecordNamesNoSource(t *testing.T) {
 			t.Parallel()
 			res := verifyEvery(t, s, editOnce(t, doc, sbUnresolved, sbUnresolved+record+","))
 			assert.Equal(t, 1, failureCount(res), "%s", res)
-			assert.False(t, res.HasCode(diag.E_SNAPSHOT_DANGLING_REFERENCE), "%s", res)
+			assert.False(t, res.HasCode(snapshot.E_SNAPSHOT_DANGLING_REFERENCE), "%s", res)
 		})
 	}
 }
@@ -474,7 +474,7 @@ func TestRead_ARefusedSlotLeavesTheAssociationOfItsNameCounted(t *testing.T) {
 	edited = editOnce(t, edited, sbP1, `{"key":["p1"],"properties":{"age":30,"id":"p1"},"composed":{"EMPLOYER":[`+sbInnerBox+`]},"edges":{`)
 	res := verifyEvery(t, s, edited)
 	assert.Equal(t, 2, failureCount(res), "%s", res)
-	assert.True(t, res.HasCode(diag.E_GRAPH_CARDINALITY), "%s", res)
+	assert.True(t, res.HasCode(graph.E_GRAPH_CARDINALITY), "%s", res)
 }
 
 func TestRead_ADuplicateWhoseKeyIsRefusedResolvesNoConflict(t *testing.T) {
@@ -515,7 +515,7 @@ func TestRead_AnEdgeWithNoTargetRowDrawsEachOfItsBreaks(t *testing.T) {
 	)
 	known := regexp.MustCompile(`"KNOWS":\[\{[^}]*\}[^}]*\}\]`)
 	require.Regexp(t, known, doc)
-	one := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}
+	one := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
 	for name, c := range map[string]struct {
 		edges string
 		want  map[diag.Code]int
@@ -526,15 +526,15 @@ func TestRead_AnEdgeWithNoTargetRowDrawsEachOfItsBreaks(t *testing.T) {
 		"a row out of range": {`"KNOWS":[{"target_type":99,"target_key":["p0"],"properties":{}}]`, one},
 		"an undeclared relation": {
 			`"NOPE":[{"target_type":null,"target_key":["p0"],"properties":{}}]`,
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_GRAPH_UNKNOWN_RELATION: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_GRAPH_UNKNOWN_RELATION: 1},
 		},
 		"a null element under an undeclared relation": {
 			`"NOPE":[null]`,
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_GRAPH_UNKNOWN_RELATION: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_GRAPH_UNKNOWN_RELATION: 1},
 		},
 		"an unreadable key": {
 			`"KNOWS":[{"target_type":null,"target_key":[[1]],"properties":{}}]`,
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 2},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2},
 		},
 	} {
 		for surface, res := range readBoth(t, s, known.ReplaceAllLiteralString(doc, c.edges)) {
@@ -566,22 +566,22 @@ func TestRead_AnAddressNoSoundRootHoldsAloneJudgesNoRecord(t *testing.T) {
 		want  diag.Code
 	}{
 		"a refused root with a MENTOR edge and a MENTOR record": {
-			[][2]string{roots(p4("pz", sbMentor)), records(mentorLost("p9"))}, diag.E_SNAPSHOT_MALFORMED,
+			[][2]string{roots(p4("pz", sbMentor)), records(mentorLost("p9"))}, snapshot.E_SNAPSHOT_MALFORMED,
 		},
 		"a refused root with two MENTOR records": {
-			[][2]string{roots(p4("pz", "")), records(mentorLost("p9"), mentorLost("p8"))}, diag.E_SNAPSHOT_MALFORMED,
+			[][2]string{roots(p4("pz", "")), records(mentorLost("p9"), mentorLost("p8"))}, snapshot.E_SNAPSHOT_MALFORMED,
 		},
 		"two roots at one address, the first with an EMPLOYER edge, and an absent EMPLOYER record": {
-			[][2]string{roots(p4("p4", sbEmployer), p4("p4", "")), records(sbRecord("p4", "EMPLOYER", "absent"), sbRecord("p4", "CLIENTS", "empty"))}, diag.E_DUPLICATE_PK,
+			[][2]string{roots(p4("p4", sbEmployer), p4("p4", "")), records(sbRecord("p4", "EMPLOYER", "absent"), sbRecord("p4", "CLIENTS", "empty"))}, graph.E_DUPLICATE_PK,
 		},
 		"two roots at one address, the second with the EMPLOYER edge": {
-			[][2]string{roots(p4("p4", ""), p4("p4", sbEmployer)), records(sbRecord("p4", "CLIENTS", "empty"))}, diag.E_DUPLICATE_PK,
+			[][2]string{roots(p4("p4", ""), p4("p4", sbEmployer)), records(sbRecord("p4", "CLIENTS", "empty"))}, graph.E_DUPLICATE_PK,
 		},
 		"a root with a MENTOR edge, a refused root at its address and a MENTOR record": {
-			[][2]string{roots(p4("p4", sbMentor), p4("pz", "")), records(mentorLost("p9"), sbRecord("p4", "CLIENTS", "empty"), sbRecord("p4", "EMPLOYER", "absent"))}, diag.E_SNAPSHOT_MALFORMED,
+			[][2]string{roots(p4("p4", sbMentor), p4("pz", "")), records(mentorLost("p9"), sbRecord("p4", "CLIENTS", "empty"), sbRecord("p4", "EMPLOYER", "absent"))}, snapshot.E_SNAPSHOT_MALFORMED,
 		},
 		"a refused root, a root at its address with a MENTOR edge and a MENTOR record": {
-			[][2]string{roots(p4("pz", ""), p4("p4", sbMentor)), records(mentorLost("p9"), sbRecord("p4", "CLIENTS", "empty"), sbRecord("p4", "EMPLOYER", "absent"))}, diag.E_SNAPSHOT_MALFORMED,
+			[][2]string{roots(p4("pz", ""), p4("p4", sbMentor)), records(mentorLost("p9"), sbRecord("p4", "CLIENTS", "empty"), sbRecord("p4", "EMPLOYER", "absent"))}, snapshot.E_SNAPSHOT_MALFORMED,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -607,7 +607,7 @@ func TestRead_ASharedAddressKeepsEachRootsOwnOverflow(t *testing.T) {
 			t.Parallel()
 			res := verifyEvery(t, s, editOnce(t, editOnce(t, doc, sbP2, sbP2+","+roots), sbUnresolved,
 				sbUnresolved+sbRecord("p4", "CLIENTS", "empty")+","+sbRecord("p4", "EMPLOYER", "absent")+","))
-			assert.Equal(t, map[diag.Code]int{diag.E_DUPLICATE_PK: 1, diag.E_GRAPH_CARDINALITY: strings.Count(roots, two)}, errorCodes(res), "%s", res)
+			assert.Equal(t, map[diag.Code]int{graph.E_DUPLICATE_PK: 1, graph.E_GRAPH_CARDINALITY: strings.Count(roots, two)}, errorCodes(res), "%s", res)
 		})
 	}
 }
@@ -662,7 +662,7 @@ func TestRead_ARecordThatStatesNothingBesideNoTypesIsOneBreak(t *testing.T) {
 	require.Contains(t, doc, `"types":[]`)
 	err := snapshot.Verify(t.Context(), []byte(doc), s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))
 	res := diagtest.Failures(t, err)
-	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
+	assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
 	assert.Contains(t, res.String(), "states nothing")
 }
 
@@ -746,7 +746,7 @@ func TestRead_ARecordOfARefusedRowNamesNoReference(t *testing.T) {
 	for _, targetRow := range []string{`null`, `99`} {
 		edited := editOnce(t, doc, sbUnresolved, sbUnresolved+`{"source_type":4,"source_key":["p7"],"relation":"KNOWS","target_type":`+targetRow+`,"target_key":["p8"],"required":false,"reason":"target_missing"},`)
 		res := verifyEvery(t, s, edited)
-		assert.False(t, res.HasCode(diag.E_SNAPSHOT_DANGLING_REFERENCE), "target row %s: %s", targetRow, res)
+		assert.False(t, res.HasCode(snapshot.E_SNAPSHOT_DANGLING_REFERENCE), "target row %s: %s", targetRow, res)
 		assert.Contains(t, res.String(), "target", targetRow)
 	}
 }
@@ -783,7 +783,7 @@ func TestRead_AReferenceCheckRunsBeforeTheOneCount(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
 	read := verifyEvery(t, s, editOnce(t, doc, sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p2"],"properties":{}},{"target_type":4,"target_key":["p7"],"properties":{}}]`))
-	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_DANGLING_REFERENCE: 1}, errorCodes(read), "%s", read)
+	assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1}, errorCodes(read), "%s", read)
 }
 
 // Each repeat draws one issue, an edge's or a record's. A repeat whose target or source no sound root holds
@@ -800,7 +800,7 @@ func TestRead_ATargetNamedTwiceUnderOneAssociationIsRefused(t *testing.T) {
 		rootU3 = `{"key":["u3"],"properties":{"id":"u3"}`
 		rootT1 = `{"key":["t1"],"properties":{"id":"t1"}`
 	)
-	storesU3 := diag.E_SNAPSHOT_MALFORMED.String() + `: instance of de#U stores key ["u3"]`
+	storesU3 := snapshot.E_SNAPSHOT_MALFORMED.String() + `: instance of de#U stores key ["u3"]`
 	for _, c := range []struct {
 		name  string
 		edits [][2]string
@@ -810,27 +810,27 @@ func TestRead_ATargetNamedTwiceUnderOneAssociationIsRefused(t *testing.T) {
 		{
 			name:  "an edge",
 			edits: [][2]string{{edgeU3, `"target_key":["u1"]`}},
-			want:  []string{diag.E_SNAPSHOT_MALFORMED.String() + `: edge 1 under "TO_U" of de#T[["t1"]] names target de#U[["u1"]], which an edge before it names`},
+			want:  []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: edge 1 under "TO_U" of de#T[["t1"]] names target de#U[["u1"]], which an edge before it names`},
 		},
 		{
 			name:  "an edge whose property value its type refuses",
 			edits: [][2]string{{edgeU3 + `,"properties":{"w":3}`, `"target_key":["u1"],"properties":{"w":"x"}`}},
-			want:  []string{diag.E_SNAPSHOT_MALFORMED.String() + `: edge 1 under "TO_U" of de#T[["t1"]] names target de#U[["u1"]], which an edge before it names`},
+			want:  []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: edge 1 under "TO_U" of de#T[["t1"]] names target de#U[["u1"]], which an edge before it names`},
 		},
 		{
 			name:  "an edge under the key an edge before it names",
 			edits: [][2]string{{`"target_key":["` + keyB + `"]`, `"target_key":["` + keyA + `"]`}},
-			want:  []string{diag.E_SNAPSHOT_MALFORMED.String() + `: edge 1 under "TO_K" of de#T[["t1"]] names target de#K[`},
+			want:  []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: edge 1 under "TO_K" of de#T[["t1"]] names target de#K[`},
 		},
 		{
 			name:  "a record",
 			edits: [][2]string{{lostU8, lostU9}},
-			want:  []string{diag.E_SNAPSHOT_MALFORMED.String() + `: unresolved record 1 names target de#U[["u9"]] under "TO_U" of de#T[["t1"]], which a record before it names`},
+			want:  []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: unresolved record 1 names target de#U[["u9"]] under "TO_U" of de#T[["t1"]], which a record before it names`},
 		},
 		{
 			name:  "a (one) association",
 			edits: [][2]string{{oneU, `"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}},{"target_type":2,"target_key":["u1"],"properties":{}}]`}},
-			want:  []string{diag.E_GRAPH_CARDINALITY.String() + `: (one) association "ONE_U" of de#T[["t1"]] holds 2 records`},
+			want:  []string{graph.E_GRAPH_CARDINALITY.String() + `: (one) association "ONE_U" of de#T[["t1"]] holds 2 records`},
 		},
 		{
 			name:  "two edges to a root whose key its key property contradicts",
@@ -855,7 +855,7 @@ func TestRead_ATargetNamedTwiceUnderOneAssociationIsRefused(t *testing.T) {
 		{
 			name:  "two records of a source whose key its key property contradicts",
 			edits: [][2]string{{rootT1, `{"key":["t1"],"properties":{"id":"t9"}`}, {lostU8, lostU9}},
-			want:  []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of de#T stores key ["t1"]`},
+			want:  []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: instance of de#T stores key ["t1"]`},
 		},
 	} {
 		data := edited(t, doc, c.edits...)
@@ -892,8 +892,8 @@ func TestStat_JudgesNoRepeatedTarget(t *testing.T) {
 		"a (one) association": {`"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}}]`, `"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}},{"target_type":2,"target_key":["u1"],"properties":{}}]`},
 	} {
 		_, err := snapshot.Stat(t.Context(), edited(t, doc, edit))
-		require.NotErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED, name)
-		require.NotErrorIs(t, err, diag.E_GRAPH_CARDINALITY, name)
+		require.NotErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED, name)
+		require.NotErrorIs(t, err, graph.E_GRAPH_CARDINALITY, name)
 	}
 	_, err := snapshot.Stat(t.Context(), doc)
 	assert.NoError(t, err)
@@ -911,7 +911,7 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 		{
 			name: "a repeated edge",
 			edit: [2]string{`"target_key":["u3"]`, `"target_key":["u1"]`},
-			code: diag.E_SNAPSHOT_MALFORMED,
+			code: snapshot.E_SNAPSHOT_MALFORMED,
 			want: []diag.Detail{
 				{Key: diag.DetailKeyType, Value: "de#T"},
 				{Key: diag.DetailKeyPK, Value: `["t1"]`},
@@ -922,7 +922,7 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 		{
 			name: "a repeated record",
 			edit: [2]string{`"target_key":["u8"]`, `"target_key":["u9"]`},
-			code: diag.E_SNAPSHOT_MALFORMED,
+			code: snapshot.E_SNAPSHOT_MALFORMED,
 			want: []diag.Detail{
 				{Key: diag.DetailKeyType, Value: "de#T"},
 				{Key: diag.DetailKeyPK, Value: `["t1"]`},
@@ -933,7 +933,7 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 		{
 			name: "an overfull (one) association",
 			edit: [2]string{`"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}}]`, `"ONE_U":[{"target_type":2,"target_key":["u1"],"properties":{}},{"target_type":2,"target_key":["u3"],"properties":{}}]`},
-			code: diag.E_GRAPH_CARDINALITY,
+			code: graph.E_GRAPH_CARDINALITY,
 			want: []diag.Detail{
 				{Key: diag.DetailKeyType, Value: "de#T"},
 				{Key: diag.DetailKeyPK, Value: `["t1"]`},
@@ -1009,12 +1009,12 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 		lostU9 = `"target_key":["u9"]`
 	)
 	dangling := func(phrase string) []string {
-		return []string{diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + ": edge target " + phrase}
+		return []string{snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + ": edge target " + phrase}
 	}
 	malformed := func(messages ...string) []string {
 		var got []string
 		for _, m := range messages {
-			got = append(got, diag.E_SNAPSHOT_MALFORMED.String()+": "+m)
+			got = append(got, snapshot.E_SNAPSHOT_MALFORMED.String()+": "+m)
 		}
 		return got
 	}
@@ -1115,7 +1115,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{`"age":30`, `"age":200`},
 			},
 			plain: dangling(`dk#U[["u10"]]`),
-			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: property "age"`},
+			reval: []string{instance.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: property "age"`},
 		},
 		{
 			name: "a key that resolves to no root beside a composed child its constraint refuses",
@@ -1124,7 +1124,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{`"n":1`, `"n":9`},
 			},
 			plain: dangling(`dk#U[["u7"]]`),
-			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
+			reval: []string{instance.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
 		},
 		{
 			name: "a refused key beside a composed child its constraint refuses",
@@ -1133,7 +1133,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{`"n":1`, `"n":9`},
 			},
 			plain: dangling(`dk#U[["u10"]]`),
-			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
+			reval: []string{instance.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
 		},
 		{
 			name: "a refused key beside an invariant break",
@@ -1142,7 +1142,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{`"score":1`, `"score":50`},
 			},
 			plain: dangling(`dk#U[["u10"]]`),
-			reval: []string{diag.E_INVARIANT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
+			reval: []string{instance.E_INVARIANT_FAIL.String() + `: revalidation of dk#T[["t1"]]: `},
 		},
 		{
 			name: "a refused key beside an edge property out of its bounds on the same edge",
@@ -1151,7 +1151,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{`"properties":{"w":1}`, `"properties":{"w":9}`},
 			},
 			plain: dangling(`dk#U[["u10"]]`),
-			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: edge property "w"`},
+			reval: []string{instance.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: edge property "w"`},
 		},
 		{
 			name:  "a UUID key no UUID reads",
@@ -1181,7 +1181,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{`"target_key":["u2"]`, `"target_key":["u10"]`},
 			},
 			plain: append(dangling(`dk#U[["u10"]] in dk#S[["A0EEBC99`),
-				diag.E_SNAPSHOT_MALFORMED.String()+`: instance of dk#S stores key ["A0EEBC99`),
+				snapshot.E_SNAPSHOT_MALFORMED.String()+`: instance of dk#S stores key ["A0EEBC99`),
 		},
 		{
 			name: "a refused key at the address a refused root states",
@@ -1189,7 +1189,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{edgeU, `"target_key":["u10"]`},
 				{`"properties":{"id":"u1"}`, `"properties":{"id":"u10"}`},
 			},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u1"], which component 0 disagrees with property "id"`},
+			plain: []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u1"], which component 0 disagrees with property "id"`},
 		},
 		{
 			name: "a refused key at the address a refused root is stored at",
@@ -1197,7 +1197,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{edgeU, `"target_key":["u10"]`},
 				{`"key":["u1"],"properties":{"id":"u1"}`, `"key":["u10"],"properties":{}`},
 			},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u10"], which cannot agree with key property "id": it is absent or null`},
+			plain: []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u10"], which cannot agree with key property "id": it is absent or null`},
 		},
 		{
 			name: "a record with a refused key at the address a refused root states",
@@ -1205,7 +1205,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{lostU9, `"target_key":["u10"]`},
 				{`"properties":{"id":"u1"}`, `"properties":{"id":"u10"}`},
 			},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u1"], which component 0 disagrees with property "id"`},
+			plain: []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u1"], which component 0 disagrees with property "id"`},
 		},
 		{
 			name: "an edge and a record with a refused key at the address a refused root is stored at",
@@ -1214,7 +1214,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{lostU9, `"target_key":["u10"]`},
 				{`"key":["u1"],"properties":{"id":"u1"}`, `"key":["u10"],"properties":{}`},
 			},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u10"], which cannot agree with key property "id": it is absent or null`},
+			plain: []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: instance of dk#U stores key ["u10"], which cannot agree with key property "id": it is absent or null`},
 		},
 		{
 			name: "a refused key on a dangling edge beside a record holding the same key",
@@ -1223,22 +1223,22 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 				{lostU9, `"target_key":["u10"]`},
 			},
 			plain: dangling(`dk#U[["u10"]]`),
-			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": string length 3 exceeds maximum 2`},
+			reval: []string{instance.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": string length 3 exceeds maximum 2`},
 		},
 		{
 			name:  "a record whose key its property refuses",
 			edits: [][2]string{{lostU9, `"target_key":["u10"]`}},
-			reval: []string{diag.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": string length 3 exceeds maximum 2`},
+			reval: []string{instance.E_CONSTRAINT_FAIL.String() + `: revalidation of dk#T[["t1"]]: FK field "_target_id": string length 3 exceeds maximum 2`},
 		},
 		{
 			name:  "a key of another arity",
 			edits: [][2]string{{edgeU, strings.Replace(edgeU, `["u1"]`, `["u1","x"]`, 1)}},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: edge 0 of dk#T[["t1"]] under "TO_U" carries a 2-part target key`},
+			plain: []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: edge 0 of dk#T[["t1"]] under "TO_U" carries a 2-part target key`},
 		},
 		{
 			name:  "a list at a key component",
 			edits: [][2]string{{edgeU, strings.Replace(edgeU, `["u1"]`, `[["u1"]]`, 1)}},
-			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: edge 0 of ["t1"] under "TO_U" carries target key [["u1"]], whose component 0 is not a scalar`},
+			plain: []string{snapshot.E_SNAPSHOT_MALFORMED.String() + `: edge 0 of ["t1"] under "TO_U" carries target key [["u1"]], whose component 0 is not a scalar`},
 		},
 	} {
 		data := []byte(edited(t, doc, c.edits...))
@@ -1273,8 +1273,8 @@ func TestRead_EachRelationsDanglingEdgesAreJudged(t *testing.T) {
 		{`"target_key":["abc"]`, `"target_key":["abcd"]`},
 	}...))
 	want := []string{
-		diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target dk#U[["u7"]]`,
-		diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target dk#X[["abcd"]]`,
+		snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target dk#U[["u7"]]`,
+		snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target dk#X[["abcd"]]`,
 	}
 	for range 20 {
 		_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))

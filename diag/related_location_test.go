@@ -29,11 +29,11 @@ func TestRelatedInfo_IsPlacedAsAnIssueIs(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			issue := NewIssue(Error, E_SYNTAX, "m").WithSpan(c.span).WithPath(c.sourceName, c.path).
+			issue := NewIssue(Error, codeC, "m").WithSpan(c.span).WithPath(c.sourceName, c.path).
 				WithRelated(RelatedInfo{Span: c.span, SourceName: c.sourceName, Path: c.path, Message: "first declared here"}).
 				Build()
 
-			want := "error[E_SYNTAX]: m\n  note: first declared here"
+			want := "error[E_SAMPLE_C]: m\n  note: first declared here"
 			if c.text != "" {
 				want = c.text + ": " + want + "\n    --> " + c.text
 			}
@@ -64,7 +64,7 @@ func TestCompareIssues_RanksEveryFieldOfARelatedEntry(t *testing.T) {
 		pos := location.Position{Line: line, Column: 1}
 		return location.Span{Source: yammmtest.Must(location.NewSourceID("test://people.json")), Start: pos, End: pos}
 	}
-	issue := func(rel RelatedInfo) Issue { return NewIssue(Error, E_SYNTAX, "m").WithRelated(rel).Build() }
+	issue := func(rel RelatedInfo) Issue { return NewIssue(Error, codeC, "m").WithRelated(rel).Build() }
 	// Each entry ranks before the next by one field, and after it by every field that ranks lower.
 	ordered := []RelatedInfo{
 		{Span: at(1), SourceName: "b", Path: "$.b", Message: "b"},

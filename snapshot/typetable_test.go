@@ -75,62 +75,62 @@ func TestStat_AWrittenTypeIdentityIsCutByItsParts(t *testing.T) {
 		{
 			name:      "two groups of one row",
 			instances: `{"type":0,"items":[]},{"type":0,"items":[]}`,
-			code:      diag.E_SNAPSHOT_MALFORMED,
+			code:      snapshot.E_SNAPSHOT_MALFORMED,
 			want:      "instances entries 0 and 1 both reference types-table row 0 (" + owner + ")",
 		},
 		{
 			name:      "root stating another row",
 			instances: `{"type":0,"items":[{"key":["a"],"type":1,"properties":{},"provenance":null}]}`,
-			code:      diag.E_SNAPSHOT_TYPE_MISMATCH,
+			code:      snapshot.E_SNAPSHOT_TYPE_MISMATCH,
 			want:      `root instance ["a"] declares type row 1 (` + part + `) inside the section entry of row 0 (` + owner + `)`,
 		},
 		{
 			name:      "root stating a row past the table",
 			instances: `{"type":0,"items":[{"key":["a"],"type":9,"properties":{},"provenance":null}]}`,
-			code:      diag.E_SNAPSHOT_TYPE_MISMATCH,
+			code:      snapshot.E_SNAPSHOT_TYPE_MISMATCH,
 			want:      `root instance ["a"] declares type row 9 (types[9]) inside the section entry of row 0 (` + owner + `)`,
 		},
 		{
 			name:      "two roots at one key",
 			instances: `{"type":0,"items":[{"key":["a"],"properties":{},"provenance":null},{"key":["a"],"properties":{},"provenance":null}]}`,
-			code:      diag.E_DUPLICATE_PK,
+			code:      graph.E_DUPLICATE_PK,
 			want:      `duplicate primary key ["a"] for type ` + diag.QuoteValue(lidSchemaName) + "#" + diag.QuoteValue(lidOwnerName),
 		},
 		{
 			name:      "composed child with edges",
 			instances: `{"type":0,"items":[{"key":["a"],"properties":{},"composed":{"PARTS":[{"key":["x"],"type":1,"properties":{},"edges":{"E":[{"target_type":0,"target_key":["a"],"properties":{}}]},"provenance":null}]},"provenance":null}]}`,
-			code:      diag.E_SNAPSHOT_INVALID_COMPOSED,
+			code:      snapshot.E_SNAPSHOT_INVALID_COMPOSED,
 			want:      "composed child " + part + " has edges (composed children must not carry edges)",
 		},
 		{
 			name:      "stored key component not a scalar",
 			instances: `{"type":0,"items":[{"key":[["a"]],"properties":{},"provenance":null}]}`,
-			code:      diag.E_SNAPSHOT_MALFORMED,
+			code:      snapshot.E_SNAPSHOT_MALFORMED,
 			want:      `instance of ` + owner + ` stores key [["a"]], whose component 0 is not a scalar graph.ParseKey reads back`,
 		},
 		{
 			name:       "duplicate instance stating another row",
 			instances:  rootA,
 			duplicates: `{"type":0,"key":["a"],"instance":{"key":["a"],"type":1,"properties":{},"provenance":null},"conflict":{"type":0,"key":["a"]}}`,
-			code:       diag.E_SNAPSHOT_TYPE_MISMATCH,
+			code:       snapshot.E_SNAPSHOT_TYPE_MISMATCH,
 			want:       `duplicate instance ` + owner + `[["a"]] declares type row 1 (` + part + `) but its record states row 0 (` + owner + `)`,
 		},
 		{
 			name:       "duplicate whose conflict is absent",
 			duplicates: `{"type":0,"key":["z"],"instance":{"key":["z"],"properties":{},"provenance":null},"conflict":{"type":0,"key":["z"]}}`,
-			code:       diag.E_SNAPSHOT_DANGLING_REFERENCE,
+			code:       snapshot.E_SNAPSHOT_DANGLING_REFERENCE,
 			want:       `duplicate conflict ` + owner + `[["z"]] names no root instance`,
 		},
 		{
 			name:       "unresolved record whose source is absent",
 			unresolved: `{"source_type":0,"source_key":["nope"],"relation":"R","target_type":1,"target_key":["t"],"required":false,"reason":"target_missing"}`,
-			code:       diag.E_SNAPSHOT_DANGLING_REFERENCE,
+			code:       snapshot.E_SNAPSHOT_DANGLING_REFERENCE,
 			want:       `unresolved edge source ` + owner + `[["nope"]] names no root instance`,
 		},
 		{
 			name:      "edge target key component not a scalar",
 			instances: fmt.Sprintf(`{"type":0,"items":[{"key":["a"],"properties":{},"edges":{%q:[{"target_type":1,"target_key":[["t"]],"properties":{}}]},"provenance":null}]}`, lidRelation),
-			code:      diag.E_SNAPSHOT_MALFORMED,
+			code:      snapshot.E_SNAPSHOT_MALFORMED,
 			want:      `edge 0 of ["a"] under "` + lidRelation[:32] + `"… (40 bytes) carries target key [["t"]], whose component 0 is not a scalar graph.ParseKey reads back`,
 		},
 	}
@@ -150,7 +150,7 @@ func TestLoad_AnUndocumentedReasonIsCut(t *testing.T) {
 		schema.StructuralHash(s), schema.StructuralHashVersion, lidReason)
 	for _, opts := range [][]snapshot.Option{nil, {snapshot.WithRevalidation(diag.Warning)}} {
 		_, res := loadIssues(t, doc, s, opts...)
-		lidRequire(t, res, diag.E_SNAPSHOT_MALFORMED,
+		lidRequire(t, res, snapshot.E_SNAPSHOT_MALFORMED,
 			`unresolved record 0 states reason "`+lidReason[:32]+`"… (40 bytes), which is not one of target_missing, absent or empty`)
 	}
 }
@@ -184,7 +184,7 @@ func TestDecode_UnresolvedDuplicateRowDoesNotNameRowZero(t *testing.T) {
 		`"instance":{"key":["x"],"properties":{},"edges":{"NOPE":[{"target_type":0,"target_key":["x"],"properties":{}}]},"provenance":null},`+
 		`"conflict":{"type":0,"key":["x"]}}]`)
 	_, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
-	issues := slices.DeleteFunc(slices.Collect(res.Issues()), func(i diag.Issue) bool { return i.Code() != diag.E_SNAPSHOT_EDGES_ON_DUPLICATE })
+	issues := slices.DeleteFunc(slices.Collect(res.Issues()), func(i diag.Issue) bool { return i.Code() != snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE })
 	require.Len(t, issues, 1, "%s", res)
 	assert.Contains(t, issues[0].Message(), "(no types-table row)")
 	for _, d := range issues[0].Details() {
@@ -198,8 +198,8 @@ func TestDecode_ARepeatedUnknownRowIsUnknownOnce(t *testing.T) {
 	const row, gone = `{"schema":"attwire","name":"Thing"}`, `{"schema":"attwire","name":"Gone"}`
 	for surface, res := range readBoth(t, s, editOnce(t, string(data), row, row+","+gone+","+gone)) {
 		counts := issueCodes(res)
-		assert.Equal(t, 1, counts[diag.E_SNAPSHOT_MALFORMED], "%s: %s", surface, res)
-		assert.Equal(t, 1, counts[diag.E_SNAPSHOT_UNKNOWN_TYPE], "%s: %s", surface, res)
+		assert.Equal(t, 1, counts[snapshot.E_SNAPSHOT_MALFORMED], "%s: %s", surface, res)
+		assert.Equal(t, 1, counts[snapshot.E_SNAPSHOT_UNKNOWN_TYPE], "%s: %s", surface, res)
 	}
 }
 
@@ -339,7 +339,7 @@ func layoutGraph(t *testing.T, s schema.Schema) graph.Snapshot {
 	}
 	for _, add := range adds {
 		err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props))
-		if !errors.Is(err, diag.E_DUPLICATE_PK) {
+		if !errors.Is(err, graph.E_DUPLICATE_PK) {
 			require.NoError(t, err, "%s %v", add.typeName, add.props["id"])
 		}
 	}
@@ -400,13 +400,13 @@ func TestReaders_ARepeatedTypesRowIsShownWholeOnlyWhereASchemaDeclaresIt(t *test
 	rowOf := func(name string) string { return `{"schema":"test","name":"` + name + `"}` }
 	const repeated = "types table rows 0 and 1 carry one identity test#"
 
-	once := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}
+	once := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
 	for name, bound := range map[string]struct {
 		text  string
 		codes map[diag.Code]int
 	}{
 		declared:   {declared, once},
-		undeclared: {undeclared[:32] + "… (43 bytes)", map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_UNKNOWN_TYPE: 1}},
+		undeclared: {undeclared[:32] + "… (43 bytes)", map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_UNKNOWN_TYPE: 1}},
 	} {
 		doc := editOnce(t, data, `"types":[`+rowOf(declared)+`]`, `"types":[`+rowOf(name)+`,`+rowOf(name)+`]`)
 		_, load := loadIssues(t, doc, s, snapshot.WithIntegrityCheck(false))
@@ -486,7 +486,7 @@ func TestLoad_RefusesATypesRowTheClosureDoesNotDeclare(t *testing.T) {
 		edited := editOnce(t, doc, `{"schema":"sb","name":"Box"}`, row)
 		loaded, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
 		assert.True(t, loaded.IsZero(), row)
-		want := map[diag.Code]int{diag.E_SNAPSHOT_UNKNOWN_TYPE: 1}
+		want := map[diag.Code]int{snapshot.E_SNAPSHOT_UNKNOWN_TYPE: 1}
 		assert.Equal(t, want, errorCodes(res), "%s: %s", row, res)
 		res = verifyIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
 		assert.Equal(t, want, errorCodes(res), "%s: %s", row, res)

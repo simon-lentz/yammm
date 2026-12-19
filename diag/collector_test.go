@@ -28,7 +28,7 @@ func TestNewCollector(t *testing.T) {
 func TestCollector_Collect(t *testing.T) {
 	c := NewCollector(0)
 
-	issue := NewIssue(Error, E_SYNTAX, "test error").Build()
+	issue := NewIssue(Error, codeC, "test error").Build()
 	c.Collect(issue)
 
 	if len(c.issues) != 1 {
@@ -61,7 +61,7 @@ func TestCollector_Collect_PanicOnZeroValue(t *testing.T) {
 func TestCollector_Collect_PanicOnInvalidIssue(t *testing.T) {
 	c := NewCollector(0)
 
-	invalidIssue := Issue{code: E_SYNTAX}
+	invalidIssue := Issue{code: codeC}
 
 	defer func() {
 		r := recover()
@@ -78,7 +78,7 @@ func TestCollector_Collect_PanicOnInvalidSeverity(t *testing.T) {
 
 	invalidIssue := Issue{
 		severity: Severity(255),
-		code:     E_SYNTAX,
+		code:     codeC,
 		message:  "test",
 	}
 
@@ -96,9 +96,9 @@ func TestCollector_CollectAll(t *testing.T) {
 	c := NewCollector(0)
 
 	issues := []Issue{
-		NewIssue(Error, E_SYNTAX, "error 1").Build(),
-		NewIssue(Warning, E_INVALID_NAME, "warning").Build(),
-		NewIssue(Error, E_DUPLICATE_TYPE, "error 2").Build(),
+		NewIssue(Error, codeC, "error 1").Build(),
+		NewIssue(Warning, codeB, "warning").Build(),
+		NewIssue(Error, codeA, "error 2").Build(),
 	}
 
 	c.CollectAll(issues)
@@ -112,7 +112,7 @@ func TestCollector_CollectAll_PanicOnInvalid(t *testing.T) {
 	c := NewCollector(0)
 
 	issues := []Issue{
-		NewIssue(Error, E_SYNTAX, "valid").Build(),
+		NewIssue(Error, codeC, "valid").Build(),
 		{},
 	}
 
@@ -127,13 +127,13 @@ func TestCollector_CollectAll_PanicOnInvalid(t *testing.T) {
 
 func TestCollector_Merge(t *testing.T) {
 	c1 := NewCollector(0)
-	c1.Collect(NewIssue(Error, E_SYNTAX, "error 1").Build())
-	c1.Collect(NewIssue(Warning, E_INVALID_NAME, "warning").Build())
+	c1.Collect(NewIssue(Error, codeC, "error 1").Build())
+	c1.Collect(NewIssue(Warning, codeB, "warning").Build())
 
 	result := c1.Result()
 
 	c2 := NewCollector(0)
-	c2.Collect(NewIssue(Error, E_DUPLICATE_TYPE, "error 2").Build())
+	c2.Collect(NewIssue(Error, codeA, "error 2").Build())
 	c2.Merge(result)
 
 	if len(c2.issues) != 3 {
@@ -143,8 +143,8 @@ func TestCollector_Merge(t *testing.T) {
 
 func TestCollector_MergeTruncatedResult_PreservesCountsAndTruncation(t *testing.T) {
 	src := NewCollector(1)
-	src.Collect(NewIssue(Warning, E_SYNTAX, "fills the limit").Build())
-	src.Collect(NewIssue(Error, E_SYNTAX, "dropped but real").Build())
+	src.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
+	src.Collect(NewIssue(Error, codeC, "dropped but real").Build())
 	srcRes := src.Result()
 	if !srcRes.LimitReached() || srcRes.Len() != 1 || srcRes.DroppedCount() != 1 || srcRes.SeverityCounts().Errors != 1 {
 		t.Fatalf("source setup: LimitReached=%v Len=%d Dropped=%d Errors=%d; want true/1/1/1",
@@ -176,8 +176,8 @@ func TestCollector_MergeTruncatedResult_PreservesCountsAndTruncation(t *testing.
 func TestCollector_Merge_AddsEachTruncatedResultsDrops(t *testing.T) {
 	// The receiver's dropped count is the sum of both, and each dropped error still counts.
 	src := NewCollector(1)
-	src.Collect(NewIssue(Warning, E_SYNTAX, "fills the limit").Build())
-	src.Collect(NewIssue(Error, E_SYNTAX, "dropped but real").Build())
+	src.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
+	src.Collect(NewIssue(Error, codeC, "dropped but real").Build())
 	srcRes := src.Result()
 	if srcRes.DroppedCount() != 1 {
 		t.Fatalf("source setup: Dropped=%d; want 1", srcRes.DroppedCount())
@@ -205,14 +205,14 @@ func TestCollector_Merge_AddsEachTruncatedResultsDrops(t *testing.T) {
 func TestCollector_Limit(t *testing.T) {
 	c := NewCollector(2)
 
-	c.Collect(NewIssue(Error, E_SYNTAX, "first").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "second").Build())
+	c.Collect(NewIssue(Error, codeC, "first").Build())
+	c.Collect(NewIssue(Error, codeC, "second").Build())
 
 	if c.limitReached {
 		t.Error("LimitReached() = true; want false (at limit but not over)")
 	}
 
-	c.Collect(NewIssue(Error, E_SYNTAX, "third").Build())
+	c.Collect(NewIssue(Error, codeC, "third").Build())
 
 	if !c.limitReached {
 		t.Error("LimitReached() = false; want true")
@@ -227,8 +227,8 @@ func TestCollector_Limit(t *testing.T) {
 
 func TestCollector_DroppedErrorStillCounts(t *testing.T) {
 	c := NewCollector(1)
-	c.Collect(NewIssue(Warning, E_SYNTAX, "fills the limit").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "dropped but real").Build())
+	c.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
+	c.Collect(NewIssue(Error, codeC, "dropped but real").Build())
 
 	if len(c.issues) != 1 {
 		t.Errorf("len(c.issues) = %d; want 1 (one stored, one dropped)", len(c.issues))
@@ -264,9 +264,9 @@ func TestCollector_Result_Sorted(t *testing.T) {
 
 	c := NewCollector(0)
 
-	c.Collect(NewIssue(Error, E_SYNTAX, "b:10").WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "a:5").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "b:1").WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
+	c.Collect(NewIssue(Error, codeC, "b:10").WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}).Build())
+	c.Collect(NewIssue(Error, codeC, "a:5").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}).Build())
+	c.Collect(NewIssue(Error, codeC, "b:1").WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
 
 	result := c.Result()
 
@@ -285,7 +285,7 @@ func TestCollector_Result_Sorted(t *testing.T) {
 
 func TestCollector_Result_Cached(t *testing.T) {
 	c := NewCollector(0)
-	c.Collect(NewIssue(Error, E_SYNTAX, "test").Build())
+	c.Collect(NewIssue(Error, codeC, "test").Build())
 
 	result1 := c.Result()
 	result2 := c.Result()
@@ -294,7 +294,7 @@ func TestCollector_Result_Cached(t *testing.T) {
 		t.Error("cached results should be equal")
 	}
 
-	c.Collect(NewIssue(Warning, E_INVALID_NAME, "another").Build())
+	c.Collect(NewIssue(Warning, codeB, "another").Build())
 	result3 := c.Result()
 
 	if result3.Len() != 2 {
@@ -304,11 +304,11 @@ func TestCollector_Result_Cached(t *testing.T) {
 
 func TestCollector_Result_Independent(t *testing.T) {
 	c := NewCollector(0)
-	c.Collect(NewIssue(Error, E_SYNTAX, "first").Build())
+	c.Collect(NewIssue(Error, codeC, "first").Build())
 
 	result1 := c.Result()
 
-	c.Collect(NewIssue(Error, E_DUPLICATE_TYPE, "second").Build())
+	c.Collect(NewIssue(Error, codeA, "second").Build())
 
 	if result1.Len() != 1 {
 		t.Errorf("result1.Len() = %d; want 1 (should be independent)", result1.Len())
@@ -323,15 +323,15 @@ func TestCollector_Result_Independent(t *testing.T) {
 // A later Collect of the same code leaves an earlier Result's count where it was.
 func TestCollector_Result_CodeCountsIndependent(t *testing.T) {
 	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "first").Build())
+	c.Collect(NewIssue(Warning, warningA, "first").Build())
 	earlier := c.Result()
 
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "second").Build())
+	c.Collect(NewIssue(Warning, warningA, "second").Build())
 
-	if got := earlier.CodeCounts(Warning)[W_ANNOTATION_SHADOWED]; got != 1 {
+	if got := earlier.CodeCounts(Warning)[warningA]; got != 1 {
 		t.Errorf("earlier Result's CodeCounts = %d after a later Collect; want 1", got)
 	}
-	if got := c.Result().CodeCounts(Warning)[W_ANNOTATION_SHADOWED]; got != 2 {
+	if got := c.Result().CodeCounts(Warning)[warningA]; got != 2 {
 		t.Errorf("later Result's CodeCounts = %d; want 2", got)
 	}
 }
@@ -349,12 +349,12 @@ func TestCollector_SeverityQueries(t *testing.T) {
 		t.Error("empty collector should not have fatal")
 	}
 
-	c.Collect(NewIssue(Warning, E_INVALID_NAME, "warning").Build())
+	c.Collect(NewIssue(Warning, codeB, "warning").Build())
 	if c.Err() != nil {
 		t.Error("collector with only warnings should hold no failure")
 	}
 
-	c.Collect(NewIssue(Error, E_SYNTAX, "error").Build())
+	c.Collect(NewIssue(Error, codeC, "error").Build())
 	if c.Err() == nil {
 		t.Error("collector with error should hold a failure")
 	}
@@ -378,7 +378,7 @@ func TestCollector_ThreadSafety(t *testing.T) {
 	for i := range numGoroutines {
 		wg.Go(func() {
 			for j := range issuesPerGoroutine {
-				issue := NewIssue(Error, E_SYNTAX, "test").
+				issue := NewIssue(Error, codeC, "test").
 					WithPath("data.json", "$.item").
 					WithDetails(Detail{Key: "id", Value: strconv.Itoa(i)}).
 					WithDetails(Detail{Key: "j", Value: strconv.Itoa(j % 10)}).
@@ -414,7 +414,7 @@ func TestCollector_ThreadSafety_Result(t *testing.T) {
 	for range 5 {
 		wg.Go(func() {
 			for range 50 {
-				c.Collect(NewIssue(Error, E_SYNTAX, "test").Build())
+				c.Collect(NewIssue(Error, codeC, "test").Build())
 			}
 		})
 	}
@@ -435,7 +435,7 @@ func TestCollector_ThreadSafety_Result(t *testing.T) {
 func TestCollector_ThreadSafety_Merge(t *testing.T) {
 	source := NewCollector(0)
 	for range 10 {
-		source.Collect(NewIssue(Error, E_SYNTAX, "source").Build())
+		source.Collect(NewIssue(Error, codeC, "source").Build())
 	}
 	sourceResult := source.Result()
 
@@ -459,7 +459,7 @@ func TestCollector_NoLimit(t *testing.T) {
 	c := NewCollector(0)
 
 	for range 1000 {
-		c.Collect(NewIssue(Error, E_SYNTAX, "test").Build())
+		c.Collect(NewIssue(Error, codeC, "test").Build())
 	}
 
 	if len(c.issues) != 1000 {
@@ -473,11 +473,11 @@ func TestCollector_NoLimit(t *testing.T) {
 func TestCompareIssues_SpanBackedBeforePathOnly(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
-	spanBacked := NewIssue(Error, E_SYNTAX, "span-backed").
+	spanBacked := NewIssue(Error, codeC, "span-backed").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
-	pathOnly := NewIssue(Error, E_SYNTAX, "path-only").
+	pathOnly := NewIssue(Error, codeC, "path-only").
 		WithPath("data.json", "$.root").
 		Build()
 
@@ -490,13 +490,13 @@ func TestCompareIssues_SpanBackedBeforePathOnly(t *testing.T) {
 }
 
 func TestCompareIssues_PathOnlyOrdering(t *testing.T) {
-	issue1 := NewIssue(Error, E_SYNTAX, "msg").
+	issue1 := NewIssue(Error, codeC, "msg").
 		WithPath("a.json", "$.x").
 		Build()
-	issue2 := NewIssue(Error, E_SYNTAX, "msg").
+	issue2 := NewIssue(Error, codeC, "msg").
 		WithPath("a.json", "$.y").
 		Build()
-	issue3 := NewIssue(Error, E_SYNTAX, "msg").
+	issue3 := NewIssue(Error, codeC, "msg").
 		WithPath("b.json", "$.x").
 		Build()
 
@@ -512,10 +512,10 @@ func TestCompareIssues_PathOnlyOrdering(t *testing.T) {
 func TestCompareIssues_SeverityTieBreaker(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
-	errorIssue := NewIssue(Error, E_SYNTAX, "same message").
+	errorIssue := NewIssue(Error, codeC, "same message").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
-	warningIssue := NewIssue(Warning, E_SYNTAX, "same message").
+	warningIssue := NewIssue(Warning, codeC, "same message").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
@@ -527,10 +527,10 @@ func TestCompareIssues_SeverityTieBreaker(t *testing.T) {
 func TestCompareIssues_MessageTieBreaker(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
-	issueA := NewIssue(Error, E_SYNTAX, "aaa").
+	issueA := NewIssue(Error, codeC, "aaa").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
-	issueB := NewIssue(Error, E_SYNTAX, "bbb").
+	issueB := NewIssue(Error, codeC, "bbb").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
@@ -542,11 +542,11 @@ func TestCompareIssues_MessageTieBreaker(t *testing.T) {
 func TestCompareIssues_HintTieBreaker(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
-	issueA := NewIssue(Error, E_SYNTAX, "msg").
+	issueA := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithHint("hint A").
 		Build()
-	issueB := NewIssue(Error, E_SYNTAX, "msg").
+	issueB := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithHint("hint B").
 		Build()
@@ -559,11 +559,11 @@ func TestCompareIssues_HintTieBreaker(t *testing.T) {
 func TestCompareIssues_DetailsTieBreaker(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
-	issueA := NewIssue(Error, E_SYNTAX, "msg").
+	issueA := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithDetails(Detail{Key: "key", Value: "a"}).
 		Build()
-	issueB := NewIssue(Error, E_SYNTAX, "msg").
+	issueB := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithDetails(Detail{Key: "key", Value: "b"}).
 		Build()
@@ -572,10 +572,10 @@ func TestCompareIssues_DetailsTieBreaker(t *testing.T) {
 		t.Errorf("compareIssues(detailA, detailB) = %d; want < 0", cmp)
 	}
 
-	issueNoDetails := NewIssue(Error, E_SYNTAX, "msg").
+	issueNoDetails := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
-	issueWithDetails := NewIssue(Error, E_SYNTAX, "msg").
+	issueWithDetails := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithDetails(Detail{Key: "key", Value: "val"}).
 		Build()
@@ -589,14 +589,14 @@ func TestCompareIssues_RelatedTieBreaker(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 	relSource := yammmtest.Must(location.NewSourceID("test://related.yammm"))
 
-	issueA := NewIssue(Error, E_SYNTAX, "msg").
+	issueA := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithRelated(RelatedInfo{
 			Span:    location.Span{Source: relSource, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
 			Message: "related A",
 		}).
 		Build()
-	issueB := NewIssue(Error, E_SYNTAX, "msg").
+	issueB := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithRelated(RelatedInfo{
 			Span:    location.Span{Source: relSource, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
@@ -612,7 +612,7 @@ func TestCompareIssues_RelatedTieBreaker(t *testing.T) {
 func TestCompareIssues_TotalOrder_IdenticalIssuesEqual(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
 
-	issue := NewIssue(Error, E_SYNTAX, "msg").
+	issue := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithHint("hint").
 		WithDetails(Detail{Key: "k", Value: "v"}).
@@ -626,12 +626,12 @@ func TestCompareIssues_TotalOrder_IdenticalIssuesEqual(t *testing.T) {
 func TestCompareIssues_HybridIssues_DifferentPaths(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
-	issue1 := NewIssue(Error, E_TYPE_MISMATCH, "expected integer").
+	issue1 := NewIssue(Error, codeD, "expected integer").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
 		WithPath("data.json", "$.users[0].age").
 		Build()
 
-	issue2 := NewIssue(Error, E_TYPE_MISMATCH, "expected integer").
+	issue2 := NewIssue(Error, codeD, "expected integer").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
 		WithPath("data.json", "$.users[1].age").
 		Build()
@@ -651,12 +651,12 @@ func TestCompareIssues_HybridIssues_DifferentPaths(t *testing.T) {
 func TestCompareIssues_HybridIssues_DifferentSourceNames(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
-	issue1 := NewIssue(Error, E_TYPE_MISMATCH, "expected integer").
+	issue1 := NewIssue(Error, codeD, "expected integer").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
 		WithPath("a.json", "$.value").
 		Build()
 
-	issue2 := NewIssue(Error, E_TYPE_MISMATCH, "expected integer").
+	issue2 := NewIssue(Error, codeD, "expected integer").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
 		WithPath("b.json", "$.value").
 		Build()
@@ -669,11 +669,11 @@ func TestCompareIssues_HybridIssues_DifferentSourceNames(t *testing.T) {
 func TestCompareIssues_SchemaOnlyBeforeHybrid(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
-	schemaOnly := NewIssue(Error, E_SYNTAX, "msg").
+	schemaOnly := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
-	hybrid := NewIssue(Error, E_SYNTAX, "msg").
+	hybrid := NewIssue(Error, codeC, "msg").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		WithPath("data.json", "$.x").
 		Build()
@@ -702,7 +702,7 @@ func TestCollector_DeterministicOrdering_Concurrent(t *testing.T) {
 			wg.Go(func() {
 				for i := range issuesPerG {
 					msg := fmt.Sprintf("%c%02d", 'A'+g, i)
-					issue := NewIssue(Error, E_SYNTAX, msg).
+					issue := NewIssue(Error, codeC, msg).
 						WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 						Build()
 					c.Collect(issue)
@@ -741,13 +741,13 @@ func TestCollector_DeterministicOrdering_MixedIssueTypes(t *testing.T) {
 
 	c := NewCollector(0)
 
-	c.Collect(NewIssue(Error, E_SYNTAX, "path-only-2").WithPath("data.json", "$.b").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "span-b-10").WithSpan(location.Span{Source: sourceB, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "path-only-1").WithPath("data.json", "$.a").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "span-a-1").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "span-a-5").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}).Build())
-	c.Collect(NewIssue(Warning, E_SYNTAX, "span-a-1-warn").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "hybrid").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).WithPath("data.json", "$.x").Build())
+	c.Collect(NewIssue(Error, codeC, "path-only-2").WithPath("data.json", "$.b").Build())
+	c.Collect(NewIssue(Error, codeC, "span-b-10").WithSpan(location.Span{Source: sourceB, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}).Build())
+	c.Collect(NewIssue(Error, codeC, "path-only-1").WithPath("data.json", "$.a").Build())
+	c.Collect(NewIssue(Error, codeC, "span-a-1").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
+	c.Collect(NewIssue(Error, codeC, "span-a-5").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}).Build())
+	c.Collect(NewIssue(Warning, codeC, "span-a-1-warn").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
+	c.Collect(NewIssue(Error, codeC, "hybrid").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).WithPath("data.json", "$.x").Build())
 
 	result := c.Result()
 	var messages []string
@@ -805,7 +805,7 @@ func TestNewCollector_NoLimitStoresEverything(t *testing.T) {
 		t.Run(fmt.Sprintf("limit=%d", tt.input), func(t *testing.T) {
 			c := NewCollector(tt.input)
 			for i := range 3 {
-				c.Collect(NewIssue(Error, E_SYNTAX, fmt.Sprintf("error %d", i)).Build())
+				c.Collect(NewIssue(Error, codeC, fmt.Sprintf("error %d", i)).Build())
 			}
 			result := c.Result()
 

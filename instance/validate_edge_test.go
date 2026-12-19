@@ -321,7 +321,7 @@ func TestValidateOne_AnEdgesTargetIsResolvedWhereItIsDeclared(t *testing.T) {
 		require.Empty(t, issues)
 		assert.Equal(t, []string{`["r"]`}, targetsOf(inst, "IN_REGION"), typeName)
 		_, err := v.ValidateOne(t.Context(), typeName, instance.RawInstance{Properties: with(props, object{"in_region": object{"_target_code": "r"}})})
-		require.ErrorIs(t, err, diag.E_MISSING_FK_TARGET, typeName)
+		require.ErrorIs(t, err, instance.E_MISSING_FK_TARGET, typeName)
 		assert.Equal(t, 2, diagtest.Failures(t, err).Len(), typeName)
 	}
 }

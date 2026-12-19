@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -192,7 +191,7 @@ func TestRelation_NamesAreUpperSnake(t *testing.T) {
 		t.Run("refuses_"+name, func(t *testing.T) {
 			src := relSource("--> " + name + " Wheel")
 			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-			if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_NAME {
+			if len(issues) != 1 || issues[0].Code() != InvalidName {
 				t.Fatalf("relation name %q: got %v, want one E_INVALID_NAME", name, issues)
 			}
 			if got := src[issues[0].Span().Start.Offset:issues[0].Span().End.Offset]; got != name {
@@ -208,7 +207,7 @@ func TestRelation_NamesAreUpperSnake(t *testing.T) {
 func TestRelation_RecoveryTreatsArrowsAsMemberStarts(t *testing.T) {
 	src := relSource("broken @\n\t--> WHEELS Wheel\n\t*-> PARTS Wheel")
 	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
+	if len(issues) != 1 || issues[0].Code() != InvalidSyntax {
 		t.Fatalf("got %v, want one E_SYNTAX", issues)
 	}
 	rels := file.Types[0].Relations

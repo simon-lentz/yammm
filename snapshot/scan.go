@@ -107,7 +107,7 @@ func scanFile(name, path string) (ScanEntry, bool) {
 	}
 	if err != nil {
 		return ScanEntry{Name: name, Path: path, Err: failure(
-			diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO,
+			diag.NewIssue(diag.Fatal, E_SNAPSHOT_IO,
 				fmt.Sprintf("open %q: %v", path, err)).
 				WithDetail(diag.DetailKeyFilePath, path).
 				WithDetail(diag.DetailKeyDetail, err.Error()).

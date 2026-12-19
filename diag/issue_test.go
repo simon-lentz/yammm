@@ -23,7 +23,7 @@ func TestIssue_Accessors(t *testing.T) {
 		sourceName: "data.json",
 		path:       "$.items[0].name",
 		severity:   Error,
-		code:       E_DUPLICATE_TYPE,
+		code:       codeA,
 		message:    "type collision detected",
 		hint:       "rename one of the types",
 		related:    related,
@@ -33,8 +33,8 @@ func TestIssue_Accessors(t *testing.T) {
 	if got := issue.Severity(); got != Error {
 		t.Errorf("Severity() = %v; want %v", got, Error)
 	}
-	if got := issue.Code(); got != E_DUPLICATE_TYPE {
-		t.Errorf("Code() = %v; want %v", got, E_DUPLICATE_TYPE)
+	if got := issue.Code(); got != codeA {
+		t.Errorf("Code() = %v; want %v", got, codeA)
 	}
 	if got := issue.Message(); got != "type collision detected" {
 		t.Errorf("Message() = %q; want %q", got, "type collision detected")
@@ -71,7 +71,7 @@ func TestIssue_HasSpan(t *testing.T) {
 			issue: Issue{
 				span:     location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
 				severity: Error,
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
 			want: true,
@@ -82,7 +82,7 @@ func TestIssue_HasSpan(t *testing.T) {
 				sourceName: "data.json",
 				path:       "$.x",
 				severity:   Error,
-				code:       E_TYPE_MISMATCH,
+				code:       codeD,
 				message:    "test",
 			},
 			want: false,
@@ -114,7 +114,7 @@ func TestIssue_IsZero(t *testing.T) {
 		{
 			name: "only code set",
 			issue: Issue{
-				code: E_SYNTAX,
+				code: codeC,
 			},
 			want: false,
 		},
@@ -151,7 +151,7 @@ func TestIssue_IsZero(t *testing.T) {
 			issue: Issue{
 				span:     location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
 				severity: Error,
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
 			want: false,
@@ -181,7 +181,7 @@ func TestIssue_IsValid(t *testing.T) {
 		{
 			name: "only code set",
 			issue: Issue{
-				code: E_SYNTAX,
+				code: codeC,
 			},
 			want: false,
 		},
@@ -195,7 +195,7 @@ func TestIssue_IsValid(t *testing.T) {
 		{
 			name: "code and message set, the zero severity",
 			issue: Issue{
-				code:    E_SYNTAX,
+				code:    codeC,
 				message: "test",
 			},
 			want: false,
@@ -204,7 +204,7 @@ func TestIssue_IsValid(t *testing.T) {
 			name: "full issue",
 			issue: Issue{
 				severity: Error,
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
 			want: true,
@@ -213,7 +213,7 @@ func TestIssue_IsValid(t *testing.T) {
 			name: "invalid severity (255)",
 			issue: Issue{
 				severity: Severity(255),
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
 			want: false,
@@ -222,7 +222,7 @@ func TestIssue_IsValid(t *testing.T) {
 			name: "invalid severity (Hint+1)",
 			issue: Issue{
 				severity: Hint + 1,
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
 			want: false,
@@ -231,7 +231,7 @@ func TestIssue_IsValid(t *testing.T) {
 			name: "highest valid severity (Hint)",
 			issue: Issue{
 				severity: Hint,
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
 			want: true,
@@ -255,7 +255,7 @@ func TestIssue_Related_DefensiveCopy(t *testing.T) {
 
 	issue := Issue{
 		severity: Error,
-		code:     E_SYNTAX,
+		code:     codeC,
 		message:  "test",
 		related:  original,
 	}
@@ -277,7 +277,7 @@ func TestIssue_Related_DefensiveCopy(t *testing.T) {
 func TestIssue_Related_NilForEmpty(t *testing.T) {
 	issue := Issue{
 		severity: Error,
-		code:     E_SYNTAX,
+		code:     codeC,
 		message:  "test",
 	}
 
@@ -293,7 +293,7 @@ func TestIssue_Details_DefensiveCopy(t *testing.T) {
 
 	issue := Issue{
 		severity: Error,
-		code:     E_SYNTAX,
+		code:     codeC,
 		message:  "test",
 		details:  original,
 	}
@@ -315,7 +315,7 @@ func TestIssue_Details_DefensiveCopy(t *testing.T) {
 func TestIssue_Details_NilForEmpty(t *testing.T) {
 	issue := Issue{
 		severity: Error,
-		code:     E_SYNTAX,
+		code:     codeC,
 		message:  "test",
 	}
 
@@ -343,7 +343,7 @@ func issueLogAttr(t *testing.T, v slog.Value, key string) (slog.Value, bool) {
 }
 
 func TestIssue_LogValue_MinimalIssue(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "bare issue").Build()
+	issue := NewIssue(Error, codeC, "bare issue").Build()
 	val := issue.LogValue()
 	attrs := logValueAttrs(t, val)
 
@@ -356,7 +356,7 @@ func TestIssue_LogValue_MinimalIssue(t *testing.T) {
 		t.Errorf("message = %v (ok=%v), want \"bare issue\"", mv.String(), ok)
 	}
 	cv, ok := issueLogAttr(t, val, "code")
-	if !ok || cv.String() != E_SYNTAX.String() {
+	if !ok || cv.String() != codeC.String() {
 		t.Errorf("code = %v (ok=%v)", cv.String(), ok)
 	}
 
@@ -373,7 +373,7 @@ func TestIssue_LogValue_MinimalIssue(t *testing.T) {
 
 func TestIssue_LogValue_FullIssue(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "full issue").
+	issue := NewIssue(Error, codeA, "full issue").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 7, Column: 3}, End: location.Position{Line: 7, Column: 3}}).
 		WithPath("data.json", "$.Widget[0].name").
 		WithHint("rename it").
@@ -390,7 +390,7 @@ func TestIssue_LogValue_FullIssue(t *testing.T) {
 	if mv, _ := issueLogAttr(t, val, "message"); mv.String() != "full issue" {
 		t.Errorf("message = %q", mv.String())
 	}
-	if cv, _ := issueLogAttr(t, val, "code"); cv.String() != E_DUPLICATE_TYPE.String() {
+	if cv, _ := issueLogAttr(t, val, "code"); cv.String() != codeA.String() {
 		t.Errorf("code = %q", cv.String())
 	}
 	if pv, _ := issueLogAttr(t, val, "path"); pv.String() != "$.Widget[0].name" {
@@ -432,7 +432,7 @@ func TestIssue_LogValue_FullIssue(t *testing.T) {
 }
 
 func TestIssue_LogValue_OmitsEmptyFields(t *testing.T) {
-	issue := NewIssue(Warning, E_DUPLICATE_TYPE, "instance-only").
+	issue := NewIssue(Warning, codeA, "instance-only").
 		WithPath("source", "$.items[0]").
 		Build()
 	val := issue.LogValue()
@@ -452,7 +452,7 @@ func TestIssue_LogValue_OmitsEmptyFields(t *testing.T) {
 
 func TestIssue_LogValue_SchemaOnly_OmitsPath(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "schema-only").
+	issue := NewIssue(Error, codeA, "schema-only").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 	val := issue.LogValue()

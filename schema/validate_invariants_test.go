@@ -1214,7 +1214,7 @@ func TestLoad_AnInvariantOverAnUnknownTargetDrawsOnlyTheRootCause(t *testing.T) 
 	t.Parallel()
 	issues := issuesOfSource(t, "schema \"u\"\n\ntype K {\n\tid String primary\n\t*-> ONE (one) Missing\n\t! \"m\" ONE + 1 > 0\n}\n")
 	if assert.Len(t, issues, 1) {
-		assert.Equal(t, diag.E_UNKNOWN_TYPE, issues[0].Code())
+		assert.Equal(t, schema.E_UNKNOWN_TYPE, issues[0].Code())
 	}
 }
 
@@ -1228,15 +1228,15 @@ func TestLoad_AnUnsettledKeyTypesNoAssociationKey(t *testing.T) {
 	}{
 		"a refused key": {
 			target: "type T {\n    id Integer primary\n    k String primary\n}\n",
-			want:   map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1},
+			want:   map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1},
 		},
 		"an unresolved supertype": {
 			target: "type T extends Nope {\n    k String primary\n}\n",
-			want:   map[diag.Code]int{diag.E_UNKNOWN_TYPE: 1},
+			want:   map[diag.Code]int{schema.E_UNKNOWN_TYPE: 1},
 		},
 		"a member lost to a syntax error": {
 			target: "type T {\n    k String primary\n    %%% lost\n}\n",
-			want:   map[diag.Code]int{diag.E_SYNTAX: 1},
+			want:   map[diag.Code]int{schema.E_SYNTAX: 1},
 		},
 	}
 	for name, tt := range tests {
@@ -1261,11 +1261,11 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 		target, read string
 		cause        diag.Code
 	}{
-		"an unresolved supertype":        {"type T extends Nope {\n    id String primary\n}\n", "R.id", diag.E_UNKNOWN_TYPE},
-		"through Default":                {rejected, "(R -> Default(\"x\")).name", diag.E_INVALID_PRIMARY_KEY_TYPE},
-		"through Coalesce":               {rejected, "(R -> Coalesce(\"x\")).name", diag.E_INVALID_PRIMARY_KEY_TYPE},
-		"through a conditional":          {rejected, "(true ? { R : \"x\" }).name", diag.E_INVALID_PRIMARY_KEY_TYPE},
-		"through a list literal's index": {rejected, "[R][0].name", diag.E_INVALID_PRIMARY_KEY_TYPE},
+		"an unresolved supertype":        {"type T extends Nope {\n    id String primary\n}\n", "R.id", schema.E_UNKNOWN_TYPE},
+		"through Default":                {rejected, "(R -> Default(\"x\")).name", schema.E_INVALID_PRIMARY_KEY_TYPE},
+		"through Coalesce":               {rejected, "(R -> Coalesce(\"x\")).name", schema.E_INVALID_PRIMARY_KEY_TYPE},
+		"through a conditional":          {rejected, "(true ? { R : \"x\" }).name", schema.E_INVALID_PRIMARY_KEY_TYPE},
+		"through a list literal's index": {rejected, "[R][0].name", schema.E_INVALID_PRIMARY_KEY_TYPE},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1273,7 +1273,7 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 			body := "schema \"main\"\n" + tt.target +
 				"type S {\n    id String primary\n    --> R (one) T\n    ! \"k\" " + tt.read + " == \"x\"\n}\n"
 			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, diag.E_INVALID_INVARIANT: 1})
+			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, schema.E_INVALID_INVARIANT: 1})
 		})
 	}
 }
@@ -1292,18 +1292,18 @@ func TestLoad_AMemberIsNotReadFromAValueThatMayBeAKey(t *testing.T) {
 		target, read string
 		want         map[diag.Code]int
 	}{
-		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
-		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
-		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
-		"a settled key beside an instance":            {settled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_INVARIANT: 1}},
-		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1}},
+		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a settled key beside an instance":            {settled, "(true ? { R : P }).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1314,7 +1314,7 @@ func TestLoad_AMemberIsNotReadFromAValueThatMayBeAKey(t *testing.T) {
 				return schema.LoadString(t.Context(), body, "main.yammm", schema.WithWarnings(warn))
 			})
 			wantCounts(t, res, tt.want)
-			if tt.want[diag.E_INVALID_INVARIANT] > 0 {
+			if tt.want[schema.E_INVALID_INVARIANT] > 0 {
 				assert.Contains(t, res.String(), "an association evaluates to the target key")
 			}
 		})
@@ -1334,7 +1334,7 @@ func TestLoad_AnUnsettledKeyIsJudgedByNoPosition(t *testing.T) {
 			body := twoKeysSchema +
 				"type S {\n    id String primary\n    --> R (one) T\n    --> RS (many) T\n    ! \"k\" " + read + "\n}\n"
 			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-			wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1})
 		})
 	}
 }
@@ -1347,7 +1347,7 @@ func TestLoad_AnUnsettledKeyTakesNoInstanceFallback(t *testing.T) {
 			"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    ! \"m\" " + read + "\n}\n" +
 			qDecl
 		res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-		wantCounts(t, res, map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_INVALID_INVARIANT: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1})
 	}
 }
 
@@ -1360,18 +1360,18 @@ func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
 	}{
 		"a filter that keeps nothing of an unsettled key": {
 			"type T {\n    id String primary\n    n Integer primary\n}\ntype S {\n    id String primary\n    --> R (one) T\n    ! \"k\" (R -> Filter { false } -> Min) == nil\n}\n",
-			diag.E_INVALID_PRIMARY_KEY_TYPE,
+			schema.E_INVALID_PRIMARY_KEY_TYPE,
 		},
 		"an unbound numeric variable below an unresolved supertype": {
 			"type S extends Nope {\n    id String primary\n    ! \"k\" $0 + 1 == 2\n}\n",
-			diag.E_UNKNOWN_TYPE,
+			schema.E_UNKNOWN_TYPE,
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte("schema \"main\"\n" + tt.body)})
-			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, diag.E_INVALID_INVARIANT: 1})
+			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, schema.E_INVALID_INVARIANT: 1})
 		})
 	}
 }

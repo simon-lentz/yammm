@@ -203,7 +203,7 @@ Internal                 : internal/* (no compatibility guarantees), the formatt
 
 A call that can fail returns `(T, error)`, or an `error` alone when it has no value.
 
-- A call that judges its input returns its failures as one `*diag.ResultError`. Read it with `errors.AsType[*diag.ResultError](err)`, and test it by code with `errors.Is(err, diag.E_IMPORT_CYCLE)`.
+- A call that judges its input returns its failures as one `*diag.ResultError`. Read it with `errors.AsType[*diag.ResultError](err)`, and test it by code with `errors.Is(err, schema.E_IMPORT_CYCLE)`.
 - A warning is never in the error. A call that can draw one takes a `WithWarnings(func(diag.Issue))` option.
 
 [docs/API.md](docs/API.md#error-handling-conventions) states the conventions in full.

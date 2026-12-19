@@ -90,7 +90,7 @@ func (b *builder) checkSourceText() {
 			continue
 		}
 		for f, ok := nextTextFault(t.Value, 0); ok; f, ok = nextTextFault(t.Value, f.end) {
-			b.report(diag.Error, diag.E_SYNTAX,
+			b.report(diag.Error, InvalidSyntax,
 				b.spanFromOffsets(t.Pos.Offset+f.start, t.Pos.Offset+f.end), f.why)
 		}
 	}
@@ -225,7 +225,7 @@ func (b *builder) parseHeader(plex *lexer.PeekingLexer) {
 		return
 	}
 	if !IsIdentifier(name) {
-		b.reportf(diag.E_INVALID_NAME, b.file.NameSpan,
+		b.reportf(InvalidName, b.file.NameSpan,
 			"schema name %s is not an identifier: it must begin with an ASCII letter and hold only ASCII letters, digits and underscores",
 			diag.QuoteValue(name))
 		b.file.SchemaNameFailed = true
@@ -606,7 +606,7 @@ func (b *builder) addInvariant(nt *TypeDecl, inv *invNode) {
 	msg, err := b.unquoteAt(&inv.Msg, "invalid invariant message")
 	if err == nil || errors.Is(err, errRefusedText) {
 		for _, d := range res.Diags {
-			b.report(diag.Error, diag.E_INVALID_INVARIANT, b.spanFromOffsets(d.Start, d.End), d.Msg)
+			b.report(diag.Error, InvalidInvariant, b.spanFromOffsets(d.Start, d.End), d.Msg)
 		}
 	}
 	if err != nil {
@@ -1207,7 +1207,7 @@ func (b *builder) report(sev diag.Severity, code diag.Code, span location.Span, 
 // reportUnparsed reports E_SYNTAX for text the grammar does not match, and records the issue for
 // [File.Unparsed].
 func (b *builder) reportUnparsed(sev diag.Severity, span location.Span, msg string) {
-	issue := diag.NewIssue(sev, diag.E_SYNTAX, msg).WithSpan(span).Build()
+	issue := diag.NewIssue(sev, InvalidSyntax, msg).WithSpan(span).Build()
 	b.issues = append(b.issues, issue)
 	b.unparsed = append(b.unparsed, issue)
 }

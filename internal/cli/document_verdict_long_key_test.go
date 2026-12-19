@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/graph"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -21,7 +23,7 @@ func TestBuildGraph_ReportsALongDuplicateKeyAsTheGraphDoes(t *testing.T) {
 	want := `duplicate primary key ["` + long[:30] + `… (104 bytes) for type "Team"`
 	n := 0
 	for issue := range result.Issues() {
-		if issue.Code() != diag.E_DUPLICATE_PK {
+		if issue.Code() != graph.E_DUPLICATE_PK {
 			continue
 		}
 		n++

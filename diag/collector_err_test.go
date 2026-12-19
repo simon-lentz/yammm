@@ -10,6 +10,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -52,10 +55,10 @@ func TestCollectorErr_HoldsFailuresAlone(t *testing.T) {
 	c := diag.NewCollector(3)
 	c.Collect(issueAt(diag.Warning, testCodeWarning, 1, "w1"))
 	c.Collect(issueAt(diag.Warning, testCodeWarning, 2, "w2"))
-	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 3, "e1"))
+	c.Collect(issueAt(diag.Error, schema.E_SYNTAX, 3, "e1"))
 	c.Collect(issueAt(diag.Fatal, diag.E_INTERNAL, 4, "f1"))
-	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 5, "e2"))
-	c.Collect(issueAt(diag.Error, diag.E_UNKNOWN_TYPE, 6, "e3"))
+	c.Collect(issueAt(diag.Error, schema.E_SYNTAX, 5, "e2"))
+	c.Collect(issueAt(diag.Error, schema.E_UNKNOWN_TYPE, 6, "e3"))
 	if got := c.Result().DroppedCount(); got != 3 {
 		t.Fatalf("collector DroppedCount() = %d; want 3", got)
 	}
@@ -78,7 +81,7 @@ func TestCollectorErr_HoldsFailuresAlone(t *testing.T) {
 	if got := res.CodeCounts(diag.Warning); len(got) != 0 {
 		t.Errorf("CodeCounts(Warning) = %v; want none", got)
 	}
-	if got, want := res.CodeCounts(diag.Error), map[diag.Code]int{diag.E_SYNTAX: 2, diag.E_UNKNOWN_TYPE: 1}; !maps.Equal(got, want) {
+	if got, want := res.CodeCounts(diag.Error), map[diag.Code]int{schema.E_SYNTAX: 2, schema.E_UNKNOWN_TYPE: 1}; !maps.Equal(got, want) {
 		t.Errorf("CodeCounts(Error) = %v; want %v", got, want)
 	}
 	if res.TruncationNote() == "" {
@@ -90,7 +93,7 @@ func TestCollectorErr_NoDropWhenOnlyWarningsWereDropped(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(1)
 	c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "w1").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e1").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "e1").Build())
 	c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "w2").Build())
 
 	re, ok := errors.AsType[*diag.ResultError](c.Err())
@@ -107,8 +110,8 @@ func TestCollectorErr_MergesBackInArrivalOrder(t *testing.T) {
 	t.Parallel()
 	// e2 sorts before e1 and arrives after it, so a collector of limit 1 that merges the failure keeps e1.
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 9, "e1"))
-	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 1, "e2"))
+	c.Collect(issueAt(diag.Error, schema.E_SYNTAX, 9, "e1"))
+	c.Collect(issueAt(diag.Error, schema.E_SYNTAX, 1, "e2"))
 	re, _ := errors.AsType[*diag.ResultError](c.Err())
 
 	into := diag.NewCollector(1)
@@ -121,13 +124,13 @@ func TestCollectorErr_MergesBackInArrivalOrder(t *testing.T) {
 func TestResultErrorIs_ReadsTheSeenCodes(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(1)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "stored").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_TYPE, "dropped").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "stored").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_UNKNOWN_TYPE, "dropped").Build())
 	c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "a warning").Build())
 	err := c.Err()
 
 	re, _ := errors.AsType[*diag.ResultError](err)
-	if re.Result.Len() != 1 || !re.Result.HasCode(diag.E_SYNTAX) {
+	if re.Result.Len() != 1 || !re.Result.HasCode(schema.E_SYNTAX) {
 		t.Fatalf("failure = %v; want E_SYNTAX stored alone", re.Result)
 	}
 	wrapped := fmt.Errorf("schema_load: %w", err)
@@ -135,8 +138,8 @@ func TestResultErrorIs_ReadsTheSeenCodes(t *testing.T) {
 		code diag.Code
 		want bool
 	}{
-		{diag.E_SYNTAX, true},
-		{diag.E_UNKNOWN_TYPE, true},
+		{schema.E_SYNTAX, true},
+		{schema.E_UNKNOWN_TYPE, true},
 		{testCodeWarning, false},
 		{diag.E_INTERNAL, false},
 		{diag.Code{}, false},
@@ -155,7 +158,7 @@ func TestResultErrorIs_ReadsTheSeenCodes(t *testing.T) {
 
 func TestCodeError_IsTheCodeName(t *testing.T) {
 	t.Parallel()
-	if got := diag.E_SYNTAX.Error(); got != "E_SYNTAX" {
+	if got := schema.E_SYNTAX.Error(); got != "E_SYNTAX" {
 		t.Errorf("E_SYNTAX.Error() = %q; want %q", got, "E_SYNTAX")
 	}
 }
@@ -163,9 +166,9 @@ func TestCodeError_IsTheCodeName(t *testing.T) {
 func TestResultErrorLogValue_CarriesEveryKeyButContext(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(2)
-	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 1, "first"))
+	c.Collect(issueAt(diag.Error, schema.E_SYNTAX, 1, "first"))
 	c.Collect(issueAt(diag.Fatal, diag.E_INTERNAL, 2, "second"))
-	c.Collect(issueAt(diag.Error, diag.E_UNKNOWN_TYPE, 3, "third"))
+	c.Collect(issueAt(diag.Error, schema.E_UNKNOWN_TYPE, 3, "third"))
 	re, _ := errors.AsType[*diag.ResultError](c.Err())
 
 	var buf bytes.Buffer
@@ -197,15 +200,15 @@ func TestResultErrorLogValue_CarriesEveryKeyButContext(t *testing.T) {
 func TestCollectorErr_ACollectAfterwardLeavesTheErrorAlone(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "first").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "first").Build())
 	err := c.Err()
-	c.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_TYPE, "second").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "third").Build())
-	if errors.Is(err, diag.E_UNKNOWN_TYPE) {
+	c.Collect(diag.NewIssue(diag.Error, schema.E_UNKNOWN_TYPE, "second").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "third").Build())
+	if errors.Is(err, schema.E_UNKNOWN_TYPE) {
 		t.Error("the error reads a code collected after it was built")
 	}
 	re, _ := errors.AsType[*diag.ResultError](err)
-	if got := re.Result.CodeCounts(diag.Error); len(got) != 1 || got[diag.E_SYNTAX] != 1 {
+	if got := re.Result.CodeCounts(diag.Error); len(got) != 1 || got[schema.E_SYNTAX] != 1 {
 		t.Errorf("CodeCounts(Error) = %v; want E_SYNTAX once", got)
 	}
 }
@@ -223,13 +226,13 @@ func TestResultError_AFatalAloneRendersAsAFailure(t *testing.T) {
 func TestResultErrorIs_ReadsAHandBuiltResultByItsFailures(t *testing.T) {
 	t.Parallel()
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e").Build())
+	c.Collect(diag.NewIssue(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "e").Build())
 	err := error(&diag.ResultError{Result: c.Result()})
-	if errors.Is(err, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED) {
+	if errors.Is(err, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED) {
 		t.Error("errors.Is reads a warning's code as a failure")
 	}
-	if !errors.Is(err, diag.E_SYNTAX) {
+	if !errors.Is(err, schema.E_SYNTAX) {
 		t.Error("errors.Is misses the failure's code")
 	}
 }

@@ -103,7 +103,7 @@ func TestProperty_Narrows(t *testing.T) {
 			t.Parallel()
 			want := map[diag.Code]int{}
 			if !tt.narrows {
-				want[diag.E_PROPERTY_CONFLICT] = 1
+				want[schema.E_PROPERTY_CONFLICT] = 1
 			}
 			wantCounts(t, issuesOf(t, redeclares(tt.parent, tt.child)), want)
 		})
@@ -129,7 +129,7 @@ func TestProperty_Equal(t *testing.T) {
 			t.Parallel()
 			want := map[diag.Code]int{}
 			if !tt.equal {
-				want[diag.E_RELATION_COLLISION] = 1
+				want[schema.E_RELATION_COLLISION] = 1
 			}
 			wantCounts(t, issuesOf(t, redeclares(link(tt.a), link(tt.b))), want)
 			wantCounts(t, issuesOf(t, redeclares(link(tt.b), link(tt.a))), want)

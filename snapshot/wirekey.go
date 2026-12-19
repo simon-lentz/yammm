@@ -42,7 +42,7 @@ func literalWireKey(key []any) string {
 // read back or is not in the form its kind stores, and reports whether it stands. A row of -1 names no type.
 func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool {
 	if i := unreadableWireComponent(key); i >= 0 {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("%s %s, whose component %d is not a scalar graph.ParseKey reads back", what, diag.CutValue(literalWireKey(key)), i)).
 			WithDetail(diag.DetailKeyPK, literalWireKey(key)).
 			Build())
@@ -59,7 +59,7 @@ func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool
 	if !ok {
 		return true
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("%s %s, which %s", what, diag.CutValue(literalWireKey(key)), reason)).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
 		WithDetail(diag.DetailKeyPK, literalWireKey(key)).

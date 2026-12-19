@@ -65,7 +65,7 @@ func TestImportResolveProvenance_Default(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_IMPORT_RESOLVE)
+	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	assertProvenance(t, issue, details,
 		rootIdentity(t, filepath.Dir(entry)), diag.ModuleRootDefault, "defaulted to the entry schema's directory")
 
@@ -82,7 +82,7 @@ func TestImportResolveProvenance_Discovered(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_IMPORT_RESOLVE)
+	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	id := rootIdentity(t, root)
 	assertProvenance(t, issue, details, id, diag.ModuleRootDiscovered,
 		"; module root "+id+", discovered from "+id+"/"+moduleroot.Marker)
@@ -98,7 +98,7 @@ func TestImportResolveProvenance_Explicit(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_IMPORT_RESOLVE)
+	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diag.ModuleRootExplicit, "given explicitly")
 }
 
@@ -112,7 +112,7 @@ func TestImportResolveProvenance_Synthetic(t *testing.T) {
 		return schema.LoadSourcesWithEntry(t.Context(), sources, "assets/main.yammm",
 			schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(true), schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_IMPORT_RESOLVE)
+	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	assertProvenance(t, issue, details, "embedded://app", diag.ModuleRootSynthetic, "synthetic root")
 }
 
@@ -126,7 +126,7 @@ func TestImportResolveProvenance_None(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(t.Context(), sources, "/main.yammm", schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_IMPORT_RESOLVE)
+	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	assertProvenance(t, issue, details, "", diag.ModuleRootNone, "no module root in play")
 }
 
@@ -144,7 +144,7 @@ func TestPathEscapeProvenance(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_PATH_ESCAPE)
+	issue, details := resolutionIssue(t, res, schema.E_PATH_ESCAPE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diag.ModuleRootExplicit, "given explicitly")
 
 	assert.Equal(t, "d", details[diag.DetailKeyAlias])
@@ -164,7 +164,7 @@ func TestImportCycleProvenance(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), a, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 	})
-	issue, details := resolutionIssue(t, res, diag.E_IMPORT_CYCLE)
+	issue, details := resolutionIssue(t, res, schema.E_IMPORT_CYCLE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diag.ModuleRootExplicit, "given explicitly")
 }
 
@@ -178,7 +178,7 @@ func TestDuplicateImport_DetailsNameBothDeclarations(t *testing.T) {
 		return schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm",
 			schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(true), schema.WithWarnings(warn))
 	})
-	_, details := resolutionIssue(t, res, diag.E_DUPLICATE_IMPORT)
+	_, details := resolutionIssue(t, res, schema.E_DUPLICATE_IMPORT)
 	assert.Equal(t, map[string]string{
 		diag.DetailKeyImportPath: "./dep", diag.DetailKeyFirstLine: "2", diag.DetailKeyDuplicateLine: "3",
 		diag.DetailKeyFirstAlias: "a", diag.DetailKeyDuplicateAlias: "b",
@@ -198,7 +198,7 @@ func TestDuplicateImport_ThePathDetailIsThePathAsWritten(t *testing.T) {
 	})
 	found := false
 	for issue := range res.Issues() {
-		if issue.Code() != diag.E_DUPLICATE_IMPORT {
+		if issue.Code() != schema.E_DUPLICATE_IMPORT {
 			continue
 		}
 		found = true
@@ -241,11 +241,11 @@ func TestLoad_ADuplicateNamesTheAliasOnlyOfADeclarationThatHasOne(t *testing.T) 
 			})
 			var dup diag.Issue
 			for iss := range result.Issues() {
-				if iss.Code() == diag.E_DUPLICATE_IMPORT {
+				if iss.Code() == schema.E_DUPLICATE_IMPORT {
 					dup = iss
 				}
 			}
-			require.Equal(t, diag.E_DUPLICATE_IMPORT, dup.Code(), "no E_DUPLICATE_IMPORT")
+			require.Equal(t, schema.E_DUPLICATE_IMPORT, dup.Code(), "no E_DUPLICATE_IMPORT")
 			got := map[string]string{}
 			for _, d := range dup.Details() {
 				if d.Key == diag.DetailKeyFirstAlias || d.Key == diag.DetailKeyDuplicateAlias {
@@ -271,7 +271,7 @@ type Thing { id String primary }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_IMPORT_RESOLVE: 2,
+		schema.E_IMPORT_RESOLVE: 2,
 	})
 }
 
@@ -287,11 +287,11 @@ type Thing { id String primary }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_DUPLICATE_IMPORT: 1,
+		schema.E_DUPLICATE_IMPORT: 1,
 	})
 
 	for issue := range res.Issues() {
-		if issue.Code() != diag.E_DUPLICATE_IMPORT {
+		if issue.Code() != schema.E_DUPLICATE_IMPORT {
 			continue
 		}
 		assert.Equal(t, 3, issue.Span().Start.Line, "the later declaration, whatever the map order")
@@ -316,9 +316,9 @@ type Thing { id String primary }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_NO_PRIMARY_KEY:   1, // d.yammm's own defect, reported once
-		diag.E_UPSTREAM_FAIL:    2, // one per importing declaration
-		diag.E_DUPLICATE_IMPORT: 1, // the two spellings name the same file
+		schema.E_NO_PRIMARY_KEY:   1, // d.yammm's own defect, reported once
+		schema.E_UPSTREAM_FAIL:    2, // one per importing declaration
+		schema.E_DUPLICATE_IMPORT: 1, // the two spellings name the same file
 	})
 }
 
@@ -333,7 +333,7 @@ func TestImportPath_TwoSpellingsOfOneFileAreADuplicateImport(t *testing.T) {
 
 	found := false
 	for issue := range res.Issues() {
-		if issue.Code() == diag.E_DUPLICATE_IMPORT {
+		if issue.Code() == schema.E_DUPLICATE_IMPORT {
 			found = true
 			assert.Contains(t, issue.Message(), "imported multiple times")
 			assert.Contains(t, issue.Message(), "common.yammm")

@@ -127,9 +127,9 @@ func observed(result diag.Result) expectedVerdict {
 			details[d.Key] = d.Value
 		}
 		switch issue.Code() {
-		case diag.E_DUPLICATE_PK:
+		case graph.E_DUPLICATE_PK:
 			got.duplicates++
-		case diag.E_UNRESOLVED_REQUIRED:
+		case graph.E_UNRESOLVED_REQUIRED:
 			parts, err := graph.ParseKey(details[diag.DetailKeyPK])
 			if err != nil || len(parts) != 1 {
 				panic(fmt.Sprintf("unreadable source key %q", details[diag.DetailKeyPK]))
@@ -243,7 +243,7 @@ func TestBuildGraph_TypesAMissingTargetByItsRelation(t *testing.T) {
 	} {
 		validated, _ := validateInstances(t.Context(), s, tc.raws)
 		_, result := buildGraph(t.Context(), s, nil, validated, diag.Result{})
-		if got := codeCount(result, diag.E_UNRESOLVED_REQUIRED); got != tc.wantMissing {
+		if got := codeCount(result, graph.E_UNRESOLVED_REQUIRED); got != tc.wantMissing {
 			t.Errorf("%s: %d E_UNRESOLVED_REQUIRED, want %d\n%s", tc.name, got, tc.wantMissing, result)
 		}
 	}
@@ -261,7 +261,7 @@ func TestBuildGraph_ReportsADuplicateAsTheGraphDoes(t *testing.T) {
 	_, result := buildGraph(t.Context(), s, nil, validated, diag.Result{})
 	var issues []diag.Issue
 	for issue := range result.Issues() {
-		if issue.Code() == diag.E_DUPLICATE_PK {
+		if issue.Code() == graph.E_DUPLICATE_PK {
 			issues = append(issues, issue)
 		}
 	}
@@ -281,7 +281,7 @@ func TestBuildGraph_ReportsADuplicateAsTheGraphDoes(t *testing.T) {
 	_, result = buildGraph(t.Context(), s, nil, validated, diag.Result{})
 	var refused []diag.Issue
 	for issue := range result.Issues() {
-		if issue.Code() == diag.E_DUPLICATE_PK {
+		if issue.Code() == graph.E_DUPLICATE_PK {
 			refused = append(refused, issue)
 		}
 	}
@@ -307,7 +307,7 @@ func TestBuildGraph_JudgesNothingOnACancelledContext(t *testing.T) {
 	if !result.HasCode(diag.E_CONTEXT_CANCELLED) {
 		t.Fatalf("a cancelled build reported no cancellation:\n%s", result)
 	}
-	if got := codeCount(result, diag.E_DUPLICATE_PK); got != 0 {
+	if got := codeCount(result, graph.E_DUPLICATE_PK); got != 0 {
 		t.Errorf("a cancelled build reported %d E_DUPLICATE_PK:\n%s", got, result)
 	}
 }

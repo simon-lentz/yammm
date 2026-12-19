@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/instance"
+
 	"github.com/simon-lentz/yammm/diag"
 )
 
@@ -13,7 +15,7 @@ import (
 func TestCollector_MergeFunc_TransformsEachIssueAndCarriesTruncation(t *testing.T) {
 	capped := diag.NewCollector(2)
 	for _, msg := range []string{"a", "b", "c"} {
-		capped.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, msg).Build())
+		capped.Collect(diag.NewIssue(diag.Error, instance.E_UNKNOWN_FIELD, msg).Build())
 	}
 	res := capped.Result()
 	if !res.LimitReached() || res.DroppedCount() != 1 {
@@ -42,7 +44,7 @@ func TestCollector_MergeFunc_TransformsEachIssueAndCarriesTruncation(t *testing.
 // A transform that reads or writes the receiver does not deadlock.
 func TestCollector_MergeFunc_AppliesTheTransformOutsideTheLock(t *testing.T) {
 	src := diag.NewCollector(diag.NoLimit)
-	src.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "a").Build())
+	src.Collect(diag.NewIssue(diag.Error, instance.E_UNKNOWN_FIELD, "a").Build())
 	batch := diag.NewCollector(diag.NoLimit)
 
 	done := make(chan struct{})
@@ -67,10 +69,10 @@ func TestCollector_MergeFunc_AppliesTheTransformOutsideTheLock(t *testing.T) {
 
 func TestCollector_MergeFunc_PanicsWhenTheTransformChangesSeverityOrCode(t *testing.T) {
 	src := diag.NewCollector(diag.NoLimit)
-	src.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "a").Build())
+	src.Collect(diag.NewIssue(diag.Error, instance.E_UNKNOWN_FIELD, "a").Build())
 	for name, fn := range map[string]func(diag.Issue) diag.Issue{
-		"severity": func(diag.Issue) diag.Issue { return diag.NewIssue(diag.Warning, diag.E_UNKNOWN_FIELD, "a").Build() },
-		"code":     func(diag.Issue) diag.Issue { return diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "a").Build() },
+		"severity": func(diag.Issue) diag.Issue { return diag.NewIssue(diag.Warning, instance.E_UNKNOWN_FIELD, "a").Build() },
+		"code":     func(diag.Issue) diag.Issue { return diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "a").Build() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			batch := diag.NewCollector(diag.NoLimit)

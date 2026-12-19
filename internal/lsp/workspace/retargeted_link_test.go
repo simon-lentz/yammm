@@ -5,7 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/schema"
+
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/location"
@@ -73,7 +74,7 @@ func TestAnalyzeAndPublish_FollowsALinkRetargetedSinceTheDocumentOpened(t *testi
 	if len(diags) != 1 {
 		t.Fatalf("published %d diagnostics on %s, want the unknown type alone: %+v", len(diags), uri, diags)
 	}
-	if code, _ := diags[0].Code.Value.(string); diags[0].Code == nil || code != diag.E_UNKNOWN_TYPE.String() {
-		t.Errorf("diagnostic code = %v, want %v: %s", diags[0].Code, diag.E_UNKNOWN_TYPE, diags[0].Message)
+	if code, _ := diags[0].Code.Value.(string); diags[0].Code == nil || code != schema.E_UNKNOWN_TYPE.String() {
+		t.Errorf("diagnostic code = %v, want %v: %s", diags[0].Code, schema.E_UNKNOWN_TYPE, diags[0].Message)
 	}
 }

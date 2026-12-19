@@ -358,7 +358,7 @@ func TestRecovery_ErrorWithoutAPositionIsStillReported(t *testing.T) {
 		t.Fatalf("got %d issues, want 1", len(b.issues))
 	}
 	got := b.issues[0]
-	if got.Code() != diag.E_SYNTAX || got.Severity() != diag.Error {
+	if got.Code() != InvalidSyntax || got.Severity() != diag.Error {
 		t.Errorf("got %s/%v, want E_SYNTAX/error", got.Code(), got.Severity())
 	}
 	if got.Message() != "lexer stopped: bad rune" {
@@ -403,7 +403,7 @@ func TestRecovery_PositionAtClampsAnOutOfRangeOffset(t *testing.T) {
 func TestRecovery_UnclosedBodyReportsAtEOF(t *testing.T) {
 	src := "schema \"s\"\ntype T {\n\tid String primary\n"
 	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
+	if len(issues) != 1 || issues[0].Code() != InvalidSyntax {
 		t.Fatalf("got %v, want one E_SYNTAX", issues)
 	}
 	if issues[0].Span().Start.Offset != len(src) {
@@ -437,7 +437,7 @@ func TestRecovery_ImportFailureIsAnError(t *testing.T) {
 	if len(issues) != 1 {
 		t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 	}
-	if issues[0].Code() != diag.E_SYNTAX || issues[0].Severity() != diag.Error {
+	if issues[0].Code() != InvalidSyntax || issues[0].Severity() != diag.Error {
 		t.Errorf("got %s at %v, want E_SYNTAX at error", issues[0].Code(), issues[0].Severity())
 	}
 	if want := `unexpected token "123" in an import declaration`; issues[0].Message() != want {
@@ -449,7 +449,7 @@ func TestRecovery_ImportFailureIsAnError(t *testing.T) {
 
 	// With nothing after it, recovery has no following import to stop at.
 	_, atEOF := Parse([]byte("schema \"s\"\nimport 123\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(atEOF) != 1 || atEOF[0].Code() != diag.E_SYNTAX {
+	if len(atEOF) != 1 || atEOF[0].Code() != InvalidSyntax {
 		t.Errorf("malformed import at end of file gave %v, want one E_SYNTAX", atEOF)
 	}
 }
@@ -488,7 +488,7 @@ func TestRecovery_UnterminatedGroupsAreReported(t *testing.T) {
 				t.Fatalf("got %d diagnostics, want %d: %v", len(issues), tc.wantIssues, issues)
 			}
 			for i, iss := range issues {
-				if iss.Code() != diag.E_SYNTAX {
+				if iss.Code() != InvalidSyntax {
 					t.Errorf("issue %d is %s, want E_SYNTAX", i, iss.Code())
 				}
 			}

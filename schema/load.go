@@ -35,7 +35,7 @@ func errorToFatalIssue(err error) diag.Issue {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return diagbuild.Cancelled(err, err.Error()).Build()
 	}
-	return diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, err.Error()).Build()
+	return diag.NewIssue(diag.Fatal, E_LOAD_IO_FAILURE, err.Error()).Build()
 }
 
 // fatalErr returns the error of a load that err stopped: the failures prior holds, and a Fatal issue for err,
@@ -176,7 +176,7 @@ func (e *sourceTooLargeError) Error() string {
 
 // sourceTooLargeIssue builds E_LOAD_SOURCE_TOO_LARGE for err. imp is nil for the entry.
 func sourceTooLargeIssue(err *sourceTooLargeError, imp *importDecl) diag.Issue {
-	b := diag.NewIssue(diag.Error, diag.E_LOAD_SOURCE_TOO_LARGE, err.Error())
+	b := diag.NewIssue(diag.Error, E_LOAD_SOURCE_TOO_LARGE, err.Error())
 	if imp != nil {
 		b = declarationDetails(b, imp)
 	}
@@ -212,7 +212,7 @@ func (e *rootOpenError) Error() string { return e.err.Error() }
 func (e *rootOpenError) Unwrap() error { return e.err }
 
 func readFailureIssue(message string, imp *importDecl) diag.Issue {
-	return declarationDetails(diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, message), imp).Build()
+	return declarationDetails(diag.NewIssue(diag.Fatal, E_LOAD_IO_FAILURE, message), imp).Build()
 }
 
 // readSourceFile opens path through its typed spelling ([hostpath.Text]), so a link that reaches a descriptor
@@ -931,7 +931,7 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 }
 
 func duplicateSchemaIssue(name string, span location.Span, prior Schema) diag.Issue {
-	return diag.NewIssue(diag.Error, diag.E_DUPLICATE_SCHEMA,
+	return diag.NewIssue(diag.Error, E_DUPLICATE_SCHEMA,
 		fmt.Sprintf("schema name %q is already declared by %s; a load holds one schema per name",
 			name, prior.SourceID())).
 		WithSpan(span).
@@ -946,7 +946,7 @@ func duplicateSchemaIssue(name string, span location.Span, prior Schema) diag.Is
 // E_IMPORT_NOT_ALLOWED when it does.
 func (l *loader) rejectDisallowedImports(m *model) bool {
 	if l.disallowImports && len(m.Imports) > 0 {
-		l.collector.Collect(diag.NewIssue(diag.Error, diag.E_IMPORT_NOT_ALLOWED,
+		l.collector.Collect(diag.NewIssue(diag.Error, E_IMPORT_NOT_ALLOWED,
 			"import declarations are not allowed in this context").
 			WithSpan(m.Imports[0].Span).
 			WithDetail(diag.DetailKeyImportCount, strconv.Itoa(len(m.Imports))).Build())
@@ -1005,7 +1005,7 @@ func (l *loader) markUnboundImportsFailed(imports []*importDecl) {
 // so validateResolvedImports still sees two declarations that name one broken file.
 func (l *loader) reportFailedCompile(imp *importDecl, sourceID location.SourceID) {
 	l.imports.bind(importBinding{decl: imp, failed: true, sourceID: sourceID})
-	l.collector.Collect(declarationDetails(diag.NewIssue(diag.Error, diag.E_UPSTREAM_FAIL,
+	l.collector.Collect(declarationDetails(diag.NewIssue(diag.Error, E_UPSTREAM_FAIL,
 		fmt.Sprintf("import %q failed to compile", imp.Path)), imp).Build())
 }
 

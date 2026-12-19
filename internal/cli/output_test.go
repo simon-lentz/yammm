@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/schema"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +25,7 @@ func TestExitForResult(t *testing.T) {
 	t.Run("error result", func(t *testing.T) {
 		t.Parallel()
 		c := diag.NewCollector(diag.NoLimit)
-		c.Collect(diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "test error").Build())
+		c.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "test error").Build())
 		assert.Equal(t, ExitValidation, ExitForResult(c.Result()))
 	})
 }
@@ -139,7 +142,7 @@ func TestRenderResult_Text_RendersWarningOnlyResult(t *testing.T) {
 	t.Parallel()
 
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Warning, diag.W_ANNOTATION_SHADOWED, "dropped an inherited annotation").Build())
+	c.Collect(diag.NewIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, "dropped an inherited annotation").Build())
 	res := c.Result()
 	require.NoError(t, diagtest.Err(res), "precondition: a warnings-only result is OK")
 
@@ -154,7 +157,7 @@ func TestRenderResult_JSON_RendersWarningOnlyResult(t *testing.T) {
 	t.Parallel()
 
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Warning, diag.W_ANNOTATION_SHADOWED, "dropped an inherited annotation").Build())
+	c.Collect(diag.NewIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, "dropped an inherited annotation").Build())
 
 	renderer := diag.NewRenderer()
 	var buf bytes.Buffer

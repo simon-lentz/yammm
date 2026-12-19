@@ -4,7 +4,7 @@ import "testing"
 
 func mixedCodesResult() Result {
 	c := NewCollector(NoLimit)
-	for _, code := range []Code{E_SYNTAX, E_INTERNAL, E_UNKNOWN_PROPERTY, E_CASE_COLLISION, E_INHERIT_CYCLE, E_DUPLICATE_PROPERTY} {
+	for _, code := range []Code{codeC, E_INTERNAL, codeE, codeA, codeD, codeB} {
 		c.Collect(NewIssue(Warning, code, "w").Build())
 		c.Collect(NewIssue(Error, code, "e").Build())
 	}
@@ -17,7 +17,7 @@ func TestCollector_MergeRetag_PanicsOnTheFirstInvalidDeclarationInSeverityAndCod
 	// Map order differs between runs, so one merge can name the first code by luck.
 	res := mixedCodesResult()
 	for range 64 {
-		wantPanic(t, "invalid severity 0 for error E_CASE_COLLISION", func() {
+		wantPanic(t, "invalid severity 0 for error E_INTERNAL", func() {
 			NewCollector(NoLimit).MergeRetag(res,
 				func(Severity, Code) (Severity, bool) { return 0, true },
 				func(is Issue) Issue { return is })
@@ -29,11 +29,11 @@ func TestCollector_MergeRetag_JudgesTheMoreSevereIssueFirst(t *testing.T) {
 	t.Parallel()
 
 	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Warning, E_CASE_COLLISION, "w").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "e").Build())
+	c.Collect(NewIssue(Warning, codeA, "w").Build())
+	c.Collect(NewIssue(Error, codeC, "e").Build())
 	res := c.Result()
 	var asked []string
-	wantPanic(t, "invalid severity 0 for error E_SYNTAX", func() {
+	wantPanic(t, "invalid severity 0 for error E_SAMPLE_C", func() {
 		NewCollector(NoLimit).MergeRetag(res,
 			func(sev Severity, code Code) (Severity, bool) {
 				asked = append(asked, sev.String()+" "+code.String())

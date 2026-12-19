@@ -131,7 +131,7 @@ func TestUpdateMetadata_TheNewHashSealsTheBody(t *testing.T) {
 
 	tampered := editOnce(t, out, `"Alice"`, `"Alicf"`)
 	_, err = snapshot.Unmarshal(ctx, tampered, s)
-	require.ErrorIs(t, err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH, "a body changed after the update")
+	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "a body changed after the update")
 }
 
 func TestUpdateMetadata_RefusesMalformedInput(t *testing.T) {
@@ -148,7 +148,7 @@ func TestUpdateMetadata_RefusesMalformedInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			out, err := snapshot.UpdateMetadata(t.Context(), []byte(data), noEdit(t))
-			require.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED)
+			require.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED)
 			assert.Nil(t, out)
 		})
 	}
@@ -165,10 +165,10 @@ func TestUpdateMetadata_RefusesAHeaderItCannotSign(t *testing.T) {
 		doc  []byte
 		want diag.Code
 	}{
-		"an unknown version":        {headerDoc(t, s, 5, `[]`), diag.E_SNAPSHOT_UNSUPPORTED_VERSION},
-		"null features":             {headerDoc(t, s, 4, `null`), diag.E_SNAPSHOT_MALFORMED},
-		"an unrecognized feature":   {headerDoc(t, s, 4, `["nonexistent_feature"]`), diag.E_SNAPSHOT_UNSUPPORTED_FEATURE},
-		"an unknown hash algorithm": {unknownAlgorithm, diag.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM},
+		"an unknown version":        {headerDoc(t, s, 5, `[]`), snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION},
+		"null features":             {headerDoc(t, s, 4, `null`), snapshot.E_SNAPSHOT_MALFORMED},
+		"an unrecognized feature":   {headerDoc(t, s, 4, `["nonexistent_feature"]`), snapshot.E_SNAPSHOT_UNSUPPORTED_FEATURE},
+		"an unknown hash algorithm": {unknownAlgorithm, snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -196,7 +196,7 @@ func TestUpdateMetadata_RefusesADocumentWhoseHashDoesNotVerify(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			require.NotEqual(t, data, doc, "the edit changed nothing")
-			want := map[diag.Code]int{diag.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
+			want := map[diag.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
 			vres := verifyIssues(t, doc, s)
 			require.Equal(t, want, errorCodes(vres), "Verify; the fixture holds another fault")
 
@@ -463,7 +463,7 @@ func TestUpdateMetadata_WithIntegrityCheckFalseSealsAnUnverifiedBody(t *testing.
 	s := loadSchema(t, "test")
 	edited := editOnce(t, makeSnapshotBytes(t), `"Alice"`, `"Alicf"`)
 	_, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
-	require.ErrorIs(t, err, diag.E_SNAPSHOT_INTEGRITY_MISMATCH, "UpdateMetadata checking the hash")
+	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "UpdateMetadata checking the hash")
 
 	out, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
 	require.NoError(t, err)

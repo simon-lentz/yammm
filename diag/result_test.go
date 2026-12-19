@@ -9,9 +9,9 @@ import (
 
 func TestResult_TruncationNote(t *testing.T) {
 	c := NewCollector(2)
-	c.Collect(NewIssue(Error, E_SYNTAX, "a").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "b").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "c").Build()) // dropped past the limit
+	c.Collect(NewIssue(Error, codeC, "a").Build())
+	c.Collect(NewIssue(Error, codeC, "b").Build())
+	c.Collect(NewIssue(Error, codeC, "c").Build()) // dropped past the limit
 
 	const want = "1 more issue(s) dropped at an issue limit; resolve issues and re-run to see the rest"
 	if note := c.Result().TruncationNote(); note != want {
@@ -26,8 +26,8 @@ func TestResult_TruncationNote(t *testing.T) {
 // A Result reports no cap, so the collector it is merged into cannot change what the note says.
 func TestResult_TruncationNote_SameAfterAMerge(t *testing.T) {
 	src := NewCollector(1)
-	src.Collect(NewIssue(Warning, E_SYNTAX, "fills the limit").Build())
-	src.Collect(NewIssue(Error, E_SYNTAX, "dropped but real").Build())
+	src.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
+	src.Collect(NewIssue(Error, codeC, "dropped but real").Build())
 	want := src.Result().TruncationNote()
 
 	for _, limit := range []int{NoLimit, 50} {
@@ -62,7 +62,7 @@ func collected(issues ...Issue) Result {
 func collectedPastLimit(limit, n int) Result {
 	c := NewCollector(limit)
 	for i := range n {
-		c.Collect(NewIssue(Error, E_SYNTAX, fmt.Sprintf("error %d", i)).Build())
+		c.Collect(NewIssue(Error, codeC, fmt.Sprintf("error %d", i)).Build())
 	}
 	return c.Result()
 }
@@ -88,28 +88,28 @@ func TestResult_ZeroIsEmpty(t *testing.T) {
 
 func TestResult_HasCode(t *testing.T) {
 	issues := []Issue{
-		NewIssue(Error, E_SYNTAX, "error").Build(),
-		NewIssue(Warning, E_INVALID_NAME, "warning").Build(),
+		NewIssue(Error, codeC, "error").Build(),
+		NewIssue(Warning, codeB, "warning").Build(),
 	}
 	r := collected(issues...)
 
-	if !r.HasCode(E_SYNTAX) {
-		t.Error("HasCode(E_SYNTAX) = false; want true")
+	if !r.HasCode(codeC) {
+		t.Error("HasCode(E_SAMPLE_C) = false; want true")
 	}
-	if !r.HasCode(E_INVALID_NAME) {
-		t.Error("HasCode(E_INVALID_NAME) = false; want true (any severity matches)")
+	if !r.HasCode(codeB) {
+		t.Error("HasCode(E_SAMPLE_B) = false; want true (any severity matches)")
 	}
 	if r.HasCode(E_INTERNAL) {
 		t.Error("HasCode(E_INTERNAL) = true; want false")
 	}
-	if (Result{}).HasCode(E_SYNTAX) {
-		t.Error("empty result HasCode(E_SYNTAX) = true; want false")
+	if (Result{}).HasCode(codeC) {
+		t.Error("empty result HasCode(E_SAMPLE_C) = true; want false")
 	}
 }
 
 func TestResult_HasCode_ReflectsRetainedIssuesUnderTruncation(t *testing.T) {
 	c := NewCollector(1)
-	c.Collect(NewIssue(Error, E_SYNTAX, "fills the limit").Build())
+	c.Collect(NewIssue(Error, codeC, "fills the limit").Build())
 	c.Collect(NewIssue(Error, E_INTERNAL, "dropped past the limit").Build())
 	r := c.Result()
 
@@ -122,8 +122,8 @@ func TestResult_HasCode_ReflectsRetainedIssuesUnderTruncation(t *testing.T) {
 	if got := r.SeverityCounts().Errors; got != 2 {
 		t.Errorf("SeverityCounts().Errors = %d; want 2 — the dropped Error is still an Error the collector saw", got)
 	}
-	if !r.HasCode(E_SYNTAX) {
-		t.Error("HasCode(E_SYNTAX) = false; want true (the retained issue)")
+	if !r.HasCode(codeC) {
+		t.Error("HasCode(E_SAMPLE_C) = false; want true (the retained issue)")
 	}
 }
 
@@ -131,7 +131,7 @@ func TestResult_HasCode_ReflectsRetainedIssuesUnderTruncation(t *testing.T) {
 func TestCollector_LimitRetainsMostSevere(t *testing.T) {
 	c := NewCollector(3)
 	for range 5 {
-		c.Collect(NewIssue(Warning, E_SYNTAX, "shadowed annotation").Build())
+		c.Collect(NewIssue(Warning, codeC, "shadowed annotation").Build())
 	}
 	c.Collect(NewIssue(Error, E_INTERNAL, "the error that explains the failure").Build())
 	r := c.Result()
@@ -154,15 +154,15 @@ func TestCollector_LimitRetainsMostSevere(t *testing.T) {
 // Eviction keeps the earliest to arrive of one severity.
 func TestCollector_LimitEvictsLatestOfLeastSevere(t *testing.T) {
 	c := NewCollector(2)
-	c.Collect(NewIssue(Warning, E_SYNTAX, "first warning").Build())
-	c.Collect(NewIssue(Warning, E_INVALID_NAME, "second warning").Build())
+	c.Collect(NewIssue(Warning, codeC, "first warning").Build())
+	c.Collect(NewIssue(Warning, codeB, "second warning").Build())
 	c.Collect(NewIssue(Error, E_INTERNAL, "error displaces the LAST warning").Build())
 	r := c.Result()
 
-	if !r.HasCode(E_SYNTAX) {
+	if !r.HasCode(codeC) {
 		t.Error("the first warning should survive; eviction takes the latest of the least severe")
 	}
-	if r.HasCode(E_INVALID_NAME) {
+	if r.HasCode(codeB) {
 		t.Error("the second warning should have been evicted")
 	}
 	if !r.HasCode(E_INTERNAL) {
@@ -173,8 +173,8 @@ func TestCollector_LimitEvictsLatestOfLeastSevere(t *testing.T) {
 // Merge stores as Collect does.
 func TestCollector_MergeRetainsMostSevere(t *testing.T) {
 	full := NewCollector(2)
-	full.Collect(NewIssue(Warning, E_SYNTAX, "w1").Build())
-	full.Collect(NewIssue(Warning, E_SYNTAX, "w2").Build())
+	full.Collect(NewIssue(Warning, codeC, "w1").Build())
+	full.Collect(NewIssue(Warning, codeC, "w2").Build())
 
 	errs := NewCollector(NoLimit)
 	errs.Collect(NewIssue(Error, E_INTERNAL, "the real failure").Build())
@@ -190,8 +190,8 @@ func TestCollector_MergeRetainsMostSevere(t *testing.T) {
 func TestResult_SeverityQueries(t *testing.T) {
 	issues := []Issue{
 		NewIssue(Fatal, E_INTERNAL, "internal fault").Build(),
-		NewIssue(Error, E_SYNTAX, "error").Build(),
-		NewIssue(Warning, E_INVALID_NAME, "warning").Build(),
+		NewIssue(Error, codeC, "error").Build(),
+		NewIssue(Warning, codeB, "warning").Build(),
 		NewIssue(Info, E_INTERNAL, "info").Build(),
 		NewIssue(Hint, E_INTERNAL, "hint").Build(),
 	}
@@ -225,7 +225,7 @@ func TestResult_SeverityQueries(t *testing.T) {
 
 func TestResult_WarningsAloneAreNoFailure(t *testing.T) {
 	issues := []Issue{
-		NewIssue(Warning, E_INVALID_NAME, "warning").Build(),
+		NewIssue(Warning, codeB, "warning").Build(),
 		NewIssue(Info, E_INTERNAL, "info").Build(),
 	}
 
@@ -250,9 +250,9 @@ func TestResult_LimitTracking(t *testing.T) {
 func TestResult_Issues_Iterator(t *testing.T) {
 	// Collected second, third, first. Issues yields the sorted order, here by code.
 	r := collected(
-		NewIssue(Warning, E_INVALID_NAME, "second").Build(),
-		NewIssue(Error, E_SYNTAX, "third").Build(),
-		NewIssue(Error, E_DUPLICATE_TYPE, "first").Build(),
+		NewIssue(Warning, codeB, "second").Build(),
+		NewIssue(Error, codeC, "third").Build(),
+		NewIssue(Error, codeA, "first").Build(),
 	)
 
 	var count int
@@ -272,9 +272,9 @@ func TestResult_Issues_Iterator(t *testing.T) {
 
 func TestResult_Issues_EarlyBreak(t *testing.T) {
 	issues := []Issue{
-		NewIssue(Error, E_SYNTAX, "first").Build(),
-		NewIssue(Error, E_SYNTAX, "second").Build(),
-		NewIssue(Error, E_SYNTAX, "third").Build(),
+		NewIssue(Error, codeC, "first").Build(),
+		NewIssue(Error, codeC, "second").Build(),
+		NewIssue(Error, codeC, "third").Build(),
 	}
 
 	r := collected(issues...)
@@ -295,8 +295,8 @@ func TestResult_Issues_EarlyBreak(t *testing.T) {
 func TestResult_Errors(t *testing.T) {
 	issues := []Issue{
 		NewIssue(Fatal, E_INTERNAL, "fatal").Build(),
-		NewIssue(Error, E_SYNTAX, "error").Build(),
-		NewIssue(Warning, E_INVALID_NAME, "warning").Build(),
+		NewIssue(Error, codeC, "error").Build(),
+		NewIssue(Warning, codeB, "warning").Build(),
 	}
 
 	r := collected(issues...)
@@ -317,8 +317,8 @@ func TestResult_Errors(t *testing.T) {
 func TestResult_BySeverity(t *testing.T) {
 	issues := []Issue{
 		NewIssue(Fatal, E_INTERNAL, "fatal").Build(),
-		NewIssue(Error, E_SYNTAX, "error").Build(),
-		NewIssue(Warning, E_INVALID_NAME, "warning").Build(),
+		NewIssue(Error, codeC, "error").Build(),
+		NewIssue(Warning, codeB, "warning").Build(),
 		NewIssue(Info, E_INTERNAL, "info").Build(),
 		NewIssue(Hint, E_INTERNAL, "hint").Build(),
 	}
@@ -350,7 +350,7 @@ func TestResult_String_OK(t *testing.T) {
 // A caller on a HasWarnings branch that reaches for String must not log a bare "OK".
 func TestResult_String_WarningsOnlyRendersThem(t *testing.T) {
 	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "shadowed").Build())
+	c.Collect(NewIssue(Warning, warningA, "shadowed").Build())
 	c.Collect(NewIssue(Info, E_INTERNAL, "for the record").Build())
 	r := c.Result()
 	if sawFailure(r) {
@@ -358,7 +358,7 @@ func TestResult_String_WarningsOnlyRendersThem(t *testing.T) {
 	}
 
 	s := r.String()
-	for _, want := range []string{"OK, 1 warning(s), 1 info", "W_ANNOTATION_SHADOWED: shadowed", "E_INTERNAL: for the record"} {
+	for _, want := range []string{"OK, 1 warning(s), 1 info", "W_SAMPLE_A: shadowed", "E_INTERNAL: for the record"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("String() = %q; want it to contain %q", s, want)
 		}
@@ -367,12 +367,12 @@ func TestResult_String_WarningsOnlyRendersThem(t *testing.T) {
 
 func TestResult_String_ErrorsAndWarningsRenderBoth(t *testing.T) {
 	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Error, E_SYNTAX, "syntax error").Build())
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "first shadow").Build())
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "second shadow").Build())
+	c.Collect(NewIssue(Error, codeC, "syntax error").Build())
+	c.Collect(NewIssue(Warning, warningA, "first shadow").Build())
+	c.Collect(NewIssue(Warning, warningA, "second shadow").Build())
 	s := c.Result().String()
 
-	for _, want := range []string{"1 error(s), 2 warning(s)", "E_SYNTAX: syntax error", "first shadow", "second shadow"} {
+	for _, want := range []string{"1 error(s), 2 warning(s)", "E_SAMPLE_C: syntax error", "first shadow", "second shadow"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("String() = %q; want it to contain %q", s, want)
 		}
@@ -381,19 +381,19 @@ func TestResult_String_ErrorsAndWarningsRenderBoth(t *testing.T) {
 
 func TestResult_String_WarningsOnlyKeepsTheLimitNote(t *testing.T) {
 	c := NewCollector(1)
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "kept").Build())
-	c.Collect(NewIssue(Warning, W_ANNOTATION_SHADOWED, "dropped").Build())
+	c.Collect(NewIssue(Warning, warningA, "kept").Build())
+	c.Collect(NewIssue(Warning, warningA, "dropped").Build())
 	s := c.Result().String()
 
-	if want := "OK, 2 warning(s) [limit reached, 1 dropped]\n  W_ANNOTATION_SHADOWED: kept"; s != want {
+	if want := "OK, 2 warning(s) [limit reached, 1 dropped]\n  W_SAMPLE_A: kept"; s != want {
 		t.Errorf("String() = %q; want %q", s, want)
 	}
 }
 
 func TestResult_String_WithErrors(t *testing.T) {
 	issues := []Issue{
-		NewIssue(Error, E_SYNTAX, "syntax error").Build(),
-		NewIssue(Error, E_DUPLICATE_TYPE, "type collision").Build(),
+		NewIssue(Error, codeC, "syntax error").Build(),
+		NewIssue(Error, codeA, "type collision").Build(),
 	}
 
 	r := collected(issues...)
@@ -402,7 +402,7 @@ func TestResult_String_WithErrors(t *testing.T) {
 	if !strings.Contains(s, "2 error(s)") {
 		t.Errorf("String() should contain error count: %q", s)
 	}
-	if !strings.Contains(s, "E_SYNTAX") {
+	if !strings.Contains(s, "E_SAMPLE_C") {
 		t.Errorf("String() should contain error code: %q", s)
 	}
 }
@@ -421,7 +421,7 @@ func TestResult_String_WithLimitReached(t *testing.T) {
 
 func TestResult_Immutability(t *testing.T) {
 	issues := []Issue{
-		NewIssue(Error, E_SYNTAX, "test").Build(),
+		NewIssue(Error, codeC, "test").Build(),
 	}
 	r := collected(issues...)
 
@@ -441,8 +441,8 @@ func TestResult_Immutability(t *testing.T) {
 // eviction on.
 func TestCollector_LimitEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 	c := NewCollector(2)
-	c.Collect(NewIssue(Warning, E_SYNTAX, "W1").Build())
-	c.Collect(NewIssue(Warning, E_SYNTAX, "W2").Build())
+	c.Collect(NewIssue(Warning, codeC, "W1").Build())
+	c.Collect(NewIssue(Warning, codeC, "W2").Build())
 	c.Collect(NewIssue(Error, E_INTERNAL, "E1").Build())
 	c.Collect(NewIssue(Error, E_INTERNAL, "E2").Build())
 	c.Collect(NewIssue(Fatal, E_INTERNAL, "F1").Build())
@@ -456,8 +456,8 @@ func TestCollector_LimitEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 
 func TestCollector_MergeEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
 	c := NewCollector(2)
-	c.Collect(NewIssue(Warning, E_SYNTAX, "W1").Build())
-	c.Collect(NewIssue(Warning, E_SYNTAX, "W2").Build())
+	c.Collect(NewIssue(Warning, codeC, "W1").Build())
+	c.Collect(NewIssue(Warning, codeC, "W2").Build())
 
 	errs := NewCollector(NoLimit)
 	errs.Collect(NewIssue(Error, E_INTERNAL, "E1").Build())

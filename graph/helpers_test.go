@@ -163,7 +163,7 @@ func issuesGraph(t *testing.T) (schema.Schema, *graph.Graph) {
 		},
 		object{"id": "i2", "listed_on": []any{}},
 	)
-	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Issuer", object{"id": "a", "name": "again"})), diag.E_DUPLICATE_PK)
+	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Issuer", object{"id": "a", "name": "again"})), graph.E_DUPLICATE_PK)
 	snap := g.Snapshot()
 	require.Equal(t, []string{
 		`Issue["i1"] HOME Page["p1"]`,

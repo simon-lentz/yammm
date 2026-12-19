@@ -13,7 +13,7 @@ func acceptVersion(v int) (diag.Issue, bool) {
 	if v == currentVersion {
 		return diag.Issue{}, true
 	}
-	iss := diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNSUPPORTED_VERSION,
+	iss := diag.NewIssue(diag.Error, E_SNAPSHOT_UNSUPPORTED_VERSION,
 		fmt.Sprintf("unsupported snapshot format version %d (supported: %d)", v, currentVersion)).
 		WithDetail(diag.DetailKeyVersion, strconv.Itoa(v)).
 		Build()

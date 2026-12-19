@@ -64,17 +64,17 @@ func (sd *streamDecoder) decodeHeader() error {
 	// header's other faults are reported beside it.
 	createdAt, err := parseCreatedAt(sd.header.CreatedAt)
 	if err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 	}
 	sd.createdAt = createdAt
 
 	if sd.header.Features == nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			"features field is required (use empty array [] for V1)").Build())
 		return nil
 	}
 	for _, f := range sd.header.Features {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNSUPPORTED_FEATURE,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNSUPPORTED_FEATURE,
 			"unrecognized feature "+diag.QuoteValue(f)).
 			WithDetail(diag.DetailKeyFeature, f).
 			Build())
@@ -83,7 +83,7 @@ func (sd *streamDecoder) decodeHeader() error {
 	// A read that trusts the body refuses an algorithm it cannot check. A header-only read draws nothing, and
 	// [Header.SchemaHashMatches] then reports false.
 	if sd.header.SchemaHashAlgorithm != schema.StructuralHashVersion && !sd.loadCfg.headerOnly {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
 			fmt.Sprintf("unrecognized schema hash algorithm version %d; the document cannot be checked against a schema", sd.header.SchemaHashAlgorithm)).
 			WithDetail(diag.DetailKeyHashAlgorithm, strconv.Itoa(sd.header.SchemaHashAlgorithm)).
 			Build())
@@ -92,7 +92,7 @@ func (sd *streamDecoder) decodeHeader() error {
 	if !sd.schema.IsZero() && sd.header.SchemaHashAlgorithm == schema.StructuralHashVersion {
 		expectedHash := schema.StructuralHash(sd.schema)
 		if expectedHash != sd.header.SchemaHash {
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INCOMPATIBLE_SCHEMA,
+			sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INCOMPATIBLE_SCHEMA,
 				"schema structural hash mismatch for "+diag.QuoteValue(sd.header.SchemaName)).
 				WithDetail(diag.DetailKeyExpectedHash, expectedHash).
 				WithDetail(diag.DetailKeyGotHash, sd.header.SchemaHash).

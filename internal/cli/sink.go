@@ -254,7 +254,7 @@ func PlaceIn(path string, result diag.Result) diag.Result {
 		switch {
 		case iss.HasSpan(),
 			iss.SourceName() != "",
-			iss.Code() == diag.E_SNAPSHOT_IO,
+			iss.Code() == snapshot.E_SNAPSHOT_IO,
 			iss.Code() == diag.E_CONTEXT_CANCELLED,
 			iss.Code() == diag.E_INTERNAL:
 			return iss

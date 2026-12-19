@@ -55,7 +55,7 @@ func syntaxIssues(t *testing.T, text string) []diag.Issue {
 	_, issues := Parse([]byte(text), yammmtest.Must(location.NewSourceID("nesting.yammm")))
 	var out []diag.Issue
 	for _, issue := range issues {
-		if issue.Code() == diag.E_SYNTAX {
+		if issue.Code() == InvalidSyntax {
 			out = append(out, issue)
 		}
 	}

@@ -1,5 +1,5 @@
 {
-  "code": "E_SYNTAX",
+  "code": "E_SAMPLE_C",
   "message": "error",
   "severity": "error",
   "span": {

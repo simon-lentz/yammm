@@ -57,7 +57,7 @@ func (c *completer) validateInheritedHolderRules(t Type) {
 		if !ok {
 			continue
 		}
-		c.errorfRelated(t.NameSpan(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.errorfRelated(t.NameSpan(), E_INVALID_ANNOTATION_TARGET,
 			[]diag.RelatedInfo{{Span: a.Span(), Message: "@writeOnce declared here"}},
 			"@writeOnce cannot annotate property %q inherited by part type %q; a part is replaced on every parent write",
 			p.Name(), c.typeRef(t))
@@ -90,10 +90,10 @@ func (c *completer) validatePropertyAnnotations(t Type, prop Property) {
 			const advice = "annotation @%s stands on a line below property %q declared on line %d, but attaches to it; " +
 				"write it after that property on the line where the property ends"
 			if _, typeLevel := annotationValidators[annotation.Key{Placement: annotation.Type, Name: a.name}]; typeLevel {
-				c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, advice+", or use @@%s for a type-level annotation",
+				c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION, advice+", or use @@%s for a type-level annotation",
 					a.name, prop.Name(), a.detachedFrom, a.name)
 			} else {
-				c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, advice, a.name, prop.Name(), a.detachedFrom)
+				c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION, advice, a.name, prop.Name(), a.detachedFrom)
 			}
 			continue
 		}
@@ -153,23 +153,23 @@ func (c *completer) reportUnknownOrMisplaced(a Annotation, place annotation.Plac
 		other = annotation.Property
 	}
 	if _, exists := annotationValidators[annotation.Key{Placement: other, Name: a.name}]; exists {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION,
 			"%s%s is a %s-level annotation; write it as %s%s",
 			place, a.name, other.Word(), other, a.name)
 		return
 	}
-	c.annotationErrorf(a, a.Span(), diag.E_UNKNOWN_ANNOTATION, "unknown annotation %s%s", place, a.name)
+	c.annotationErrorf(a, a.Span(), E_UNKNOWN_ANNOTATION, "unknown annotation %s%s", place, a.name)
 }
 
 func (c *completer) duplicateAnnotation(dup, first Annotation, format string, args ...any) {
-	c.annotationErrorWithRelated(dup, dup.Span(), diag.E_INVALID_ANNOTATION,
+	c.annotationErrorWithRelated(dup, dup.Span(), E_INVALID_ANNOTATION,
 		[]diag.RelatedInfo{{Span: first.Span(), Message: "first declared here"}},
 		format, args...)
 }
 
 func validateIndexProperty(c *completer, t Type, prop Property, a Annotation) {
 	if a.argCount() > 0 {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION,
 			"@index takes no arguments; for a composite index use @@index(...) at the type level")
 		return
 	}
@@ -177,7 +177,7 @@ func validateIndexProperty(c *completer, t Type, prop Property, a Annotation) {
 		return // the target's type is already diagnosed
 	}
 	if !isIndexableScalar(prop.Constraint()) {
-		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@index requires a scalar property; property %q is %s",
 			prop.Name(), ResolveAlias(prop.Constraint()).Kind())
 		return
@@ -202,7 +202,7 @@ func (c *completer) reportIndexRedundancy(a Annotation, span location.Span, t, e
 			Message: "primary key emitted here",
 		}}
 	}
-	c.annotationErrorWithRelated(a, span, diag.E_INVALID_ANNOTATION_TARGET, related, format, args...)
+	c.annotationErrorWithRelated(a, span, E_INVALID_ANNOTATION_TARGET, related, format, args...)
 }
 
 // indexOnKeyIsRedundant reports whether every type that emits a constraint over t's primary key keys on refs,
@@ -266,7 +266,7 @@ func (c *completer) concreteEmitters(t Type) iter.Seq[Type] {
 
 func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	if len(a.args) != 1 {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION,
 			"@vector takes exactly one similarity keyword: %s", vectorSimilarityText)
 		return
 	}
@@ -274,16 +274,16 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	// second error.
 	if a.args[0].isLiteral() {
 		if annotation.IsVectorSimilarity(a.args[0].text) {
-			c.annotationErrorf(a, a.args[0].span, diag.E_INVALID_ANNOTATION,
+			c.annotationErrorf(a, a.args[0].span, E_INVALID_ANNOTATION,
 				"@vector similarity must be a bare keyword, not a quoted string; write @vector(%s)", a.args[0].text)
 		} else {
-			c.annotationErrorf(a, a.args[0].span, diag.E_INVALID_ANNOTATION,
+			c.annotationErrorf(a, a.args[0].span, E_INVALID_ANNOTATION,
 				"@vector similarity must be a bare keyword %s, not a literal", vectorSimilarityText)
 		}
 		return
 	}
 	if !annotation.IsVectorSimilarity(a.args[0].text) {
-		c.annotationErrorf(a, a.args[0].span, diag.E_INVALID_ANNOTATION,
+		c.annotationErrorf(a, a.args[0].span, E_INVALID_ANNOTATION,
 			"unknown @vector similarity %q: must be %s", a.args[0].text, vectorSimilarityText)
 		return
 	}
@@ -292,13 +292,13 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	}
 	vector, ok := ResolveAlias(prop.Constraint()).(VectorConstraint)
 	if !ok {
-		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@vector requires a Vector property; property %q is %s",
 			prop.Name(), ResolveAlias(prop.Constraint()).Kind())
 		return
 	}
 	if vector.Dimension() > parse.MaxIndexedVectorDimensions {
-		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@vector indexes a Vector of at most %d dimensions; property %q has %d",
 			parse.MaxIndexedVectorDimensions, prop.Name(), vector.Dimension())
 		return
@@ -308,16 +308,16 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 
 func validateWriteOnceProperty(c *completer, t Type, prop Property, a Annotation) {
 	if t.IsPart() {
-		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@writeOnce cannot annotate property %q of part type %q; a part is replaced on every parent write", prop.Name(), c.typeRef(t))
 		return
 	}
 	if a.argCount() > 0 {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, "@writeOnce takes no arguments")
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION, "@writeOnce takes no arguments")
 		return
 	}
 	if prop.IsPrimaryKey() {
-		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@writeOnce cannot annotate primary-key property %q; a merge match key is immutable on match by construction",
 			prop.Name())
 	}
@@ -325,7 +325,7 @@ func validateWriteOnceProperty(c *completer, t Type, prop Property, a Annotation
 
 func validateFulltextProperty(c *completer, _ Type, prop Property, a Annotation) {
 	if a.argCount() > 0 {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION,
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION,
 			"@fulltext takes no arguments; for a multi-property fulltext index use @@fulltext(...) at the type level")
 		return
 	}
@@ -333,7 +333,7 @@ func validateFulltextProperty(c *completer, _ Type, prop Property, a Annotation)
 		return // the target's type is already diagnosed
 	}
 	if !isFulltextEligible(prop.Constraint()) {
-		c.annotationErrorf(a, prop.Span(), diag.E_INVALID_ANNOTATION_TARGET,
+		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@fulltext requires a text property (String, Pattern, or Enum); property %q is %s",
 			prop.Name(), ResolveAlias(prop.Constraint()).Kind())
 	}
@@ -343,7 +343,7 @@ func validateFulltextProperty(c *completer, _ Type, prop Property, a Annotation)
 // option.
 func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 	if a.argCount() == 0 {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, "@@fulltext requires at least one property reference")
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION, "@@fulltext requires at least one property reference")
 		return
 	}
 	deferUnknown := c.chainIncomplete(t)
@@ -351,12 +351,12 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 	for i := range a.args {
 		arg := a.args[i]
 		if arg.isLiteral() {
-			c.annotationErrorf(a, arg.span, diag.E_INVALID_ANNOTATION,
+			c.annotationErrorf(a, arg.span, E_INVALID_ANNOTATION,
 				"@@fulltext arguments must be property references, not literals")
 			continue
 		}
 		if seenRef[arg.text] {
-			c.annotationErrorf(a, arg.span, diag.E_INVALID_ANNOTATION,
+			c.annotationErrorf(a, arg.span, E_INVALID_ANNOTATION,
 				"@@fulltext references property %q more than once", arg.text)
 			continue
 		}
@@ -365,7 +365,7 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 		ref, ok := t.Property(arg.text)
 		if !ok {
 			if !deferUnknown {
-				c.annotationErrorf(a, arg.span, diag.E_UNKNOWN_ANNOTATION_TARGET,
+				c.annotationErrorf(a, arg.span, E_UNKNOWN_ANNOTATION_TARGET,
 					"@@fulltext references unknown property %q of type %q", arg.text, c.typeRef(t))
 			}
 			continue
@@ -374,7 +374,7 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 			continue
 		}
 		if !isFulltextEligible(ref.Constraint()) {
-			c.annotationErrorf(a, arg.span, diag.E_INVALID_ANNOTATION_TARGET,
+			c.annotationErrorf(a, arg.span, E_INVALID_ANNOTATION_TARGET,
 				"@@fulltext member %q must be a text property (String, Pattern, or Enum); it is %s",
 				arg.text, ResolveAlias(ref.Constraint()).Kind())
 			continue
@@ -385,7 +385,7 @@ func validateFulltextType(c *completer, t Type, _ Property, a Annotation) {
 
 func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 	if a.argCount() == 0 {
-		c.annotationErrorf(a, a.Span(), diag.E_INVALID_ANNOTATION, "@@index requires at least one property reference")
+		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION, "@@index requires at least one property reference")
 		return
 	}
 	deferUnknown := c.chainIncomplete(t)
@@ -394,12 +394,12 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 	for i := range a.args {
 		arg := a.args[i]
 		if arg.isLiteral() {
-			c.annotationErrorf(a, arg.span, diag.E_INVALID_ANNOTATION,
+			c.annotationErrorf(a, arg.span, E_INVALID_ANNOTATION,
 				"@@index arguments must be property references, not literals")
 			continue
 		}
 		if seenRef[arg.text] {
-			c.annotationErrorf(a, arg.span, diag.E_INVALID_ANNOTATION,
+			c.annotationErrorf(a, arg.span, E_INVALID_ANNOTATION,
 				"@@index references property %q more than once", arg.text)
 			continue
 		}
@@ -408,7 +408,7 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 		ref, ok := t.Property(arg.text)
 		if !ok {
 			if !deferUnknown {
-				c.annotationErrorf(a, arg.span, diag.E_UNKNOWN_ANNOTATION_TARGET,
+				c.annotationErrorf(a, arg.span, E_UNKNOWN_ANNOTATION_TARGET,
 					"@@index references unknown property %q of type %q", arg.text, c.typeRef(t))
 			}
 			continue
@@ -417,7 +417,7 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 			continue
 		}
 		if !isIndexableScalar(ref.Constraint()) {
-			c.annotationErrorf(a, arg.span, diag.E_INVALID_ANNOTATION_TARGET,
+			c.annotationErrorf(a, arg.span, E_INVALID_ANNOTATION_TARGET,
 				"@@index member %q must be a scalar property; it is %s",
 				arg.text, ResolveAlias(ref.Constraint()).Kind())
 			continue

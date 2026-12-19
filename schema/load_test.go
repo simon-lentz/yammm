@@ -18,6 +18,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/expr"
@@ -29,9 +33,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"golang.org/x/text/unicode/norm"
 )
 
 func TestString_SimpleSchema(t *testing.T) {
@@ -911,7 +912,7 @@ func requireOneEscape(t *testing.T, result diag.Result, importPath, reason strin
 	found := 0
 	for issue := range result.Issues() {
 		got = append(got, issue.Code().String()+": "+issue.Message())
-		if issue.Code() == diag.E_PATH_ESCAPE && strings.Contains(issue.Message(), strconv.Quote(importPath)+" is refused: "+reason+";") &&
+		if issue.Code() == schema.E_PATH_ESCAPE && strings.Contains(issue.Message(), strconv.Quote(importPath)+" is refused: "+reason+";") &&
 			strings.Contains(issue.Message(), "would widen") == widen {
 			found++
 		}
@@ -990,7 +991,7 @@ func TestLoad_ALinkCycleThroughTheRootIsNoEscape(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 	})
-	assert.Equal(t, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1}, codeCounts(res))
+	assert.Equal(t, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1}, codeCounts(res))
 }
 
 // A later declaration of a bound alias is not read, since the duplicate alias is its report.
@@ -1139,11 +1140,11 @@ func requireReadFailure(t *testing.T, result diag.Result) {
 	for issue := range result.Issues() {
 		got = append(got, issue.Code().String()+": "+issue.Message())
 		switch issue.Code() {
-		case diag.E_LOAD_IO_FAILURE:
+		case schema.E_LOAD_IO_FAILURE:
 			if issue.Severity() == diag.Fatal {
 				failures++
 			}
-		case diag.E_PATH_ESCAPE:
+		case schema.E_PATH_ESCAPE:
 			failures = -1
 		}
 	}
@@ -1593,7 +1594,7 @@ type Person {
 
 	found := false
 	for _, issue := range slices.Collect(result.Issues()) {
-		if issue.Code() == diag.E_UNKNOWN_PROPERTY {
+		if issue.Code() == schema.E_UNKNOWN_PROPERTY {
 			found = true
 			assert.Contains(t, issue.Message(), "fake_property",
 				"error message should mention the unknown property name")
@@ -1661,7 +1662,7 @@ type Order {
 
 	found := false
 	for _, issue := range slices.Collect(result.Issues()) {
-		if issue.Code() == diag.E_UNKNOWN_PROPERTY {
+		if issue.Code() == schema.E_UNKNOWN_PROPERTY {
 			found = true
 			assert.Contains(t, issue.Message(), "nonexistent",
 				"error message should mention the unknown property name")
@@ -1814,7 +1815,7 @@ func TestLoad_MalformedNumericLiterals(t *testing.T) {
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
 			res := loadErr(t, src)
-			require.True(t, res.HasCode(diag.E_SYNTAX), "want E_SYNTAX, got: %v", diagtest.Err(res))
+			require.True(t, res.HasCode(schema.E_SYNTAX), "want E_SYNTAX, got: %v", diagtest.Err(res))
 			assert.Contains(t, diagtest.Err(res).Error(), "malformed numeric literal")
 		})
 	}
@@ -2175,7 +2176,7 @@ func TestHostPath_ModuleRootDetailIsTheRootsIdentity(t *testing.T) {
 			var detail, message string
 			found := false
 			for issue := range res.Issues() {
-				if issue.Code() != diag.E_IMPORT_RESOLVE {
+				if issue.Code() != schema.E_IMPORT_RESOLVE {
 					continue
 				}
 				found, message = true, issue.Message()
@@ -2217,7 +2218,7 @@ func TestHostPath_MalformedMarkerDetailIsTheRootsIdentity(t *testing.T) {
 
 			found := false
 			for issue := range res.Issues() {
-				if issue.Code() != diag.E_LOAD_MODULE_ROOT_MALFORMED {
+				if issue.Code() != schema.E_LOAD_MODULE_ROOT_MALFORMED {
 					continue
 				}
 				found = true
@@ -2387,7 +2388,7 @@ func checkRefusedRoot(t *testing.T, entry, root, cause string) {
 	}
 	got := issues[0]
 	assert.Equal(t, diag.Fatal, got.Severity())
-	assert.Equal(t, diag.E_LOAD_IO_FAILURE, got.Code())
+	assert.Equal(t, schema.E_LOAD_IO_FAILURE, got.Code())
 	for _, want := range []string{"invalid module root " + strconv.Quote(root), cause} {
 		assert.Contains(t, got.Message(), want)
 	}
@@ -2424,7 +2425,7 @@ func TestLoadSourcesWithEntry_RefusesARootThatIsNoDirectoryAtTheStart(t *testing
 			require.Equal(t, 1, re.Result.Len(), "%s %s", root, key)
 			for issue := range re.Result.Issues() {
 				assert.Equal(t, diag.Fatal, issue.Severity(), "%s %s", root, key)
-				assert.Equal(t, diag.E_LOAD_IO_FAILURE, issue.Code(), "%s %s", root, key)
+				assert.Equal(t, schema.E_LOAD_IO_FAILURE, issue.Code(), "%s %s", root, key)
 				assert.Equal(t, fmt.Sprintf("invalid module root %q: not a directory", root), issue.Message(), "%s %s", root, key)
 			}
 		}
@@ -2503,15 +2504,15 @@ func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
 		code     diag.Code
 		severity diag.Severity
 	}{
-		{"a missing file", func(*testing.T, string) {}, diag.E_IMPORT_RESOLVE, diag.Error},
+		{"a missing file", func(*testing.T, string) {}, schema.E_IMPORT_RESOLVE, diag.Error},
 		{"a path under a regular file", func(t *testing.T, dir string) {
 			t.Helper()
 			writeHostPathFile(t, filepath.Join(dir, "sub"), "x")
-		}, diag.E_IMPORT_RESOLVE, diag.Error},
+		}, schema.E_IMPORT_RESOLVE, diag.Error},
 		{"a directory", func(t *testing.T, dir string) {
 			t.Helper()
 			require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub", "dep.yammm"), 0o750))
-		}, diag.E_LOAD_IO_FAILURE, diag.Fatal},
+		}, schema.E_LOAD_IO_FAILURE, diag.Fatal},
 		{"a file the process may not read", func(t *testing.T, dir string) {
 			t.Helper()
 			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
@@ -2520,7 +2521,7 @@ func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
 			p := filepath.Join(dir, "sub", "dep.yammm")
 			writeHostPathFile(t, p, sandboxedZone)
 			require.NoError(t, os.Chmod(p, 0))
-		}, diag.E_LOAD_IO_FAILURE, diag.Fatal},
+		}, schema.E_LOAD_IO_FAILURE, diag.Fatal},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -2566,7 +2567,7 @@ func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "import %q loaded", c.path)
-			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 			want := `spells "` + c.typed + `", which the disk spells "` + c.disk + `"`
 			for issue := range res.Issues() {
 				assert.Equal(t, 4, issue.Span().Start.Line)
@@ -2609,7 +2610,7 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 			return schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithWarnings(warn))
 		})
 		require.True(t, s.IsZero(), `import "./Common" loaded`)
-		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 		for issue := range res.Issues() {
 			assert.Contains(t, issue.Message(), `spells "Common.yammm", which the disk spells "common.yammm"`)
 		}
@@ -2641,7 +2642,7 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 			})
-			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 			for issue := range res.Issues() {
 				want := "spells " + strconv.QuoteToASCII(typed+".yammm") + ", which the disk spells " + strconv.QuoteToASCII(disk+".yammm")
 				assert.Contains(t, issue.Message(), want)
@@ -2661,7 +2662,7 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 		})
-		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 		for issue := range res.Issues() {
 			assert.Contains(t, issue.Message(), `spells "caf\u00e9.yammm", which the disk spells "cafe\u0301.yammm"`)
 		}
@@ -2679,7 +2680,7 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 		})
-		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 		for issue := range res.Issues() {
 			assert.Contains(t, issue.Message(), "which the disk spells "+strconv.QuoteToASCII(disk))
 		}
@@ -2736,7 +2737,7 @@ func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 
 	var found bool
 	for issue := range res.Issues() {
-		if issue.Code() == diag.E_LOAD_MODULE_ROOT_MALFORMED {
+		if issue.Code() == schema.E_LOAD_MODULE_ROOT_MALFORMED {
 			found = true
 			details := map[string]string{}
 			for _, d := range issue.Details() {
@@ -2813,7 +2814,7 @@ func TestImportPath_BackslashIsRefused(t *testing.T) {
 			named := false
 			for issue := range res.Issues() {
 				got = append(got, issue.Code().String()+": "+issue.Message())
-				if issue.Code() == diag.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), backslashRule) {
+				if issue.Code() == schema.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), backslashRule) {
 					named = true
 				}
 			}
@@ -2844,7 +2845,7 @@ func TestImportPath_BackslashRefusalIsLoadBearing(t *testing.T) {
 	require.True(t, s.IsZero(), "the import reached the file a\\b.yammm names on this host")
 	named := false
 	for issue := range res.Issues() {
-		if issue.Code() == diag.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), backslashRule) {
+		if issue.Code() == schema.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), backslashRule) {
 			named = true
 		}
 	}
@@ -2865,7 +2866,7 @@ func TestImportPath_ModuleStyleRequiresAModuleRoot(t *testing.T) {
 	named := false
 	for issue := range res.Issues() {
 		got = append(got, issue.Code().String()+": "+issue.Message())
-		if issue.Code() == diag.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), "module-style imports require a module root") {
+		if issue.Code() == schema.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), "module-style imports require a module root") {
 			named = true
 		}
 	}
@@ -2912,7 +2913,7 @@ func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "import %q loaded", row.importPath)
-			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 			for issue := range res.Issues() {
 				assert.Contains(t, issue.Message(), "ends in none", "the file-name rule")
 			}
@@ -2946,7 +2947,7 @@ func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 			} {
 				s, res := diagtest.Capture(t, load)
 				require.True(t, s.IsZero(), "%s: import %q loaded", name, importPath)
-				wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+				wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 				for issue := range res.Issues() {
 					assert.Equal(t, 3, issue.Span().Start.Line, "%s: import %q is refused at its declaration", name, importPath)
 					assert.Contains(t, issue.Message(), "ends in none", "%s %q", name, importPath)
@@ -2968,7 +2969,7 @@ func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 			return schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm", schema.WithModuleRoot(root), schema.WithWarnings(warn))
 		})
 		require.True(t, s.IsZero(), "import %q loaded", importPath)
-		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 	}
 }
 
@@ -2995,7 +2996,7 @@ func TestImportPath_SpellingTheRootEscapes(t *testing.T) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "import %q loaded", row.importPath)
-			wantCounts(t, res, map[diag.Code]int{diag.E_PATH_ESCAPE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_PATH_ESCAPE: 1})
 		})
 	}
 }
@@ -3016,7 +3017,7 @@ func TestSyntheticImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 				return schema.LoadSourcesWithEntry(t.Context(), sources, "sub/m.yammm", schema.WithSyntheticRoot("test://r"), schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "import %q loaded", importPath)
-			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 		})
 	}
 }
@@ -3040,7 +3041,7 @@ func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 			found := false
 			for issue := range res.Issues() {
 				got = append(got, issue.Code().String()+": "+issue.Message())
-				found = found || issue.Code() == diag.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), ".yammm\": not a directory;")
+				found = found || issue.Code() == schema.E_IMPORT_RESOLVE && strings.Contains(issue.Message(), ".yammm\": not a directory;")
 			}
 			assert.True(t, found, "import %q under a regular file: got %q; want an E_IMPORT_RESOLVE whose open reads \"not a directory\"", importPath, got)
 		})
@@ -3075,7 +3076,7 @@ func TestLoad_APathThatNamesNoFileDerivesNoAlias(t *testing.T) {
 			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 			})
-			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: row.refused})
+			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: row.refused})
 			for issue := range res.Issues() {
 				for _, d := range issue.Details() {
 					if d.Key == diag.DetailKeyAlias {
@@ -3090,7 +3091,7 @@ func TestLoad_APathThatNamesNoFileDerivesNoAlias(t *testing.T) {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.LoadString(t.Context(), "schema \"main\"\n\nimport \"./a/\"\nimport \"./b/\"\n\ntype M {\n\tid String primary\n}\n", "main", schema.WithWarnings(warn))
 		})
-		wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_NOT_ALLOWED: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_NOT_ALLOWED: 1})
 	})
 }
 
@@ -3171,7 +3172,7 @@ func requireOneRefusal(t *testing.T, where string, res diag.Result, rule string)
 	t.Helper()
 	issues := slices.Collect(res.Issues())
 	if assert.Len(t, issues, 1, "under %s: %s", where, res) {
-		assert.Equal(t, diag.E_IMPORT_RESOLVE, issues[0].Code(), where)
+		assert.Equal(t, schema.E_IMPORT_RESOLVE, issues[0].Code(), where)
 		assert.Contains(t, issues[0].Message(), rule, where)
 	}
 }
@@ -3212,7 +3213,7 @@ func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 			var got []string
 			for issue := range res.Issues() {
 				got = append(got, issue.Code().String()+": "+issue.Message())
-				assert.Equal(t, diag.E_IMPORT_RESOLVE, issue.Code(), got[len(got)-1])
+				assert.Equal(t, schema.E_IMPORT_RESOLVE, issue.Code(), got[len(got)-1])
 				assert.NotContains(t, issue.Message(), "would widen", got[len(got)-1])
 			}
 			assert.Len(t, got, 2)
@@ -3239,7 +3240,7 @@ func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 	})
 	for issue := range rootless.Issues() {
 		assert.NotEqual(t, diag.Fatal, issue.Severity(), issue.Message())
-		assert.NotEqual(t, diag.E_LOAD_IO_FAILURE, issue.Code(), issue.Message())
+		assert.NotEqual(t, schema.E_LOAD_IO_FAILURE, issue.Code(), issue.Message())
 	}
 }
 
@@ -3260,15 +3261,15 @@ func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 		name, imports, body string
 		want                map[diag.Code]int
 	}{
-		{"a supertype", "import \"./con\"\n", "type A extends con.B {\n\tid String primary\n}\n", map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1}},
-		{"a property's datatype", "import \"./x/nul\"\n", "type A {\n\tid String primary\n\tc nul.Code\n}\n", map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1}},
+		{"a supertype", "import \"./con\"\n", "type A extends con.B {\n\tid String primary\n}\n", map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1}},
+		{"a property's datatype", "import \"./x/nul\"\n", "type A {\n\tid String primary\n\tc nul.Code\n}\n", map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1}},
 		{
 			"an alias held before", "import \"./dep\" as nul\nimport \"./x/nul\"\n", aExtendsMissing,
-			map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1, diag.E_UNKNOWN_TYPE: 1},
+			map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1, schema.E_UNKNOWN_TYPE: 1},
 		},
 		{
 			"an alias held after", "import \"./x/nul\"\nimport \"./dep\" as nul\n", aExtendsMissing,
-			map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1, diag.E_UNKNOWN_TYPE: 1},
+			map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1, schema.E_UNKNOWN_TYPE: 1},
 		},
 	}
 	for _, tt := range tests {
@@ -3288,7 +3289,7 @@ func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), "schema \"main\"\n\nimport \"./con\"\n\ntype A extends con.B {\n\tid String primary\n}\n", "main.yammm", schema.WithWarnings(warn))
 	})
-	assert.Equal(t, map[diag.Code]int{diag.E_IMPORT_NOT_ALLOWED: 1}, codes(res), "LoadString")
+	assert.Equal(t, map[diag.Code]int{schema.E_IMPORT_NOT_ALLOWED: 1}, codes(res), "LoadString")
 }
 
 var importEntry = testdataSchema("parts_entry")
@@ -3373,7 +3374,7 @@ func sandboxTree(t *testing.T, files map[string]string) string {
 func wantEscapeAlone(t *testing.T, s schema.Schema, res diag.Result, refused ...diag.Code) {
 	t.Helper()
 	require.True(t, s.IsZero(), "schema loaded = %v, codes = %v; want no schema and E_PATH_ESCAPE", !s.IsZero(), issueCodes(res))
-	require.True(t, res.HasCode(diag.E_PATH_ESCAPE), "schema loaded = %v, codes = %v; want no schema and E_PATH_ESCAPE", !s.IsZero(), issueCodes(res))
+	require.True(t, res.HasCode(schema.E_PATH_ESCAPE), "schema loaded = %v, codes = %v; want no schema and E_PATH_ESCAPE", !s.IsZero(), issueCodes(res))
 	for _, code := range refused {
 		assert.False(t, res.HasCode(code), "codes = %v; an import the sandbox refuses draws no %s", issueCodes(res), code)
 	}
@@ -3436,7 +3437,7 @@ func TestLoad_ARefusedLinkIsAnEscapeWhateverTheLoadHolds(t *testing.T) {
 			"e/main.yammm":   importerOf("main", [2]string{"m", "Sitem"}),
 			"r/m.yammm":      importerOf("m", [2]string{"./back", "Sitemain"}),
 			"r/back.yammm->": "../e/main.yammm",
-		}, "e/main.yammm", "r", []diag.Code{diag.E_IMPORT_CYCLE}},
+		}, "e/main.yammm", "r", []diag.Code{schema.E_IMPORT_CYCLE}},
 		{"a source whose compile failed", map[string]string{
 			"r/main.yammm":     importerOf("main", [2]string{"./real/dep", "Zone"}, [2]string{"./mid", "Sitemid"}),
 			"r/mid.yammm":      importerOf("mid", [2]string{"./abs", "Zone"}),
@@ -3447,7 +3448,7 @@ func TestLoad_ARefusedLinkIsAnEscapeWhateverTheLoadHolds(t *testing.T) {
 			"r/main.yammm":     importerOf("main", [2]string{"./real/dep", "Zone"}, [2]string{"./abs", "Zone"}),
 			"r/real/dep.yammm": sandboxedZone,
 			"r/abs.yammm->":    "<B>/r/real/dep.yammm",
-		}, "r/main.yammm", "", []diag.Code{diag.E_DUPLICATE_IMPORT}},
+		}, "r/main.yammm", "", []diag.Code{schema.E_DUPLICATE_IMPORT}},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -3600,7 +3601,7 @@ func TestLoadSourcesWithEntry_AMissUnderARootNotOnDiskSaysSo(t *testing.T) {
 		}, entry, schema.WithModuleRoot(root), schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "the import loaded")
-	wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+	wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 	for issue := range res.Issues() {
 		assert.Contains(t, issue.Message(), "the module root is not on disk")
 	}
@@ -3648,8 +3649,8 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			},
 			entry: "a.yammm",
 			want: []site{
-				{diag.E_UPSTREAM_FAIL, "a.yammm", 3},
-				{diag.E_IMPORT_CYCLE, "b.yammm", 3},
+				{schema.E_UPSTREAM_FAIL, "a.yammm", 3},
+				{schema.E_IMPORT_CYCLE, "b.yammm", 3},
 			},
 		},
 		{
@@ -3659,7 +3660,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			},
 			entry: "s.yammm",
 			want: []site{
-				{diag.E_IMPORT_CYCLE, "s.yammm", 3},
+				{schema.E_IMPORT_CYCLE, "s.yammm", 3},
 			},
 		},
 		{
@@ -3670,9 +3671,9 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			},
 			entry: "a.yammm",
 			want: []site{
-				{diag.E_UPSTREAM_FAIL, "a.yammm", 3},
-				{diag.E_IMPORT_CYCLE, "b.yammm", 3},
-				{diag.E_DUPLICATE_IMPORT, "b.yammm", 4},
+				{schema.E_UPSTREAM_FAIL, "a.yammm", 3},
+				{schema.E_IMPORT_CYCLE, "b.yammm", 3},
+				{schema.E_DUPLICATE_IMPORT, "b.yammm", 4},
 			},
 		},
 		{
@@ -3682,8 +3683,8 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			},
 			entry: "t.yammm",
 			want: []site{
-				{diag.E_IMPORT_CYCLE, "t.yammm", 3},
-				{diag.E_DUPLICATE_IMPORT, "t.yammm", 4},
+				{schema.E_IMPORT_CYCLE, "t.yammm", 3},
+				{schema.E_DUPLICATE_IMPORT, "t.yammm", 4},
 			},
 		},
 	}
@@ -3712,7 +3713,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			var got []issueSite
 			for issue := range res.Issues() {
 				got = append(got, issueSite{Code: issue.Code().String(), Source: issue.Span().Source.String(), Line: issue.Span().Start.Line})
-				if issue.Code() != diag.E_IMPORT_CYCLE {
+				if issue.Code() != schema.E_IMPORT_CYCLE {
 					continue
 				}
 				for name := range row.files {
@@ -3825,7 +3826,7 @@ func TestLoadString_AnImportWithNoPathValueIsStillADeclaration(t *testing.T) {
 					counted := ""
 					for iss := range result.Issues() {
 						got = append(got, iss.Code().String()+" "+iss.Message())
-						if iss.Code() == diag.E_IMPORT_NOT_ALLOWED {
+						if iss.Code() == schema.E_IMPORT_NOT_ALLOWED {
 							assert.Equal(t, 2, iss.Span().Start.Line, "the refusal is at the first import declaration")
 							for _, d := range iss.Details() {
 								if d.Key == diag.DetailKeyImportCount {
@@ -4310,7 +4311,7 @@ func TestWithSyntheticRoot_IsHermeticByItself(t *testing.T) {
 				return schema.LoadSourcesWithEntry(t.Context(), entryOnly, "main.yammm", append([]schema.Option{schema.WithWarnings(warn)}, opts...)...)
 			})
 			const want = `cannot read import "a/b/x": not among the pre-registered sources; synthetic root embedded://app; `
-			assert.True(t, res.HasCode(diag.E_IMPORT_RESOLVE), "an import the sources do not hold drew %q; want E_IMPORT_RESOLVE %q", firstError(res), want)
+			assert.True(t, res.HasCode(schema.E_IMPORT_RESOLVE), "an import the sources do not hold drew %q; want E_IMPORT_RESOLVE %q", firstError(res), want)
 			assert.Equal(t, want, firstError(res))
 		})
 	}
@@ -4404,7 +4405,7 @@ func TestWithSyntheticRoot_AnImportAboveTheRootEscapes(t *testing.T) {
 					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "an import above the synthetic root loaded")
-			wantCounts(t, res, map[diag.Code]int{diag.E_PATH_ESCAPE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_PATH_ESCAPE: 1})
 			for issue := range res.Issues() {
 				assert.Equal(t, 3, issue.Span().Start.Line, "the escape is at the declaration")
 				assert.Contains(t, issue.Message(), "escapes the synthetic root")
@@ -4427,7 +4428,7 @@ func TestWithSyntheticRoot_ADriveSpellingIsRefusedOnItsText(t *testing.T) {
 					schema.WithSyntheticRoot("embedded://app"), schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "an import spelling a drive loaded")
-			wantCounts(t, res, map[diag.Code]int{diag.E_IMPORT_RESOLVE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
 			for issue := range res.Issues() {
 				assert.Equal(t, 3, issue.Span().Start.Line, "the character rule is at the declaration")
 				assert.Contains(t, issue.Message(), "which Windows refuses in a file name")
@@ -4714,9 +4715,9 @@ func TestLoad_ASchemaNameThatIsNoIdentifierIsRefused(t *testing.T) {
 
 	s, err := schema.LoadString(t.Context(), "schema \"my schema\"\n\ntype T {\n    id String primary\n}\n", "s.yammm")
 	assert.True(t, s.IsZero(), "a schema whose name is no identifier must not load")
-	require.ErrorIs(t, err, diag.E_INVALID_NAME)
+	require.ErrorIs(t, err, schema.E_INVALID_NAME)
 	require.NotErrorIs(t, err, diag.E_INTERNAL, "an authoring error must not be reported as the loader's")
-	require.NotErrorIs(t, err, diag.E_DUPLICATE_TYPE, "an authoring error must not be reported as the loader's")
+	require.NotErrorIs(t, err, schema.E_DUPLICATE_TYPE, "an authoring error must not be reported as the loader's")
 }
 
 // The error has no position for the entry, and stands at the declaration for an import.
@@ -4742,7 +4743,7 @@ func TestLoad_RefusesAnOversizedSource(t *testing.T) {
 		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), filepath.Join(dir, name), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 		})
-		wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_SOURCE_TOO_LARGE: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_SOURCE_TOO_LARGE: 1})
 		for issue := range res.Issues() {
 			assert.Equal(t, diag.Error, issue.Severity(), name)
 			assert.Equal(t, want, issue.Span().Start.Line, name)
@@ -4778,7 +4779,7 @@ func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 				require.Error(t, err, "run %d loaded; want the empty key refused", i)
 				// The loader renders the cause into a diagnostic, so the sentinel reaches the caller as text
 				// and not through the error chain.
-				require.ErrorIs(t, err, diag.E_LOAD_IO_FAILURE, "%d", i)
+				require.ErrorIs(t, err, schema.E_LOAD_IO_FAILURE, "%d", i)
 				require.Contains(t, err.Error(), location.ErrEmptyPath.Error(), "%d", i)
 			}
 		})
@@ -4825,7 +4826,7 @@ func TestLoadSourcesWithEntry_TwoKeysNamingOneSourceAreRefused(t *testing.T) {
 			})
 			assert.True(t, s.IsZero(), "want the two keys refused")
 			require.True(t, res.HasFatal(), "want a Fatal E_LOAD_IO_FAILURE; got %v", res)
-			require.True(t, res.HasCode(diag.E_LOAD_IO_FAILURE), "want a Fatal E_LOAD_IO_FAILURE; got %v", res)
+			require.True(t, res.HasCode(schema.E_LOAD_IO_FAILURE), "want a Fatal E_LOAD_IO_FAILURE; got %v", res)
 			msg := diagtest.Err(res).Error()
 			for _, key := range []string{first, second} {
 				assert.Contains(t, msg, strconv.Quote(key), "the refusal names each key")
@@ -4892,7 +4893,7 @@ func TestLoadString_RefusesASourceNameThatIsNotValidUTF8(t *testing.T) {
 	})
 	assert.True(t, s.IsZero(), "want the source name refused")
 	require.True(t, res.HasFatal(), "want a Fatal E_LOAD_IO_FAILURE naming %v; got %v", location.ErrInvalidUTF8Path, res)
-	require.True(t, res.HasCode(diag.E_LOAD_IO_FAILURE), "want a Fatal E_LOAD_IO_FAILURE naming %v; got %v", location.ErrInvalidUTF8Path, res)
+	require.True(t, res.HasCode(schema.E_LOAD_IO_FAILURE), "want a Fatal E_LOAD_IO_FAILURE naming %v; got %v", location.ErrInvalidUTF8Path, res)
 	require.Contains(t, diagtest.Err(res).Error(), location.ErrInvalidUTF8Path.Error(), "%v", res)
 	assert.Equal(t, []string{`E_LOAD_IO_FAILURE@0:0 source name "caf\xff": location: path is not valid UTF-8`}, issueLines(res), "the refusal names the source once")
 }
@@ -5101,8 +5102,8 @@ type NoKey { name String }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_IMPORT_RESOLVE: 1,
-		diag.E_NO_PRIMARY_KEY: 1,
+		schema.E_IMPORT_RESOLVE: 1,
+		schema.E_NO_PRIMARY_KEY: 1,
 	})
 }
 
@@ -5123,9 +5124,9 @@ type Ok { id String primary }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_IMPORT_RESOLVE: 1,
-		diag.E_UPSTREAM_FAIL:  0,
-		diag.E_UNKNOWN_TYPE:   0,
+		schema.E_IMPORT_RESOLVE: 1,
+		schema.E_UPSTREAM_FAIL:  0,
+		schema.E_UNKNOWN_TYPE:   0,
 	})
 }
 
@@ -5140,14 +5141,14 @@ type RemoteNoKey { name String }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_NO_PRIMARY_KEY: 2,
-		diag.E_UPSTREAM_FAIL:  1,
+		schema.E_NO_PRIMARY_KEY: 2,
+		schema.E_UPSTREAM_FAIL:  1,
 	})
 
 	// The two primary-key errors must live in different sources: one in the imported file, one in the entry.
 	var pkSources []string
 	for issue := range res.Issues() {
-		if issue.Code() == diag.E_NO_PRIMARY_KEY {
+		if issue.Code() == schema.E_NO_PRIMARY_KEY {
 			pkSources = append(pkSources, issue.Span().Source.String())
 		}
 	}
@@ -5173,15 +5174,15 @@ type ThingC { id String primary }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_NO_PRIMARY_KEY: 1,
-		diag.E_UPSTREAM_FAIL:  4,
+		schema.E_NO_PRIMARY_KEY: 1,
+		schema.E_UPSTREAM_FAIL:  4,
 	})
 
 	// Two of the upstream failures belong to the entry (its B and C declarations), and two to B and C (their
 	// D declarations).
 	entryUpstream := 0
 	for issue := range res.Issues() {
-		if issue.Code() == diag.E_UPSTREAM_FAIL && strings.HasSuffix(issue.Span().Source.String(), "main.yammm") {
+		if issue.Code() == schema.E_UPSTREAM_FAIL && strings.HasSuffix(issue.Span().Source.String(), "main.yammm") {
 			entryUpstream++
 		}
 	}
@@ -5201,8 +5202,8 @@ type NoKey { name String }`),
 	})
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_DUPLICATE_IMPORT: 1,
-		diag.E_NO_PRIMARY_KEY:   1,
+		schema.E_DUPLICATE_IMPORT: 1,
+		schema.E_NO_PRIMARY_KEY:   1,
 	})
 }
 
@@ -5235,7 +5236,7 @@ func TestLoad_WarningsTakeNoFailureSlot(t *testing.T) {
 	warnings := 0
 	s, err := schema.LoadString(t.Context(), src.String(), "main.yammm",
 		schema.WithWarnings(func(issue diag.Issue) {
-			if issue.Code() == diag.E_INVALID_CONSTRAINT {
+			if issue.Code() == schema.E_INVALID_CONSTRAINT {
 				warnings++
 			}
 		}))
@@ -5243,7 +5244,7 @@ func TestLoad_WarningsTakeNoFailureSlot(t *testing.T) {
 	require.True(t, s.IsZero(), "a schema with an error must fail its load")
 	re, ok := errors.AsType[*diag.ResultError](err)
 	require.True(t, ok, "err = %v; want a *diag.ResultError", err)
-	require.ErrorIs(t, err, diag.E_NO_PRIMARY_KEY)
+	require.ErrorIs(t, err, schema.E_NO_PRIMARY_KEY)
 	assert.Equal(t, 1, re.Result.Len())
 	assert.False(t, re.Result.LimitReached(), "the error = %v; want the one E_NO_PRIMARY_KEY, nothing dropped", re.Result)
 	assert.Equal(t, 101, warnings)
@@ -5261,14 +5262,14 @@ func TestLoad_CrossPhaseAccumulation(t *testing.T) {
 type Dup { id String primary }
 type Dup { id UUID primary }
 type NoKey { name String }`,
-			want: map[diag.Code]int{diag.E_DUPLICATE_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+			want: map[diag.Code]int{schema.E_DUPLICATE_TYPE: 1, schema.E_NO_PRIMARY_KEY: 1},
 		},
 		"duplicate datatype and missing primary key": {
 			source: `schema "main"
 type Money = String[3,3]
 type Money = Integer
 type NoKey { name String }`,
-			want: map[diag.Code]int{diag.E_DUPLICATE_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+			want: map[diag.Code]int{schema.E_DUPLICATE_TYPE: 1, schema.E_NO_PRIMARY_KEY: 1},
 		},
 		"list edge property and missing primary key": {
 			source: `schema "main"
@@ -5278,7 +5279,7 @@ type A {
 }
 type B { id String primary }
 type NoKey { name String }`,
-			want: map[diag.Code]int{diag.E_INVALID_EDGE_PROPERTY_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+			want: map[diag.Code]int{schema.E_INVALID_EDGE_PROPERTY_TYPE: 1, schema.E_NO_PRIMARY_KEY: 1},
 		},
 		"rejected primary type and missing primary key": {
 			// The rejected primary draws exactly one diagnostic, and the absence report belongs to the type
@@ -5286,7 +5287,7 @@ type NoKey { name String }`,
 			source: `schema "main"
 type Bad { id Integer primary }
 type NoKey { name String }`,
-			want: map[diag.Code]int{diag.E_INVALID_PRIMARY_KEY_TYPE: 1, diag.E_NO_PRIMARY_KEY: 1},
+			want: map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_NO_PRIMARY_KEY: 1},
 		},
 		"collision, unknown relation target, and bad invariant": {
 			source: `schema "main"
@@ -5300,9 +5301,9 @@ type V {
 	! "check" missing_prop > 0
 }`,
 			want: map[diag.Code]int{
-				diag.E_PROPERTY_RELATION_COLLISION: 1,
-				diag.E_UNKNOWN_TYPE:                1,
-				diag.E_UNKNOWN_PROPERTY:            1,
+				schema.E_PROPERTY_RELATION_COLLISION: 1,
+				schema.E_UNKNOWN_TYPE:                1,
+				schema.E_UNKNOWN_PROPERTY:            1,
 			},
 		},
 	}
@@ -5327,14 +5328,14 @@ type NoKey { name String }
 type Keyed extends imp.X { id String primary }`)
 
 	wantCounts(t, res, map[diag.Code]int{
-		diag.E_IMPORT_NOT_ALLOWED: 1,
-		diag.E_NO_PRIMARY_KEY:     1,
-		diag.E_UNKNOWN_TYPE:       0,
-		diag.E_IMPORT_RESOLVE:     0,
+		schema.E_IMPORT_NOT_ALLOWED: 1,
+		schema.E_NO_PRIMARY_KEY:     1,
+		schema.E_UNKNOWN_TYPE:       0,
+		schema.E_IMPORT_RESOLVE:     0,
 	})
 
 	for issue := range res.Issues() {
-		if issue.Code() != diag.E_IMPORT_NOT_ALLOWED {
+		if issue.Code() != schema.E_IMPORT_NOT_ALLOWED {
 			continue
 		}
 		assert.Equal(t, 2, issue.Span().Start.Line, "the first import declaration")
@@ -5408,7 +5409,7 @@ func TestLoad_ASecondSchemaOfOneNameIsRefusedBeforeCompletion(t *testing.T) {
 			}
 		}
 	})
-	require.Equal(t, []diag.Code{diag.E_DUPLICATE_SCHEMA}, codes)
+	require.Equal(t, []diag.Code{schema.E_DUPLICATE_SCHEMA}, codes)
 	for issue := range re.Result.Issues() {
 		assert.Equal(t, 1, issue.Span().Start.Line, "the entry's schema declaration")
 	}
@@ -5455,7 +5456,7 @@ func TestImportPath_RelativeImportNotFound(t *testing.T) {
 	s, err := schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithModuleRoot(dir))
 	require.Error(t, err)
 	assert.True(t, s.IsZero(), "s.IsZero() is false")
-	assert.ErrorIs(t, err, diag.E_IMPORT_RESOLVE, "should emit E_IMPORT_RESOLVE when import not found")
+	assert.ErrorIs(t, err, schema.E_IMPORT_RESOLVE, "should emit E_IMPORT_RESOLVE when import not found")
 }
 
 func TestImportPath_ParentDirectoryImport(t *testing.T) {
@@ -5484,7 +5485,7 @@ func TestLoad_NoSchemaNameStopsBeforeCompletion(t *testing.T) {
 	var codes []string
 	for iss := range res.Issues() {
 		codes = append(codes, iss.Code().String())
-		assert.Equal(t, diag.E_SYNTAX, iss.Code(), iss.Message())
+		assert.Equal(t, schema.E_SYNTAX, iss.Code(), iss.Message())
 	}
 	assert.Len(t, codes, 1)
 	assert.Contains(t, strings.Join(codes, ","), "E_SYNTAX", "%v", codes)
@@ -5601,7 +5602,7 @@ func assertRejected(t *testing.T, s schema.Schema, result diag.Result) {
 	for issue := range result.Issues() {
 		codes = append(codes, issue.Code().String())
 	}
-	assert.Contains(t, codes, diag.E_UNKNOWN_TYPE.String())
+	assert.Contains(t, codes, schema.E_UNKNOWN_TYPE.String())
 }
 
 // The parser values are built once and shared by every call, and each call has its own loader and collector.
@@ -5675,7 +5676,7 @@ func assertOneSchemaNameClash(t *testing.T, res diag.Result, name string) {
 	issues := slices.Collect(res.Issues())
 	require.Error(t, diagtest.Err(res))
 	require.Len(t, issues, 1)
-	require.Equal(t, diag.E_DUPLICATE_SCHEMA, issues[0].Code())
+	require.Equal(t, schema.E_DUPLICATE_SCHEMA, issues[0].Code())
 	require.Equal(t, diag.Error, issues[0].Severity())
 	assert.Contains(t, issues[0].Details(), (diag.Detail{Key: diag.DetailKeySchemaName, Value: name}))
 }
@@ -5746,8 +5747,8 @@ func TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws(t *testing.T) {
 		name, second string
 		own          diag.Code
 	}{
-		{"a syntax error", "schema \"X\"\ntype B { id String primary\n $$$ }\n", diag.E_SYNTAX},
-		{"a failed import", "schema \"X\"\nimport \"./missing\"\ntype B { id String primary }\n", diag.E_IMPORT_RESOLVE},
+		{"a syntax error", "schema \"X\"\ntype B { id String primary\n $$$ }\n", schema.E_SYNTAX},
+		{"a failed import", "schema \"X\"\nimport \"./missing\"\ntype B { id String primary }\n", schema.E_IMPORT_RESOLVE},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -5761,9 +5762,9 @@ func TestLoad_ASchemaOfATakenNameIsRefusedWhateverElseItDraws(t *testing.T) {
 			})
 			require.True(t, s.IsZero(), "the load succeeded")
 			counts := codeCounts(res)
-			assert.Equal(t, 1, counts[diag.E_DUPLICATE_SCHEMA], "%v %s", res, row.own)
+			assert.Equal(t, 1, counts[schema.E_DUPLICATE_SCHEMA], "%v %s", res, row.own)
 			assert.NotZero(t, counts[row.own], "%v %s", res, row.own)
-			assert.Equal(t, 1, counts[diag.E_UPSTREAM_FAIL], "%v %s", res, row.own)
+			assert.Equal(t, 1, counts[schema.E_UPSTREAM_FAIL], "%v %s", res, row.own)
 		})
 	}
 }

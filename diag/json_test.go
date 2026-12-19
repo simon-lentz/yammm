@@ -20,7 +20,7 @@ func marshalIssueWire(issue Issue) json.RawMessage {
 }
 
 func TestFormatIssueJSON_Basic(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "syntax error").Build()
+	issue := NewIssue(Error, codeC, "syntax error").Build()
 
 	data := marshalIssueWire(issue)
 
@@ -32,8 +32,8 @@ func TestFormatIssueJSON_Basic(t *testing.T) {
 	if parsed["severity"] != "error" {
 		t.Errorf("severity = %v; want 'error'", parsed["severity"])
 	}
-	if parsed["code"] != "E_SYNTAX" {
-		t.Errorf("code = %v; want 'E_SYNTAX'", parsed["code"])
+	if parsed["code"] != "E_SAMPLE_C" {
+		t.Errorf("code = %v; want 'E_SAMPLE_C'", parsed["code"])
 	}
 	if parsed["message"] != "syntax error" {
 		t.Errorf("message = %v; want 'syntax error'", parsed["message"])
@@ -67,7 +67,7 @@ func TestFormatIssueJSON_AllSeverities(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
-			issue := NewIssue(tt.severity, E_SYNTAX, "msg").Build()
+			issue := NewIssue(tt.severity, codeC, "msg").Build()
 			data := marshalIssueWire(issue)
 
 			var parsed map[string]any
@@ -84,7 +84,7 @@ func TestFormatIssueJSON_AllSeverities(t *testing.T) {
 
 func TestFormatIssueJSON_WithSpan(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 10, Column: 5, Offset: 150},
@@ -139,7 +139,7 @@ func TestFormatIssueJSON_WritesTheOffsetOfAValidPosition(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			issue := NewIssue(Error, E_SYNTAX, "msg").
+			issue := NewIssue(Error, codeC, "msg").
 				WithSpan(location.Span{Source: source, Start: tt.pos, End: tt.pos}).
 				Build()
 
@@ -166,7 +166,7 @@ func TestFormatIssueJSON_WritesTheOffsetOfAValidPosition(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WithHint(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithHint("try this instead").
 		Build()
 
@@ -184,7 +184,7 @@ func TestFormatIssueJSON_WithHint(t *testing.T) {
 
 func TestFormatIssueJSON_WithRelated(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "collision").
+	issue := NewIssue(Error, codeA, "collision").
 		WithRelated(
 			RelatedInfo{
 				Message: "first definition here",
@@ -222,7 +222,7 @@ func TestFormatIssueJSON_WithRelated(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WithDetails(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithDetails(
 			Detail{Key: DetailKeyExpected, Value: "String"},
 			Detail{Key: DetailKeyGot, Value: "Int"},
@@ -254,7 +254,7 @@ func TestFormatIssueJSON_WithDetails(t *testing.T) {
 }
 
 func TestFormatIssueJSON_WithPath(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithPath("data.json", "$.items[0]").
 		Build()
 
@@ -301,8 +301,8 @@ func TestFormatResultJSON_Empty(t *testing.T) {
 func TestFormatResultJSON_WithIssues(t *testing.T) {
 	r := NewRenderer()
 	c := NewCollector(0)
-	c.Collect(NewIssue(Error, E_SYNTAX, "first error").Build())
-	c.Collect(NewIssue(Warning, E_INVALID_NAME, "second warning").Build())
+	c.Collect(NewIssue(Error, codeC, "first error").Build())
+	c.Collect(NewIssue(Warning, codeB, "second warning").Build())
 
 	data := r.FormatResultJSON(c.Result())
 
@@ -335,10 +335,10 @@ func TestFormatResultJSON_WithIssues(t *testing.T) {
 func TestFormatResultJSON_WithLimit(t *testing.T) {
 	r := NewRenderer()
 	c := NewCollector(2)
-	c.Collect(NewIssue(Error, E_SYNTAX, "first").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "second").Build())
-	c.Collect(NewIssue(Error, E_SYNTAX, "third").Build())  // Dropped
-	c.Collect(NewIssue(Error, E_SYNTAX, "fourth").Build()) // Dropped
+	c.Collect(NewIssue(Error, codeC, "first").Build())
+	c.Collect(NewIssue(Error, codeC, "second").Build())
+	c.Collect(NewIssue(Error, codeC, "third").Build())  // Dropped
+	c.Collect(NewIssue(Error, codeC, "fourth").Build()) // Dropped
 
 	data := r.FormatResultJSON(c.Result())
 
@@ -366,7 +366,7 @@ func TestFormatResultJSON_WithLimit(t *testing.T) {
 
 func TestFormatIssueJSON_CompleteIssue(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://complete.yammm"))
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "complete test").
+	issue := NewIssue(Error, codeA, "complete test").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 10, Column: 5, Offset: 100},
@@ -396,7 +396,7 @@ func TestFormatIssueJSON_CompleteIssue(t *testing.T) {
 }
 
 func TestFormatIssueJSON_RelatedWithoutSpan(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithRelated(RelatedInfo{
 			Message: "note without location",
 		}).
@@ -422,7 +422,7 @@ func TestFormatIssueJSON_RelatedWithoutSpan(t *testing.T) {
 
 func TestJSON_RoundTrip(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://roundtrip.yammm"))
-	original := NewIssue(Error, E_SYNTAX, "test message").
+	original := NewIssue(Error, codeC, "test message").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 1, Column: 1, Offset: 0},

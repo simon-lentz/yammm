@@ -51,7 +51,7 @@ func TestReadHeader_ATruncationAtMaxHeaderSizeReadsAsOne(t *testing.T) {
 		snapshot.MaxHeaderSize + 1: fmt.Sprintf("header exceeded MaxHeaderSize (%d bytes)", snapshot.MaxHeaderSize),
 	} {
 		_, err := snapshot.ReadHeader(ctx, bytes.NewReader(data[:length]))
-		require.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED, "%d bytes", length)
+		require.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED, "%d bytes", length)
 		assert.Contains(t, err.Error(), want, "%d bytes", length)
 	}
 }
@@ -78,10 +78,10 @@ func TestReadHeader_ReaderErrors(t *testing.T) {
 		err  error
 		want diag.Code
 	}{
-		{"io.EOF", io.EOF, diag.E_SNAPSHOT_MALFORMED},
-		{"io.ErrUnexpectedEOF", io.ErrUnexpectedEOF, diag.E_SNAPSHOT_MALFORMED},
-		{"an error wrapping io.EOF", fmt.Errorf("gz: %w", io.EOF), diag.E_SNAPSHOT_MALFORMED},
-		{"arbitrary I/O error", errors.New("synthetic disk failure"), diag.E_SNAPSHOT_IO},
+		{"io.EOF", io.EOF, snapshot.E_SNAPSHOT_MALFORMED},
+		{"io.ErrUnexpectedEOF", io.ErrUnexpectedEOF, snapshot.E_SNAPSHOT_MALFORMED},
+		{"an error wrapping io.EOF", fmt.Errorf("gz: %w", io.EOF), snapshot.E_SNAPSHOT_MALFORMED},
+		{"arbitrary I/O error", errors.New("synthetic disk failure"), snapshot.E_SNAPSHOT_IO},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,7 +93,7 @@ func TestReadHeader_ReaderErrors(t *testing.T) {
 			}
 			require.Len(t, issues, 1, "%s", tc.name)
 			assert.Equal(t, tc.want, issues[0].Code(), "%s", tc.name)
-			if tc.want == diag.E_SNAPSHOT_IO {
+			if tc.want == snapshot.E_SNAPSHOT_IO {
 				assert.Equal(t, diag.Fatal, issues[0].Severity(), "an I/O failure is Fatal")
 				assert.Equal(t, "read header: "+tc.err.Error(), issues[0].Message())
 				assert.Contains(t, issues[0].Details(), diag.Detail{Key: diag.DetailKeyDetail, Value: tc.err.Error()})
@@ -126,7 +126,7 @@ func TestReadHeader_ReportsTheFirstReaderError(t *testing.T) {
 	_, result := headerIssues(t, r)
 	var got []string
 	for issue := range result.Errors() {
-		if issue.Code() == diag.E_SNAPSHOT_IO {
+		if issue.Code() == snapshot.E_SNAPSHOT_IO {
 			got = append(got, issue.Message())
 		}
 	}

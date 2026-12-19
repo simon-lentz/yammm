@@ -28,9 +28,9 @@ func checkIssue(err error, message string) *diag.IssueBuilder {
 	if internalErr, ok := errors.AsType[*internalError](err); ok {
 		return internalErr.issue()
 	}
-	code := diag.E_TYPE_MISMATCH
+	code := E_TYPE_MISMATCH
 	if checkErr, ok := errors.AsType[*value.CheckError](err); ok && checkErr.Kind == value.KindConstraintFail {
-		code = diag.E_CONSTRAINT_FAIL
+		code = E_CONSTRAINT_FAIL
 	}
 	return diag.NewIssue(diag.Error, code, message+": "+err.Error())
 }

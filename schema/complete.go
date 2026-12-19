@@ -251,11 +251,11 @@ func (c *completer) redeclared(kind, name string, index int, span location.Span)
 	}
 	related := []diag.RelatedInfo{{Span: first.span, Message: "first defined here"}}
 	if first.kind == kind {
-		c.errorfRelated(span, diag.E_DUPLICATE_TYPE, related,
+		c.errorfRelated(span, E_DUPLICATE_TYPE, related,
 			"%s %q is defined multiple times", kind, name)
 		return true
 	}
-	c.errorfRelated(span, diag.E_DUPLICATE_TYPE, related,
+	c.errorfRelated(span, E_DUPLICATE_TYPE, related,
 		"%s %q is defined multiple times; the name is first defined as a %s", kind, name, first.kind)
 	c.invalidNames[name] = true
 	return true
@@ -344,7 +344,7 @@ func (c *completer) indexImports() {
 		// The slot is claimed before the collision check, so a repeat of a colliding alias is reported as a
 		// duplicate.
 		if existing, dup := aliasIndex[id.Alias]; dup {
-			c.errorf(id.Span, diag.E_DUPLICATE_IMPORT,
+			c.errorf(id.Span, E_DUPLICATE_IMPORT,
 				"alias %q already used for import %s; use explicit 'as' to disambiguate\n    existing: import %s\n    new:      import %s",
 				id.Alias, existing.shownPath(), existing.shownPath(), id.shownPath())
 			continue
@@ -352,7 +352,7 @@ func (c *completer) indexImports() {
 		aliasIndex[id.Alias] = id
 
 		if local, collides := c.declared[id.Alias]; collides {
-			c.errorf(id.Span, diag.E_IMPORT_ALIAS_COLLISION,
+			c.errorf(id.Span, E_IMPORT_ALIAS_COLLISION,
 				"import alias %q collides with local %s name", id.Alias, local.kind)
 			c.resolvedImports[id.Alias] = importResolution{deferred: true}
 			continue
@@ -382,7 +382,7 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 
 	for _, pd := range decls {
 		if existing, ok := seen[pd.Name]; ok {
-			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PROPERTY,
+			c.collector.Collect(diag.NewIssue(diag.Error, E_DUPLICATE_PROPERTY,
 				fmt.Sprintf("property %q is defined multiple times in type %q", pd.Name, ownerType)).
 				WithSpan(pd.Span).
 				WithRelated(diag.RelatedInfo{
@@ -423,7 +423,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			if existing.Name != rd.Name {
 				msg += fmt.Sprintf(" (first as %q)", existing.Name)
 			}
-			c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_RELATION, msg).WithSpan(rd.Span).
+			c.collector.Collect(diag.NewIssue(diag.Error, E_DUPLICATE_RELATION, msg).WithSpan(rd.Span).
 				WithRelated(diag.RelatedInfo{
 					Span:    existing.Span,
 					Message: "first defined here",
@@ -438,7 +438,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			seenProp := make(map[string]*propertyDecl, len(rd.Properties))
 			for _, pd := range rd.Properties {
 				if existing, ok := seenProp[pd.Name]; ok {
-					c.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PROPERTY,
+					c.collector.Collect(diag.NewIssue(diag.Error, E_DUPLICATE_PROPERTY,
 						fmt.Sprintf("edge property %q is defined multiple times on relation %q in type %q", pd.Name, rd.Name, ownerType)).
 						WithSpan(pd.Span).
 						WithRelated(diag.RelatedInfo{Span: existing.Span, Message: "first defined here"}).Build())
@@ -491,12 +491,12 @@ func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) [
 
 	for _, id := range decls {
 		if id.Name == "" {
-			c.errorf(id.Span, diag.E_INVALID_INVARIANT,
+			c.errorf(id.Span, E_INVALID_INVARIANT,
 				"invariant message must not be empty in type %q", typeName)
 			continue
 		}
 		if prior, dup := first[id.Name]; dup {
-			c.errorfRelated(id.Span, diag.E_DUPLICATE_INVARIANT,
+			c.errorfRelated(id.Span, E_DUPLICATE_INVARIANT,
 				[]diag.RelatedInfo{{Span: prior.Span, Message: "first declared here"}},
 				"type %q declares invariant %q twice", typeName, id.Name)
 			continue
@@ -630,7 +630,7 @@ func (c *completer) reportDataTypeCycle(cycle []DataType) {
 		})
 	}
 	names = append(names, ordered[0].Name())
-	c.errorfRelated(ordered[0].Span(), diag.E_INVALID_CONSTRAINT, related,
+	c.errorfRelated(ordered[0].Span(), E_INVALID_CONSTRAINT, related,
 		"datatype %q forms a cycle: %s", ordered[0].Name(), strings.Join(names, " -> "))
 }
 
@@ -678,7 +678,7 @@ func (c *completer) listWithinBound(con Constraint, span location.Span) bool {
 	if levels <= parse.MaxNesting {
 		return true
 	}
-	c.errorf(span, diag.E_INVALID_CONSTRAINT, "List nests deeper than %d levels", parse.MaxNesting)
+	c.errorf(span, E_INVALID_CONSTRAINT, "List nests deeper than %d levels", parse.MaxNesting)
 	return false
 }
 
@@ -707,7 +707,7 @@ func (c *completer) resolveReference(dataTypeName string, span location.Span) (C
 			if c.invalidNames[name] {
 				return nil, false
 			}
-			c.errorf(span, diag.E_UNKNOWN_TYPE,
+			c.errorf(span, E_UNKNOWN_TYPE,
 				"unknown type %q in datatype reference; a property type must be a built-in or a declared datatype",
 				dataTypeName)
 			return nil, false
@@ -720,14 +720,14 @@ func (c *completer) resolveReference(dataTypeName string, span location.Span) (C
 	case aliasDeferred:
 		return nil, false
 	case aliasAbsent:
-		c.errorf(span, diag.E_UNKNOWN_TYPE,
+		c.errorf(span, E_UNKNOWN_TYPE,
 			"unknown type %q in datatype reference: no import declared with alias %q",
 			dataTypeName, qualifier)
 		return nil, false
 	}
 	dt, found := c.loaded[sourceID].DataType(name)
 	if !found {
-		c.errorf(span, diag.E_UNKNOWN_TYPE,
+		c.errorf(span, E_UNKNOWN_TYPE,
 			"unknown type %q in datatype reference: datatype %q does not exist in the schema imported as %q",
 			dataTypeName, name, qualifier)
 		return nil, false
@@ -787,7 +787,7 @@ func (c *completer) validateRelationProperties() {
 		for rel := range t.Associations() {
 			for p := range rel.Properties() {
 				if kind := ResolveAlias(p.Constraint()).Kind(); kind == KindVector || kind == KindList {
-					c.errorf(p.Span(), diag.E_INVALID_EDGE_PROPERTY_TYPE,
+					c.errorf(p.Span(), E_INVALID_EDGE_PROPERTY_TYPE,
 						"relationship property %q cannot use %s type", p.Name(), kind)
 				}
 			}
@@ -817,7 +817,7 @@ func (c *completer) validatePropertyNames() {
 			if p.Name() != expr.SelfVariable {
 				continue
 			}
-			c.errorf(p.Span(), diag.E_INVALID_NAME,
+			c.errorf(p.Span(), E_INVALID_NAME,
 				"property %q in type %q cannot be named %s: %s",
 				p.Name(), c.typeRef(t), expr.SelfVariable, why)
 		}
@@ -836,7 +836,7 @@ func (c *completer) validatePrimaryKeys() {
 		if c.chainIncomplete(t) {
 			continue
 		}
-		c.errorf(t.Span(), diag.E_NO_PRIMARY_KEY,
+		c.errorf(t.Span(), E_NO_PRIMARY_KEY,
 			"concrete type %q has no primary key; declare a 'primary' property or inherit one from a parent type",
 			c.typeRef(t))
 	}

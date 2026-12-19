@@ -36,7 +36,7 @@ func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 				_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 				var found []diag.Issue
 				for _, iss := range issues {
-					if iss.Code() == diag.E_SYNTAX && iss.Message() == run.why {
+					if iss.Code() == InvalidSyntax && iss.Message() == run.why {
 						found = append(found, iss)
 					}
 				}
@@ -83,12 +83,12 @@ func TestParse_AStringValueIsValidUTF8(t *testing.T) {
 		code      diag.Code
 		message   string
 	}{
-		{"schema name", "schema \"g\\xff\"\ntype T {\n\tid String primary\n}\n", diag.E_SYNTAX, "invalid schema name: " + cause},
-		{"import path", "schema \"s\"\nimport \"a\\xff\"\ntype T {\n\tid String primary\n}\n", diag.E_SYNTAX, "invalid import path: " + cause},
-		{"enum value", checkSource(`e Enum["a\xff", "b", "c"]`), diag.E_SYNTAX, "invalid enum value: " + cause},
-		{"pattern", checkSource(`p Pattern["a\xff"]`), diag.E_SYNTAX, "invalid pattern: " + cause},
-		{"invariant message", "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\\xff\" id == \"a\"\n}\n", diag.E_SYNTAX, "invalid invariant message: " + cause},
-		{"expression literal", "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id == \"a\\xe2\\x82\"\n}\n", diag.E_INVALID_INVARIANT, "invalid string literal: the value its escapes write is not valid UTF-8"},
+		{"schema name", "schema \"g\\xff\"\ntype T {\n\tid String primary\n}\n", InvalidSyntax, "invalid schema name: " + cause},
+		{"import path", "schema \"s\"\nimport \"a\\xff\"\ntype T {\n\tid String primary\n}\n", InvalidSyntax, "invalid import path: " + cause},
+		{"enum value", checkSource(`e Enum["a\xff", "b", "c"]`), InvalidSyntax, "invalid enum value: " + cause},
+		{"pattern", checkSource(`p Pattern["a\xff"]`), InvalidSyntax, "invalid pattern: " + cause},
+		{"invariant message", "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\\xff\" id == \"a\"\n}\n", InvalidSyntax, "invalid invariant message: " + cause},
+		{"expression literal", "schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id == \"a\\xe2\\x82\"\n}\n", InvalidInvariant, "invalid string literal: the value its escapes write is not valid UTF-8"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,7 +157,7 @@ func TestNextTextFault_JudgesTheFirstByte(t *testing.T) {
 func TestParse_ARegexLiteralHoldingARefusedByteDrawsOneDiagnostic(t *testing.T) {
 	t.Parallel()
 	_, issues := Parse([]byte("schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id =~ /a\xffb/\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX || issues[0].Message() != "invalid UTF-8 encoding" {
+	if len(issues) != 1 || issues[0].Code() != InvalidSyntax || issues[0].Message() != "invalid UTF-8 encoding" {
 		t.Errorf("want one E_SYNTAX at the byte, got %s", messages(issues))
 	}
 }

@@ -57,10 +57,10 @@ func assertOnlyUnsupportedVersion(t *testing.T, res diag.Result, v int, reader s
 	issues := slices.Collect(res.Issues())
 	require.Len(t, issues, 1, "%s: %s", reader, res)
 	iss := issues[0]
-	assert.Equal(t, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code(), reader)
+	assert.Equal(t, snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code(), reader)
 	assert.Equal(t, diag.Error, iss.Severity(), reader)
 	assert.Equal(t, fmt.Sprintf("unsupported snapshot format version %d (supported: 4)", v), iss.Message(), reader)
-	got, ok := detailOf(res, diag.E_SNAPSHOT_UNSUPPORTED_VERSION, diag.DetailKeyVersion)
+	got, ok := detailOf(res, snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION, diag.DetailKeyVersion)
 	assert.True(t, ok, "%s: no version detail", reader)
 	assert.Equal(t, strconv.Itoa(v), got, reader)
 }

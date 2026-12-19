@@ -47,6 +47,6 @@ func TestNewIssue_PanicsOnTheZeroSeverity(t *testing.T) {
 	t.Parallel()
 
 	wantPanic(t, "invalid severity 0 (must be 1-5)", func() {
-		_ = NewIssue(Severity(0), E_SYNTAX, "m")
+		_ = NewIssue(Severity(0), codeC, "m")
 	})
 }

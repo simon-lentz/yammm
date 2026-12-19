@@ -92,7 +92,7 @@ func failedInvariants(t *testing.T, err error) []string {
 	t.Helper()
 	names := []string{}
 	for _, is := range sortedIssues(t, err) {
-		require.Equal(t, diag.E_INVARIANT_FAIL, is.Code(), "%v", err)
+		require.Equal(t, instance.E_INVARIANT_FAIL, is.Code(), "%v", err)
 		names = append(names, detailsOf(t, is)[diag.DetailKeyInvariant])
 	}
 	slices.Sort(names)
@@ -140,8 +140,8 @@ func TestCheck_ReportsAGrownRootAsARevalidationDoes(t *testing.T) {
 	first["id"] = "a1"
 	mustAdd(t, g, validAt(t, s, "Account", rowAt(3), first))
 	mustMerge(t, g, listing(t, s, "a1", vendors(vendor3, vendor4)))
-	checked := onlyIssue(t, g.Check(t.Context()), diag.E_INVARIANT_FAIL)
-	read := onlyIssue(t, revalidated(t, g), diag.E_INVARIANT_FAIL)
+	checked := onlyIssue(t, g.Check(t.Context()), instance.E_INVARIANT_FAIL)
+	read := onlyIssue(t, revalidated(t, g), instance.E_INVARIANT_FAIL)
 	assert.Equal(t, `merged root Account[["a1"]]: few_vendors`, checked.Message())
 	assert.Equal(t, `revalidation of accounts#Account[["a1"]]: few_vendors`, read.Message())
 	assert.Equal(t, read.Details(), checked.Details())
@@ -158,10 +158,10 @@ func TestCheck_JudgesARootTheEntrySchemaCannotName(t *testing.T) {
 	addValid(t, g, deep, "Peer", object{"id": "p1"}, object{"id": "p2"})
 	addValid(t, g, deep, "Beacon", object{"id": "b1", "mate": to("p1"), "peers": toAll("p1")})
 	mustMerge(t, g, schematest.Valid(t, deep, "Beacon", object{"id": "b1", "peers": toAll("p2")}))
-	checked := onlyIssue(t, g.Check(t.Context()), diag.E_INVARIANT_FAIL)
+	checked := onlyIssue(t, g.Check(t.Context()), instance.E_INVARIANT_FAIL)
 	assert.Equal(t, `merged root deep#Beacon[["b1"]]: one_peer`, checked.Message())
 	assert.Equal(t, "deep#Beacon", detailsOf(t, checked)[diag.DetailKeyType])
-	assert.Equal(t, onlyIssue(t, revalidated(t, g), diag.E_INVARIANT_FAIL).Details(), checked.Details())
+	assert.Equal(t, onlyIssue(t, revalidated(t, g), instance.E_INVARIANT_FAIL).Details(), checked.Details())
 }
 
 // The reader's revalidation is what judges a document's roots, so a seeded graph judges a root only when a
@@ -323,7 +323,7 @@ func TestCheck_JudgesNoRootOfATypeWithoutAnInvariant(t *testing.T) {
 	addValid(t, g, s, "Plain", object{"id": "p", "s": "abc"})
 	seeded := seededFrom(t, g, `"abc"`, `"abcdefghij"`)
 	mustMerge(t, seeded, schematest.Valid(t, s, "Plain", object{"id": "p", "peers": toAll("p")}))
-	require.ErrorIs(t, revalidated(t, seeded), diag.E_CONSTRAINT_FAIL)
+	require.ErrorIs(t, revalidated(t, seeded), instance.E_CONSTRAINT_FAIL)
 	require.NoError(t, seeded.Check(t.Context()))
 }
 
@@ -337,7 +337,7 @@ func TestCheck_JudgesTheKeyOfAMissingTargetAlone(t *testing.T) {
 	seeded := seededFrom(t, missing, vendor1, "not-a-uuid")
 	mustMerge(t, seeded, listing(t, s, "a1", vendors(vendor2)))
 	for _, err := range []error{seeded.Check(t.Context()), revalidated(t, seeded)} {
-		is := onlyIssue(t, err, diag.E_CONSTRAINT_FAIL)
+		is := onlyIssue(t, err, instance.E_CONSTRAINT_FAIL)
 		assert.True(t, strings.HasSuffix(is.Message(), `Account[["a1"]]: FK field "_target_id": invalid UUID: "not-a-uuid"`), is.Message())
 		assert.Equal(t, map[string]string{diag.DetailKeyRelation: "VENDORS", diag.DetailKeyField: "_target_id"}, detailsOf(t, is))
 	}
@@ -348,7 +348,7 @@ func TestCheck_JudgesTheKeyOfAMissingTargetAlone(t *testing.T) {
 	seeded = seededFrom(t, held, vendor1, "not-a-uuid")
 	mustMerge(t, seeded, listing(t, s, "a1", vendors(vendor2)))
 	require.NoError(t, seeded.Check(t.Context()))
-	assert.Equal(t, "Vendor", detailsOf(t, onlyIssue(t, revalidated(t, seeded), diag.E_CONSTRAINT_FAIL))[diag.DetailKeyType])
+	assert.Equal(t, "Vendor", detailsOf(t, onlyIssue(t, revalidated(t, seeded), instance.E_CONSTRAINT_FAIL))[diag.DetailKeyType])
 }
 
 // failingRoots holds the Accounts a, m and z, each grown past few_vendors, and a Ticket with no Vendor.

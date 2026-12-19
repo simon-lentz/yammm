@@ -138,7 +138,7 @@ func readerDoc(t *testing.T, s schema.Schema, rows ...map[string]any) string {
 		}
 		vi, err := v.ValidateOne(t.Context(), typ, instance.RawInstance{Properties: props})
 		require.NoError(t, err, typ)
-		if err := g.Add(t.Context(), vi); !errors.Is(err, diag.E_DUPLICATE_PK) {
+		if err := g.Add(t.Context(), vi); !errors.Is(err, graph.E_DUPLICATE_PK) {
 			require.NoError(t, err, typ)
 		}
 	}
@@ -607,7 +607,7 @@ func singleBreakDoc(t *testing.T) (schema.Schema, string) {
 	add := func(typ string, props map[string]any) {
 		vi, err := v.ValidateOne(t.Context(), typ, instance.RawInstance{Properties: props})
 		require.NoError(t, err, typ)
-		if err := g.Add(t.Context(), vi); !errors.Is(err, diag.E_DUPLICATE_PK) {
+		if err := g.Add(t.Context(), vi); !errors.Is(err, graph.E_DUPLICATE_PK) {
 			require.NoError(t, err)
 		}
 	}
@@ -756,7 +756,7 @@ func unnameableFixture(t *testing.T) (s, deep schema.Schema, entryBeacon, deepBe
 func malformedMessages(result diag.Result) []string {
 	var out []string
 	for issue := range result.Issues() {
-		if issue.Code() == diag.E_SNAPSHOT_MALFORMED {
+		if issue.Code() == snapshot.E_SNAPSHOT_MALFORMED {
 			out = append(out, issue.Message())
 		}
 	}

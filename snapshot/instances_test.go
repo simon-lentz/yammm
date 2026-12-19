@@ -45,14 +45,14 @@ func TestRead_ARootWhoseKeyIsRefusedIsNoSecondRootAtItsKey(t *testing.T) {
 		doc  string
 		want map[diag.Code]int
 	}{
-		"the twin before the root":                           {before(doc), map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}},
-		"the twin after the root":                            {after(doc), map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}},
-		"the twin before a root whose (one) holds two edges": {before(overflow), map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_GRAPH_CARDINALITY: 1}},
-		"the twin after a root whose (one) holds two edges":  {after(overflow), map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_GRAPH_CARDINALITY: 1}},
+		"the twin before the root":                           {before(doc), map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}},
+		"the twin after the root":                            {after(doc), map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}},
+		"the twin before a root whose (one) holds two edges": {before(overflow), map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, graph.E_GRAPH_CARDINALITY: 1}},
+		"the twin after a root whose (one) holds two edges":  {after(overflow), map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, graph.E_GRAPH_CARDINALITY: 1}},
 		// The refused root alone: its edges are counted toward no (one).
 		"no twin, the root's own key refused and its (one) of two edges": {
 			editOnce(t, overflow, `{"key":["p1"],"properties":{"id":"p1"}`, `{"key":["p1"],"properties":{"id":"p9"}`),
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestRead_ARootOfAKeylessTypeHoldsNoAddress(t *testing.T) {
 	_, l := loadIssues(t, rehashDocument(t, doc), s)
 	for surface, res := range map[string]diag.Result{"Load": l, "Verify": verifyIssues(t, rehashDocument(t, doc), s)} {
 		assert.Equal(t, 1, res.Len(), "%s: %s", surface, res)
-		assert.True(t, res.HasCode(diag.E_SNAPSHOT_INVALID_ROOT), "%s: %s, want one %s", surface, res, diag.E_SNAPSHOT_INVALID_ROOT)
+		assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_INVALID_ROOT), "%s: %s, want one %s", surface, res, snapshot.E_SNAPSHOT_INVALID_ROOT)
 	}
 }
 
@@ -91,7 +91,7 @@ func TestRead_RootsWithUnreadableKeysAreNoDuplicates(t *testing.T) {
 	_, i := statIssues(t, rehashDocument(t, doc))
 	for surface, res := range map[string]diag.Result{"Load": l, "Verify": verifyIssues(t, rehashDocument(t, doc), s), "Info": i} {
 		assert.Equal(t, 2, res.Len(), "%s: %s", surface, res)
-		assert.False(t, res.HasCode(diag.E_DUPLICATE_PK), "%s: %s, want two refusals of the key and no %s", surface, res, diag.E_DUPLICATE_PK)
+		assert.False(t, res.HasCode(graph.E_DUPLICATE_PK), "%s: %s, want two refusals of the key and no %s", surface, res, graph.E_DUPLICATE_PK)
 		assert.Contains(t, res.String(), "is not a scalar graph.ParseKey reads back", "%s: %s", surface, res)
 	}
 }
@@ -118,11 +118,11 @@ func TestRead_ASoundRootHoldsTheAddressARefusedRootStoodAt(t *testing.T) {
 	}{
 		"refused then sound, a record names it": {
 			editOnce(t, refusedThenSound, `"target_key":["p8"]`, `"target_key":["p1"]`),
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 2},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2},
 		},
 		"refused, sound, sound": {
 			editOnce(t, refusedThenSound, root, `{"key":["p1"],"properties":{"id":"p1"},"provenance":null},`+root),
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_DUPLICATE_PK: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, graph.E_DUPLICATE_PK: 1},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -159,7 +159,7 @@ type Target {
 	})
 	got := verifyIssues(t, rehashDocument(t, doc), s)
 	assert.Equal(t, 1, got.Len())
-	assert.False(t, got.HasCode(diag.E_SNAPSHOT_DANGLING_REFERENCE), "Verify: %s, want the type's one refusal", got)
+	assert.False(t, got.HasCode(snapshot.E_SNAPSHOT_DANGLING_REFERENCE), "Verify: %s, want the type's one refusal", got)
 }
 
 func TestRead_AChildsStatedKeyIsNoRootsAddress(t *testing.T) {
@@ -194,7 +194,7 @@ type Solid {
 		Edges: []snapparts.Edge{{Relation: "POINTS", SourceType: holder, SourceKey: key("h1"), TargetKey: key("stated")}},
 	})
 	readErr := snapshot.Verify(ctx, rehashDocument(t, doc), s, snapshot.WithIssueLimit(0))
-	assert.ErrorIs(t, readErr, diag.E_SNAPSHOT_DANGLING_REFERENCE)
+	assert.ErrorIs(t, readErr, snapshot.E_SNAPSHOT_DANGLING_REFERENCE)
 }
 
 // nestedRoot is a Root holding a chain of levels composed children.
@@ -236,7 +236,7 @@ func TestRead_TheComposedDepthBoundIsTheValidators(t *testing.T) {
 	_, l := loadIssues(t, rehashDocument(t, deeper), s)
 	for surface, got := range map[string]diag.Result{"Load": l, "Verify": verifyIssues(t, rehashDocument(t, deeper), s)} {
 		assert.Equal(t, 1, got.Len(), "%s: %s", surface, got)
-		assert.True(t, got.HasCode(diag.E_SNAPSHOT_DEPTH_EXCEEDED), "%s one level past the bound: %s, want one %s", surface, got, diag.E_SNAPSHOT_DEPTH_EXCEEDED)
+		assert.True(t, got.HasCode(snapshot.E_SNAPSHOT_DEPTH_EXCEEDED), "%s one level past the bound: %s, want one %s", surface, got, snapshot.E_SNAPSHOT_DEPTH_EXCEEDED)
 	}
 }
 
@@ -375,7 +375,7 @@ func TestLoad_RefusesTwoSiblingsAtOneKey(t *testing.T) {
 			}(),
 			"Verify": verifyIssues(t, doc, s, snapshot.WithIntegrityCheck(false)),
 		} {
-			assert.True(t, got.HasCode(diag.E_DUPLICATE_COMPOSED_PK), "%s, %s: %s, want E_DUPLICATE_COMPOSED_PK", name, surface, got)
+			assert.True(t, got.HasCode(instance.E_DUPLICATE_COMPOSED_PK), "%s, %s: %s, want E_DUPLICATE_COMPOSED_PK", name, surface, got)
 		}
 	}
 }
@@ -396,7 +396,7 @@ func TestRead_RefusesAChildUnderAnAssociationName(t *testing.T) {
 	_, l := loadIssues(t, doc, s)
 	for surface, res := range map[string]diag.Result{"Load": l, "Verify": verifyIssues(t, doc, s)} {
 		assert.Equal(t, 1, res.Len(), "%s: %s", surface, res)
-		assert.True(t, res.HasCode(diag.E_SNAPSHOT_INVALID_COMPOSED), "%s: %s, want one %s", surface, res, diag.E_SNAPSHOT_INVALID_COMPOSED)
+		assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_INVALID_COMPOSED), "%s: %s, want one %s", surface, res, snapshot.E_SNAPSHOT_INVALID_COMPOSED)
 	}
 }
 
@@ -488,7 +488,7 @@ func TestLoad_RefusesAnUndeclaredNameAtEveryPosition(t *testing.T) {
 		for label, r := range map[string]diag.Result{"Load": lres, "Verify": vres} {
 			got := 0
 			for issue := range r.Issues() {
-				if issue.Code() == diag.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), `"ghost"`) {
+				if issue.Code() == snapshot.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), `"ghost"`) {
 					got++
 				}
 			}
@@ -532,7 +532,7 @@ func TestRead_AnEmptyEdgeListIsHeldToItsName(t *testing.T) {
 					continue
 				}
 				assert.Equal(t, 1, failures, "%s: %s", surface, res)
-				assert.True(t, drew(res, diag.E_GRAPH_UNKNOWN_RELATION, `"BOGUS"`), "%s: %s", surface, res)
+				assert.True(t, drew(res, snapshot.E_GRAPH_UNKNOWN_RELATION, `"BOGUS"`), "%s: %s", surface, res)
 			}
 		})
 	}
@@ -724,7 +724,7 @@ func TestPartKey_EverySnapshotLoadsBack(t *testing.T) {
 				if diagtest.Err(b.res) != nil {
 					refused++
 					assert.False(t, held, "%s: refused a key its part can hold: %s", at, b.res)
-					assert.True(t, b.res.HasCode(diag.E_SNAPSHOT_MALFORMED), "%s: %s, want %s", at, b.res, diag.E_SNAPSHOT_MALFORMED)
+					assert.True(t, b.res.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "%s: %s, want %s", at, b.res, snapshot.E_SNAPSHOT_MALFORMED)
 					continue
 				}
 				accepted++
@@ -755,7 +755,7 @@ func TestReader_JudgesARootTypeInAddsOrder(t *testing.T) {
 	require.NoError(t, err)
 	doc := readerDoc(t, s, map[string]any{"$type": "B", "id": "b1"})
 	got := readBoth(t, s, editOnce(t, doc, `"name":"B"`, `"name":"A"`))
-	requireReaderRule(t, "a keyless abstract type", got, diag.E_SNAPSHOT_INVALID_ROOT, "which has no primary key")
+	requireReaderRule(t, "a keyless abstract type", got, snapshot.E_SNAPSHOT_INVALID_ROOT, "which has no primary key")
 	for surface, res := range got {
 		assert.NotContains(t, res.String(), "is abstract", surface)
 	}
@@ -796,7 +796,7 @@ type Holder {
 			}}},
 		}}},
 	}}})
-	requireReadersRefuse(t, doc, s, diag.E_SNAPSHOT_MALFORMED)
+	requireReadersRefuse(t, doc, s, snapshot.E_SNAPSHOT_MALFORMED)
 }
 
 // holderWithCard is Holder h1 holding the part Card 4242.
@@ -826,7 +826,7 @@ func TestRootGroup_LoadRefusesIneligibleTypes(t *testing.T) {
 	const holderGroup = `"instances":[{"type":1,`
 	doc := editOnce(t, string(data), holderGroup, `"instances":[{"type":0,`)
 	_, readErr := snapshot.Unmarshal(ctx, []byte(doc), s, snapshot.WithIntegrityCheck(false))
-	require.ErrorIs(t, readErr, diag.E_SNAPSHOT_INVALID_ROOT)
+	require.ErrorIs(t, readErr, snapshot.E_SNAPSHOT_INVALID_ROOT)
 
 	for _, id := range []schema.TypeID{card, mustTypeID(t, s, "Base")} {
 		for shape, parts := range map[string]snapparts.Parts{
@@ -837,7 +837,7 @@ func TestRootGroup_LoadRefusesIneligibleTypes(t *testing.T) {
 			}}},
 		} {
 			_, err := snapshot.Unmarshal(ctx, snappartstest.Document(t, s, parts), s)
-			assert.ErrorIs(t, err, diag.E_SNAPSHOT_INVALID_ROOT, "%s %s", id, shape)
+			assert.ErrorIs(t, err, snapshot.E_SNAPSHOT_INVALID_ROOT, "%s %s", id, shape)
 		}
 	}
 }
@@ -923,7 +923,7 @@ func TestRead_ChildrenPastTheDepthLimitCompareNoKeys(t *testing.T) {
 	res = verifyIssues(t, rehashDocument(t, editOnce(t, doc, leaf, b.String())), s, snapshot.WithIssueLimit(0))
 	require.NotZero(t, res.Len(), "a tree past the depth limit is accepted")
 	for issue := range res.Issues() {
-		assert.Equal(t, diag.E_SNAPSHOT_DEPTH_EXCEEDED, issue.Code(), "%s", res)
+		assert.Equal(t, snapshot.E_SNAPSHOT_DEPTH_EXCEEDED, issue.Code(), "%s", res)
 	}
 }
 
@@ -957,7 +957,7 @@ func TestRead_AnUndeclaredNameStoredNullIsRefused(t *testing.T) {
 		{"an instance's property", `"s":"x"`, `"s":"x","zzz":null`, `holds property "zzz", which its type does not declare`},
 		{"an edge's property", `"w":"y"`, `"w":"y","qq":null`, `"qq"`},
 	} {
-		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), diag.E_SNAPSHOT_MALFORMED, c.phrase)
+		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), snapshot.E_SNAPSHOT_MALFORMED, c.phrase)
 	}
 }
 
@@ -999,7 +999,7 @@ func TestRead_ARootOfAnIneligibleTypeDrawsNoRequiredAndNoOneRule(t *testing.T) {
 			}
 			read := verifyIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0))
 			assert.Equal(t, c.want, failureCount(read))
-			assert.True(t, read.HasCode(diag.E_SNAPSHOT_INVALID_ROOT), "the reader draws %d issues, want %d: %s", failureCount(read), c.want, read)
+			assert.True(t, read.HasCode(snapshot.E_SNAPSHOT_INVALID_ROOT), "the reader draws %d issues, want %d: %s", failureCount(read), c.want, read)
 		})
 	}
 }

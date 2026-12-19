@@ -386,7 +386,7 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 					assert.Equal(t, c.details, issue.Details(), surface)
 				}
 				assert.Equal(t, []string{c.message}, got, surface)
-				assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), surface)
+				assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), surface)
 			}
 		})
 	}
@@ -402,8 +402,8 @@ func TestRead_AnUntextKeyPropertyExcusesNoReference(t *testing.T) {
 	)
 	doc = editOnce(t, doc, `"properties":{"id":"t1"}`, `"properties":{"id":5}`)
 	for source, want := range map[string]map[diag.Code]int{
-		`""`: {diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_DANGLING_REFERENCE: 1},
-		`5`:  {diag.E_SNAPSHOT_MALFORMED: 2},
+		`""`: {snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
+		`5`:  {snapshot.E_SNAPSHOT_MALFORMED: 2},
 	} {
 		for surface, res := range readBoth(t, s, editOnce(t, doc, `"source_key":["t1"]`, `"source_key":[`+source+`]`)) {
 			assert.Equal(t, want, errorCodes(res), "source key [%s], %s: %s", source, surface, res)
@@ -419,9 +419,9 @@ func TestRead_ADuplicatesConflictIsJudgedBesideItsRefusedKey(t *testing.T) {
 		map[string]any{"$type": "U", "id": "u2"},
 	)
 	for conflict, want := range map[string]map[diag.Code]int{
-		"u1": {diag.E_SNAPSHOT_MALFORMED: 1},
-		"u2": {diag.E_SNAPSHOT_MALFORMED: 2},
-		"u9": {diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_DANGLING_REFERENCE: 1},
+		"u1": {snapshot.E_SNAPSHOT_MALFORMED: 1},
+		"u2": {snapshot.E_SNAPSHOT_MALFORMED: 2},
+		"u9": {snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
 	} {
 		edited := editOnce(t, doc, `"duplicates":[`, `"duplicates":[{"type":0,"key":[5],"instance":{"key":["u1"],"properties":{"id":"u1"},"provenance":null},"conflict":{"type":0,"key":["`+conflict+`"]}}`)
 		for surface, res := range readBoth(t, s, edited) {
@@ -441,7 +441,7 @@ func TestStat_MatchesAKeyNumberInAnySpelling(t *testing.T) {
 	for _, spelled := range []string{"1.0", "1e0"} {
 		data := rehashDocument(t, []byte(editOnce(t, doc, `"key":["t1"]`, `"key":[`+spelled+`]`)))
 		_, res := statIssues(t, data)
-		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "a root stored at [%s]: %s", spelled, res)
+		assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "a root stored at [%s]: %s", spelled, res)
 	}
 }
 
@@ -452,7 +452,7 @@ func TestRead_ARecordWhoseSourceKeyHoldsAListIsRefused(t *testing.T) {
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
 	)
 	doc = editOnce(t, doc, `"source_key":["t1"]`, `"source_key":[["t1"]]`)
-	requireReaderRule(t, "a list at a record's source key", readBoth(t, s, doc), diag.E_SNAPSHOT_MALFORMED,
+	requireReaderRule(t, "a list at a record's source key", readBoth(t, s, doc), snapshot.E_SNAPSHOT_MALFORMED,
 		`states source key [["t1"]], whose component 0 is not a scalar graph.ParseKey reads back`)
 }
 
@@ -478,7 +478,7 @@ type C {
 			`"key":[5,"y"],"properties":{"a":5,"b":"z"}`, `holds component 0 as a JSON number; its key property "a" stores text`,
 		},
 	} {
-		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), diag.E_SNAPSHOT_MALFORMED, c.phrase)
+		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), snapshot.E_SNAPSHOT_MALFORMED, c.phrase)
 	}
 }
 
@@ -540,7 +540,7 @@ type keyPosition struct {
 func keyPositions() []keyPosition {
 	key := func(uuid, at string) string { return `["` + uuid + `","` + at + `"]` }
 	root, target, part := key(rootUUID, rootAt), key(targetUUID, targetAt), key(partUUID, partAt)
-	dangling := func(n int) map[diag.Code]int { return map[diag.Code]int{diag.E_SNAPSHOT_DANGLING_REFERENCE: n} }
+	dangling := func(n int) map[diag.Code]int { return map[diag.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: n} }
 	return []keyPosition{
 		// The edge, the record and the duplicate's conflict each name the root.
 		{"a root's key", `"items":[{"key":` + root, rootUUID, rootAt, dangling(3), "K", ""},
@@ -548,7 +548,7 @@ func keyPositions() []keyPosition {
 		{"an edge's target key", `"target_key":` + root, rootUUID, rootAt, dangling(1), "T", "TO_K"},
 		{"a record's source key", `"source_key":` + root, rootUUID, rootAt, dangling(1), "K", ""},
 		{"a record's target key", `"target_key":` + target, targetUUID, targetAt, map[diag.Code]int{}, "K", "TO_M"},
-		{"a duplicate's key", `"key":` + root + `,"instance"`, rootUUID, rootAt, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, "K", ""},
+		{"a duplicate's key", `"key":` + root + `,"instance"`, rootUUID, rootAt, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, "K", ""},
 		{"a duplicate's conflict key", `"key":` + root + `}`, rootUUID, rootAt, dangling(1), "K", ""},
 	}
 }
@@ -620,7 +620,7 @@ func TestRead_AKeyComponentSpelledOtherwiseThanItsKindStoresIsMalformed(t *testi
 				t.Parallel()
 				snap, res := loadIssues(t, data, s)
 				assert.True(t, snap.IsZero(), "Load returned a snapshot")
-				want := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}
+				want := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
 				assert.Equal(t, want, errorCodes(res), "Load: %s", res)
 				for _, says := range respelledText(p, sp) {
 					assert.Contains(t, res.String(), says, "Load")
@@ -659,7 +659,7 @@ func TestRead_AKeyItsKindStoresAsWrittenIsNotRespelled(t *testing.T) {
 		{
 			"an edge naming the root's instant at another offset",
 			`"target_key":["` + rootUUID + `","` + rootAt + `"]`, `"target_key":["` + rootUUID + `","2020-01-02T04:04:05+01:00"]`,
-			map[diag.Code]int{diag.E_SNAPSHOT_DANGLING_REFERENCE: 1},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
 		},
 	} {
 		data := doc
@@ -776,7 +776,7 @@ func TestRead_ADuplicatesConflictKeyIsJudgedBesideTheRecordsOtherBreaks(t *testi
 		data = rehashDocument(t, data)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			want := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: c.want}
+			want := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: c.want}
 			assertLoadAndVerifyDraw(t, s, data, want)
 		})
 	}
@@ -794,9 +794,9 @@ func TestRead_TwoChildrenOfOneSlotCompareTheirKeysAsWritten(t *testing.T) {
 		first, second string
 		want          map[diag.Code]int
 	}{
-		{"both in stored text", partAt, partAt, map[diag.Code]int{diag.E_DUPLICATE_COMPOSED_PK: 1}},
-		{"one at +00:00", partAt, offset, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}},
-		{"both at +00:00", offset, offset, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 2}},
+		{"both in stored text", partAt, partAt, map[diag.Code]int{instance.E_DUPLICATE_COMPOSED_PK: 1}},
+		{"one at +00:00", partAt, offset, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}},
+		{"both at +00:00", offset, offset, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2}},
 	} {
 		from := `"PARTS":[` + child(partAt) + `]`
 		require.Equal(t, 1, bytes.Count(doc, []byte(from)), "the document holds %q other than once:\n%s", from, doc)
@@ -822,8 +822,8 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 	refusedRoot := func(entries string) [2]string {
 		return [2]string{`{"type":0,"items":[` + root(key, rootUUID) + `]}`, entries}
 	}
-	malformed := func(n int) map[diag.Code]int { return map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: n} }
-	standsAsWritten := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_DANGLING_REFERENCE: 3}
+	malformed := func(n int) map[diag.Code]int { return map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: n} }
+	standsAsWritten := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 3}
 	for _, c := range []struct {
 		name string
 		edit [2]string
@@ -852,7 +852,7 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 		{
 			"a refused root in the first of two entries of one row",
 			refusedRoot(`{"type":0,"items":[` + root(upper, otherUUID) + `]},{"type":0,"items":[]}`),
-			map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 2, diag.E_SNAPSHOT_DANGLING_REFERENCE: 3},
+			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 3},
 		},
 		{
 			"a refused root in the second of two entries of one row",
@@ -940,7 +940,7 @@ func TestRead_ANumberInAKeyIsRefused(t *testing.T) {
 			t.Parallel()
 			c.parts.Types = []schema.TypeID{gauge}
 			res := verifyIssues(t, rehashDocument(t, snappartstest.Document(t, s, c.parts)), s, snapshot.WithIssueLimit(0))
-			assert.True(t, drew(res, diag.E_SNAPSHOT_MALFORMED, c.phrase), "want %s naming %q: %s", diag.E_SNAPSHOT_MALFORMED, c.phrase, res)
+			assert.True(t, drew(res, snapshot.E_SNAPSHOT_MALFORMED, c.phrase), "want %s naming %q: %s", snapshot.E_SNAPSHOT_MALFORMED, c.phrase, res)
 		})
 	}
 
@@ -1004,9 +1004,9 @@ func TestReader_RefusesAKeyComponentParseKeyCannotRead(t *testing.T) {
 		{"a target key number past int64", `"target_key":["c9"]`, `"target_key":[18446744073709551615]`, "whose component 0 is not a scalar"},
 	} {
 		edited := editOnce(t, doc, c.from, c.to)
-		requireReaderRule(t, c.name, readBoth(t, s, edited), diag.E_SNAPSHOT_MALFORMED, c.phrase)
+		requireReaderRule(t, c.name, readBoth(t, s, edited), snapshot.E_SNAPSHOT_MALFORMED, c.phrase)
 		_, info := statIssues(t, edited)
-		assert.True(t, info.HasCode(diag.E_SNAPSHOT_MALFORMED), "%s, Info: %s, want the component refused", c.name, info)
+		assert.True(t, info.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "%s, Info: %s, want the component refused", c.name, info)
 		assert.Contains(t, info.String(), c.phrase, c.name)
 	}
 }
@@ -1022,7 +1022,7 @@ func TestRead_RefusesABoolKey(t *testing.T) {
 			Properties: immutable.WrapProperties(map[string]any{"id": prop}),
 		}}}
 	}
-	requireReadersRefuse(t, snappartstest.Document(t, s, parts(true, false)), s, diag.E_SNAPSHOT_MALFORMED)
+	requireReadersRefuse(t, snappartstest.Document(t, s, parts(true, false)), s, snapshot.E_SNAPSHOT_MALFORMED)
 	_, res := loadIssues(t, snappartstest.Document(t, s, parts(true, true)), s)
 	assert.Contains(t, res.String(), `holds component 0 as a JSON boolean; its key property "id" stores text`)
 }

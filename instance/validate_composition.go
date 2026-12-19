@@ -13,7 +13,7 @@ import (
 )
 
 // MaxComposedDepth is the deepest composed nesting an instance may hold: a root is at depth 0 and its
-// composed children at depth 1. A child past it draws [diag.E_COMPOSITION_DEPTH_EXCEEDED], and the .ys reader
+// composed children at depth 1. A child past it draws [E_COMPOSITION_DEPTH_EXCEEDED], and the .ys reader
 // refuses a document nested past it.
 const MaxComposedDepth = 32
 
@@ -39,7 +39,7 @@ func (v *Validator) validateCompositions(
 			if !rel.IsOptional() {
 				issue := diag.NewIssue(
 					diag.Error,
-					diag.E_UNRESOLVED_REQUIRED_COMPOSITION,
+					E_UNRESOLVED_REQUIRED_COMPOSITION,
 					fmt.Sprintf("missing required composition %q", rel.Name()),
 				).WithDetail(diag.DetailKeyReason, "absent").
 					WithDetail(diag.DetailKeyRelation, rel.Name()).
@@ -83,7 +83,7 @@ func (v *Validator) validateComposition(
 		if !rel.IsOptional() {
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_UNRESOLVED_REQUIRED_COMPOSITION,
+				E_UNRESOLVED_REQUIRED_COMPOSITION,
 				fmt.Sprintf("composition %q: required composition cannot be empty", rel.Name()),
 			).WithDetail(diag.DetailKeyReason, "empty").
 				WithDetail(diag.DetailKeyRelation, rel.Name()).
@@ -99,7 +99,7 @@ func (v *Validator) validateComposition(
 	if !rel.IsMany() && len(arr) > 1 {
 		issue := diag.NewIssue(
 			diag.Error,
-			diag.E_DUPLICATE_COMPOSED_PK,
+			E_DUPLICATE_COMPOSED_PK,
 			fmt.Sprintf("composition %q: (one) cardinality violated, got %d children", rel.Name(), len(arr)),
 		).WithDetails(expectedGot("1 child", fmt.Sprintf("%d children", len(arr)))...).
 			WithDetail(diag.DetailKeyRelation, rel.Name()).
@@ -113,7 +113,7 @@ func (v *Validator) validateComposition(
 	if childDepth > MaxComposedDepth {
 		issue := diag.NewIssue(
 			diag.Error,
-			diag.E_COMPOSITION_DEPTH_EXCEEDED,
+			E_COMPOSITION_DEPTH_EXCEEDED,
 			fmt.Sprintf("composition %q: composed nesting depth %d exceeds limit %d", rel.Name(), childDepth, MaxComposedDepth),
 		).WithDetail(diag.DetailKeyDepth, strconv.Itoa(childDepth)).
 			WithDetail(diag.DetailKeyRelation, rel.Name()).
@@ -168,7 +168,7 @@ func (v *Validator) validateComposition(
 				if firstIdx, exists := seenPKs[pkStr]; exists {
 					issue := diag.NewIssue(
 						diag.Error,
-						diag.E_DUPLICATE_COMPOSED_PK,
+						E_DUPLICATE_COMPOSED_PK,
 						fmt.Sprintf("duplicate primary key in composed children at indices %d and %d", firstIdx, inputIndex[i]),
 					).WithDetail(diag.DetailKeyRelation, rel.Name()).
 						WithDetail(diag.DetailKeyJSONField, rel.FieldName()).

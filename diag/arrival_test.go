@@ -11,9 +11,9 @@ func TestMerge_StoresSurvivorsInArrivalOrder(t *testing.T) {
 	t.Parallel()
 
 	src := NewCollector(NoLimit)
-	src.Collect(NewIssue(Warning, E_SYNTAX, "c arrives first, sorts last").Build())
-	src.Collect(NewIssue(Warning, E_SYNTAX, "b arrives second, sorts second").Build())
-	src.Collect(NewIssue(Warning, E_SYNTAX, "a arrives third, sorts first").Build())
+	src.Collect(NewIssue(Warning, codeC, "c arrives first, sorts last").Build())
+	src.Collect(NewIssue(Warning, codeC, "b arrives second, sorts second").Build())
+	src.Collect(NewIssue(Warning, codeC, "a arrives third, sorts first").Build())
 	res := src.Result()
 
 	same := func(is Issue) Issue { return is }
@@ -50,9 +50,9 @@ func TestResult_KeepsArrivalOrderAcrossMerge(t *testing.T) {
 	t.Parallel()
 
 	src := NewCollector(NoLimit)
-	src.Collect(NewIssue(Warning, E_SYNTAX, "z first").Build())
-	src.Collect(NewIssue(Warning, E_SYNTAX, "y second").Build())
-	src.Collect(NewIssue(Warning, E_SYNTAX, "x third").Build())
+	src.Collect(NewIssue(Warning, codeC, "z first").Build())
+	src.Collect(NewIssue(Warning, codeC, "y second").Build())
+	src.Collect(NewIssue(Warning, codeC, "x third").Build())
 	res := src.Result()
 
 	relay := NewCollector(NoLimit)

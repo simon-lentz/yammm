@@ -321,7 +321,7 @@ func TestValidateOne_AnOffsetOfADayIsRefused(t *testing.T) {
 			"$.all":  {"at": at(0), "all": []any{at(0), given}},
 		} {
 			_, err := v.ValidateOne(t.Context(), "Event", instance.RawInstance{Properties: props})
-			assert.Equal(t, place, onlyIssue(t, err, diag.E_CONSTRAINT_FAIL).Path(), "%v", given)
+			assert.Equal(t, place, onlyIssue(t, err, instance.E_CONSTRAINT_FAIL).Path(), "%v", given)
 		}
 	}
 
@@ -369,7 +369,7 @@ func TestValidateOne_TextThatIsNotUTF8IsRefused(t *testing.T) {
 	} {
 		v := instance.NewValidator(loadSchema(t, row.schema))
 		_, err := v.ValidateOne(t.Context(), row.typeName, instance.RawInstance{Properties: row.props})
-		issue := onlyIssue(t, err, diag.E_TYPE_MISMATCH)
+		issue := onlyIssue(t, err, instance.E_TYPE_MISMATCH)
 		assert.Equal(t, row.path, issue.Path())
 		assert.True(t, utf8.ValidString(lineOf(issue)), "%q", lineOf(issue))
 	}
@@ -553,9 +553,9 @@ func TestValidator_AnIssueIsPlacedWhereItsRowWasRead(t *testing.T) {
 	for base, want := range map[path.Path]string{"": "$.zz", path.Root: "$.zz", path.Root.Index(3): "$[3].zz"} {
 		raw := instance.RawInstance{Properties: object{"id": "d", "zz": 1}, Provenance: instance.NewProvenance("", base, location.Span{})}
 		_, one := v.ValidateOne(t.Context(), "Doc", raw)
-		assert.Equal(t, want, onlyIssue(t, one, diag.E_UNKNOWN_FIELD).Path())
+		assert.Equal(t, want, onlyIssue(t, one, instance.E_UNKNOWN_FIELD).Path())
 		_, batch := v.Validate(t.Context(), "Doc", []instance.RawInstance{raw})
-		assert.Equal(t, want, onlyIssue(t, batch, diag.E_UNKNOWN_FIELD).Path())
+		assert.Equal(t, want, onlyIssue(t, batch, instance.E_UNKNOWN_FIELD).Path())
 	}
 }
 
@@ -1227,7 +1227,7 @@ func TestInvariant_TheLoadAndTheEvaluatorReadARelationsNameByOneRule(t *testing.
 			if want {
 				require.NoError(t, err, spelling)
 			} else {
-				require.ErrorIs(t, err, diag.E_INVALID_NAME, spelling)
+				require.ErrorIs(t, err, schema.E_INVALID_NAME, spelling)
 			}
 			untyped := probe(t, "order", "Order", "(["+receiver+"] -> Reduce(nil) |$a, $x| { $x })."+spelling+" != nil")
 			wantProbe(t, untyped, "Order", order(t, "", nil), want)

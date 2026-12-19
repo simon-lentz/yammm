@@ -5,7 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/schema"
+
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
@@ -32,7 +33,7 @@ func TestAnalyze_AnImportOfTheEntrysNameKeepsItsRelatedLocation(t *testing.T) {
 	}
 	var found bool
 	for _, d := range snap.LSPDiagnostics {
-		if d.Diagnostic.Code == nil || d.Diagnostic.Code.Value != diag.E_DUPLICATE_SCHEMA.String() {
+		if d.Diagnostic.Code == nil || d.Diagnostic.Code.Value != schema.E_DUPLICATE_SCHEMA.String() {
 			continue
 		}
 		found = true

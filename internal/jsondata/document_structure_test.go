@@ -428,7 +428,7 @@ type Person {
 			codes = append(codes, issue.Code())
 		}
 	}
-	if len(codes) != 1 || codes[0] != diag.E_INSTANCE_TYPE_NOT_FOUND {
+	if len(codes) != 1 || codes[0] != instance.E_INSTANCE_TYPE_NOT_FOUND {
 		t.Fatalf("validator reported %v, want one E_INSTANCE_TYPE_NOT_FOUND for Nobody", codes)
 	}
 }

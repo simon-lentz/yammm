@@ -3,6 +3,9 @@ package diag_test
 import (
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/schema"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -40,9 +43,9 @@ func TestCodeEmission_ResultFilterByCode(t *testing.T) {
 	t.Parallel()
 
 	collector := diag.NewCollector(100)
-	collector.Collect(diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "type error 1").Build())
-	collector.Collect(diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "type error 2").Build())
-	collector.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "syntax error").Build())
+	collector.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "type error 1").Build())
+	collector.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "type error 2").Build())
+	collector.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "syntax error").Build())
 
 	result := collector.Result()
 
@@ -50,9 +53,9 @@ func TestCodeEmission_ResultFilterByCode(t *testing.T) {
 	syntaxCount := 0
 	for issue := range result.Issues() {
 		switch issue.Code() {
-		case diag.E_TYPE_MISMATCH:
+		case instance.E_TYPE_MISMATCH:
 			typeMismatchCount++
-		case diag.E_SYNTAX:
+		case schema.E_SYNTAX:
 			syntaxCount++
 		}
 	}

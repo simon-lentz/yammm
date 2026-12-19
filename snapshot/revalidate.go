@@ -152,7 +152,7 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 	target := sd.revalidatorFor(t)
 	prov := storedProvenance(inst)
 	res := rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
-	if res.CodeCounts(diag.Error)[diag.E_DUPLICATE_EDGE] > 0 {
+	if res.CodeCounts(diag.Error)[instance.E_DUPLICATE_EDGE] > 0 {
 		inst.Edges = withoutListings(t, inst.Edges, diagbuild.Base(prov), repeatedListings(res))
 		res = rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
 	}
@@ -195,7 +195,7 @@ func rowFindings(_ instance.ValidInstance, err error) diag.Result {
 func repeatedListings(res diag.Result) map[string]bool {
 	var out map[string]bool
 	for issue := range res.Issues() {
-		if issue.Code() == diag.E_DUPLICATE_EDGE {
+		if issue.Code() == instance.E_DUPLICATE_EDGE {
 			if out == nil {
 				out = make(map[string]bool)
 			}

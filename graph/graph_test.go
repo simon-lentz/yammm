@@ -201,7 +201,7 @@ func TestAdd_KeepsRootsOfOneNameApart(t *testing.T) {
 			assert.False(t, ok, name)
 		}
 		for want, again := range map[string]instance.ValidInstance{"Beacon": near, "deep#Beacon": far, "geo.Basin": basin} {
-			issue := onlyIssue(t, g.Add(t.Context(), again), diag.E_DUPLICATE_PK)
+			issue := onlyIssue(t, g.Add(t.Context(), again), graph.E_DUPLICATE_PK)
 			assert.Equal(t, want, detailsOf(t, issue)[diag.DetailKeyType], name)
 		}
 	}
@@ -283,7 +283,7 @@ func TestAdd_FilesOneValueUnderOneKeyInEverySpelling(t *testing.T) {
 		g := graph.New(s)
 		addValid(t, g, s, "Item", object{"id": tt.spellings[0]}, object{"id": tt.other})
 		for _, spelling := range tt.spellings[1:] {
-			require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Item", object{"id": spelling})), diag.E_DUPLICATE_PK, "%s %v", tt.kind, spelling)
+			require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Item", object{"id": spelling})), graph.E_DUPLICATE_PK, "%s %v", tt.kind, spelling)
 		}
 		snap := g.Snapshot()
 		assert.Len(t, instancesOf(snap), 2, tt.kind)
@@ -298,7 +298,7 @@ func TestAdd_RefusesADuplicateRoot(t *testing.T) {
 	s := loadSchema(t, "runs")
 	g := graph.New(s)
 	mustAdd(t, g, validAt(t, s, "Run", rowAt(3), object{"at": canonInstant}))
-	issue := onlyIssue(t, g.Add(t.Context(), validAt(t, s, "Run", rowAt(4), object{"at": rawInstant, "steps": []any{object{"at": rawInstant}}})), diag.E_DUPLICATE_PK)
+	issue := onlyIssue(t, g.Add(t.Context(), validAt(t, s, "Run", rowAt(4), object{"at": rawInstant, "steps": []any{object{"at": rawInstant}}})), graph.E_DUPLICATE_PK)
 	assertPlacedAt(t, issue, rowAt(4))
 	assert.Equal(t, "Run", detailsOf(t, issue)[diag.DetailKeyType])
 	assert.Equal(t, graph.FormatKey(canonInstant), detailsOf(t, issue)[diag.DetailKeyPK])
@@ -332,7 +332,7 @@ func TestAdd_RelatesADuplicateToTheHeldRootsPlace(t *testing.T) {
 	} {
 		g := graph.New(s)
 		mustAdd(t, g, validAt(t, s, "Company", tt.held, object{"id": "c"}))
-		issue := onlyIssue(t, g.Add(t.Context(), validAt(t, s, "Company", rowAt(4), object{"id": "c"})), diag.E_DUPLICATE_PK)
+		issue := onlyIssue(t, g.Add(t.Context(), validAt(t, s, "Company", rowAt(4), object{"id": "c"})), graph.E_DUPLICATE_PK)
 		assert.Equal(t, tt.want, issue.Related(), name)
 	}
 }
@@ -347,8 +347,8 @@ func TestAdd_RefusesAComposedChildAsARoot(t *testing.T) {
 		code     diag.Code
 		typeName string
 	}{
-		"MARKS":  {diag.E_GRAPH_MISSING_PK, "deep#Mark"},
-		"PIECES": {diag.E_GRAPH_INVALID_COMPOSITION, "deep#Shard"},
+		"MARKS":  {graph.E_GRAPH_MISSING_PK, "deep#Mark"},
+		"PIECES": {graph.E_GRAPH_INVALID_COMPOSITION, "deep#Shard"},
 	} {
 		child := slices.Collect(basin.Composed(relation))[0]
 		require.NotEqual(t, basin.Provenance().Path(), child.Provenance().Path(), relation)
@@ -587,7 +587,7 @@ func TestCheck_ReportsEachUnresolvedRequiredAssociation(t *testing.T) {
 		issues := sortedIssues(t, checked)
 		require.Len(t, issues, len(want), name)
 		for i, issue := range issues {
-			assert.Equal(t, diag.E_UNRESOLVED_REQUIRED, issue.Code(), name)
+			assert.Equal(t, graph.E_UNRESOLVED_REQUIRED, issue.Code(), name)
 			assert.Equal(t, diag.Error, issue.Severity(), name)
 			assert.Equal(t, want[i].message, issue.Message(), name)
 			assert.Equal(t, want[i].details, detailsOf(t, issue), name)
@@ -612,7 +612,7 @@ func TestCheck_NamesARootAndATargetTheEntrySchemaCannotName(t *testing.T) {
 	g := graph.New(entry)
 	addValid(t, g, deep, "Beacon", object{"id": "b", "mate": to("gone")})
 	for _, checked := range []*graph.Graph{g, graph.NewFromSnapshot(g.Snapshot())} {
-		issue := onlyIssue(t, checked.Check(t.Context()), diag.E_UNRESOLVED_REQUIRED)
+		issue := onlyIssue(t, checked.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED)
 		assert.Equal(t, `required association "MATE" of deep#Beacon[["b"]] is unresolved: target deep#Peer[["gone"]] not found`, issue.Message())
 		details := detailsOf(t, issue)
 		assert.Equal(t, "deep#Beacon", details[diag.DetailKeyType])
@@ -629,7 +629,7 @@ func TestCheck_CutsALongKey(t *testing.T) {
 	for _, keys := range [][2]string{{long, "gone"}, {"p", long}} {
 		g := graph.New(s)
 		addValid(t, g, s, "Person", object{"id": keys[0], "employer": to(keys[1])})
-		issue := onlyIssue(t, g.Check(t.Context()), diag.E_UNRESOLVED_REQUIRED)
+		issue := onlyIssue(t, g.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED)
 		root, target := graph.FormatKey(keys[0]), graph.FormatKey(keys[1])
 		assert.Equal(t, `required association "EMPLOYER" of Person[`+diag.CutValue(root)+`] is unresolved: target Company[`+diag.CutValue(target)+`] not found`, issue.Message())
 		assert.Less(t, len(issue.Message()), 2000)
@@ -662,7 +662,7 @@ func TestGraph_ConcurrentCallsKeepEveryRecord(t *testing.T) {
 				assert.NoError(t, g.Add(t.Context(), inst)) //nolint:testifylint // require stops only the test's goroutine
 			}
 			if err := g.Add(t.Context(), shared); err != nil {
-				assert.ErrorIs(t, err, diag.E_DUPLICATE_PK)
+				assert.ErrorIs(t, err, graph.E_DUPLICATE_PK)
 				refused.Add(1)
 			}
 		})
@@ -761,7 +761,7 @@ func operations(t *testing.T, g *graph.Graph, s schema.Schema, r *rand.Rand, wor
 			inst := schematest.Valid(t, s, "Person", props)
 			out[i] = func() {
 				if err := g.Add(t.Context(), inst); err != nil {
-					assert.ErrorIs(t, err, diag.E_DUPLICATE_PK)
+					assert.ErrorIs(t, err, graph.E_DUPLICATE_PK)
 				}
 			}
 		case 1:
@@ -792,7 +792,7 @@ func FuzzGraph_AddSequence(f *testing.F) {
 			id := strconv.Itoa(r.Intn(10))
 			err := g.Add(t.Context(), schematest.Valid(t, s, "Person", object{"id": id}))
 			if unique[id] {
-				require.ErrorIs(t, err, diag.E_DUPLICATE_PK)
+				require.ErrorIs(t, err, graph.E_DUPLICATE_PK)
 			} else {
 				require.NoError(t, err)
 			}

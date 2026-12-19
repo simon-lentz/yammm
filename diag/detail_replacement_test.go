@@ -7,13 +7,13 @@ import (
 
 func TestIssueBuilder_ADetailKeySetAgainIsReplaced(t *testing.T) {
 	t.Parallel()
-	first := NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetail("b", "2").Build()
+	first := NewIssue(Error, codeC, "m").WithDetail("a", "1").WithDetail("b", "2").Build()
 	for name, got := range map[string]Issue{
-		"WithDetail":                     NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetail("b", "2").WithDetail("a", "3").Build(),
-		"WithDetails":                    NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetails(Detail{"b", "2"}, Detail{"a", "3"}).Build(),
-		"one WithDetails call":           NewIssue(Error, E_SYNTAX, "m").WithDetails(Detail{"a", "1"}, Detail{"b", "2"}, Detail{"a", "3"}).Build(),
+		"WithDetail":                     NewIssue(Error, codeC, "m").WithDetail("a", "1").WithDetail("b", "2").WithDetail("a", "3").Build(),
+		"WithDetails":                    NewIssue(Error, codeC, "m").WithDetail("a", "1").WithDetails(Detail{"b", "2"}, Detail{"a", "3"}).Build(),
+		"one WithDetails call":           NewIssue(Error, codeC, "m").WithDetails(Detail{"a", "1"}, Detail{"b", "2"}, Detail{"a", "3"}).Build(),
 		"FromIssue":                      FromIssue(first).WithDetail("a", "3").Build(),
-		"a value that is not valid text": NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "\xff").WithDetail("b", "2").WithDetail("a", "3").Build(),
+		"a value that is not valid text": NewIssue(Error, codeC, "m").WithDetail("a", "\xff").WithDetail("b", "2").WithDetail("a", "3").Build(),
 	} {
 		if want := []Detail{{"a", "3"}, {"b", "2"}}; !slices.Equal(got.Details(), want) {
 			t.Errorf("%s: details = %v, want %v", name, got.Details(), want)
@@ -28,8 +28,8 @@ func TestIssueBuilder_AReplacingValueIsHeldToValidUTF8(t *testing.T) {
 	t.Parallel()
 	want := []Detail{{"a", `"\xff"`}}
 	for name, got := range map[string]Issue{
-		"WithDetail":  NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetail("a", "\xff").Build(),
-		"WithDetails": NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetails(Detail{"a", "\xff"}).Build(),
+		"WithDetail":  NewIssue(Error, codeC, "m").WithDetail("a", "1").WithDetail("a", "\xff").Build(),
+		"WithDetails": NewIssue(Error, codeC, "m").WithDetail("a", "1").WithDetails(Detail{"a", "\xff"}).Build(),
 	} {
 		if !slices.Equal(got.Details(), want) {
 			t.Errorf("%s: details = %q, want %q", name, got.Details(), want)
@@ -39,7 +39,7 @@ func TestIssueBuilder_AReplacingValueIsHeldToValidUTF8(t *testing.T) {
 
 func TestIssueBuilder_ABuiltIssueKeepsItsDetails(t *testing.T) {
 	t.Parallel()
-	b := NewIssue(Error, E_SYNTAX, "m").WithDetail("a", "1").WithDetail("b", "2")
+	b := NewIssue(Error, codeC, "m").WithDetail("a", "1").WithDetail("b", "2")
 	first := b.Build()
 	second := b.WithDetail("a", "3").Build()
 	for name, c := range map[string]struct {

@@ -24,7 +24,7 @@ func attrsOf(t *testing.T, v slog.Value) map[string]slog.Value {
 func TestIssueLogValue_CarriesTheSourceName(t *testing.T) {
 	t.Parallel()
 
-	issue := NewIssue(Error, E_TYPE_MISMATCH, "wrong type").
+	issue := NewIssue(Error, codeD, "wrong type").
 		WithPath("data.json", "$.Car[0].regNbr").
 		Build()
 
@@ -50,7 +50,7 @@ func TestIssueLogValue_CarriesTheSourceName(t *testing.T) {
 
 	t.Run("omitted when unset", func(t *testing.T) {
 		t.Parallel()
-		bare := NewIssue(Error, E_SYNTAX, "no provenance").
+		bare := NewIssue(Error, codeC, "no provenance").
 			WithSpan(location.Span{Source: yammmtest.Must(location.NewSourceID("test://x")), Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 			Build()
 		if _, ok := attrsOf(t, bare.LogValue())["source_name"]; ok {

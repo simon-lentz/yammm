@@ -28,19 +28,19 @@ import (
 
 func warningResult(message string) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Warning, diag.W_ANNOTATION_SHADOWED, message).Build())
+	c.Collect(diag.NewIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, message).Build())
 	return c.Result()
 }
 
 func fatalIOResult() diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO, "read failed").Build())
+	c.Collect(diag.NewIssue(diag.Fatal, snapshot.E_SNAPSHOT_IO, "read failed").Build())
 	return c.Result()
 }
 
 func errorResult(message string) diag.Result {
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_CONSTRAINT_FAIL, message).Build())
+	c.Collect(diag.NewIssue(diag.Error, instance.E_CONSTRAINT_FAIL, message).Build())
 	return c.Result()
 }
 
@@ -238,7 +238,7 @@ func TestDiagnosticSink_CloseFoldsAFailureIntoTheDocument(t *testing.T) {
 	var sawWarning, sawFailure bool
 	for _, iss := range doc.Issues {
 		switch iss.Code {
-		case diag.W_ANNOTATION_SHADOWED.String():
+		case schema.W_ANNOTATION_SHADOWED.String():
 			sawWarning = true
 		case clicode.CommandFailed.String():
 			sawFailure = strings.Contains(iss.Message, "--to xml") &&
@@ -377,7 +377,7 @@ func TestDiagnosticSink_SourceReachesTheRenderer(t *testing.T) {
 
 	source := yammmtest.Must(location.NewSourceID("thing.yammm"))
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "unexpected token").
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "unexpected token").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 2, Column: 1},

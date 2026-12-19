@@ -271,7 +271,7 @@ func marshalDuplicates(t *testing.T, s schema.Schema, provs []instance.Provenanc
 		t.Helper()
 		valid, err := v.ValidateOne(t.Context(), "Thing", instance.RawInstance{Properties: map[string]any{"id": "k"}, Provenance: prov})
 		require.False(t, valid.IsZero(), "validate: %v", err)
-		if err := g.Add(t.Context(), valid); !errors.Is(err, diag.E_DUPLICATE_PK) {
+		if err := g.Add(t.Context(), valid); !errors.Is(err, graph.E_DUPLICATE_PK) {
 			require.NoError(t, err)
 		}
 	}
@@ -362,7 +362,7 @@ type Holder {
 			assert.Nil(t, data)
 			res := diagtest.Failures(t, err)
 			assert.Equal(t, 1, res.Len(), "%s", res)
-			assert.True(t, res.HasCode(diag.E_SNAPSHOT_MALFORMED), "%s", res)
+			assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "%s", res)
 			assert.Contains(t, res.String(), " of "+c.of+"[")
 		})
 	}

@@ -69,7 +69,7 @@ func TestUnmarshal_RevalidationPlacesABreachWhereCheckDoes(t *testing.T) {
 	breach := func(err error) diag.Issue {
 		t.Helper()
 		for is := range diagtest.Failures(t, err).Issues() {
-			if is.Code() == diag.E_INVARIANT_FAIL {
+			if is.Code() == instance.E_INVARIANT_FAIL {
 				return is
 			}
 		}
@@ -103,7 +103,7 @@ func TestRead_RevalidationPlacesEachFindingUnderTheRootsProvenance(t *testing.T)
 		{
 			name:  "a property",
 			edits: [][2]string{{`"age":30`, `"age":200`}},
-			want:  map[string]diag.Code{"$.Person[0].age": diag.E_CONSTRAINT_FAIL},
+			want:  map[string]diag.Code{"$.Person[0].age": instance.E_CONSTRAINT_FAIL},
 		},
 		{
 			name: "an edge property beside a repeat",
@@ -112,7 +112,7 @@ func TestRead_RevalidationPlacesEachFindingUnderTheRootsProvenance(t *testing.T)
 				{`"target_key":["b"],"properties":{"w":2}`, `"target_key":["zz"],"properties":{"w":"x"}`},
 				{`"target_key":["c"],"properties":{"w":3}`, `"target_key":["zz"],"properties":{"w":3}`},
 			},
-			want: map[string]diag.Code{"$.Person[0].fans[1].w": diag.E_TYPE_MISMATCH},
+			want: map[string]diag.Code{"$.Person[0].fans[1].w": instance.E_TYPE_MISMATCH},
 		},
 	} {
 		data := edited(t, doc, c.edits...)
@@ -120,7 +120,7 @@ func TestRead_RevalidationPlacesEachFindingUnderTheRootsProvenance(t *testing.T)
 			t.Helper()
 			got := make(map[string]diag.Code)
 			for is := range res.Issues() {
-				if is.Code() == diag.E_SNAPSHOT_DANGLING_REFERENCE {
+				if is.Code() == snapshot.E_SNAPSHOT_DANGLING_REFERENCE {
 					continue
 				}
 				assert.Equal(t, "people.json", is.SourceName(), "%s %s", is.Code(), is.Message())
@@ -161,8 +161,8 @@ func TestRead_RevalidationRaisesNoSecondIssueForATargetNoRootHolds(t *testing.T)
 		data := edited(t, doc, c.edits...)
 		for _, sev := range []diag.Severity{diag.Error, diag.Warning} {
 			_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(sev))
-			assert.False(t, res.HasCode(diag.E_DUPLICATE_EDGE), "%s at %s: %s", name, sev, res)
-			assert.Equal(t, c.dangling, issueCodes(res)[diag.E_SNAPSHOT_DANGLING_REFERENCE], "%s at %s: %s", name, sev, res)
+			assert.False(t, res.HasCode(instance.E_DUPLICATE_EDGE), "%s at %s: %s", name, sev, res)
+			assert.Equal(t, c.dangling, issueCodes(res)[snapshot.E_SNAPSHOT_DANGLING_REFERENCE], "%s at %s: %s", name, sev, res)
 		}
 	}
 }
@@ -185,8 +185,8 @@ func TestRead_ARefusedRepeatUnderARequiredAssociationDrawsNoWarning(t *testing.T
 	data := edited(t, doc, [2]string{`"target_key":["u8"]`, `"target_key":["u9"]`})
 	_, res = loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))
 	matchIssues(t, readIssues(res), []string{
-		diag.E_SNAPSHOT_MALFORMED.String() + `: unresolved record 1 names target rq#U[["u9"]]`,
-		diag.W_SNAPSHOT_UNRESOLVED_REQUIRED.String() + `: `,
+		snapshot.E_SNAPSHOT_MALFORMED.String() + `: unresolved record 1 names target rq#U[["u9"]]`,
+		snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED.String() + `: `,
 	})
 }
 
@@ -218,9 +218,9 @@ func TestRead_RevalidationRunsTheInvariantOfARootBesideARepeatNoRootHolds(t *tes
 	for _, sev := range []diag.Severity{diag.Error, diag.Warning} {
 		_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(sev))
 		matchIssues(t, readIssues(res), []string{
-			diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target ri#U[["u7"]]`,
-			diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target ri#U[["u7"]]`,
-			diag.E_INVARIANT_FAIL.String() + `: `,
+			snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target ri#U[["u7"]]`,
+			snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target ri#U[["u7"]]`,
+			instance.E_INVARIANT_FAIL.String() + `: `,
 		})
 	}
 }
@@ -235,9 +235,9 @@ func TestRead_RevalidationJudgesTheValuesOfARepeatNoRootHolds(t *testing.T) {
 		[2]string{`"target_key":["u8"]`, `"target_key":["zz"]`})
 	_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Warning))
 	matchIssues(t, readIssues(res), []string{
-		diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target de#U[["zz"]]`,
-		diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target de#U[["zz"]]`,
-		diag.E_TYPE_MISMATCH.String() + `: revalidation of de#T[["t1"]]`,
+		snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target de#U[["zz"]]`,
+		snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target de#U[["zz"]]`,
+		instance.E_TYPE_MISMATCH.String() + `: revalidation of de#T[["t1"]]`,
 	})
 }
 
@@ -257,9 +257,9 @@ func TestRead_RevalidationNamesARepeatTheIssueLimitDropped(t *testing.T) {
 					snapshot.WithRevalidation(sev), snapshot.WithIssueLimit(1), snapshot.WithWarnings(warn))
 			})
 			got := res.CodeCounts(sev)
-			assert.Zero(t, got[diag.E_DUPLICATE_EDGE], "%s", res)
-			assert.Equal(t, 1, got[diag.E_TYPE_MISMATCH], "%s", res)
-			assert.Equal(t, 2, res.CodeCounts(diag.Error)[diag.E_SNAPSHOT_DANGLING_REFERENCE], "%s", res)
+			assert.Zero(t, got[instance.E_DUPLICATE_EDGE], "%s", res)
+			assert.Equal(t, 1, got[instance.E_TYPE_MISMATCH], "%s", res)
+			assert.Equal(t, 2, res.CodeCounts(diag.Error)[snapshot.E_SNAPSHOT_DANGLING_REFERENCE], "%s", res)
 		})
 	}
 }
@@ -324,7 +324,7 @@ func TestLoad_RevalidationRefusesAnIntegerPastInt64AtAnInteger(t *testing.T) {
 	for prop, refused := range map[string]bool{"count": true, "level": false} {
 		doc := numberRuleDoc(t, s, gauge, prop, json.Number("9223372036854775808"))
 		_, res := loadIssues(t, rehashDocument(t, doc), s, snapshot.WithRevalidation(diag.Error))
-		assert.Equal(t, refused, res.HasCode(diag.E_TYPE_MISMATCH), "%s %s", prop, res)
+		assert.Equal(t, refused, res.HasCode(instance.E_TYPE_MISMATCH), "%s %s", prop, res)
 	}
 }
 
@@ -354,26 +354,26 @@ func TestLoad_ARefusedRecordDrawsNoRequiredWarning(t *testing.T) {
 	}{
 		"a refused record, beside a sound one at its root": {
 			edit:       func(d string) string { return editOnce(t, d, sbAbsent, withKey) },
-			refused:    diag.E_SNAPSHOT_MALFORMED,
+			refused:    snapshot.E_SNAPSHOT_MALFORMED,
 			wantClient: 1,
 		},
 		"two sound records at a root their count refuses": {
 			edit:       func(d string) string { return editOnce(t, d, sbAbsent, two) },
-			refused:    diag.E_GRAPH_CARDINALITY,
+			refused:    graph.E_GRAPH_CARDINALITY,
 			wantClient: 1, wantEmploy: 2,
 		},
 		"two sound records at a root whose stored key is refused": {
 			edit: func(d string) string {
 				return editOnce(t, d, sbP2, editOnce(t, sbP2, `"key":["p2"]`, `"key":["px"]`))
 			},
-			refused:    diag.E_SNAPSHOT_MALFORMED,
+			refused:    snapshot.E_SNAPSHOT_MALFORMED,
 			wantClient: 1, wantEmploy: 1,
 		},
 		"two sound records in a document whose walk accepts no root": {
 			edit: func(d string) string {
 				return regexp.MustCompile(`"key":\[[^\]]*\],"properties":\{`).ReplaceAllString(d, `$0"ghost":1,`)
 			},
-			refused:    diag.E_SNAPSHOT_MALFORMED,
+			refused:    snapshot.E_SNAPSHOT_MALFORMED,
 			wantClient: 1, wantEmploy: 1,
 		},
 	} {
@@ -387,7 +387,7 @@ func TestLoad_ARefusedRecordDrawsNoRequiredWarning(t *testing.T) {
 				assert.True(t, res.HasCode(c.refused), "want %s: %s", c.refused, res)
 				client, employ := 0, 0
 				for issue := range res.Issues() {
-					if issue.Code() != diag.W_SNAPSHOT_UNRESOLVED_REQUIRED {
+					if issue.Code() != snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED {
 						continue
 					}
 					switch {
@@ -409,9 +409,9 @@ func TestLoad_RequiredWarningsPrecedeARootsFindings(t *testing.T) {
 	s, doc := singleBreakDoc(t)
 	bad := editOnce(t, doc, sbP2, strings.Replace(sbP2, `"id":"p2"`, `"age":999,"id":"p2"`, 1))
 	_, res := loadIssues(t, rehashDocument(t, bad), s, snapshot.WithIssueLimit(2), snapshot.WithRevalidation(diag.Warning))
-	assert.Equal(t, 2, issueCodes(res)[diag.W_SNAPSHOT_UNRESOLVED_REQUIRED], "%s", res)
+	assert.Equal(t, 2, issueCodes(res)[snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED], "%s", res)
 	_, whole := loadIssues(t, rehashDocument(t, bad), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Warning))
-	assert.True(t, whole.HasCode(diag.E_CONSTRAINT_FAIL), "no finding for the value the cap dropped:\n%s", whole)
+	assert.True(t, whole.HasCode(instance.E_CONSTRAINT_FAIL), "no finding for the value the cap dropped:\n%s", whole)
 }
 
 func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
@@ -421,7 +421,7 @@ func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
 	_, res := loadIssues(t, rehashDocument(t, strings.ReplaceAll(doc, `"p2"`, `"`+long+`"`)), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Warning))
 	relations := map[string]bool{}
 	for issue := range res.Issues() {
-		if issue.Code() != diag.W_SNAPSHOT_UNRESOLVED_REQUIRED {
+		if issue.Code() != snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED {
 			continue
 		}
 		assert.NotContains(t, issue.Message(), long)
@@ -509,7 +509,7 @@ func TestLoad_RevalidationJudgesNoRecordACheckRefuses(t *testing.T) {
 			for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
 				_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 				assert.Empty(t, revalidationFindings(res, `revalidation of sb#Person[["p2"]]: `), "%s %s", sev, res)
-				assert.True(t, drew(res, diag.E_SNAPSHOT_MALFORMED, "which a root holds"), "%s: %s", sev, res)
+				assert.True(t, drew(res, snapshot.E_SNAPSHOT_MALFORMED, "which a root holds"), "%s: %s", sev, res)
 			}
 		})
 	}
@@ -559,27 +559,27 @@ func TestLoad_RevalidationRunsNoRootACheckRefusedAUnitOf(t *testing.T) {
 	}{
 		"a record its fact refuses, under an association an invariant reads": {
 			from: knows, to: strings.Replace(knows, `["b9"]`, `["b1"]`, 1),
-			code: diag.E_SNAPSHOT_MALFORMED, phrase: "which a root holds",
+			code: snapshot.E_SNAPSHOT_MALFORMED, phrase: "which a root holds",
 		},
 		"a record its own check refuses, under an association an invariant reads": {
 			from: knows, to: strings.Replace(knows, `{"since":1}`, `{"ghost":1,"since":1}`, 1),
-			code: diag.E_SNAPSHOT_MALFORMED, phrase: `"ghost"`,
+			code: snapshot.E_SNAPSHOT_MALFORMED, phrase: `"ghost"`,
 		},
 		"a required association holding no record, which an invariant reads": {
 			from: `,{"source_type":0,"source_key":["a1"],` + knows + `}`, to: "",
-			code: diag.E_SNAPSHOT_MALFORMED, phrase: `under the required association "KNOWS"`,
+			code: snapshot.E_SNAPSHOT_MALFORMED, phrase: `under the required association "KNOWS"`,
 		},
 		"a record whose source row is absent, under an association an invariant reads": {
 			from: `{"source_type":0,"source_key":["a1"],` + knows, to: `{"source_type":null,"source_key":["a1"],` + knows,
-			code: diag.E_SNAPSHOT_MALFORMED, phrase: "carries no types-table row",
+			code: snapshot.E_SNAPSHOT_MALFORMED, phrase: "carries no types-table row",
 		},
 		"a record whose source row the table does not hold, under an association an invariant reads": {
 			from: `{"source_type":0,"source_key":["a1"],` + knows, to: `{"source_type":99,"source_key":["a1"],` + knows,
-			code: diag.E_SNAPSHOT_MALFORMED, phrase: "references types table row 99",
+			code: snapshot.E_SNAPSHOT_MALFORMED, phrase: "references types table row 99",
 		},
 		"a (one) association holding two records, the first outside its bounds": {
 			from: best, to: strings.Replace(best, `{"since":1}`, `{"since":500}`, 1) + `},{"source_type":0,"source_key":["a1"],` + best,
-			code: diag.E_GRAPH_CARDINALITY, phrase: `(one) association "BEST"`,
+			code: graph.E_GRAPH_CARDINALITY, phrase: `(one) association "BEST"`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -634,7 +634,7 @@ func TestLoad_RevalidationRunsNoRootAtAnAddressAnotherRootStandsAt(t *testing.T)
 			for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
 				_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 				assert.Empty(t, revalidationFindings(res, `revalidation of gr#A[["a1"]]: `), "%s %s", sev, res)
-				assert.True(t, res.HasCode(diag.E_DUPLICATE_PK), "%s: %s", sev, res)
+				assert.True(t, res.HasCode(graph.E_DUPLICATE_PK), "%s: %s", sev, res)
 			}
 		})
 	}
@@ -654,7 +654,7 @@ func TestLoad_RevalidationFindingsFollowTheIntegrityCheck(t *testing.T) {
 			got = append(got, issue.Code())
 		}
 		if assert.Len(t, got, 1, "%s %s", sev, res) {
-			assert.Equal(t, diag.E_SNAPSHOT_INTEGRITY_MISMATCH, got[0], "%s %s", sev, res)
+			assert.Equal(t, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, got[0], "%s %s", sev, res)
 		}
 	}
 }
@@ -738,12 +738,12 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 		edit revalEdit
 		want diag.Code
 	}{
-		{"bound", revalEdit{`"count":5`, `"count":99`}, diag.E_CONSTRAINT_FAIL},
-		{"enum", revalEdit{`"state":"on"`, `"state":"neither"`}, diag.E_CONSTRAINT_FAIL},
-		{"pattern", revalEdit{`"code":"c-9"`, `"code":"bad"`}, diag.E_CONSTRAINT_FAIL},
-		{"invariant", revalEdit{`"t1"`, `"banned"`}, diag.E_INVARIANT_FAIL},
-		{"required_composition", revalEdit{`,"composed":\{"ITEMS":\[.*?\]\}`, ""}, diag.E_UNRESOLVED_REQUIRED_COMPOSITION},
-		{"composed_child_constraint", revalEdit{`"sku":"sku-1"`, `"sku":"bad"`}, diag.E_CONSTRAINT_FAIL},
+		{"bound", revalEdit{`"count":5`, `"count":99`}, instance.E_CONSTRAINT_FAIL},
+		{"enum", revalEdit{`"state":"on"`, `"state":"neither"`}, instance.E_CONSTRAINT_FAIL},
+		{"pattern", revalEdit{`"code":"c-9"`, `"code":"bad"`}, instance.E_CONSTRAINT_FAIL},
+		{"invariant", revalEdit{`"t1"`, `"banned"`}, instance.E_INVARIANT_FAIL},
+		{"required_composition", revalEdit{`,"composed":\{"ITEMS":\[.*?\]\}`, ""}, instance.E_UNRESOLVED_REQUIRED_COMPOSITION},
+		{"composed_child_constraint", revalEdit{`"sku":"sku-1"`, `"sku":"bad"`}, instance.E_CONSTRAINT_FAIL},
 	}
 
 	for _, tc := range cases {
@@ -839,14 +839,14 @@ type T {
 		message        string
 	}{
 		{name: "untouched"},
-		{name: "an Integer below int64", from: `"n":7`, to: `"n":-9223372036854775809`, code: diag.E_TYPE_MISMATCH, message: "an integer outside the int64 range: -9223372036854775809"},
-		{name: "an Integer above int64", from: `"n":7`, to: `"n":9223372036854775808`, code: diag.E_TYPE_MISMATCH, message: "an integer outside the int64 range: 9223372036854775808"},
+		{name: "an Integer below int64", from: `"n":7`, to: `"n":-9223372036854775809`, code: instance.E_TYPE_MISMATCH, message: "an integer outside the int64 range: -9223372036854775809"},
+		{name: "an Integer above int64", from: `"n":7`, to: `"n":9223372036854775808`, code: instance.E_TYPE_MISMATCH, message: "an integer outside the int64 range: 9223372036854775808"},
 		{name: "a Float holding a wide integer", from: `"f":1.5`, to: `"f":99999999999999999999`},
-		{name: "an Integer written 7.0", from: `"n":7`, to: `"n":7.0`, code: diag.E_TYPE_MISMATCH, message: "expected integer, got float 7.0"},
-		{name: "an Integer written 7e0", from: `"n":7`, to: `"n":7e0`, code: diag.E_TYPE_MISMATCH, message: "expected integer, got float 7.0"},
-		{name: "an Integer written 7.5", from: `"n":7`, to: `"n":7.5`, code: diag.E_TYPE_MISMATCH, message: "expected integer, got float 7.5"},
-		{name: "an Integer written just below int64 with a point", from: `"n":7`, to: `"n":-9223372036854775809.0`, code: diag.E_TYPE_MISMATCH, message: "expected integer, got float -9223372036854776000.0"},
-		{name: "a number at a String", from: `"s":"x"`, to: `"s":5`, code: diag.E_TYPE_MISMATCH, message: "expected string"},
+		{name: "an Integer written 7.0", from: `"n":7`, to: `"n":7.0`, code: instance.E_TYPE_MISMATCH, message: "expected integer, got float 7.0"},
+		{name: "an Integer written 7e0", from: `"n":7`, to: `"n":7e0`, code: instance.E_TYPE_MISMATCH, message: "expected integer, got float 7.0"},
+		{name: "an Integer written 7.5", from: `"n":7`, to: `"n":7.5`, code: instance.E_TYPE_MISMATCH, message: "expected integer, got float 7.5"},
+		{name: "an Integer written just below int64 with a point", from: `"n":7`, to: `"n":-9223372036854775809.0`, code: instance.E_TYPE_MISMATCH, message: "expected integer, got float -9223372036854776000.0"},
+		{name: "a number at a String", from: `"s":"x"`, to: `"s":5`, code: instance.E_TYPE_MISMATCH, message: "expected string"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -911,8 +911,8 @@ type T {
 		message        string
 	}{
 		{name: "untouched"},
-		{name: "an edge property below int64", from: `"n":7`, to: `"n":-9223372036854775809`, code: diag.E_TYPE_MISMATCH, message: "an integer outside the int64 range: -9223372036854775809"},
-		{name: "an edge property above int64", from: `"n":7`, to: `"n":9223372036854775808`, code: diag.E_TYPE_MISMATCH, message: "an integer outside the int64 range: 9223372036854775808"},
+		{name: "an edge property below int64", from: `"n":7`, to: `"n":-9223372036854775809`, code: instance.E_TYPE_MISMATCH, message: "an integer outside the int64 range: -9223372036854775809"},
+		{name: "an edge property above int64", from: `"n":7`, to: `"n":9223372036854775808`, code: instance.E_TYPE_MISMATCH, message: "an integer outside the int64 range: 9223372036854775808"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -976,7 +976,7 @@ func TestRevalidation_ATargetKeyIsJudgedOnceAtItsRoot(t *testing.T) {
 	data = bytes.ReplaceAll(data, []byte(`"n1"`), []byte(`"toolong"`))
 	data = rehashDocument(t, editOnce(t, data, `"size":2`, `"size":20`))
 
-	want := map[diag.Code]int{diag.E_CONSTRAINT_FAIL: 1, diag.E_INVARIANT_FAIL: 1}
+	want := map[diag.Code]int{instance.E_CONSTRAINT_FAIL: 1, instance.E_INVARIANT_FAIL: 1}
 	_, lres := loadIssues(t, data, s, snapshot.WithRevalidation(diag.Error))
 	assert.Equal(t, want, errorCodes(lres), "%s", lres)
 	assert.Equal(t, want, errorCodes(verifyIssues(t, data, s, snapshot.WithRevalidation(diag.Error))))
@@ -1011,7 +1011,7 @@ func TestRevalidation_ARecordsRespelledSourceLeavesTheRootJudged(t *testing.T) {
 	data = editOnce(t, data, source, `"source_key":["`+strings.ToUpper(id)+`"]`)
 	data = rehashDocument(t, editOnce(t, data, n, `"n":20`))
 
-	want := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_INVARIANT_FAIL: 1}
+	want := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, instance.E_INVARIANT_FAIL: 1}
 	revalidate := snapshot.WithRevalidation(diag.Error)
 	_, lres := loadIssues(t, data, s, revalidate)
 	assert.Equal(t, want, errorCodes(lres))
@@ -1032,15 +1032,15 @@ func TestLoad_ATimestampAtAnOffsetHourOfTwentyFourIsReported(t *testing.T) {
 	data := mustMarshal(t, g.Snapshot())
 	revalidate := snapshot.WithRevalidation(diag.Error)
 	_, res := loadIssues(t, data, s, revalidate)
-	require.False(t, res.HasCode(diag.E_CONSTRAINT_FAIL), "control: revalidation reports the widest offset: %s", res)
+	require.False(t, res.HasCode(instance.E_CONSTRAINT_FAIL), "control: revalidation reports the widest offset: %s", res)
 	for position, stamp := range map[string]string{"a key": key, "a property": property} {
 		require.Contains(t, string(data), stamp)
 		wide := stamp[:len(stamp)-len("+23:59")] + "+24:00"
 		doc := rehashDocument(t, bytes.ReplaceAll(data, []byte(stamp), []byte(wide)))
 		_, res := loadIssues(t, doc, s, revalidate)
-		assert.True(t, res.HasCode(diag.E_CONSTRAINT_FAIL), "Load of %s at %s: %s; want E_CONSTRAINT_FAIL", wide, position, res)
+		assert.True(t, res.HasCode(instance.E_CONSTRAINT_FAIL), "Load of %s at %s: %s; want E_CONSTRAINT_FAIL", wide, position, res)
 		res = verifyIssues(t, doc, s, revalidate)
-		assert.True(t, res.HasCode(diag.E_CONSTRAINT_FAIL), "Verify of %s at %s: %s; want E_CONSTRAINT_FAIL", wide, position, res)
+		assert.True(t, res.HasCode(instance.E_CONSTRAINT_FAIL), "Verify of %s at %s: %s; want E_CONSTRAINT_FAIL", wide, position, res)
 	}
 }
 
@@ -1055,7 +1055,7 @@ func TestLoad_RevalidatesARootTheEntrySchemaCannotNameAsItsOwnType(t *testing.T)
 	}}})
 	_, res := loadIssues(t, doc, s, snapshot.WithRevalidation(diag.Warning))
 	assert.Equal(t, 1, res.Len(), "%s", res)
-	assert.True(t, res.HasCode(diag.E_TYPE_MISMATCH), "Load = %s, want one %s at Warning", res, diag.E_TYPE_MISMATCH)
+	assert.True(t, res.HasCode(instance.E_TYPE_MISMATCH), "Load = %s, want one %s at Warning", res, instance.E_TYPE_MISMATCH)
 	assert.NoError(t, diagtest.Err(res))
 }
 
@@ -1074,7 +1074,7 @@ func TestLoad_RevalidatesADirectlyImportedRootUnderItsTag(t *testing.T) {
 	require.Zero(t, res.Len(), "clean Load = %s", res)
 	_, res = loadIssues(t, doc("wide"), s, snapshot.WithRevalidation(diag.Warning))
 	require.Equal(t, 1, res.Len(), "%s", res)
-	require.True(t, res.HasCode(diag.E_TYPE_MISMATCH), "Load = %s, want one %s", res, diag.E_TYPE_MISMATCH)
+	require.True(t, res.HasCode(instance.E_TYPE_MISMATCH), "Load = %s, want one %s", res, instance.E_TYPE_MISMATCH)
 	for issue := range res.Issues() {
 		for _, d := range issue.Details() {
 			if d.Key == diag.DetailKeyType {

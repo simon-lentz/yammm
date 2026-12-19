@@ -54,7 +54,7 @@ func TestBuilderFor_RefusesATypeNameAsTheValidatorDoes(t *testing.T) {
 		assert.NotEmpty(t, linesOf(t, err))
 	}
 	_, err := instance.BuilderFor(s, strings.Repeat("G", 100))
-	assert.Equal(t, `type "`+strings.Repeat("G", 32)+`"… (100 bytes) not found`, onlyIssue(t, err, diag.E_INSTANCE_TYPE_NOT_FOUND).Message())
+	assert.Equal(t, `type "`+strings.Repeat("G", 32)+`"… (100 bytes) not found`, onlyIssue(t, err, instance.E_INSTANCE_TYPE_NOT_FOUND).Message())
 	assert.PanicsWithValue(t, "instance.BuilderFor: zero Schema", func() { _, _ = instance.BuilderFor(schema.Schema{}, "Site") })
 }
 
@@ -155,9 +155,9 @@ func TestSchemaBuilder_ReportsAFaultAsTheValidatorDoes(t *testing.T) {
 	}
 
 	_, err := builderFor(t, loadGeo(t), "common.Region").Property("bogus", 1).Build()
-	assert.Contains(t, lineOf(onlyIssue(t, err, diag.E_UNKNOWN_FIELD)), "{type=common.Region, field=bogus}")
+	assert.Contains(t, lineOf(onlyIssue(t, err, instance.E_UNKNOWN_FIELD)), "{type=common.Region, field=bogus}")
 	_, err = builderFor(t, loadGeo(t), "common.Region").EdgeTo("id", "x").Build()
-	assert.Contains(t, lineOf(onlyIssue(t, err, diag.E_UNKNOWN_FIELD)), "{type=common.Region, field=id}")
+	assert.Contains(t, lineOf(onlyIssue(t, err, instance.E_UNKNOWN_FIELD)), "{type=common.Region, field=id}")
 }
 
 // No raw data holds these faults, so the words are the builder's own.
@@ -226,7 +226,7 @@ func TestSchemaBuilder_RecordsUndeclaredEdgePropertiesInNameOrder(t *testing.T) 
 		_, err := builderFor(t, s, "Person").EdgeWith("BACKUP", object{"d": 1, "b": 1, "a": 1, "c": 1}, "c").Build()
 		kept := diag.NewCollector(1)
 		kept.Merge(diagtest.Failures(t, err))
-		require.Equal(t, "$.backup.a", onlyIssue(t, kept.Err(), diag.E_UNKNOWN_EDGE_FIELD).Path())
+		require.Equal(t, "$.backup.a", onlyIssue(t, kept.Err(), instance.E_UNKNOWN_EDGE_FIELD).Path())
 	}
 }
 
@@ -236,10 +236,10 @@ func TestSchemaBuilder_CutsALongName(t *testing.T) {
 	field := "f" + strings.Repeat("y", 5000)
 	s := loadText(t, "schema \"s\"\n\ntype "+name+" {\n\tid String primary\n\t"+field+" String\n}\n")
 	_, err := builderFor(t, s, name).Property("nope", 1).Build()
-	message := onlyIssue(t, err, diag.E_UNKNOWN_FIELD).Message()
+	message := onlyIssue(t, err, instance.E_UNKNOWN_FIELD).Message()
 	assert.True(t, strings.HasSuffix(message, ": T"+strings.Repeat("x", 31)+`… (5001 bytes): unknown field "nope"`), message)
 	_, err = builderFor(t, s, name).EdgeTo(field, "x").Build()
-	message = onlyIssue(t, err, diag.E_UNKNOWN_FIELD).Message()
+	message = onlyIssue(t, err, instance.E_UNKNOWN_FIELD).Message()
 	assert.True(t, strings.HasSuffix(message, `: "f`+strings.Repeat("y", 31)+`"… (5001 bytes) is a property, not a relation`), message)
 }
 

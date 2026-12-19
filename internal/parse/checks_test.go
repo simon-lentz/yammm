@@ -37,7 +37,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "integer bounds inverted",
 			decl: "n Integer[9, 2]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 15, "Integer[9, 2]",
+				InvalidConstraint, diag.Error, 2, 15, "Integer[9, 2]",
 				"integer bounds inverted: min 9 > max 2",
 			}},
 		},
@@ -45,7 +45,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "integer minus before unbounded warns on the sign alone",
 			decl: "n Integer[-_, 5]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Warning, 10, 11, "-",
+				InvalidConstraint, diag.Warning, 10, 11, "-",
 				"minus sign before '_' (unbounded) has no effect",
 			}},
 		},
@@ -53,7 +53,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "float minus before unbounded warns too",
 			decl: "n Float[-_, 5.0]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Warning, 8, 9, "-",
+				InvalidConstraint, diag.Warning, 8, 9, "-",
 				"minus sign before '_' (unbounded) has no effect",
 			}},
 		},
@@ -61,7 +61,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "float bounds inverted",
 			decl: "n Float[2.5, 1.5]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 17, "Float[2.5, 1.5]",
+				InvalidConstraint, diag.Error, 2, 17, "Float[2.5, 1.5]",
 				"float bounds inverted: min 2.5 > max 1.5",
 			}},
 		},
@@ -69,7 +69,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "string length bounds inverted",
 			decl: "s String[9, 2]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 14, "String[9, 2]",
+				InvalidConstraint, diag.Error, 2, 14, "String[9, 2]",
 				"string length bounds inverted: min 9 > max 2",
 			}},
 		},
@@ -77,7 +77,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "string length bound out of range",
 			decl: "s String[99999999999999999999, 2]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 9, 29, "99999999999999999999",
+				InvalidConstraint, diag.Error, 9, 29, "99999999999999999999",
 				`invalid string length bound: strconv.ParseInt: parsing "99999999999999999999": value out of range`,
 			}},
 		},
@@ -85,7 +85,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "list length bounds inverted",
 			decl: "l List<String>[9, 2]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 20, "List<String>[9, 2]",
+				InvalidConstraint, diag.Error, 2, 20, "List<String>[9, 2]",
 				"list length bounds inverted: min 9 > max 2",
 			}},
 		},
@@ -93,7 +93,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "unparseable signed integer bound anchors on the sign too",
 			decl: "n Integer[-99999999999999999999, 5]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 10, 31, "-99999999999999999999",
+				InvalidConstraint, diag.Error, 10, 31, "-99999999999999999999",
 				`invalid integer bound: strconv.ParseInt: parsing "-99999999999999999999": value out of range`,
 			}},
 		},
@@ -101,7 +101,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "unparseable float bound",
 			decl: "n Float[1.0e999999, 5.0]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 8, 18, "1.0e999999",
+				InvalidConstraint, diag.Error, 8, 18, "1.0e999999",
 				`invalid float bound: strconv.ParseFloat: parsing "1.0e999999": value out of range`,
 			}},
 		},
@@ -109,7 +109,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "unparseable list length bound names the list, not the string",
 			decl: "l List<String>[99999999999999999999, 2]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 15, 35, "99999999999999999999",
+				InvalidConstraint, diag.Error, 15, 35, "99999999999999999999",
 				`invalid list length bound: strconv.ParseInt: parsing "99999999999999999999": value out of range`,
 			}},
 		},
@@ -117,7 +117,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "unparseable vector dimensions anchor on the whole constraint",
 			decl: "v Vector[99999999999999999999]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 30, "Vector[99999999999999999999]",
+				InvalidConstraint, diag.Error, 2, 30, "Vector[99999999999999999999]",
 				`invalid vector dimensions: strconv.Atoi: parsing "99999999999999999999": value out of range`,
 			}},
 		},
@@ -125,29 +125,29 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "every duplicate after the first is reported",
 			decl: `e Enum["a", "a", "a"]`,
 			want: []wantIssue{
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 12, 15, `"a"`, `duplicate enum value "a"`},
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 17, 20, `"a"`, `duplicate enum value "a"`},
+				{InvalidConstraint, diag.Error, 12, 15, `"a"`, `duplicate enum value "a"`},
+				{InvalidConstraint, diag.Error, 17, 20, `"a"`, `duplicate enum value "a"`},
 			},
 		},
 		{
 			name: "a duplicate enum value is dropped and reported alone, since the source wrote two values",
 			decl: `e Enum["a", "a"]`,
 			want: []wantIssue{
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 12, 15, `"a"`, `duplicate enum value "a"`},
+				{InvalidConstraint, diag.Error, 12, 15, `"a"`, `duplicate enum value "a"`},
 			},
 		},
 		{
 			name: "an empty enum value is dropped and reported alone",
 			decl: `e Enum["", "b"]`,
 			want: []wantIssue{
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 7, 9, `""`, "enum value cannot be empty"},
+				{InvalidConstraint, diag.Error, 7, 9, `""`, "enum value cannot be empty"},
 			},
 		},
 		{
 			name: "uncompilable pattern",
 			decl: `p Pattern["["]`,
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 10, 13, `"["`,
+				InvalidConstraint, diag.Error, 10, 13, `"["`,
 				"invalid regex pattern \"[\": error parsing regexp: missing closing ]: `[`",
 			}},
 		},
@@ -155,7 +155,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "vector dimensions below the minimum",
 			decl: "v Vector[0]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 9, 10, "0",
+				InvalidConstraint, diag.Error, 9, 10, "0",
 				"vector dimensions must be at least 1 (got 0)",
 			}},
 		},
@@ -163,7 +163,7 @@ func TestChecks_ConstraintDiagnostics(t *testing.T) {
 			name: "vector dimensions above the maximum",
 			decl: "v Vector[65537]",
 			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 9, 14, "65537",
+				InvalidConstraint, diag.Error, 9, 14, "65537",
 				"vector dimensions exceed maximum of 65536 (got 65537)",
 			}},
 		},
@@ -217,7 +217,7 @@ func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 			name: "schema name",
 			src:  "schema \"\\x\"\ntype T {\n\tid String primary\n}\n",
 			want: []wantIssue{{
-				diag.E_SYNTAX, diag.Error, 7, 11, `"\x"`,
+				InvalidSyntax, diag.Error, 7, 11, `"\x"`,
 				"invalid schema name: unquote string: invalid syntax",
 			}},
 		},
@@ -225,7 +225,7 @@ func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 			name: "import path",
 			src:  "schema \"s\"\nimport \"\\x\"\ntype T {\n\tid String primary\n}\n",
 			want: []wantIssue{{
-				diag.E_SYNTAX, diag.Error, 18, 22, `"\x"`,
+				InvalidSyntax, diag.Error, 18, 22, `"\x"`,
 				"invalid import path: unquote string: invalid syntax",
 			}},
 		},
@@ -234,7 +234,7 @@ func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 			src:  checkSource(`e Enum["\x", "b"]`),
 			base: len(checkPrelude),
 			want: []wantIssue{
-				{diag.E_SYNTAX, diag.Error, 7, 11, `"\x"`, "invalid enum value: unquote string: invalid syntax"},
+				{InvalidSyntax, diag.Error, 7, 11, `"\x"`, "invalid enum value: unquote string: invalid syntax"},
 			},
 		},
 		{
@@ -242,7 +242,7 @@ func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
 			src:  checkSource(`p Pattern["\x"]`),
 			base: len(checkPrelude),
 			want: []wantIssue{{
-				diag.E_SYNTAX, diag.Error, 10, 14, `"\x"`,
+				InvalidSyntax, diag.Error, 10, 14, `"\x"`,
 				"invalid pattern: unquote string: invalid syntax",
 			}},
 		},
@@ -443,7 +443,7 @@ func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
 			if len(issues) != 1 {
 				t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 			}
-			if issues[0].Code() != diag.E_INVALID_CONSTRAINT || issues[0].Message() != tc.want {
+			if issues[0].Code() != InvalidConstraint || issues[0].Message() != tc.want {
 				t.Errorf("got %s %q, want E_INVALID_CONSTRAINT %q",
 					issues[0].Code(), issues[0].Message(), tc.want)
 			}
@@ -481,7 +481,7 @@ func TestChecks_PatternTakesOnePattern(t *testing.T) {
 	for _, prop := range []string{`p Pattern["a", "b"]`, `p Pattern["a", "b", "c"]`, `p Pattern["a",]`, `p Pattern[]`} {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + prop + "\n}\n"
 		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-		if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
+		if len(issues) != 1 || issues[0].Code() != InvalidSyntax {
 			t.Errorf("%s: got %v, want one E_SYNTAX", prop, issues)
 		}
 	}
@@ -494,8 +494,8 @@ func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
 		codes []diag.Code
 	}{
 		{`^a$`, true, nil},
-		{`(`, false, []diag.Code{diag.E_INVALID_CONSTRAINT}},
-		{`\x4g`, false, []diag.Code{diag.E_SYNTAX}},
+		{`(`, false, []diag.Code{InvalidConstraint}},
+		{`\x4g`, false, []diag.Code{InvalidSyntax}},
 	} {
 		src := "schema \"s\"\ntype T {\n\tid String primary\n\tp Pattern[\"" + tc.text + "\"]\n}\n"
 		file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
@@ -507,7 +507,7 @@ func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
 			t.Errorf("%s: codes = %v, want %v", tc.text, codes, tc.codes)
 		}
 		c := file.Types[0].Properties[1].Constraint
-		if !tc.kept && len(tc.codes) == 1 && tc.codes[0] == diag.E_SYNTAX {
+		if !tc.kept && len(tc.codes) == 1 && tc.codes[0] == InvalidSyntax {
 			if c.PatternLit == nil || c.PatternLit.Text != "" || c.PatternLit.Kept || c.PatternRegexp() != nil {
 				t.Errorf("%s: a pattern that does not unquote holds %+v, want no text and no regexp", tc.text, c.PatternLit)
 			}

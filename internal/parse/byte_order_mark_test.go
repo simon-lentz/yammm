@@ -3,7 +3,6 @@ package parse
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -46,7 +45,7 @@ func TestParse_RefusesAByteOrderMarkPastTheStart(t *testing.T) {
 			t.Parallel()
 			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("demo.yammm")))
 			for _, iss := range issues {
-				if iss.Code() == diag.E_SYNTAX && iss.Span().Start.Offset == tc.wantByte {
+				if iss.Code() == InvalidSyntax && iss.Span().Start.Offset == tc.wantByte {
 					return
 				}
 			}

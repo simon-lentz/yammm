@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/termtext"
@@ -24,7 +27,7 @@ const (
 // runtimeCodes are the diagnostic codes that report a failure outside the input. No property of a code marks
 // it as one, so a new I/O code belongs here.
 var runtimeCodes = [...]diag.Code{
-	diag.E_LOAD_IO_FAILURE, diag.E_SNAPSHOT_IO, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT,
+	schema.E_LOAD_IO_FAILURE, snapshot.E_SNAPSHOT_IO, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT,
 	diag.E_INTERNAL, diag.E_CONTEXT_CANCELLED,
 }
 

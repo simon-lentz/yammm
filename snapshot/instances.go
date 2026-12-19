@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/instance"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagbuild"
@@ -205,7 +208,7 @@ func (sd *streamDecoder) walkInstances(ctx context.Context, groups []instanceGro
 			continue
 		}
 		if first, dup := seenRows[row]; dup {
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+			sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("instances entries %d and %d both reference types-table row %d (%s)",
 					first, gi, row, sd.refText(row))).Build())
 			for _, item := range g.Items {
@@ -259,7 +262,7 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 		sd.rootlessRows = make(map[int]bool)
 	}
 	sd.rootlessRows[row] = true
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_ROOT,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INVALID_ROOT,
 		fmt.Sprintf("%s denotes %s, which %s", position, sd.refText(row), rule)).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
 		Build())
@@ -271,7 +274,7 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 // on every read.
 func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligible bool, idx *docIndex) bool {
 	if depth > maxComposedDepth {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_DEPTH_EXCEEDED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_DEPTH_EXCEEDED,
 			fmt.Sprintf("composed nesting depth %d exceeds limit %d", depth, maxComposedDepth)).
 			WithDetail(diag.DetailKeyDepth, strconv.Itoa(depth)).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -280,13 +283,13 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 	}
 
 	if depth == 0 && inst.Type != nil && *inst.Type != row {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_TYPE_MISMATCH,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_TYPE_MISMATCH,
 			fmt.Sprintf("root instance %s declares type row %d (%s) inside the section entry of row %d (%s)",
 				diag.CutValue(formatWireKey(inst.Key)), *inst.Type, sd.refText(*inst.Type), row, sd.refText(row))).Build())
 	}
 
 	if depth > 0 && len(inst.Edges) > 0 {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_COMPOSED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INVALID_COMPOSED,
 			fmt.Sprintf("composed child %s has edges (composed children must not carry edges)", sd.refText(row))).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).
 			Build())
@@ -331,7 +334,7 @@ func (sd *streamDecoder) walkInstance(row int, inst instWire, depth int, eligibl
 		case !holder:
 			idx.exists[row][keyStr] = true
 		default:
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PK,
+			sd.collector.Collect(diag.NewIssue(diag.Error, graph.E_DUPLICATE_PK,
 				fmt.Sprintf("duplicate primary key %s for type %s", diag.CutValue(keyStr), sd.refQuoted(row))).
 				WithDetail(diag.DetailKeyType, sd.refAt(row)).
 				WithDetail(diag.DetailKeyPK, keyStr).
@@ -416,7 +419,7 @@ func (sd *streamDecoder) checkEdgeListName(row int, key []any, relation string) 
 	if rel, ok := t.Relation(relation); ok && rel.Kind() == schema.RelationAssociation {
 		return
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_GRAPH_UNKNOWN_RELATION,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_GRAPH_UNKNOWN_RELATION,
 		fmt.Sprintf("the empty edge list of %s[%s] under %s, which the type does not declare as an association",
 			sd.refText(row), diag.CutValue(formatWireKey(key)), diag.QuoteValue(relation))).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -433,7 +436,7 @@ func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants i
 	}
 	rel, ok := t.Relation(relation)
 	if !ok || rel.Kind() != schema.RelationComposition {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_COMPOSED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INVALID_COMPOSED,
 			fmt.Sprintf("%s holds composed children under %s, which the type does not declare as a composition",
 				sd.refText(row), diag.QuoteValue(relation))).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -442,7 +445,7 @@ func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants i
 		return schema.TypeID{}, false
 	}
 	if occupants > 1 && !rel.IsMany() {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_COMPOSED_PK,
+		sd.collector.Collect(diag.NewIssue(diag.Error, instance.E_DUPLICATE_COMPOSED_PK,
 			fmt.Sprintf("composition %q under %s: (one) cardinality violated, got %d children",
 				relation, sd.refText(row), occupants)).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -468,7 +471,7 @@ func (sd *streamDecoder) checkSiblingKeys(row int, parentKey, relation string, t
 		}
 		key := formatWireKey(child.Key)
 		if first, dup := seen[key]; dup {
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_COMPOSED_PK,
+			sd.collector.Collect(diag.NewIssue(diag.Error, instance.E_DUPLICATE_COMPOSED_PK,
 				fmt.Sprintf("composition %q under %s[%s] holds children %d and %d at key %s",
 					relation, sd.refText(row), diag.CutValue(parentKey), first, i, diag.CutValue(key))).
 				WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -487,7 +490,7 @@ func (sd *streamDecoder) checkComposedChildType(parentRow int, relation string, 
 	if sd.tableIDs[childRow] == want {
 		return
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_TYPE_MISMATCH,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_TYPE_MISMATCH,
 		fmt.Sprintf("composed child %s under %s.%s is typed %s, which the composition declares as %s",
 			diag.CutValue(formatWireKey(key)), sd.refText(parentRow), relation, sd.refText(childRow), sd.identRef(want))).
 		WithDetail(diag.DetailKeyType, sd.refAt(parentRow)).
@@ -502,7 +505,7 @@ func (sd *streamDecoder) checkComposedChildType(parentRow int, relation string, 
 // component reads back.
 func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	if i := unreadableWireComponent(inst.Key); i >= 0 {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("instance of %s stores key %s, whose component %d is not a scalar graph.ParseKey reads back", sd.refText(row), diag.CutValue(literalWireKey(inst.Key)), i)).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).
 			WithDetail(diag.DetailKeyPK, literalWireKey(inst.Key)).
@@ -543,7 +546,7 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	if reason == "" {
 		return true
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("instance of %s stores key %s, which %s", sd.refText(row), diag.CutValue(formatWireKey(inst.Key)), reason)).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
 		WithDetail(diag.DetailKeyPK, formatWireKey(inst.Key)).
@@ -558,7 +561,7 @@ func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
 	if !ok || len(inst.Key) == 0 || t.HasPrimaryKey() {
 		return
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("composed child of %s stores key %s, which its type, declaring no primary key, cannot hold", sd.refText(row), diag.CutValue(literalWireKey(inst.Key)))).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
 		WithDetail(diag.DetailKeyPK, literalWireKey(inst.Key)).
@@ -592,7 +595,7 @@ func (sd *streamDecoder) checkDeclaredProperties(row int, key []any, props map[s
 		return
 	}
 	for _, name := range undeclaredWireNames(props, func(n string) bool { _, ok := t.Property(n); return ok }) {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("instance %s[%s] holds property %s, which its type does not declare",
 				sd.refText(row), diag.CutValue(formatWireKey(key)), diag.QuoteValue(name))).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -613,7 +616,7 @@ func (sd *streamDecoder) checkDeclaredEdgeProperties(row int, key []any, relatio
 		return
 	}
 	for _, name := range undeclaredWireNames(props, func(n string) bool { _, ok := rel.Property(n); return ok }) {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			fmt.Sprintf("edge %q of %s[%s] holds edge property %s, which the association does not declare",
 				relation, sd.refText(row), diag.CutValue(formatWireKey(key)), diag.QuoteValue(name))).
 			WithDetail(diag.DetailKeyType, sd.refAt(row)).

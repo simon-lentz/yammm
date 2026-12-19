@@ -3,7 +3,6 @@ package parse
 import (
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -14,7 +13,7 @@ func syntaxIssue(t *testing.T, expression string) (message, covered string) {
 	t.Helper()
 	full := invariantSource(expression)
 	_, issues := Parse([]byte(full), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) == 0 || issues[0].Code() != diag.E_SYNTAX {
+	if len(issues) == 0 || issues[0].Code() != InvalidSyntax {
 		t.Fatalf("%q: %s; want an E_SYNTAX first", expression, messages(issues))
 	}
 	sp := issues[0].Span()

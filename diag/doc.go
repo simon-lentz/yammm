@@ -3,7 +3,8 @@
 //
 // An [Issue] holds a stable [Code], a message and its location as data: a [location.Span], an instance path,
 // or both. A [Collector] gathers issues, and a [Result] is its immutable, sorted snapshot. The set of codes
-// is open: the Neo4j mapping, the yammm command and consumers register codes through [NewCode].
+// is open: each package, and a consumer, declares the codes it reports through [NewCode]. This package declares
+// the two that belong to no one package.
 //
 // # Failures
 //
@@ -26,7 +27,7 @@
 //	        log.Print(issue)
 //	    }
 //	}
-//	if errors.Is(err, diag.E_IMPORT_CYCLE) {
+//	if errors.Is(err, schema.E_IMPORT_CYCLE) {
 //	    return err
 //	}
 //

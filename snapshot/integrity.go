@@ -18,7 +18,7 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 	// The header decoded as an object, so a miss means it has no integrity_hash.
 	prefix, suffix, ok := integrityHashSpans(sd.data)
 	if !ok || sd.header.IntegrityHash == "" {
-		issue := diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INTEGRITY_MISMATCH,
+		issue := diag.NewIssue(diag.Error, E_SNAPSHOT_INTEGRITY_MISMATCH,
 			"integrity_hash holds no hash, so nothing attests the document's content").
 			WithDetail(diag.DetailKeyExpectedHash, "")
 		if ok {
@@ -32,7 +32,7 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 
 	h := sha256Sum(prefix, emptyJSONString, suffix)
 	if h != sd.header.IntegrityHash {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INTEGRITY_MISMATCH,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INTEGRITY_MISMATCH,
 			"integrity hash does not match document content").
 			WithDetail(diag.DetailKeyExpectedHash, sd.header.IntegrityHash).
 			WithDetail(diag.DetailKeyGotHash, h).

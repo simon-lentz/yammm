@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/simon-lentz/yammm/schema"
+
 	"github.com/simon-lentz/yammm/internal/diagtest"
 
 	"github.com/stretchr/testify/assert"
@@ -416,7 +418,7 @@ func TestConvertDiagnostics_AnIssueInASourceWithNoURIIsTheEntrys(t *testing.T) {
 	require.NoError(t, err)
 	span := location.Span{Source: nowhere, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 2}}
 	collector := diag.NewCollector(diag.NoLimit)
-	collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, "collides").
+	collector.Collect(diag.NewIssue(diag.Error, schema.E_DUPLICATE_TYPE, "collides").
 		WithSpan(span).WithRelated(diag.RelatedInfo{Span: span, Message: "there"}).Build())
 
 	entry := Document{URI: "file:///client/entry.yammm"}
@@ -458,9 +460,9 @@ func TestConvertDiagnostics_ARelatedLocationKeepsItsOwnPlace(t *testing.T) {
 	inEntry := location.Span{Source: entryID, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 2}}
 	inNowhere := location.Span{Source: nowhere, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 2}}
 	collector := diag.NewCollector(diag.NoLimit)
-	collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, "placed, related nowhere").
+	collector.Collect(diag.NewIssue(diag.Error, schema.E_DUPLICATE_TYPE, "placed, related nowhere").
 		WithSpan(inEntry).WithRelated(diag.RelatedInfo{Span: inNowhere, Message: "there"}).Build())
-	collector.Collect(diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, "no place, related in the entry").
+	collector.Collect(diag.NewIssue(diag.Error, schema.E_DUPLICATE_TYPE, "no place, related in the entry").
 		WithRelated(diag.RelatedInfo{Span: inEntry, Message: "here"}).Build())
 
 	entry := Document{URI: "file:///client/entry.yammm", ID: entryID, Key: "/client/entry.yammm"}

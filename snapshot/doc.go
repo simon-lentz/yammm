@@ -14,7 +14,7 @@
 // # What a reader refuses
 //
 // [Unmarshal], [Verify], [Stat] and [UpdateMetadata] hold the whole document, and refuse with
-// [diag.E_SNAPSHOT_MALFORMED]:
+// [E_SNAPSHOT_MALFORMED]:
 //   - a top level that is not the format's four keys, in order, each once and none null, with nothing
 //     after it
 //   - an object that repeats a member name, or spells a declared one in another case
@@ -28,7 +28,7 @@
 // a top level that is no object, a first section other than the header and a missing types section.
 //
 // [Unmarshal] and [Verify] also refuse a document that breaks a fact of the graph package doc's "Structural
-// facts", or holds two roots at one address ([diag.E_DUPLICATE_PK]). No option excuses them. [Stat] runs
+// facts", or holds two roots at one address ([graph.E_DUPLICATE_PK]). No option excuses them. [Stat] runs
 // checks that need no schema, so Unmarshal can refuse a document that Stat accepts. A value outside its
 // constraint, a missing required property and a broken invariant are no structural facts: [WithRevalidation]
 // reports them.
@@ -81,10 +81,10 @@
 // # Wire format versions
 //
 // This package reads only the version it writes, version 4. It refuses any other with
-// [diag.E_SNAPSHOT_UNSUPPORTED_VERSION] and does not migrate it. A type is stated by its schema's name and
+// [E_SNAPSHOT_UNSUPPORTED_VERSION] and does not migrate it. A type is stated by its schema's name and
 // its own, and not by a source path, so a document reads against the same schema loaded from another
 // directory. A version 4 document of an earlier release can hold a duplicate record that names a parent.
-// [Unmarshal], [Verify] and [Stat] refuse it with [diag.E_SNAPSHOT_MALFORMED].
+// [Unmarshal], [Verify] and [Stat] refuse it with [E_SNAPSHOT_MALFORMED].
 //
 // # Concurrency
 //

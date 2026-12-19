@@ -11,7 +11,7 @@ import (
 )
 
 // forged holds a newline that would start a forged diagnostic line and an ESC that would colour the terminal.
-const forged = "x\nfile.yammm:1:1: error[E_SYNTAX]: forged\x1b[31m"
+const forged = "x\nfile.yammm:1:1: error[E_SAMPLE_C]: forged\x1b[31m"
 
 // forgedCode is a code as a consumer can register it. It is unregistered so the registry's own tests do not
 // see it.
@@ -29,13 +29,13 @@ func TestRenderer_WritesNoControlCharacter(t *testing.T) {
 		name  string
 		issue Issue
 	}{
-		{"a message", NewIssue(Error, E_SYNTAX, forged).Build()},
+		{"a message", NewIssue(Error, codeC, forged).Build()},
 		{"a code", NewIssue(Error, forgedCode, "m").Build()},
-		{"a hint", NewIssue(Error, E_SYNTAX, "m").WithHint(forged).Build()},
-		{"a note", NewIssue(Error, E_SYNTAX, "m").WithSpan(span).WithRelated(RelatedInfo{Span: span, Message: forged}).Build()},
-		{"a source name", NewIssue(Error, E_SYNTAX, "m").WithPath(forged, "").Build()},
-		{"an instance path beside a source name", NewIssue(Error, E_SYNTAX, "m").WithPath("data.json", forged).Build()},
-		{"an instance path beside a span", NewIssue(Error, E_SYNTAX, "m").WithSpan(span).WithPath("", forged).Build()},
+		{"a hint", NewIssue(Error, codeC, "m").WithHint(forged).Build()},
+		{"a note", NewIssue(Error, codeC, "m").WithSpan(span).WithRelated(RelatedInfo{Span: span, Message: forged}).Build()},
+		{"a source name", NewIssue(Error, codeC, "m").WithPath(forged, "").Build()},
+		{"an instance path beside a source name", NewIssue(Error, codeC, "m").WithPath("data.json", forged).Build()},
+		{"an instance path beside a span", NewIssue(Error, codeC, "m").WithSpan(span).WithPath("", forged).Build()},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -58,7 +58,7 @@ func TestResult_StringWritesNoControlCharacter(t *testing.T) {
 	t.Parallel()
 
 	for name, issue := range map[string]Issue{
-		"a message": NewIssue(Error, E_SYNTAX, forged).Build(),
+		"a message": NewIssue(Error, codeC, forged).Build(),
 		"a code":    NewIssue(Error, forgedCode, "m").Build(),
 	} {
 		c := NewCollector(0)
@@ -89,7 +89,7 @@ func TestRenderer_ANoteAtAFileWritesNoControlCharacter(t *testing.T) {
 		Start:  location.Position{Line: 1, Column: 1, Offset: 0},
 		End:    location.Position{Line: 1, Column: 2, Offset: 1},
 	}
-	issue := NewIssue(Error, E_SYNTAX, "m").WithRelated(RelatedInfo{Span: at, Message: "n"}).Build()
+	issue := NewIssue(Error, codeC, "m").WithRelated(RelatedInfo{Span: at, Message: "n"}).Build()
 	got := formatIssue(NewRenderer(), issue)
 	if strings.Contains(got, "\x1b") || strings.Contains(got, "\nb.yammm") {
 		t.Errorf("the note's location holds a control character:\n%q", got)
@@ -103,11 +103,11 @@ func TestRenderer_ANoteAtAFileWritesNoControlCharacter(t *testing.T) {
 func TestIssue_MessageKeepsItsBytes(t *testing.T) {
 	t.Parallel()
 
-	issue := NewIssue(Error, E_SYNTAX, forged).Build()
+	issue := NewIssue(Error, codeC, forged).Build()
 	if issue.Message() != forged {
 		t.Errorf("Message() = %q, want %q", issue.Message(), forged)
 	}
-	if got := string(marshalIssueWire(issue)); !strings.Contains(got, `x\nfile.yammm:1:1: error[E_SYNTAX]: forged\u001b[31m`) {
+	if got := string(marshalIssueWire(issue)); !strings.Contains(got, `x\nfile.yammm:1:1: error[E_SAMPLE_C]: forged\u001b[31m`) {
 		t.Errorf("the JSON does not carry the message's bytes:\n%s", got)
 	}
 }

@@ -95,7 +95,7 @@ func TestScanDir_ACorruptFileIsReportedAndTheScanGoesOn(t *testing.T) {
 
 	corrupt := entries[1]
 	assert.Equal(t, "b.ys", corrupt.Name)
-	require.ErrorIs(t, corrupt.Err, diag.E_SNAPSHOT_MALFORMED)
+	require.ErrorIs(t, corrupt.Err, snapshot.E_SNAPSHOT_MALFORMED)
 	assert.Nil(t, corrupt.Header)
 	info, err := os.Stat(corrupt.Path)
 	require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestScanDir_AnUnopenableFileIsAFatalIOEntry(t *testing.T) {
 	require.Len(t, entries, 2)
 	bad, ok := entries[0], entries[1]
 	assert.Equal(t, "denied.ys", bad.Name)
-	require.ErrorIs(t, bad.Err, diag.E_SNAPSHOT_IO)
+	require.ErrorIs(t, bad.Err, snapshot.E_SNAPSHOT_IO)
 	assert.True(t, diagtest.Failures(t, bad.Err).HasFatal(), "a file that does not open is Fatal")
 	assert.Nil(t, bad.Header)
 	require.NoError(t, ok.Err)
@@ -140,16 +140,16 @@ func TestScanDir_ABrokenLinkIsAnIOEntryThatNamesItsCause(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	entry := entries[0]
-	require.ErrorIs(t, entry.Err, diag.E_SNAPSHOT_IO)
+	require.ErrorIs(t, entry.Err, snapshot.E_SNAPSHOT_IO)
 	assert.Nil(t, entry.Header)
 	assert.Zero(t, entry.FileSize, "the size of a file that did not open")
 	assert.True(t, entry.ModTime.IsZero(), "ModTime %v of a file that did not open", entry.ModTime)
 
 	res := diagtest.Failures(t, entry.Err)
 	assert.True(t, res.HasFatal())
-	_, ok := detailOf(res, diag.E_SNAPSHOT_IO, diag.DetailKeyFilePath)
+	_, ok := detailOf(res, snapshot.E_SNAPSHOT_IO, diag.DetailKeyFilePath)
 	assert.True(t, ok, "no %q detail: %s", diag.DetailKeyFilePath, res)
-	detail, ok := detailOf(res, diag.E_SNAPSHOT_IO, diag.DetailKeyDetail)
+	detail, ok := detailOf(res, snapshot.E_SNAPSHOT_IO, diag.DetailKeyDetail)
 	require.True(t, ok, "no %q detail: %s", diag.DetailKeyDetail, res)
 	// The error's text differs by host, so the want is the errno a stat of the same link reports.
 	_, statErr := os.Stat(link)
@@ -341,7 +341,7 @@ func TestScanDir_ReadsTheDirectoryItsPathsName(t *testing.T) {
 		require.NoError(t, err)
 		names = append(names, entry.Name)
 		assert.Equal(t, filepath.Join(scanned, entry.Name), entry.Path, entry.Name)
-		require.NotErrorIs(t, entry.Err, diag.E_SNAPSHOT_IO, "%s could not be opened", entry.Name)
+		require.NotErrorIs(t, entry.Err, snapshot.E_SNAPSHOT_IO, "%s could not be opened", entry.Name)
 	}
 	assert.Equal(t, []string{"only_text.ys"}, names, "ScanDir(%s) lists the directory beside the link", scanned)
 }

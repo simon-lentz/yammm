@@ -88,14 +88,8 @@ linters:
       - path: "^internal/lsp/workspace/.*"
         linters:
           - revive
-      - path: "diag/code\\.go"
-        linters:
-          - revive
-      - path: "^schema/cypher/errors\\.go"
-        linters:
-          - revive
-      - path: "^neo4j/errors\\.go"
-        text: "var-naming: don't use ALL_CAPS"
+      # A diagnostic code's variable has the code's own name.
+      - path: "^(diag/code|(schema|schema/cypher|instance|graph|snapshot|neo4j)/errors)\\.go"
         linters:
           - revive
       # The standard library has text/template/parse, and no caller imports both.

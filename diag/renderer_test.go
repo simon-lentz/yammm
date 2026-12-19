@@ -38,13 +38,13 @@ func (m *mockSourceProvider) Content(span location.Span) ([]byte, bool) {
 func TestNewRenderer_Defaults(t *testing.T) {
 	r := NewRenderer()
 
-	issue := NewIssue(Error, E_SYNTAX, "test error").Build()
+	issue := NewIssue(Error, codeC, "test error").Build()
 	output := formatIssue(r, issue)
 
 	if !strings.Contains(output, "error") {
 		t.Error("output should contain severity")
 	}
-	if !strings.Contains(output, "E_SYNTAX") {
+	if !strings.Contains(output, "E_SAMPLE_C") {
 		t.Error("output should contain code")
 	}
 	if !strings.Contains(output, "test error") {
@@ -56,7 +56,7 @@ func TestRenderer_WithSourceProvider_Nil(t *testing.T) {
 	r := NewRenderer(WithSourceProvider(nil), WithExcerpts(true))
 
 	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
@@ -76,7 +76,7 @@ func TestRenderer_WithExcerpts(t *testing.T) {
 		WithExcerpts(true),
 	)
 
-	issue := NewIssue(Error, E_SYNTAX, "error on line 2").
+	issue := NewIssue(Error, codeC, "error on line 2").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 2, Column: 1},
@@ -104,7 +104,7 @@ func TestRenderer_WithExcerpts_Disabled(t *testing.T) {
 		WithExcerpts(false),
 	)
 
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
@@ -131,7 +131,7 @@ func TestRenderer_WithColors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.severity.String(), func(t *testing.T) {
-			issue := NewIssue(tt.severity, E_SYNTAX, "message").Build()
+			issue := NewIssue(tt.severity, codeC, "message").Build()
 			output := formatIssue(r, issue)
 
 			if !strings.Contains(output, tt.ansi) {
@@ -147,7 +147,7 @@ func TestRenderer_WithColors(t *testing.T) {
 func TestRenderer_WithColors_Disabled(t *testing.T) {
 	r := NewRenderer(WithColors(false))
 
-	issue := NewIssue(Error, E_SYNTAX, "error").Build()
+	issue := NewIssue(Error, codeC, "error").Build()
 	output := formatIssue(r, issue)
 
 	if strings.Contains(output, "\033[") {
@@ -179,14 +179,14 @@ func TestRenderer_FormatIssue_Location(t *testing.T) {
 	}{
 		{
 			name: "with span",
-			issue: NewIssue(Error, E_SYNTAX, "msg").
+			issue: NewIssue(Error, codeC, "msg").
 				WithSpan(location.Span{Source: yammmtest.Must(location.NewSourceID("test://a.yammm")), Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
 				Build(),
 			contains: "test://a.yammm:10:5",
 		},
 		{
 			name: "with path only",
-			issue: NewIssue(Error, E_SYNTAX, "msg").
+			issue: NewIssue(Error, codeC, "msg").
 				WithPath("data.json", "$.items[0]").
 				Build(),
 			contains: "data.json",
@@ -205,7 +205,7 @@ func TestRenderer_FormatIssue_Location(t *testing.T) {
 }
 
 func TestRenderer_FormatIssue_Hint(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "error message").
+	issue := NewIssue(Error, codeC, "error message").
 		WithHint("try doing X instead").
 		Build()
 
@@ -219,7 +219,7 @@ func TestRenderer_FormatIssue_Hint(t *testing.T) {
 
 func TestRenderer_FormatIssue_Related(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://related.yammm"))
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "type collision").
+	issue := NewIssue(Error, codeA, "type collision").
 		WithRelated(RelatedInfo{
 			Message: "first definition here",
 			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
@@ -239,9 +239,9 @@ func TestRenderer_FormatIssue_Related(t *testing.T) {
 
 func TestRenderer_FormatResult(t *testing.T) {
 	c := NewCollector(0)
-	c.Collect(NewIssue(Error, E_SYNTAX, "first error").Build())
-	c.Collect(NewIssue(Warning, E_INVALID_NAME, "warning").Build())
-	c.Collect(NewIssue(Error, E_DUPLICATE_TYPE, "second error").Build())
+	c.Collect(NewIssue(Error, codeC, "first error").Build())
+	c.Collect(NewIssue(Warning, codeB, "warning").Build())
+	c.Collect(NewIssue(Error, codeA, "second error").Build())
 
 	r := NewRenderer()
 	output := r.FormatResult(c.Result())
@@ -312,7 +312,7 @@ func TestRenderer_Excerpt_PointSpan(t *testing.T) {
 		WithExcerpts(true),
 	)
 
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 3}, End: location.Position{Line: 1, Column: 3}}).
 		Build()
 
@@ -334,7 +334,7 @@ func TestRenderer_Excerpt_RangeSpan(t *testing.T) {
 		WithExcerpts(true),
 	)
 
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 1, Column: 3},
@@ -361,7 +361,7 @@ func TestRenderer_Excerpt_UnknownPosition(t *testing.T) {
 	)
 
 	// The span's position is unknown.
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{Source: source}).
 		Build()
 
@@ -382,7 +382,7 @@ func TestRenderer_Excerpt_SourceNotAvailable(t *testing.T) {
 	)
 
 	source := yammmtest.Must(location.NewSourceID("test://missing.yammm"))
-	issue := NewIssue(Error, E_SYNTAX, "error").
+	issue := NewIssue(Error, codeC, "error").
 		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 		Build()
 
@@ -411,7 +411,7 @@ func TestRenderer_CompleteOutput(t *testing.T) {
 		WithModuleRoot(root),
 	)
 
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "type 'User' is already defined").
+	issue := NewIssue(Error, codeA, "type 'User' is already defined").
 		WithSpan(location.Span{
 			Source: source,
 			Start:  location.Position{Line: 1, Column: 6},
@@ -433,7 +433,7 @@ func TestRenderer_WriteLocation_SourceNameOnly(t *testing.T) {
 
 	issue := Issue{
 		severity:   Error,
-		code:       E_TYPE_MISMATCH,
+		code:       codeD,
 		message:    "type error",
 		sourceName: "data.json",
 	}
@@ -464,7 +464,7 @@ func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 			name: "span then path, for a hybrid issue",
 			issue: Issue{
 				severity:   Error,
-				code:       E_SYNTAX,
+				code:       codeC,
 				message:    "test",
 				span:       location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}},
 				sourceName: "data.json",
@@ -476,7 +476,7 @@ func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 			name: "span alone when there is no path",
 			issue: Issue{
 				severity:   Error,
-				code:       E_SYNTAX,
+				code:       codeC,
 				message:    "test",
 				span:       location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}},
 				sourceName: "data.json",
@@ -487,7 +487,7 @@ func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 			name: "path takes precedence over sourceName alone",
 			issue: Issue{
 				severity:   Error,
-				code:       E_SYNTAX,
+				code:       codeC,
 				message:    "test",
 				sourceName: "data.json",
 				path:       "$.foo",
@@ -498,7 +498,7 @@ func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 			name: "sourceName alone",
 			issue: Issue{
 				severity:   Error,
-				code:       E_SYNTAX,
+				code:       codeC,
 				message:    "test",
 				sourceName: "data.json",
 			},
@@ -508,10 +508,10 @@ func TestRenderer_WriteLocation_Precedence(t *testing.T) {
 			name: "no location when nothing set",
 			issue: Issue{
 				severity: Error,
-				code:     E_SYNTAX,
+				code:     codeC,
 				message:  "test",
 			},
-			expected: "error[E_SYNTAX]: test",
+			expected: "error[E_SAMPLE_C]: test",
 		},
 	}
 

@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 )
 
@@ -15,7 +18,7 @@ func TestRouteWarnings_DeliversInArrivalOrderAndHoldsFailuresAlone(t *testing.T)
 	// arrived.
 	merged := diag.NewCollector(diag.NoLimit)
 	merged.Collect(issueAt(diag.Warning, testCodeWarning, 20, "w5"))
-	merged.Collect(issueAt(diag.Error, diag.E_SYNTAX, 21, "e3"))
+	merged.Collect(issueAt(diag.Error, schema.E_SYNTAX, 21, "e3"))
 	merged.Collect(issueAt(diag.Hint, testCodeWarning, 2, "w6"))
 
 	c := diag.NewCollector(diag.NoLimit)
@@ -30,7 +33,7 @@ func TestRouteWarnings_DeliversInArrivalOrderAndHoldsFailuresAlone(t *testing.T)
 	if !slices.Equal(got, []string{"w1"}) {
 		t.Fatalf("after Collect returned, the route holds %q; want [w1]", got)
 	}
-	c.Collect(issueAt(diag.Error, diag.E_SYNTAX, 8, "e1"))
+	c.Collect(issueAt(diag.Error, schema.E_SYNTAX, 8, "e1"))
 	c.Collect(issueAt(diag.Info, testCodeWarning, 7, "w2"))
 	c.CollectAll([]diag.Issue{
 		issueAt(diag.Warning, testCodeWarning, 6, "w3"),
@@ -72,8 +75,8 @@ func TestRouteWarnings_ARoutedCollectorKeepsItsCapForFailures(t *testing.T) {
 	for range 3 {
 		c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "w").Build())
 	}
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e1").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e2").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "e1").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "e2").Build())
 	if warnings != 3 {
 		t.Errorf("route received %d warnings; want 3", warnings)
 	}
@@ -87,7 +90,7 @@ func TestRouteWarnings_ARoutedCollectorKeepsItsCapForFailures(t *testing.T) {
 func truncatedBelowFailure() diag.Result {
 	c := diag.NewCollector(2)
 	c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "kept").Build())
-	c.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e").Build())
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "e").Build())
 	c.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "dropped").Build())
 	return c.Result()
 }
@@ -112,8 +115,8 @@ func TestRouteWarnings_MergePanicsOnADroppedWarning(t *testing.T) {
 		// The failures retag to warnings, so a dropped failure is a dropped warning once merged.
 		{"MergeRetag", func(c *diag.Collector) {
 			failures := diag.NewCollector(1)
-			failures.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "a").Build())
-			failures.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "b").Build())
+			failures.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "a").Build())
+			failures.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "b").Build())
 			c.MergeRetag(failures.Result(),
 				func(diag.Severity, diag.Code) (diag.Severity, bool) { return diag.Warning, true },
 				func(i diag.Issue) diag.Issue { return diag.NewIssue(diag.Warning, i.Code(), i.Message()).Build() })
@@ -142,8 +145,8 @@ func TestRouteWarnings_MergePanicsOnADroppedWarning(t *testing.T) {
 func TestRouteWarnings_MergeKeepsAFailureDropCount(t *testing.T) {
 	t.Parallel()
 	failures := diag.NewCollector(1)
-	failures.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "a").Build())
-	failures.Collect(diag.NewIssue(diag.Error, diag.E_UNKNOWN_TYPE, "b").Build())
+	failures.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "a").Build())
+	failures.Collect(diag.NewIssue(diag.Error, schema.E_UNKNOWN_TYPE, "b").Build())
 	failures.Collect(diag.NewIssue(diag.Warning, testCodeWarning, "w").Build())
 
 	c := diag.NewCollector(diag.NoLimit)
@@ -151,7 +154,7 @@ func TestRouteWarnings_MergeKeepsAFailureDropCount(t *testing.T) {
 	re, _ := errors.AsType[*diag.ResultError](failures.Err())
 	c.Merge(re.Result)
 	res := c.Result()
-	if res.DroppedCount() != 1 || res.SeverityCounts().Errors != 2 || !errors.Is(c.Err(), diag.E_UNKNOWN_TYPE) {
+	if res.DroppedCount() != 1 || res.SeverityCounts().Errors != 2 || !errors.Is(c.Err(), schema.E_UNKNOWN_TYPE) {
 		t.Errorf("merged = %v; want two errors seen, one dropped, E_UNKNOWN_TYPE among them", res)
 	}
 }
@@ -162,9 +165,9 @@ func TestRouteWarnings_CollectAllStoresAFailureBeforeTheWarningAfterIt(t *testin
 	var seen []int
 	c.RouteWarnings(func(diag.Issue) { seen = append(seen, c.ErrorCount()) })
 	c.CollectAll([]diag.Issue{
-		diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w1").Build(),
-		diag.NewIssue(diag.Error, diag.E_SYNTAX, "e1").Build(),
-		diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w2").Build(),
+		diag.NewIssue(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w1").Build(),
+		diag.NewIssue(diag.Error, schema.E_SYNTAX, "e1").Build(),
+		diag.NewIssue(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w2").Build(),
 	})
 	if !slices.Equal(seen, []int{0, 1}) {
 		t.Errorf("error counts at each delivery = %v; want [0 1]", seen)
@@ -175,8 +178,8 @@ func TestRouteWarnings_MergePanicsOnADroppedInfoOrHint(t *testing.T) {
 	t.Parallel()
 	for _, sev := range []diag.Severity{diag.Info, diag.Hint} {
 		src := diag.NewCollector(1)
-		src.Collect(diag.NewIssue(sev, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "kept").Build())
-		src.Collect(diag.NewIssue(sev, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "dropped").Build())
+		src.Collect(diag.NewIssue(sev, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "kept").Build())
+		src.Collect(diag.NewIssue(sev, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "dropped").Build())
 		c := diag.NewCollector(diag.NoLimit)
 		c.RouteWarnings(func(diag.Issue) {})
 		msg := func() (msg string) {
@@ -193,8 +196,8 @@ func TestRouteWarnings_MergePanicsOnADroppedInfoOrHint(t *testing.T) {
 func TestRouteWarnings_MergeCountsNoWarningCode(t *testing.T) {
 	t.Parallel()
 	src := diag.NewCollector(diag.NoLimit)
-	src.Collect(diag.NewIssue(diag.Warning, diag.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w").Build())
-	src.Collect(diag.NewIssue(diag.Error, diag.E_SYNTAX, "e").Build())
+	src.Collect(diag.NewIssue(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w").Build())
+	src.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "e").Build())
 	c := diag.NewCollector(diag.NoLimit)
 	c.RouteWarnings(func(diag.Issue) {})
 	c.Merge(src.Result())
@@ -202,7 +205,7 @@ func TestRouteWarnings_MergeCountsNoWarningCode(t *testing.T) {
 	if got := res.CodeCounts(diag.Warning); len(got) != 0 {
 		t.Errorf("CodeCounts(Warning) = %v; want none", got)
 	}
-	if got := res.CodeCounts(diag.Error); got[diag.E_SYNTAX] != 1 {
+	if got := res.CodeCounts(diag.Error); got[schema.E_SYNTAX] != 1 {
 		t.Errorf("CodeCounts(Error) = %v; want E_SYNTAX once", got)
 	}
 }

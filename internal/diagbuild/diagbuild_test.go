@@ -83,7 +83,7 @@ func TestDuplicateRoot_StandsAtTheInstanceAndNamesTheHolder(t *testing.T) {
 	t.Parallel()
 	key := `["` + strings.Repeat("k", 500) + `"]`
 	is := diagbuild.DuplicateRoot("Person", key, placed, named)
-	if is.Code() != diag.E_DUPLICATE_PK || is.Severity() != diag.Error || is.Path() != "$.people[0]" || is.Span() != span {
+	if is.Code() != diagbuild.DuplicatePK || is.Severity() != diag.Error || is.Path() != "$.people[0]" || is.Span() != span {
 		t.Errorf("issue = %+v", is)
 	}
 	if want := fmt.Sprintf("duplicate primary key %s for type %q", diag.CutValue(key), "Person"); is.Message() != want {
@@ -132,7 +132,7 @@ func TestCancelled_UnwrapsToItsCause(t *testing.T) {
 
 func TestRebuild_KeepsEverythingButSeverityAndMessage(t *testing.T) {
 	t.Parallel()
-	is := diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "old").
+	is := diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "old").
 		WithSpan(span).WithPath("people.json", "$.a").WithHint("do this").
 		WithRelated(diag.RelatedInfo{Message: "there", Path: "$.b"}).
 		WithDetail(diag.DetailKeyType, "T").WithDetail(diag.DetailKeyProperty, "p").Build()
@@ -161,7 +161,7 @@ func TestOnRoot_NamesTheRootOnItsOwnIssues(t *testing.T) {
 		{"a composed child's", "Line", []diag.Detail{{Key: "type", Value: "Line"}}},
 		{"one that names no type", "", nil},
 	} {
-		b := diag.NewIssue(diag.Fatal, diag.E_INVARIANT_FAIL, "few")
+		b := diag.NewIssue(diag.Fatal, instance.E_INVARIANT_FAIL, "few")
 		if c.typ != "" {
 			b.WithDetail(diag.DetailKeyType, c.typ)
 		}

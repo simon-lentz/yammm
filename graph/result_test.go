@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
@@ -38,7 +37,7 @@ func staffGraph(t *testing.T) (schema.Schema, *graph.Graph) {
 		},
 	)
 	for range 2 {
-		require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Person", object{"id": "p2", "employer": to("c2")})), diag.E_DUPLICATE_PK)
+		require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Person", object{"id": "p2", "employer": to("c2")})), graph.E_DUPLICATE_PK)
 	}
 	return s, g
 }
@@ -222,7 +221,7 @@ type Item {
 		{"Item", object{"id": "z", "also": toAll("k", "gone"), "zed": toAll("z", "gone")}},
 		{"Item", object{"id": "z"}},
 	} {
-		if err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props)); !errors.Is(err, diag.E_DUPLICATE_PK) {
+		if err := g.Add(t.Context(), schematest.Valid(t, s, add.typeName, add.props)); !errors.Is(err, graph.E_DUPLICATE_PK) {
 			require.NoError(t, err, "%s %v", add.typeName, add.props)
 		}
 	}
@@ -277,7 +276,7 @@ func TestSnapshot_OrdersTheDuplicatesOfOneKey(t *testing.T) {
 			g := graph.New(s)
 			addValid(t, g, s, "Company", object{"id": "c"})
 			for _, r := range order {
-				require.ErrorIs(t, g.Add(t.Context(), validAt(t, s, "Company", r.from, object{"id": "c", "name": r.name})), diag.E_DUPLICATE_PK)
+				require.ErrorIs(t, g.Add(t.Context(), validAt(t, s, "Company", r.from, object{"id": "c", "name": r.name})), graph.E_DUPLICATE_PK)
 			}
 			var got []refused
 			for d := range g.Snapshot().Duplicates() {

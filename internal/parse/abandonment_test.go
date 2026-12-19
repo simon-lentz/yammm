@@ -105,7 +105,7 @@ func TestAbandonment_GroupsReportAgainstTheEnclosingConstruct(t *testing.T) {
 			}
 			// A load fails only on a Fatal or Error, so a severity downgrade would let these sources load.
 			for i, iss := range issues {
-				if iss.Code() != diag.E_SYNTAX || iss.Severity() != diag.Error {
+				if iss.Code() != InvalidSyntax || iss.Severity() != diag.Error {
 					t.Errorf("diagnostic %d is %s at %v, want E_SYNTAX at error",
 						i, iss.Code(), iss.Severity())
 				}

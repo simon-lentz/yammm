@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/schema"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
@@ -55,7 +57,7 @@ func TestAnalyze_AnEmptyOriginOpensTheRootAtTheStart(t *testing.T) {
 		t.Fatalf("an absent root given with no origin loaded: %v", snap.Result)
 	}
 	for issue := range snap.Result.Issues() {
-		if issue.Severity() == diag.Fatal && issue.Code() == diag.E_LOAD_IO_FAILURE {
+		if issue.Severity() == diag.Fatal && issue.Code() == schema.E_LOAD_IO_FAILURE {
 			return
 		}
 	}

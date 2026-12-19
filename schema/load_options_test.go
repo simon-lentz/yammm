@@ -118,7 +118,7 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 			assert.True(t, s.IsZero(), "a refused load returned a schema")
 			_, ok := errors.AsType[*diag.ResultError](err)
 			assert.False(t, ok, "the refusal carries diagnostics")
-			assert.NotErrorIs(t, err, diag.E_LOAD_IO_FAILURE)
+			assert.NotErrorIs(t, err, schema.E_LOAD_IO_FAILURE)
 		})
 	}
 
@@ -162,7 +162,7 @@ func TestWithWarnings_DeliversEachWarningInOrderAndNeverInTheError(t *testing.T)
 	s, err := schema.LoadString(t.Context(), src.String(), "main.yammm",
 		schema.WithWarnings(func(issue diag.Issue) {
 			assert.Equal(t, diag.Warning, issue.Severity())
-			assert.Equal(t, diag.E_INVALID_CONSTRAINT, issue.Code())
+			assert.Equal(t, schema.E_INVALID_CONSTRAINT, issue.Code())
 			lines = append(lines, issue.Span().Start.Line)
 		}))
 	assert.True(t, s.IsZero(), "a schema with an error loaded")
@@ -201,8 +201,8 @@ func TestWithImportsAllowed_TrueIsTheDefault(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, err := schema.LoadSourcesWithEntry(t.Context(), sources, key, opts...)
-			require.NotErrorIs(t, err, diag.E_IMPORT_NOT_ALLOWED)
-			require.ErrorIs(t, err, diag.E_IMPORT_RESOLVE)
+			require.NotErrorIs(t, err, schema.E_IMPORT_NOT_ALLOWED)
+			require.ErrorIs(t, err, schema.E_IMPORT_RESOLVE)
 		})
 	}
 }
@@ -310,7 +310,7 @@ func TestCaptureSources_KeepsAFailedLoadsSources(t *testing.T) {
 	})
 	require.True(t, s.IsZero())
 	require.Error(t, diagtest.Err(res))
-	issue, ok := firstIssue(res, diag.E_UNKNOWN_TYPE)
+	issue, ok := firstIssue(res, schema.E_UNKNOWN_TYPE)
 	require.True(t, ok && issue.HasSpan(), "no spanned E_UNKNOWN_TYPE in %v", res)
 	require.False(t, captured.IsZero(), "the load captured no sources")
 	got, ok := captured.Content(issue.Span())

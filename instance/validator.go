@@ -113,7 +113,7 @@ func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawIns
 
 	typ, found := v.schema.ResolveTypeName(typeName)
 	if !found {
-		return ValidInstance{}, resultErr(createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), raw.Provenance))
+		return ValidInstance{}, resultErr(createErrorResult(E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), raw.Provenance))
 	}
 	inst, res := v.validateComposedInstance(ctx, typeName, typ, raw, diagbuild.Base(raw.Provenance), false, 0)
 	// A cancelled row reports no partial finding here too.
@@ -229,7 +229,7 @@ func batchProvenance(raws []RawInstance) Provenance {
 }
 
 func typeResolutionResultForBatch(typeName string, raws []RawInstance) diag.Result {
-	return createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), batchProvenance(raws))
+	return createErrorResult(E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), batchProvenance(raws))
 }
 
 // validateComposedInstance validates one instance at base, its location in the input document. typeName is
@@ -246,9 +246,9 @@ func (v *Validator) validateComposedInstance(ctx context.Context, typeName strin
 func instantiationRefusal(typ schema.Type, typeName string, allowPartType bool, prov Provenance) (diag.Result, bool) {
 	switch {
 	case typ.IsAbstract():
-		return createErrorResult(diag.E_ABSTRACT_TYPE, fmt.Sprintf("cannot instantiate abstract type %q", typeName), prov), true
+		return createErrorResult(E_ABSTRACT_TYPE, fmt.Sprintf("cannot instantiate abstract type %q", typeName), prov), true
 	case !allowPartType && typ.IsPart():
-		return createErrorResult(diag.E_PART_TYPE_DIRECT, fmt.Sprintf("part type %q cannot be instantiated directly", typeName), prov), true
+		return createErrorResult(E_PART_TYPE_DIRECT, fmt.Sprintf("part type %q cannot be instantiated directly", typeName), prov), true
 	}
 	return diag.Result{}, false
 }
@@ -271,7 +271,7 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 			if prop.IsRequired() {
 				issue := diag.NewIssue(
 					diag.Error,
-					diag.E_MISSING_REQUIRED,
+					E_MISSING_REQUIRED,
 					fmt.Sprintf("missing required property %q", prop.Name()),
 				).WithDetails(typeProp(typeName, prop.Name())...)
 				diagbuild.PlaceAt(issue, prov, base)
@@ -371,7 +371,7 @@ func checkUnknownFields(typ schema.Type, typeName string, props map[string]any, 
 
 // unknownField is the E_UNKNOWN_FIELD for a key of the instance at base that names no member of its type.
 func unknownField(typeName, name string, prov Provenance, base path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "unknown field "+diag.QuoteValue(name)).
+	issue := diag.NewIssue(diag.Error, E_UNKNOWN_FIELD, "unknown field "+diag.QuoteValue(name)).
 		WithDetails(typeField(typeName, name)...)
 	return diagbuild.PlaceAt(issue, prov, base.Key(name)).Build()
 }
@@ -479,7 +479,7 @@ func (v *Validator) evaluateInvariants(
 		if err != nil {
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_EVAL_ERROR,
+				E_EVAL_ERROR,
 				fmt.Sprintf("invariant %q: %v", inv.Name(), err),
 			).WithDetail(diag.DetailKeyType, typeName).
 				WithDetail(diag.DetailKeyInvariant, inv.Name())
@@ -491,7 +491,7 @@ func (v *Validator) evaluateInvariants(
 		if !result {
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_INVARIANT_FAIL,
+				E_INVARIANT_FAIL,
 				inv.Name(),
 			).WithDetail(diag.DetailKeyType, typeName).
 				WithDetail(diag.DetailKeyInvariant, inv.Name())

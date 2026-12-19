@@ -50,10 +50,10 @@ func TestScanDir_AnUnreadableDirectoryIsOneFatalIOIssue(t *testing.T) {
 	if len(entries) != 0 {
 		t.Errorf("scanned %d entries from a missing directory", len(entries))
 	}
-	if !res.HasFatal() || !res.HasCode(diag.E_SNAPSHOT_IO) {
+	if !res.HasFatal() || !res.HasCode(snapshot.E_SNAPSHOT_IO) {
 		t.Fatalf("result = %s, want a fatal E_SNAPSHOT_IO", res)
 	}
-	detail, ok := detailFor(res, diag.E_SNAPSHOT_IO, diag.DetailKeyDetail)
+	detail, ok := detailFor(res, snapshot.E_SNAPSHOT_IO, diag.DetailKeyDetail)
 	if !ok {
 		t.Fatalf("E_SNAPSHOT_IO carries no %q detail: %s", diag.DetailKeyDetail, res)
 	}
@@ -73,7 +73,7 @@ func TestScanDir_ACancelledContextIsOneFatalCancellation(t *testing.T) {
 	if len(entries) != 0 {
 		t.Errorf("scanned %d entries under a cancelled context", len(entries))
 	}
-	if !res.HasFatal() || !res.HasCode(diag.E_CONTEXT_CANCELLED) || res.HasCode(diag.E_SNAPSHOT_IO) {
+	if !res.HasFatal() || !res.HasCode(diag.E_CONTEXT_CANCELLED) || res.HasCode(snapshot.E_SNAPSHOT_IO) {
 		t.Errorf("result = %s, want a fatal E_CONTEXT_CANCELLED alone", res)
 	}
 }
@@ -89,7 +89,7 @@ func TestScanDir_AnExpiredDeadlineIsOneFatalCancellation(t *testing.T) {
 	if len(entries) != 0 {
 		t.Errorf("scanned %d entries past the deadline", len(entries))
 	}
-	if !res.HasFatal() || !res.HasCode(diag.E_CONTEXT_CANCELLED) || res.HasCode(diag.E_SNAPSHOT_IO) {
+	if !res.HasFatal() || !res.HasCode(diag.E_CONTEXT_CANCELLED) || res.HasCode(snapshot.E_SNAPSHOT_IO) {
 		t.Errorf("result = %s, want a fatal E_CONTEXT_CANCELLED alone", res)
 	}
 }

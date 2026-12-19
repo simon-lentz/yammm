@@ -8,6 +8,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/snapshot"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -18,12 +21,12 @@ func TestAtSourceRoot_PlacesAnIssueAtTheRootOfItsSource(t *testing.T) {
 	t.Parallel()
 	source := yammmtest.Must(location.NewSourceID("d.json"))
 	elsewhere := location.Span{Source: yammmtest.Must(location.NewSourceID("e.json")), Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 4}}
-	issue := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
+	issue := diag.NewIssue(diag.Error, instance.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
 		WithSpan(elsewhere).
 		WithPath("e.json", "$.Nope[0]").
 		WithDetail(diag.DetailKeyType, "Nope").
 		Build()
-	want := diag.NewIssue(diag.Error, diag.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
+	want := diag.NewIssue(diag.Error, instance.E_INSTANCE_TYPE_NOT_FOUND, "no type Nope").
 		WithPath(source.String(), "$").
 		WithDetail(diag.DetailKeyType, "Nope").
 		Build()
@@ -46,8 +49,8 @@ func TestFailureIssues(t *testing.T) {
 	t.Run("a ResultError is the result it holds", func(t *testing.T) {
 		t.Parallel()
 		c := diag.NewCollector(diag.NoLimit)
-		c.Collect(diag.NewIssue(diag.Error, diag.E_CONSTRAINT_FAIL, "first").Build())
-		c.Collect(diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_MALFORMED, "second").Build())
+		c.Collect(diag.NewIssue(diag.Error, instance.E_CONSTRAINT_FAIL, "first").Build())
+		c.Collect(diag.NewIssue(diag.Fatal, snapshot.E_SNAPSHOT_MALFORMED, "second").Build())
 		err := c.Err()
 		re, ok := errors.AsType[*diag.ResultError](err)
 		if !ok {

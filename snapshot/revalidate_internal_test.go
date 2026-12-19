@@ -15,8 +15,8 @@ func TestRowFindings_ReadsEachErrorItMayBeHanded(t *testing.T) {
 	t.Parallel()
 	assert.Zero(t, rowFindings(instance.ValidInstance{}, nil).Len())
 	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, "bad").Build())
-	if got := rowFindings(instance.ValidInstance{}, c.Err()); got.Len() != 1 || !got.HasCode(diag.E_TYPE_MISMATCH) {
+	c.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "bad").Build())
+	if got := rowFindings(instance.ValidInstance{}, c.Err()); got.Len() != 1 || !got.HasCode(instance.E_TYPE_MISMATCH) {
 		t.Errorf("rowFindings(ResultError) = %s, want its one E_TYPE_MISMATCH", got)
 	}
 	got := rowFindings(instance.ValidInstance{}, errors.New("x"))

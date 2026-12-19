@@ -10,13 +10,13 @@ import (
 )
 
 func TestNewIssue(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "test message").Build()
+	issue := NewIssue(Error, codeC, "test message").Build()
 
 	if issue.Severity() != Error {
 		t.Errorf("Severity() = %v; want %v", issue.Severity(), Error)
 	}
-	if issue.Code() != E_SYNTAX {
-		t.Errorf("Code() = %v; want %v", issue.Code(), E_SYNTAX)
+	if issue.Code() != codeC {
+		t.Errorf("Code() = %v; want %v", issue.Code(), codeC)
 	}
 	if issue.Message() != "test message" {
 		t.Errorf("Message() = %q; want %q", issue.Message(), "test message")
@@ -30,7 +30,7 @@ func TestIssueBuilder_WithSpan(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
 
-	issue := NewIssue(Error, E_SYNTAX, "test").
+	issue := NewIssue(Error, codeC, "test").
 		WithSpan(span).
 		Build()
 
@@ -43,7 +43,7 @@ func TestIssueBuilder_WithSpan(t *testing.T) {
 }
 
 func TestIssueBuilder_WithPath(t *testing.T) {
-	issue := NewIssue(Error, E_TYPE_MISMATCH, "test").
+	issue := NewIssue(Error, codeD, "test").
 		WithPath("data.json", "$.items[0].name").
 		Build()
 
@@ -56,7 +56,7 @@ func TestIssueBuilder_WithPath(t *testing.T) {
 }
 
 func TestIssueBuilder_WithHint(t *testing.T) {
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "test").
+	issue := NewIssue(Error, codeA, "test").
 		WithHint("rename one of the types").
 		Build()
 
@@ -76,7 +76,7 @@ func TestIssueBuilder_WithRelated(t *testing.T) {
 		Message: "also defined here",
 	}
 
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "test").
+	issue := NewIssue(Error, codeA, "test").
 		WithRelated(related1).
 		WithRelated(related2).
 		Build()
@@ -100,7 +100,7 @@ func TestIssueBuilder_WithRelated_Variadic(t *testing.T) {
 		{Span: location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}, Message: "second"},
 	}
 
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, "test").
+	issue := NewIssue(Error, codeA, "test").
 		WithRelated(related...).
 		Build()
 
@@ -111,7 +111,7 @@ func TestIssueBuilder_WithRelated_Variadic(t *testing.T) {
 }
 
 func TestIssueBuilder_WithDetail(t *testing.T) {
-	issue := NewIssue(Error, E_TYPE_MISMATCH, "test").
+	issue := NewIssue(Error, codeD, "test").
 		WithDetail(DetailKeyType, "Person").
 		WithDetail(DetailKeyProperty, "name").
 		Build()
@@ -129,7 +129,7 @@ func TestIssueBuilder_WithDetail(t *testing.T) {
 }
 
 func TestIssueBuilder_WithDetails(t *testing.T) {
-	issue := NewIssue(Error, E_TYPE_MISMATCH, "test").
+	issue := NewIssue(Error, codeD, "test").
 		WithDetails(Detail{Key: DetailKeyType, Value: "Person"}).
 		WithDetails(Detail{Key: DetailKeyProperty, Value: "name"}).
 		Build()
@@ -149,7 +149,7 @@ func TestIssueBuilder_WithDetails(t *testing.T) {
 func TestIssueBuilder_WithDetails_Variadic(t *testing.T) {
 	details := []Detail{{Key: DetailKeyType, Value: "Person"}, {Key: DetailKeyProperty, Value: "name"}}
 
-	issue := NewIssue(Error, E_UNKNOWN_PROPERTY, "test").
+	issue := NewIssue(Error, codeE, "test").
 		WithDetails(details...).
 		Build()
 
@@ -167,7 +167,7 @@ func TestIssueBuilder_FluentChaining(t *testing.T) {
 		Message: "previous definition",
 	}
 
-	issue := NewIssue(Error, E_DUPLICATE_TYPE, `type "Person" already defined`).
+	issue := NewIssue(Error, codeA, `type "Person" already defined`).
 		WithSpan(span).
 		WithHint("rename one of the types").
 		WithRelated(related).
@@ -194,7 +194,7 @@ func TestIssueBuilder_FluentChaining(t *testing.T) {
 func TestIssueBuilder_BuildImmutability(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
-	builder := NewIssue(Error, E_DUPLICATE_TYPE, "test").
+	builder := NewIssue(Error, codeA, "test").
 		WithRelated(RelatedInfo{
 			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
 			Message: "original",
@@ -231,7 +231,7 @@ func TestIssueBuilder_BuildImmutability(t *testing.T) {
 func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
 	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
 
-	builder := NewIssue(Error, E_DUPLICATE_TYPE, "test").
+	builder := NewIssue(Error, codeA, "test").
 		WithRelated(RelatedInfo{
 			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
 			Message: "related",
@@ -255,7 +255,7 @@ func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
 }
 
 func TestIssueBuilder_EmptySlices(t *testing.T) {
-	issue := NewIssue(Error, E_SYNTAX, "test").Build()
+	issue := NewIssue(Error, codeC, "test").Build()
 
 	if issue.Related() != nil {
 		t.Error("Related() should be nil when no related info added")
@@ -270,7 +270,7 @@ func TestNewIssue_AllSeverities(t *testing.T) {
 
 	for _, sev := range severities {
 		t.Run(sev.String(), func(t *testing.T) {
-			issue := NewIssue(sev, E_SYNTAX, "test").Build()
+			issue := NewIssue(sev, codeC, "test").Build()
 			if issue.Severity() != sev {
 				t.Errorf("Severity() = %v; want %v", issue.Severity(), sev)
 			}
@@ -286,11 +286,11 @@ func TestNewIssue_PanicsOnInvalidInput(t *testing.T) {
 		name string
 		fn   func()
 	}{
-		{"invalid severity", func() { NewIssue(Severity(255), E_SYNTAX, "test") }},
+		{"invalid severity", func() { NewIssue(Severity(255), codeC, "test") }},
 		{"zero code", func() { NewIssue(Error, Code{}, "test") }},
-		{"empty message", func() { NewIssue(Error, E_SYNTAX, "") }},
-		{"severity just above Hint", func() { NewIssue(Hint+1, E_SYNTAX, "test") }},
-		{"the zero severity", func() { NewIssue(Severity(0), E_SYNTAX, "test") }},
+		{"empty message", func() { NewIssue(Error, codeC, "") }},
+		{"severity just above Hint", func() { NewIssue(Hint+1, codeC, "test") }},
+		{"the zero severity", func() { NewIssue(Severity(0), codeC, "test") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -324,7 +324,7 @@ func TestFromIssue_ValidatesInput(t *testing.T) {
 	})
 
 	t.Run("accepts valid issue", func(t *testing.T) {
-		valid := NewIssue(Error, E_SYNTAX, "test message").Build()
+		valid := NewIssue(Error, codeC, "test message").Build()
 		builder := FromIssue(valid)
 		if builder == nil {
 			t.Error("FromIssue should return non-nil builder for valid issue")

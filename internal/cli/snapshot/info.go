@@ -379,7 +379,7 @@ func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diag.Result
 	for entry, err := range snapshot.ScanDir(ctx, dir) {
 		if err != nil {
 			err = cli.NameOperand(err, dir)
-			issue := diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO, err.Error())
+			issue := diag.NewIssue(diag.Fatal, snapshot.E_SNAPSHOT_IO, err.Error())
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				issue = diagbuild.Cancelled(err, err.Error())
 			}
@@ -398,7 +398,7 @@ func hashAlgorithmWarning(h *snapshot.Header) (diag.Issue, bool) {
 	if h == nil || h.SchemaHashAlgorithm == schema.StructuralHashVersion {
 		return diag.Issue{}, false
 	}
-	return diag.NewIssue(diag.Warning, diag.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
+	return diag.NewIssue(diag.Warning, snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
 		fmt.Sprintf("unrecognized schema hash algorithm version %d; schema hash verification skipped", h.SchemaHashAlgorithm)).
 		WithDetail(diag.DetailKeyHashAlgorithm, strconv.Itoa(h.SchemaHashAlgorithm)).
 		Build(), true
@@ -500,10 +500,10 @@ func printDirEntries(w interface{ Write([]byte) (int, error) }, dirPath string, 
 			break
 		}
 		switch code {
-		case diag.E_SNAPSHOT_MALFORMED:
+		case snapshot.E_SNAPSHOT_MALFORMED:
 			malformedCount++
 			fmt.Fprintf(w, "  %-40s  %-12s%s: %s\n", termtext.String(entry.Name), "malformed", code, msg)
-		case diag.E_SNAPSHOT_IO:
+		case snapshot.E_SNAPSHOT_IO:
 			ioCount++
 			fmt.Fprintf(w, "  %-40s  %-12s%s: %s\n", termtext.String(entry.Name), "io-error", code, msg)
 		default:

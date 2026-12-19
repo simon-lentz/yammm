@@ -19,7 +19,7 @@ var warnings []diag.Issue
 s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diag.Issue) {
     warnings = append(warnings, i)
 }))
-if errors.Is(err, diag.E_IMPORT_CYCLE) {
+if errors.Is(err, schema.E_IMPORT_CYCLE) {
     // The load saw this code among its failures.
 }
 if re, ok := errors.AsType[*diag.ResultError](err); ok {
@@ -213,6 +213,19 @@ Package `snapshot/snapshottest` builds, round-trips and compares snapshots in te
 ## Diagnostics
 
 Package `diag` holds the issues that every other package reports. An `Issue` has a severity, a stable code, a message and a place: a span in a schema, a path in instance data, or both. [SPEC.md](SPEC.md#diagnostics) lists the severities and the codes. Match on codes and details, since message text can change.
+
+A code is a Go variable of the code's own name, in the lowest package that reports it:
+
+| Package | Codes |
+| ------- | ----- |
+| `diag` | `E_INTERNAL` and `E_CONTEXT_CANCELLED`, which every package can report |
+| `schema` | The schema, syntax and import codes |
+| `instance` | The instance codes |
+| `graph` | The graph codes, except `E_GRAPH_UNKNOWN_RELATION` |
+| `snapshot` | The snapshot codes, and `E_GRAPH_UNKNOWN_RELATION` |
+| `schema/cypher`, `neo4j` | The Neo4j codes: `E_NEO4J_INVALID_REMOTE_OBJECT` is in `neo4j`, and the others are in `schema/cypher` |
+
+A package can also report a code that a package it imports declares, as `snapshot.Unmarshal` does with `graph.E_DUPLICATE_PK`.
 
 A `diag.Renderer` writes a failure for a person or as JSON:
 

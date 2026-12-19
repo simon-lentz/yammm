@@ -181,7 +181,7 @@ func (sd *streamDecoder) identRef(id schema.TypeID) string {
 func (sd *streamDecoder) runPipeline(ctx context.Context) ([]instanceGroupWire, diagWire, bool) {
 	groups, diags, err := sd.decodeSections()
 	if err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, diagWire{}, false
 	}
 	if _, err := sd.validateBody(ctx, groups, diags); err != nil {

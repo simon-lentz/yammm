@@ -32,7 +32,7 @@ func TestReaders_RefuseABodyEditedAfterItWasSealed(t *testing.T) {
 		t.Helper()
 		require.Equal(t, 1, res.Len(), "%s: %s", where, res)
 		issue := slices.Collect(res.Issues())[0]
-		assert.Equal(t, diag.E_SNAPSHOT_INTEGRITY_MISMATCH, issue.Code(), where)
+		assert.Equal(t, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, issue.Code(), where)
 		assert.Equal(t, diag.Error, issue.Severity(), where)
 		assert.Equal(t, "integrity hash does not match document content", issue.Message(), where)
 		assert.Equal(t, "the file may be corrupted, truncated, or modified", issue.Hint(), where)
@@ -79,7 +79,7 @@ func TestReaders_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 			unsigned := signed.ReplaceAll(data, []byte(member))
 			t.Run(layout+"/"+form, func(t *testing.T) {
 				t.Parallel()
-				want := map[diag.Code]int{diag.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
+				want := map[diag.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
 				_, lres := loadIssues(t, unsigned, s)
 				assert.Equal(t, want, errorCodes(lres), "Unmarshal: %s", lres)
 				// An empty or a null hash leaves the document Marshal hashed, so the actual hash is the one
@@ -142,7 +142,7 @@ type T {
 			_, err = snapshot.Stat(t.Context(), data)
 			require.NoError(t, err, "Stat")
 			edited := []byte(strings.ReplaceAll(string(data), `"written"`, `"changed"`))
-			require.ErrorIs(t, snapshot.Verify(t.Context(), edited, s), diag.E_SNAPSHOT_INTEGRITY_MISMATCH, "Verify of an edited document")
+			require.ErrorIs(t, snapshot.Verify(t.Context(), edited, s), snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "Verify of an edited document")
 			updated, res := updateIssues(t, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
 			require.NoError(t, diagtest.Err(res), "UpdateMetadata")
 			require.NoError(t, snapshot.Verify(t.Context(), updated, s), "Verify after UpdateMetadata")

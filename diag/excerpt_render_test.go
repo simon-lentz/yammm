@@ -15,7 +15,7 @@ func excerptBlock(content string, span location.Span) string {
 	provider := newMockSourceProvider()
 	provider.Add(span.Source, content)
 	r := NewRenderer(WithSourceProvider(provider), WithExcerpts(true))
-	out := formatIssue(r, NewIssue(Error, E_SYNTAX, "msg").WithSpan(span).Build())
+	out := formatIssue(r, NewIssue(Error, codeC, "msg").WithSpan(span).Build())
 	if i := strings.IndexByte(out, '\n'); i >= 0 {
 		return out[i:]
 	}

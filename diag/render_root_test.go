@@ -181,14 +181,14 @@ func TestModuleRoot_TextLocations(t *testing.T) {
 			}
 			root, src, want := row.setup(t)
 			out := formatIssue(NewRenderer(WithModuleRoot(root)),
-				NewIssue(Error, E_SYNTAX, "msg").WithSpan(location.Span{Source: src, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
+				NewIssue(Error, codeC, "msg").WithSpan(location.Span{Source: src, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
 			got, _, _ := strings.Cut(out, ": error[")
 			if got != want+":1:1" {
 				t.Errorf("location under root %q\n got %q\nwant %q", root, got, want+":1:1")
 			}
 			// An issue about a whole data file has a source name and no span.
 			out = formatIssue(NewRenderer(WithModuleRoot(root)),
-				NewIssue(Error, E_SYNTAX, "msg").WithPath(src.String(), "$").Build())
+				NewIssue(Error, codeC, "msg").WithPath(src.String(), "$").Build())
 			got, _, _ = strings.Cut(out, ": error[")
 			if got != want+" $" {
 				t.Errorf("span-less location under root %q\n got %q\nwant %q", root, got, want+" $")
@@ -215,7 +215,7 @@ func TestModuleRoot_ASourceNameIsReadAsText(t *testing.T) {
 		{slashed, slashed},
 		{"elsewhere/out.dat", "elsewhere/out.dat"},
 	} {
-		out := formatIssue(NewRenderer(WithModuleRoot(root)), NewIssue(Error, E_SYNTAX, "msg").WithPath(c.name, "$").Build())
+		out := formatIssue(NewRenderer(WithModuleRoot(root)), NewIssue(Error, codeC, "msg").WithPath(c.name, "$").Build())
 		if got, _, _ := strings.Cut(out, ": error["); got != c.want+" $" {
 			t.Errorf("source name %q under root %q\n got %q\nwant %q", c.name, root, got, c.want+" $")
 		}
@@ -227,8 +227,8 @@ func TestRenderContracts(t *testing.T) {
 
 	collected := func() *Collector {
 		c := NewCollector(0)
-		c.Collect(NewIssue(Error, E_SYNTAX, "first").Build())
-		c.Collect(NewIssue(Warning, E_INVALID_NAME, "second").Build())
+		c.Collect(NewIssue(Error, codeC, "first").Build())
+		c.Collect(NewIssue(Warning, codeB, "second").Build())
 		return c
 	}
 	endsAtItsLastIssue := func(s string) (bool, string) {
@@ -252,7 +252,7 @@ func TestRenderContracts(t *testing.T) {
 					t.Fatal(err)
 				}
 				c := NewCollector(0)
-				c.Collect(NewIssue(Error, E_SYNTAX, "msg").
+				c.Collect(NewIssue(Error, codeC, "msg").
 					WithSpan(location.Span{Source: id, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
 					WithRelated(RelatedInfo{Message: "here", Span: location.Span{Source: id, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 1}}}).
 					Build())
@@ -286,8 +286,8 @@ func TestRenderContracts(t *testing.T) {
 		{
 			name: "an issue with no location renders no location",
 			run: func(*testing.T) (bool, string) {
-				out := formatIssue(NewRenderer(), NewIssue(Error, E_SYNTAX, "msg").Build())
-				return out == "error[E_SYNTAX]: msg", fmt.Sprintf("%q", out)
+				out := formatIssue(NewRenderer(), NewIssue(Error, codeC, "msg").Build())
+				return out == "error[E_SAMPLE_C]: msg", fmt.Sprintf("%q", out)
 			},
 		},
 	}

@@ -299,7 +299,7 @@ func TestParse_ASchemaNameIsAnIdentifier(t *testing.T) {
 	for _, name := range []string{"", " ", "\\t", "my-schema", "a.b", "3d", "my schema", "caf\u00e9", "_x"} {
 		src := "schema \"" + name + "\"\ntype T {\n\tid String primary\n}\n"
 		file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-		if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_NAME {
+		if len(issues) != 1 || issues[0].Code() != InvalidName {
 			t.Errorf("%q: got %v, want one E_INVALID_NAME", name, issues)
 			continue
 		}
@@ -458,7 +458,7 @@ func TestParse_DataTypeConstraintIsForwarded(t *testing.T) {
 	if code.LenMin == nil || *code.LenMin != 1 || code.LenMax == nil || *code.LenMax != 8 {
 		t.Errorf("Code bounds = %+v/%+v, want 1..8", code.LenMin, code.LenMax)
 	}
-	if len(issues) != 1 || issues[0].Code() != diag.E_INVALID_CONSTRAINT {
+	if len(issues) != 1 || issues[0].Code() != InvalidConstraint {
 		t.Fatalf("got %v, want one E_INVALID_CONSTRAINT for Bad", issues)
 	}
 }
@@ -834,16 +834,16 @@ func TestParse_SyntaxCodeSeparatesSyntaxFromConstraints(t *testing.T) {
 
 	var syntax, rest []diag.Issue
 	for _, iss := range issues {
-		if iss.Code() == diag.E_SYNTAX {
+		if iss.Code() == InvalidSyntax {
 			syntax = append(syntax, iss)
 			continue
 		}
 		rest = append(rest, iss)
 	}
-	if len(syntax) != 1 || syntax[0].Code() != diag.E_SYNTAX {
+	if len(syntax) != 1 || syntax[0].Code() != InvalidSyntax {
 		t.Errorf("syntax issues = %v, want exactly one E_SYNTAX", syntax)
 	}
-	if len(rest) != 1 || rest[0].Code() != diag.E_INVALID_CONSTRAINT {
+	if len(rest) != 1 || rest[0].Code() != InvalidConstraint {
 		t.Errorf("other issues = %v, want exactly one E_INVALID_CONSTRAINT", rest)
 	}
 }
@@ -857,19 +857,19 @@ func TestParse_ReportsEveryDocumentedCode(t *testing.T) {
 		{
 			"E_SYNTAX",
 			"schema \"s\"\ntype T {\n\t@\n}\n",
-			diag.E_SYNTAX,
+			InvalidSyntax,
 		},
 		{
 			"E_INVALID_CONSTRAINT",
 			"schema \"s\"\ntype T {\n\tn Integer[9, 2]\n}\n",
-			diag.E_INVALID_CONSTRAINT,
+			InvalidConstraint,
 		},
 		{
 			// The lexer's STRING rule admits a hex escape short of its two digits, and the unquoter rejects
 			// it.
 			"E_INVALID_INVARIANT",
 			"schema \"s\"\ntype T {\n\tid String primary\n\t! \"m\" id != \"\\x4\"\n}\n",
-			diag.E_INVALID_INVARIANT,
+			InvalidInvariant,
 		},
 	}
 	for _, tc := range tests {
@@ -972,8 +972,8 @@ func TestParse_ConditionalRequiresElse(t *testing.T) {
 		if len(issues) != 1 {
 			t.Fatalf("else-less ternary drew %d diagnostics, want 1: %v", len(issues), issues)
 		}
-		if issues[0].Code() != diag.E_SYNTAX {
-			t.Errorf("code = %v, want %v", issues[0].Code(), diag.E_SYNTAX)
+		if issues[0].Code() != InvalidSyntax {
+			t.Errorf("code = %v, want %v", issues[0].Code(), InvalidSyntax)
 		}
 		const want = "expected ':' and an else branch in a conditional"
 		if issues[0].Message() != want {
@@ -992,7 +992,7 @@ func TestParse_IntegerBoundsRejectAFloat(t *testing.T) {
 		if len(issues) != 1 {
 			t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
 		}
-		if issues[0].Code() != diag.E_SYNTAX {
+		if issues[0].Code() != InvalidSyntax {
 			t.Errorf("code = %s, want E_SYNTAX — a constraint code leaves the syntax category",
 				issues[0].Code())
 		}
@@ -1055,7 +1055,7 @@ func TestParse_ARelationTakesNoClauseAfterItsTarget(t *testing.T) {
 	for _, rel := range []string{"--> R (one) B / back", "--> R B / back (one)", "*-> R (one) B / back", "--> R B /"} {
 		src := "schema \"s\"\ntype A {\n\tid String primary\n\t" + rel + "\n}\n"
 		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-		if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
+		if len(issues) != 1 || issues[0].Code() != InvalidSyntax {
 			t.Errorf("%s: got %v, want one E_SYNTAX", rel, issues)
 			continue
 		}
