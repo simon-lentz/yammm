@@ -1,0 +1,26 @@
+[
+  {
+    "Name": "collision_test__Item_a_b_c_idx_b95336",
+    "Kind": 1,
+    "Label": "collision_test__Item",
+    "Properties": [
+      "a",
+      "b_c"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE INDEX `collision_test__Item_a_b_c_idx_b95336` IF NOT EXISTS FOR (n:`collision_test__Item`) ON (n.`a`, n.`b_c`)"
+  },
+  {
+    "Name": "collision_test__Item_a_b_c_idx_d1f1a4",
+    "Kind": 1,
+    "Label": "collision_test__Item",
+    "Properties": [
+      "a_b",
+      "c"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE INDEX `collision_test__Item_a_b_c_idx_d1f1a4` IF NOT EXISTS FOR (n:`collision_test__Item`) ON (n.`a_b`, n.`c`)"
+  }
+]

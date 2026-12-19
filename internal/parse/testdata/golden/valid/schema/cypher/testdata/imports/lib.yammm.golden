@@ -1,0 +1,72 @@
+{
+  "name": "\"lib\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Place",
+      "name_span": {
+        "s": 19,
+        "e": 24
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 31,
+              "e": 37
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 28,
+            "e": 45
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 47
+      }
+    },
+    {
+      "name": "Contact",
+      "name_span": {
+        "s": 63,
+        "e": 70
+      },
+      "abstract": true,
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 78,
+            "e": 83
+          },
+          "target": {
+            "name": "Place",
+            "span": {
+              "s": 93,
+              "e": 98
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 74,
+            "e": 98
+          }
+        }
+      ],
+      "span": {
+        "s": 49,
+        "e": 100
+      }
+    }
+  ]
+}

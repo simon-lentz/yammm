@@ -1,0 +1,24 @@
+[
+  {
+    "Name": "col__Item_body_fulltext_idx_10a6a6",
+    "Kind": 1,
+    "Label": "col__Item",
+    "Properties": [
+      "body_fulltext"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE INDEX `col__Item_body_fulltext_idx_10a6a6` IF NOT EXISTS FOR (n:`col__Item`) ON (n.`body_fulltext`)"
+  },
+  {
+    "Name": "col__Item_body_fulltext_idx_5e605a",
+    "Kind": 3,
+    "Label": "col__Item",
+    "Properties": [
+      "body"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE FULLTEXT INDEX `col__Item_body_fulltext_idx_5e605a` IF NOT EXISTS FOR (n:`col__Item`) ON EACH [n.`body`]"
+  }
+]

@@ -10,4 +10,6 @@ type Entity {
 	flags  List<Boolean>
 	times  List<Timestamp>
 	dates  List<Date>
+	labels List<String> required
+	embed  Vector[3] required
 }

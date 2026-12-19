@@ -1,568 +1,367 @@
-package cypher
+package cypher_test
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Absences matter: the abstract_types and inheritance goldens hold no statement for their abstract types.
-func TestConstraints_StatementGolden(t *testing.T) {
+// The kinds a ConstraintKind names are the ones the diff can pair with a database row, and no other value
+// names one.
+func TestConstraintKind_NamesEachDeclarableRemoteType(t *testing.T) {
 	t.Parallel()
-	fixtures := []string{
-		"abstract_types", "aliases", "basic", "composite_pk", "enum_pattern",
-		"inheritance", "list_properties", "multiple_types", "part_types",
-	}
-	for _, fixture := range fixtures {
-		t.Run(fixture, func(t *testing.T) {
-			t.Parallel()
-			s := loadSchema(t, fixture+".yammm")
-			stmts, result := constraintStatements(t, Config{}, s)
-			if err := diagtest.Err(result); err != nil {
-				t.Fatalf("Constraints(%s): %v", fixture, err)
-			}
-			yammmtest.Golden(t, "constraints_"+fixture, []byte(strings.Join(stmts, "\n")+"\n"))
-		})
-	}
-}
-
-func TestConstraints_NamedConstraints(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	a := Config{}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	for _, stmt := range stmts {
-		prefix := "CREATE CONSTRAINT "
-		after := strings.TrimPrefix(stmt, prefix)
-		if strings.HasPrefix(after, "IF NOT EXISTS") {
-			t.Errorf("named constraint missing name: %s", stmt)
-		}
-	}
-
-	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_unique` IF NOT EXISTS")
-	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_not_null` IF NOT EXISTS")
-	assertContains(t, stmts, "CREATE CONSTRAINT `basic_test__Entity_id_type` IF NOT EXISTS")
-}
-
-func TestConstraints_NodeKey(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	a := Config{NodeKeys: true}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	assertContains(t, stmts, "REQUIRE n.`id` IS NODE KEY")
-	assertNotContains(t, stmts, "IS UNIQUE")
-
-	// NODE KEY implies NOT NULL.
-	assertNotContains(t, stmts, "REQUIRE n.`id` IS NOT NULL")
-
-	assertContains(t, stmts, "REQUIRE n.`name` IS NOT NULL")
-}
-
-func TestConstraints_NodeKeyComposite(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "composite_pk.yammm")
-	a := Config{NodeKeys: true}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	assertContains(t, stmts, "REQUIRE (n.`schema_id`, n.`record_id`) IS NODE KEY")
-	assertNotContains(t, stmts, "IS UNIQUE")
-
-	assertNotContains(t, stmts, "REQUIRE n.`schema_id` IS NOT NULL")
-	assertNotContains(t, stmts, "REQUIRE n.`record_id` IS NOT NULL")
-
-	assertContains(t, stmts, "REQUIRE n.`name` IS NOT NULL")
-}
-
-func countCode(r diag.Result, code diag.Code) int {
-	n := 0
-	for issue := range r.Issues() {
-		if issue.Code() == code {
-			n++
-		}
-	}
-	return n
-}
-
-// NODE KEY is Enterprise-only, so a Community emitter that chose it would lose the key to the edition filter.
-func TestConstraints_NodeKeyCommunity_DegradesToUnique(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	a := Config{NodeKeys: true, Edition: Community}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	assertContains(t, stmts, "REQUIRE n.`id` IS UNIQUE")
-	assertNotContains(t, stmts, "IS NODE KEY")
-
-	if len(stmts) != 1 {
-		t.Errorf("expected exactly 1 constraint (UNIQUE), got %d: %v", len(stmts), stmts)
-	}
-}
-
-func TestConstraints_NodeKeyCommunity_MatchesPlainCommunity(t *testing.T) {
-	t.Parallel()
-	for _, fixture := range []string{"basic", "composite_pk", "multiple_types", "inheritance"} {
-		t.Run(fixture, func(t *testing.T) {
-			t.Parallel()
-			s := loadSchema(t, fixture+".yammm")
-
-			withNodeKeys, r1 := constraintStatements(t, Config{NodeKeys: true, Edition: Community}, s)
-			if err := diagtest.Err(r1); err != nil {
-				t.Fatalf("Constraints(node-keys): %v", err)
-			}
-			plain, r2 := constraintStatements(t, Config{Edition: Community}, s)
-			if err := diagtest.Err(r2); err != nil {
-				t.Fatalf("Constraints(plain): %v", err)
-			}
-
-			if !slices.Equal(withNodeKeys, plain) {
-				t.Errorf("Community output differs by node-keys flag:\n with: %v\n without: %v",
-					withNodeKeys, plain)
-			}
-		})
-	}
-}
-
-// The tuple form's suffix is built on a separate branch from the single-property form's.
-func TestConstraints_NodeKeyCommunity_Composite(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "composite_pk.yammm")
-	a := Config{NodeKeys: true, Edition: Community}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	assertContains(t, stmts, "REQUIRE (n.`schema_id`, n.`record_id`) IS UNIQUE")
-	assertNotContains(t, stmts, "IS NODE KEY")
-}
-
-func TestConstraints_NodeKeyCommunity_WarnsOncePerCall(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	a := Config{NodeKeys: true, Edition: Community}
-
-	_, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	if diagtest.Err(result) != nil {
-		t.Errorf("degrade must not fail the call: %v", result)
-	}
-	if got := countCode(result, W_NEO4J_NODE_KEY_UNSUPPORTED); got != 1 {
-		t.Errorf("expected exactly 1 %s, got %d", W_NEO4J_NODE_KEY_UNSUPPORTED, got)
-	}
-
-	// An Info would carry the code too, but HasWarnings would not see it.
-	for issue := range result.Issues() {
-		if issue.Code() != W_NEO4J_NODE_KEY_UNSUPPORTED {
-			continue
-		}
-		if issue.Severity() != diag.Warning {
-			t.Errorf("%s severity = %v, want %v", issue.Code(), issue.Severity(), diag.Warning)
-		}
-	}
-	if !result.HasWarnings() {
-		t.Error("result carries no warning; the degrade is invisible to severity-gated callers")
-	}
-}
-
-// A primary key's NOT NULL is skipped only where a NODE KEY covers it. Only the list before the edition
-// filter shows it, as the filter drops every NOT NULL on Community.
-func TestConstraintsForType_CommunityNodeKeyKeepsPrimaryKeyNotNull(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	a := Config{NodeKeys: true, Edition: Community}
-
-	collector := diag.NewCollector(0)
-	var unfiltered []Constraint
-	for typ, label := range a.labels().LabeledTypes(s) {
-		unfiltered = append(unfiltered, a.constraintsForType(s, typ, label, collector)...)
-	}
-	if unfiltered == nil {
-		t.Fatal("no constraints emitted for basic.yammm")
-	}
-
-	var sawPKUnique, sawPKNotNull bool
-	for _, c := range unfiltered {
-		if !slices.Contains(c.Properties, "id") {
-			continue
-		}
-		switch c.Kind {
-		case ConstraintUnique:
-			sawPKUnique = true
-		case ConstraintNotNull:
-			sawPKNotNull = true
-		case ConstraintNodeKey:
-			t.Errorf("Community emitted a NODE KEY pre-filter: %s", c.Statement)
-		case ConstraintType:
-		}
-	}
-	if !sawPKUnique {
-		t.Error("no UNIQUE emitted for the primary key")
-	}
-	if !sawPKNotNull {
-		t.Error("primary key's NOT NULL was skipped, but no NODE KEY was emitted to cover it")
-	}
-}
-
-func TestConstraints_NodeKeyWarning_OnlyOnTheDegrade(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		c    Config
-	}{
-		{"enterprise with node-keys", Config{NodeKeys: true}},
-		{"community without node-keys", Config{Edition: Community}},
-		{"enterprise without node-keys", Config{}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := loadSchema(t, "basic.yammm")
-
-			_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-				return tc.c.Constraints(s, WithWarnings(warn))
-			})
-			if err := diagtest.Err(result); err != nil {
-				t.Fatalf("Constraints failed: %v", err)
-			}
-			if result.HasCode(W_NEO4J_NODE_KEY_UNSUPPORTED) {
-				t.Errorf("unexpected %s: %v", W_NEO4J_NODE_KEY_UNSUPPORTED, result)
-			}
-		})
-	}
-}
-
-func TestConstraints_CommunityEdition(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	a := Config{Edition: Community}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	for _, stmt := range stmts {
-		if !strings.Contains(stmt, "IS UNIQUE") {
-			t.Errorf("Community edition should only have UNIQUE, got: %s", stmt)
-		}
-	}
-	if len(stmts) != 1 {
-		t.Errorf("expected exactly 1 UNIQUE constraint, got %d", len(stmts))
-	}
-}
-
-func TestConstraints_RequiredOnlyTypes(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	a := Config{TypeConstraints: RequiredProperties}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	assertContains(t, stmts, "REQUIRE n.`id` IS :: STRING")
-	assertContains(t, stmts, "REQUIRE n.`name` IS :: STRING")
-	assertContains(t, stmts, "REQUIRE n.`count` IS :: INTEGER")
-	assertContains(t, stmts, "REQUIRE n.`active` IS :: BOOLEAN")
-	assertContains(t, stmts, "REQUIRE n.`created_at` IS :: ZONED DATETIME")
-
-	assertNotContains(t, stmts, "REQUIRE n.`description` IS :: STRING")
-	assertNotContains(t, stmts, "REQUIRE n.`score` IS :: FLOAT")
-	assertNotContains(t, stmts, "REQUIRE n.`birth_date` IS :: DATE")
-	assertNotContains(t, stmts, "REQUIRE n.`ref` IS :: STRING")
-	assertNotContains(t, stmts, "REQUIRE n.`embedding` IS ::")
-}
-
-// A Vector and a List<Float> emit the same expression, so the option suppresses both or neither.
-func TestConstraints_TypeConstraintsDisabled(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-	a := Config{TypeConstraints: NoProperties}
-
-	stmts, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-
-	for _, unwanted := range []string{
-		"REQUIRE n.`tags` IS :: LIST<STRING NOT NULL>",
-		"REQUIRE n.`id` IS :: STRING",
-		"REQUIRE n.`name` IS :: STRING",
-		"REQUIRE n.`active` IS :: BOOLEAN",
+	for kind, want := range map[cypher.ConstraintKind]string{
+		cypher.ConstraintUnique:              "UNIQUENESS",
+		cypher.ConstraintNotNull:             "NODE_PROPERTY_EXISTENCE",
+		cypher.ConstraintType:                "NODE_PROPERTY_TYPE",
+		cypher.ConstraintNodeKey:             "NODE_KEY",
+		cypher.ConstraintRelationshipNotNull: "RELATIONSHIP_PROPERTY_EXISTENCE",
+		cypher.ConstraintRelationshipType:    "RELATIONSHIP_PROPERTY_TYPE",
 	} {
-		assertNotContains(t, stmts, unwanted)
+		assert.Equal(t, want, kind.String())
 	}
-	for _, stmt := range stmts {
-		if strings.Contains(stmt, "IS ::") {
-			t.Errorf("a property-type constraint survived the gate: %q", stmt)
+	var named []string
+	for i := -64; i < 64; i++ {
+		if name := cypher.ConstraintKind(i).String(); name != "ConstraintKind("+strconv.Itoa(i)+")" {
+			named = append(named, name)
 		}
 	}
-
-	if len(stmts) == 0 {
-		t.Error("every constraint was suppressed; the gate should reach type constraints alone")
-	}
+	assert.ElementsMatch(t, mapping.DeclarableConstraintTypes(false), named)
+	assert.Equal(t, "ConstraintKind(0)", cypher.ConstraintKind(0).String())
+	assert.Equal(t, []string{cypher.ConstraintUnique.String()}, mapping.DeclarableConstraintTypes(true))
 }
 
-func TestConstraints_DeterministicOrder(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	a := Config{}
-
-	stmts1, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("first call failed: %v", err)
-	}
-	stmts2, result := constraintStatements(t, a, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("second call failed: %v", err)
-	}
-
-	if !slices.Equal(stmts1, stmts2) {
-		t.Error("Constraints produced different output on second call")
-	}
-}
-
+// The abstract_types and inheritance goldens hold no statement for their abstract types. In the collision
+// fixture two pairs of constraints join to one readable name, and the server would skip the second of each.
 func TestConstraints_Golden(t *testing.T) {
 	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-
-	constraints, genErr := Config{}.Constraints(s)
-	if err := genErr; err != nil {
-		t.Fatalf("Constraints failed: %v", err)
-	}
-	yammmtest.GoldenJSON(t, "constraints_structured_basic", constraints)
-}
-
-func assertContains(t *testing.T, stmts []string, substring string) {
-	t.Helper()
-	for _, stmt := range stmts {
-		if strings.Contains(stmt, substring) {
-			return
-		}
-	}
-	t.Errorf("no statement contains %q\nstatements:\n%s", substring, strings.Join(stmts, "\n"))
-}
-
-func assertNotContains(t *testing.T, stmts []string, substring string) {
-	t.Helper()
-	for _, stmt := range stmts {
-		if strings.Contains(stmt, substring) {
-			t.Errorf("unexpected statement containing %q: %s", substring, stmt)
-			return
-		}
-	}
-}
-
-// enterpriseKindCounts returns how many constraints of each kind the default configuration emits for s.
-func enterpriseKindCounts(t *testing.T, s schema.Schema) map[ConstraintKind]int {
-	t.Helper()
-	constraints, genErr := Config{}.Constraints(s)
-	if err := genErr; err != nil {
-		t.Fatalf("Enterprise Constraints: %v", err)
-	}
-	counts := map[ConstraintKind]int{}
-	for _, c := range constraints {
-		counts[c.Kind]++
-	}
-	return counts
-}
-
-// editionOmissionMessage returns the one W_NEO4J_EDITION_CONSTRAINT_OMITTED message in result, failing when
-// there is not exactly one.
-func editionOmissionMessage(t *testing.T, result diag.Result) string {
-	t.Helper()
-	if got := countCode(result, W_NEO4J_EDITION_CONSTRAINT_OMITTED); got != 1 {
-		t.Fatalf("expected exactly 1 %s, got %d: %s", W_NEO4J_EDITION_CONSTRAINT_OMITTED, got, result)
-	}
-	for issue := range result.Issues() {
-		if issue.Code() == W_NEO4J_EDITION_CONSTRAINT_OMITTED {
-			if issue.Severity() != diag.Warning {
-				t.Errorf("%s severity = %v, want %v", issue.Code(), issue.Severity(), diag.Warning)
+	for _, fixture := range []string{
+		"abstract_types", "aliases", "basic", "composite_pk", "constraints_collision", "enum_pattern",
+		"inheritance", "list_properties", "multiple_types", "part_types", "relationships",
+	} {
+		t.Run(fixture, func(t *testing.T) {
+			t.Parallel()
+			constraints, _ := constraintsOf(t, cypher.Config{}, loadFixture(t, fixture))
+			seen := make(map[string]bool)
+			for _, c := range constraints {
+				assert.False(t, seen[c.Name], "two constraints share the name %s", c.Name)
+				seen[c.Name] = true
+				assert.True(t, strings.HasPrefix(c.Statement, "CREATE CONSTRAINT `"+c.Name+"` IF NOT EXISTS "), c.Statement)
 			}
-			return issue.Message()
+			yammmtest.GoldenJSON(t, "constraints_"+strings.TrimPrefix(fixture, "constraints_"), constraints)
+		})
+	}
+}
+
+// A schema's construction is where map iteration could decide an order, so each run loads the source again.
+func TestConstraints_DeterministicAcrossLoads(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range []string{"constraints_collision", "multiple_types", "relationships"} {
+		first, _ := constraintsOf(t, cypher.Config{}, loadFixture(t, fixture))
+		for range 5 {
+			next, _ := constraintsOf(t, cypher.Config{}, loadFixture(t, fixture))
+			assert.Equal(t, first, next)
 		}
+	}
+}
+
+func TestConstraints_TheConfigSelectsTheKinds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, fixture string
+		c             cypher.Config
+		want          []string
+	}{
+		{
+			"a NODE KEY replaces its key's UNIQUE and NOT NULL", "basic",
+			cypher.Config{NodeKeys: true, TypeConstraints: cypher.NoProperties},
+			[]string{"n.`id` IS NODE KEY", "n.`name` IS NOT NULL", "n.`count` IS NOT NULL", "n.`active` IS NOT NULL", "n.`created_at` IS NOT NULL"},
+		},
+		{
+			"a composite NODE KEY", "composite_pk",
+			cypher.Config{NodeKeys: true, TypeConstraints: cypher.NoProperties},
+			[]string{"(n.`schema_id`, n.`record_id`) IS NODE KEY", "n.`name` IS NOT NULL"},
+		},
+		{
+			"a part is keyed on its composed path, and its declared key keeps its NOT NULL", "part_types",
+			cypher.Config{NodeKeys: true, TypeConstraints: cypher.NoProperties},
+			[]string{
+				"n.`_composed_key` IS UNIQUE", "n.`_composed_key` IS NOT NULL",
+				"n.`line_id` IS NOT NULL", "n.`description` IS NOT NULL", "n.`quantity` IS NOT NULL",
+				"n.`order_id` IS NODE KEY", "n.`customer` IS NOT NULL",
+			},
+		},
+		{
+			"required properties alone get a type", "basic",
+			cypher.Config{TypeConstraints: cypher.RequiredProperties},
+			[]string{
+				"n.`id` IS UNIQUE",
+				"n.`id` IS NOT NULL", "n.`name` IS NOT NULL", "n.`count` IS NOT NULL", "n.`active` IS NOT NULL", "n.`created_at` IS NOT NULL",
+				"n.`id` IS :: STRING", "n.`name` IS :: STRING", "n.`count` IS :: INTEGER", "n.`active` IS :: BOOLEAN", "n.`created_at` IS :: ZONED DATETIME",
+			},
+		},
+		{
+			"a required list gets a type and an optional one does not", "list_properties",
+			cypher.Config{TypeConstraints: cypher.RequiredProperties},
+			[]string{
+				"n.`id` IS UNIQUE",
+				"n.`id` IS NOT NULL", "n.`name` IS NOT NULL", "n.`active` IS NOT NULL", "n.`labels` IS NOT NULL", "n.`embed` IS NOT NULL",
+				"n.`labels` IS :: LIST<STRING NOT NULL>",
+				"n.`id` IS :: STRING", "n.`name` IS :: STRING", "n.`active` IS :: BOOLEAN", "n.`embed` IS :: LIST<FLOAT NOT NULL>",
+			},
+		},
+		{
+			"no type for a list", "list_properties",
+			cypher.Config{TypeConstraints: cypher.NoProperties},
+			[]string{
+				"n.`id` IS UNIQUE",
+				"n.`id` IS NOT NULL", "n.`name` IS NOT NULL", "n.`active` IS NOT NULL", "n.`labels` IS NOT NULL", "n.`embed` IS NOT NULL",
+			},
+		},
+		{"Community holds UNIQUE alone", "basic", cypher.Config{Edition: cypher.Community}, []string{"n.`id` IS UNIQUE"}},
+		{"Community takes UNIQUE for a NODE KEY", "basic", cypher.Config{NodeKeys: true, Edition: cypher.Community}, []string{"n.`id` IS UNIQUE"}},
+		{"and for a composite one", "composite_pk", cypher.Config{NodeKeys: true, Edition: cypher.Community}, []string{"(n.`schema_id`, n.`record_id`) IS UNIQUE"}},
+		{"and for each type's", "multiple_types", cypher.Config{NodeKeys: true, Edition: cypher.Community}, []string{"n.`id` IS UNIQUE", "(n.`uid`, n.`sku`) IS UNIQUE"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			constraints, _ := constraintsOf(t, tc.c, loadFixture(t, tc.fixture))
+			assert.Equal(t, tc.want, requirements(constraints))
+		})
+	}
+}
+
+const (
+	nodeKeyWarning = "warning W_NEO4J_NODE_KEY_UNSUPPORTED NODE KEY constraints require Neo4j Enterprise; emitting UNIQUE for primary keys instead"
+	omittedWarning = "warning W_NEO4J_EDITION_CONSTRAINT_OMITTED the target Neo4j edition cannot hold "
+)
+
+// Under Community the count with NODE KEY on equals the count with it off, so a key whose NODE KEY degrades
+// keeps its NOT NULL.
+func TestConstraints_WarnsOncePerCallOfWhatTheEditionCannotHold(t *testing.T) {
+	t.Parallel()
+	abstract := loadString(t, "schema \"empty\"\n\nabstract type Base {\n\tid String primary\n}\n")
+	multiple, relationships := loadFixture(t, "multiple_types"), loadFixture(t, "relationships")
+	const (
+		multipleOmitted     = omittedWarning + "10 of 12 constraints; omitting 4 NOT NULL, 6 PROPERTY_TYPE"
+		relationshipOmitted = omittedWarning + "13 of 17 constraints; omitting 4 NOT NULL, 4 PROPERTY_TYPE, 2 relationship NOT NULL, 3 relationship PROPERTY_TYPE"
+		edgeOmitted         = `warning W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED edge property "title" of relationship type "EMPLOYS" is required in one declaration, and the relation EMPLOYS declared on type "Company" holds it optional; one relationship type holds one NOT NULL for every edge, so its NOT NULL is omitted`
+	)
+	for _, tc := range []struct {
+		name string
+		s    schema.Schema
+		c    cypher.Config
+		want []string
+	}{
+		{"Enterprise", multiple, cypher.Config{}, nil},
+		{"Enterprise and NODE KEY", multiple, cypher.Config{NodeKeys: true}, nil},
+		{"Community", multiple, cypher.Config{Edition: cypher.Community}, []string{multipleOmitted}},
+		{"Community and NODE KEY", multiple, cypher.Config{Edition: cypher.Community, NodeKeys: true}, []string{nodeKeyWarning, multipleOmitted}},
+		{"every warning, in the order found", relationships, cypher.Config{Edition: cypher.Community, NodeKeys: true}, []string{nodeKeyWarning, edgeOmitted, relationshipOmitted}},
+		{"a schema that emits nothing", abstract, cypher.Config{Edition: cypher.Community}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// A map-ordered count would differ between calls.
+			for range 20 {
+				_, warnings := constraintsOf(t, tc.c, tc.s)
+				require.Equal(t, tc.want, lines(warnings))
+			}
+		})
+	}
+}
+
+// Neo4j has no nested collection property type, and a setting decides only what is emitted for a schema the
+// generator accepts. One refused property withholds every statement.
+func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source string
+		want         []string // each refused "type.property" and the element kind named
+	}{
+		{
+			"an optional list of lists",
+			"type A {\n id String primary\n m List<List<Integer>>\n}\n",
+			[]string{"A.m List"},
+		},
+		{
+			"a required list of lists",
+			"type A {\n id String primary\n m List<List<Integer>> required\n}\n",
+			[]string{"A.m List"},
+		},
+		{
+			"a list of vectors",
+			"type A {\n id String primary\n v List<Vector[2]>\n}\n",
+			[]string{"A.v Vector"},
+		},
+		{
+			"a list of a list-typed alias",
+			"type Codes = List<String>\ntype A {\n id String primary\n c List<Codes>\n}\n",
+			[]string{"A.c List"},
+		},
+		{
+			"an alias of a list of lists",
+			"type Grid = List<List<Float>>\ntype A {\n id String primary\n g Grid\n}\n",
+			[]string{"A.g List"},
+		},
+		{
+			"three levels",
+			"type A {\n id String primary\n d List<List<List<String>>>\n}\n",
+			[]string{"A.d List"},
+		},
+		{
+			"two properties of one type, beside a type that holds none",
+			"type A {\n id String primary\n m List<List<Integer>>\n v List<Vector[2]>\n}\ntype B {\n id String primary\n n Integer required\n}\n",
+			[]string{"A.m List", "A.v Vector"},
+		},
+		{
+			"on a part type",
+			"type O {\n id String primary\n *-> PS (many) P\n}\npart type P {\n k String primary\n m List<List<Integer>>\n}\n",
+			[]string{"P.m List"},
+		},
+		{
+			"inherited from an abstract type, once for each type that extends it",
+			"abstract type Q {\n id String primary\n m List<List<Integer>>\n}\ntype R extends Q {\n n Integer\n}\ntype S extends Q {\n}\n",
+			[]string{"R.m List", "S.m List"},
+		},
+		{
+			"on an abstract type nothing extends, which has no label",
+			"abstract type Q {\n id String primary\n m List<List<Integer>>\n}\ntype R {\n id String primary\n n Integer required\n}\n",
+			nil,
+		},
+		{
+			"no nested collection: a list, a vector and scalars",
+			"type A {\n id String primary\n tags List<String>\n e Vector[3]\n n Integer required\n}\n",
+			nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := loadString(t, "schema \"le\"\n"+tc.source)
+			for _, c := range []cypher.Config{
+				{},
+				{TypeConstraints: cypher.RequiredProperties},
+				{TypeConstraints: cypher.NoProperties},
+				{Edition: cypher.Community},
+				{Edition: cypher.Community, TypeConstraints: cypher.NoProperties},
+				{NodeKeys: true, TypeConstraints: cypher.NoProperties},
+			} {
+				constraints, err := c.Constraints(s)
+				var refused []string
+				for is := range diagtest.Failures(t, err).Issues() {
+					require.Equal(t, cypher.E_NEO4J_UNSUPPORTED_TYPE, is.Code())
+					kind, ok := strings.CutPrefix(detail(is, diag.DetailKeyDetail), "list element kind ")
+					assert.True(t, ok, is.Message())
+					refused = append(refused, detail(is, diag.DetailKeyType)+"."+detail(is, diag.DetailKeyProperty)+" "+kind)
+				}
+				assert.Equal(t, tc.want, refused, "%+v", c)
+				assert.Equal(t, tc.want == nil, len(constraints) > 0, "%+v emitted %d constraints", c, len(constraints))
+			}
+		})
+	}
+}
+
+func detail(is diag.Issue, key string) string {
+	details := is.Details()
+	if i := slices.IndexFunc(details, func(d diag.Detail) bool { return d.Key == key }); i >= 0 {
+		return details[i].Value
 	}
 	return ""
 }
 
-func TestConstraints_EditionOmission_WarnsOncePerCallWithCounts(t *testing.T) {
+// The entry schema names the imported type by its alias, and the text names no Go package.
+func TestConstraints_AnUnsupportedElementNamesAnImportedTypeByItsAlias(t *testing.T) {
 	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	want := enterpriseKindCounts(t, s)
-	if want[ConstraintNotNull] == 0 || want[ConstraintType] == 0 {
-		t.Fatalf("fixture must drop both kinds under Community, Enterprise counts %v", want)
-	}
-
-	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-		return Config{Edition: Community}.Constraints(s, WithWarnings(warn))
-	})
-	if diagtest.Err(result) != nil {
-		t.Fatalf("omission must not fail the call: %v", result)
-	}
-	if !result.HasWarnings() {
-		t.Error("result carries no warning; the omission is invisible to severity-gated callers")
-	}
-	msg := editionOmissionMessage(t, result)
-	dropped := want[ConstraintNotNull] + want[ConstraintType]
-	total := dropped + want[ConstraintUnique] + want[ConstraintNodeKey]
-	for _, part := range []string{
-		fmt.Sprintf("%d of %d", dropped, total),
-		fmt.Sprintf("%d NOT NULL", want[ConstraintNotNull]),
-		fmt.Sprintf("%d PROPERTY_TYPE", want[ConstraintType]),
-	} {
-		if !strings.Contains(msg, part) {
-			t.Errorf("message %q does not carry %q", msg, part)
-		}
-	}
-}
-
-func TestConstraints_EditionOmission_OrderIsFixed(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	a := Config{Edition: Community}
-
-	// A two-key map iterates in the wrong order about one time in eight, so one comparison would miss a
-	// map-ordered rendering.
-	var first string
-	for i := range 64 {
-		_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-			return a.Constraints(s, WithWarnings(warn))
-		})
-		msg := editionOmissionMessage(t, result)
-		if i == 0 {
-			first = msg
-		}
-		if msg != first {
-			t.Fatalf("call %d rendered a different message:\n%s\n%s", i, first, msg)
-		}
-		if strings.Index(msg, "NOT NULL") > strings.Index(msg, "PROPERTY_TYPE") {
-			t.Fatalf("kinds are not in declaration order: %s", msg)
-		}
-	}
-}
-
-// Every concrete type carries a primary key whose NOT NULL Community cannot hold, so only a schema with no
-// emittable type drops nothing there.
-func TestConstraints_EditionOmission_OnlyWhenSomethingIsDropped(t *testing.T) {
-	t.Parallel()
-	t.Run("enterprise", func(t *testing.T) {
-		t.Parallel()
-		_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-			return Config{}.Constraints(loadSchema(t, "multiple_types.yammm"), WithWarnings(warn))
-		})
-		if result.HasCode(W_NEO4J_EDITION_CONSTRAINT_OMITTED) {
-			t.Errorf("Enterprise reported an omission: %s", result)
-		}
-	})
-	t.Run("community with nothing emittable", func(t *testing.T) {
-		t.Parallel()
-		s, err := schema.LoadString(context.Background(),
-			"schema \"empty\"\n\nabstract type Base {\n\tid String primary\n}\n", "empty.yammm")
-		if err != nil {
-			t.Fatalf("load: %v", err)
-		}
-		constraints, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-			return Config{Edition: Community}.Constraints(s, WithWarnings(warn))
-		})
-		if len(constraints) != 0 {
-			t.Fatalf("fixture emitted %d constraints, want none", len(constraints))
-		}
-		if result.HasCode(W_NEO4J_EDITION_CONSTRAINT_OMITTED) {
-			t.Errorf("a call that dropped nothing reported an omission: %s", result)
-		}
-	})
-}
-
-func TestConstraints_EditionOmission_CoexistsWithNodeKeyWarning(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-		return Config{NodeKeys: true, Edition: Community}.Constraints(s, WithWarnings(warn))
-	})
-	for _, code := range []diag.Code{W_NEO4J_NODE_KEY_UNSUPPORTED, W_NEO4J_EDITION_CONSTRAINT_OMITTED} {
-		if got := countCode(result, code); got != 1 {
-			t.Errorf("expected exactly 1 %s, got %d", code, got)
-		}
-	}
-}
-
-func TestConstraints_RequiredOnlyTypes_SkipsOptionalList(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-
-	stmts, result := constraintStatements(t, Config{TypeConstraints: RequiredProperties}, s)
-	if err := diagtest.Err(result); err != nil {
-		t.Fatalf("Constraints: %v", err)
-	}
-
-	for _, optional := range []string{"tags", "scores", "ratios", "flags", "times", "dates"} {
-		assertNotContains(t, stmts, "REQUIRE n."+optional+" IS ::")
-	}
-	assertContains(t, stmts, "REQUIRE n.`name` IS :: STRING")
-}
-
-// docs/SPEC.md promises the rejection whatever the options, and RequiredProperties would skip this optional
-// property.
-func TestConstraints_NestedListRejectedEvenWhenSkippedForVolume(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "nested_list_optional.yammm")
-
-	for _, tc := range []TypeConstraints{AllProperties, RequiredProperties, NoProperties} {
-		_, err := Config{TypeConstraints: tc}.Constraints(s)
-		if !errors.Is(err, E_NEO4J_UNSUPPORTED_TYPE) {
-			t.Errorf("TypeConstraints %d: no %s for an optional List<List<Integer>>",
-				tc, E_NEO4J_UNSUPPORTED_TYPE)
-		}
-	}
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\n\nimport \"./grid\" as g\n\ntype A {\n\tid String primary\n\t--> HAS (one) g.A\n}\n"),
+		"grid.yammm": []byte("schema \"grid\"\n\ntype A {\n\tid String primary\n\tmatrix List<List<Integer>> required\n}\n"),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+	require.NoError(t, err)
+	_, err = cypher.Config{}.Constraints(s)
+	issues := slices.Collect(diagtest.Failures(t, err).Issues())
+	require.Len(t, issues, 1)
+	assert.Equal(t, `unsupported list element type for property "matrix" on type "g.A": list element kind List`, issues[0].Message())
+	assert.ElementsMatch(t, []diag.Detail{
+		{Key: diag.DetailKeyFormat, Value: "neo4j"},
+		{Key: diag.DetailKeyType, Value: "g.A"},
+		{Key: diag.DetailKeyProperty, Value: "matrix"},
+		{Key: diag.DetailKeyDetail, Value: "list element kind List"},
+	}, issues[0].Details())
 }
 
 func TestConstraints_TheEntrySchemasTypesComeBeforeAnImports(t *testing.T) {
 	t.Parallel()
-	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
-		"geo.yammm":    []byte("schema \"geo\"\n\nimport \"./common\" as common\n\ntype Region {\n\tid String primary\n}\n\ntype County {\n\tfips String primary\n\t--> IN_REGION (one) common.Region\n}\n"),
-		"common.yammm": []byte("schema \"common\"\n\ntype Region {\n\tid String primary\n}\n"),
-	}, "geo.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
-	if err != nil {
-		t.Fatal(err)
+	constraints, _ := constraintsOf(t, cypher.Config{TypeConstraints: cypher.NoProperties}, loadFixture(t, "imports/main"))
+	var labels []string
+	for _, c := range constraints {
+		if c.Kind == cypher.ConstraintUnique {
+			labels = append(labels, c.LabelOrType)
+		}
 	}
-	constraints, cres := constraintStatements(t, Config{}, s)
-	if diagtest.Err(cres) != nil {
-		t.Fatal(cres)
+	assert.Equal(t, []string{"main__Person", "main__Company", "lib__Place"}, labels)
+}
+
+// Neo4j 5.26 stops the database on a create whose name is 8,150 bytes or more, so a long derived name is cut
+// to a digest-suffixed one that fits, and a name that fits is kept.
+func TestDerivedNames_ALongNameIsCutToFit(t *testing.T) {
+	t.Parallel()
+	const bound = 8000
+	for _, n := range []int{bound - 100, 12000} {
+		prop := "p" + strings.Repeat("a", n)
+		s := loadString(t, "schema \"s\"\n\ntype T {\n\t"+prop+" String primary\n\tq String @index\n\t@@index(q, "+prop+")\n}\n")
+		var names []string
+		for _, idx := range indexesOf(t, cypher.Config{}, s) {
+			names = append(names, idx.Name)
+		}
+		constraints, _ := constraintsOf(t, cypher.Config{}, s)
+		for _, c := range constraints {
+			names = append(names, c.Name)
+		}
+		longest := 0
+		for _, name := range names {
+			longest = max(longest, len(name))
+		}
+		assert.LessOrEqual(t, longest, bound)
+		assert.Greater(t, longest, bound-200, "no name reaches the bound")
 	}
-	entry := slices.IndexFunc(constraints, func(c string) bool { return strings.Contains(c, "geo__Region") })
-	imported := slices.IndexFunc(constraints, func(c string) bool { return strings.Contains(c, "common__Region") })
-	if entry < 0 || imported < 0 || entry > imported {
-		t.Errorf("geo__Region at %d, common__Region at %d, want the entry first in %q", entry, imported, constraints)
+}
+
+func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
+	t.Parallel()
+	c := cypher.Config{Edition: cypher.Community, NodeKeys: true}
+	for name, tc := range map[string]struct {
+		body string
+		want error
+	}{
+		"accepted": {"id String primary", nil},
+		"refused":  {"id String primary\n\tnested List<List<String>>", cypher.E_NEO4J_UNSUPPORTED_TYPE},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := loadString(t, "schema \"p\"\n\ntype T {\n\t"+tc.body+"\n}\n")
+			var got []diag.Code
+			constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) { got = append(got, is.Code()) }))
+			assert.Equal(t, []diag.Code{cypher.W_NEO4J_NODE_KEY_UNSUPPORTED, cypher.W_NEO4J_EDITION_CONSTRAINT_OMITTED}, got)
+			require.ErrorIs(t, err, tc.want)
+			assert.Equal(t, tc.want != nil, constraints == nil)
+			assert.False(t, diagtest.Failures(t, err).HasWarnings(), "the error holds a warning")
+
+			for _, opts := range [][]cypher.Option{nil, {cypher.WithWarnings(nil)}} {
+				again, err := c.Constraints(s, opts...)
+				require.ErrorIs(t, err, tc.want)
+				assert.Equal(t, constraints, again)
+			}
+		})
 	}
 }

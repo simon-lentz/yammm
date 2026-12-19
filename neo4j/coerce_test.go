@@ -1,529 +1,557 @@
-package neo4j
+package neo4j_test
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
-	"reflect"
+	"fmt"
+	"maps"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/schematest"
-
+	"github.com/google/uuid"
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/schematest"
+	"github.com/simon-lentz/yammm/internal/snapparts"
+	"github.com/simon-lentz/yammm/internal/snappartstest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-func TestCoerceScalar_TimestampParse(t *testing.T) {
-	got, err := coerceScalar(schematest.Constraint(t, "Timestamp"), "2024-01-01T00:00:00Z")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, ok := got.(time.Time); !ok {
-		t.Fatalf("got %T, want time.Time", got)
-	}
+type (
+	namedText  string
+	namedInt   int32
+	namedFloat float32
+	namedFlag  bool
+)
+
+func valueTypes(t *testing.T, s schema.Schema) neo4j.ParamTypes {
+	t.Helper()
+	typ, ok := s.Type("Value")
+	require.True(t, ok)
+	return neo4j.ParamTypesForType(typ)
 }
 
-func TestCoerceScalar_DateParse(t *testing.T) {
-	got, err := coerceScalar(schematest.Constraint(t, "Date"), "2024-06-15")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, ok := got.(dbtype.Date); !ok {
-		t.Fatalf("got %T, want dbtype.Date", got)
-	}
-}
+const (
+	dawn   = "2024-01-02T03:04:05Z"
+	someID = "12345678-1234-1234-1234-123456789abc"
+)
 
-func TestCoerceScalar_TimestampParseFailureErrors(t *testing.T) {
-	if _, err := coerceScalar(schematest.Constraint(t, "Timestamp"), "not-a-timestamp"); err == nil {
-		t.Fatal("want error on unparseable timestamp string, got nil")
-	}
-}
-
-func TestCoerceScalar_DateParseFailureErrors(t *testing.T) {
-	if _, err := coerceScalar(schematest.Constraint(t, "Date"), "06/15/2024"); err == nil {
-		t.Fatal("want error on unparseable date string, got nil")
-	}
-}
-
-func TestCoerceScalar_PassThroughString(t *testing.T) {
-	got, err := coerceScalar(schematest.Constraint(t, "String"), "hello")
-	if err != nil || got != "hello" {
-		t.Fatalf("string pass-through: got %#v, err %v", got, err)
-	}
-}
-
-func TestCoerceScalar_NilPassThrough(t *testing.T) {
-	got, err := coerceScalar(schematest.Constraint(t, "Timestamp"), nil)
-	if err != nil || got != nil {
-		t.Fatalf("nil pass-through: got %#v, err %v", got, err)
-	}
-}
-
-func TestCoerceScalar_NilConstraintPassThrough(t *testing.T) {
+// CoerceParams sends, for a value as a caller holds it, what NodeQueries sends for that value once validated.
+func TestCoercion_SendsOneFormOnBothPaths(t *testing.T) {
 	t.Parallel()
-	got, err := coerceScalar(nil, "x")
-	if err != nil || got != "x" {
-		t.Fatalf("nil constraint should pass through: got %#v, err %v", got, err)
-	}
-}
-
-func TestCoerceParams_FloatRepairAndUnknownKey(t *testing.T) {
-	params := map[string]any{
-		"principal": int64(1860000),
-		"untouched": int64(7),
-	}
-	types := ParamTypes{
-		"principal": schematest.Constraint(t, "Float"),
-		"missing":   schematest.Constraint(t, "Float"), // names a key params lacks
-	}
-	out, err := CoerceParams(params, types)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if f, ok := out["principal"].(float64); !ok || f != 1860000.0 {
-		t.Fatalf("principal: got %#v (%T), want float64(1860000)", out["principal"], out["principal"])
-	}
-	if out["untouched"] != int64(7) {
-		t.Fatalf("untyped key should pass through unchanged, got %#v", out["untouched"])
-	}
-	if _, present := out["missing"]; present {
-		t.Fatal("a types entry for an absent param must not appear in the output")
-	}
-}
-
-func TestCoerceParams_TemporalGood(t *testing.T) {
-	native := time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)
-	params := map[string]any{
-		"ts":      "2026-04-22T00:00:00Z",
-		"ts_nano": "2026-04-22T00:00:00.123456789Z",
-		"native":  native,
-		"date":    "2026-04-22",
-		"label":   "unrelated",
-	}
-	types := ParamTypes{
-		"ts":      schematest.Constraint(t, "Timestamp"),
-		"ts_nano": schematest.Constraint(t, "Timestamp"),
-		"native":  schematest.Constraint(t, "Timestamp"),
-		"date":    schematest.Constraint(t, "Date"),
-		"label":   schematest.Constraint(t, "String"),
-	}
-	out, err := CoerceParams(params, types)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, ok := out["ts"].(time.Time); !ok {
-		t.Fatalf("ts: want time.Time, got %T", out["ts"])
-	}
-	if _, ok := out["ts_nano"].(time.Time); !ok {
-		t.Fatalf("ts_nano: want time.Time, got %T", out["ts_nano"])
-	}
-	if got, ok := out["native"].(time.Time); !ok || !got.Equal(native) {
-		t.Fatalf("native time.Time: want the instant %v, got %#v", native, out["native"])
-	}
-	if _, ok := out["date"].(dbtype.Date); !ok {
-		t.Fatalf("date: want dbtype.Date, got %T", out["date"])
-	}
-	if out["label"] != "unrelated" {
-		t.Fatalf("string under KindString should pass through, got %#v", out["label"])
-	}
-}
-
-func TestCoerceParams_BadTemporalErrors(t *testing.T) {
-	if _, err := CoerceParams(
-		map[string]any{"ts": "not-a-timestamp"},
-		ParamTypes{"ts": schematest.Constraint(t, "Timestamp")},
-	); err == nil {
-		t.Fatal("want error for unparseable Timestamp param, got nil")
-	}
-	if _, err := CoerceParams(
-		map[string]any{"d": "2026/04/22"},
-		ParamTypes{"d": schematest.Constraint(t, "Date")},
-	); err == nil {
-		t.Fatal("want error for unparseable Date param, got nil")
-	}
-}
-
-func TestCoerceParams_NilOrEmptyTypesPassThrough(t *testing.T) {
-	t.Parallel()
-	params := map[string]any{"x": int64(1), "y": "hi"}
-	out, err := CoerceParams(params, nil)
-	if err != nil || len(out) != 2 || out["x"] != int64(1) || out["y"] != "hi" {
-		t.Fatalf("nil types should pass values through unchanged: out=%v err=%v", out, err)
-	}
-	out2, err := CoerceParams(params, ParamTypes{})
-	if err != nil || len(out2) != 2 || out2["x"] != int64(1) || out2["y"] != "hi" {
-		t.Fatalf("empty types should pass values through unchanged: out=%v err=%v", out2, err)
-	}
-}
-
-func TestCoerceParams_WalksNoValue(t *testing.T) {
-	t.Parallel()
-	nested := map[string]any{"release_date": "2026-04-22", "principal": int64(5), "none": []any(nil)}
-	rows := []map[string]any{{"release_date": "2026-04-22"}, nil}
-	list := []any{map[string]any{"release_date": "2026-04-22"}, nil}
-	types := ParamTypes{
-		"updates.release_date": schematest.Constraint(t, "Date"),
-		"updates.principal":    schematest.Constraint(t, "Float"),
-		"rows.release_date":    schematest.Constraint(t, "Date"),
-		"list.release_date":    schematest.Constraint(t, "Date"),
-	}
-	out, err := CoerceParams(map[string]any{"updates": nested, "rows": rows, "list": list}, types)
-	if err != nil {
-		t.Fatalf("CoerceParams: %v", err)
-	}
-	want := map[string]any{
-		"updates": map[string]any{"release_date": "2026-04-22", "principal": int64(5), "none": []any(nil)},
-		"rows":    []map[string]any{{"release_date": "2026-04-22"}, nil},
-		"list":    []any{map[string]any{"release_date": "2026-04-22"}, nil},
-	}
-	if !reflect.DeepEqual(out, want) {
-		t.Errorf("CoerceParams = %#v; want each value as given, %#v", out, want)
-	}
-}
-
-// The validator stores no map and no rows. A nil constraint judges nothing.
-func TestCoerceParams_JudgesAMapOrRowsAtADeclaredKey(t *testing.T) {
-	t.Parallel()
-	strings := schematest.Constraint(t, "List<String>")
-	for name, tc := range map[string]struct {
-		c   schema.Constraint
-		val any
+	s := loadFixture(t, "values")
+	types := valueTypes(t, s)
+	newYork, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	at := func(offset int) time.Time { return time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("X", offset)) }
+	for _, tc := range []struct {
+		property string
+		given    []any
+		want     any
 	}{
-		"a map at a String":                 {schematest.Constraint(t, "String"), map[string]any{"a": "b"}},
-		"a map at a List of String":         {strings, map[string]any{"a": "b"}},
-		"rows at a List of String":          {strings, []map[string]any{{"a": "b"}}},
-		"a list of maps at a List":          {strings, []any{map[string]any{"a": "b"}}},
-		"a list of a map and a nil at List": {strings, []any{map[string]any{"a": "b"}, nil}},
+		{"s", []any{"abc", namedText("abc")}, "abc"},
+		{"s", []any{"\x00"}, "\x00"},
+		{"text", []any{"", namedText("")}, ""},
+		{"text", []any{"\uFFFD é✓"}, "\uFFFD é✓"},
+		{"ls", []any{[]any{"", "\uFFFD é✓"}}, []string{"", "\uFFFD é✓"}},
+		{"i", []any{5, int8(5), int16(5), int32(5), int64(5), uint(5), uint8(5), uint16(5), uint32(5), uint64(5), uintptr(5), namedInt(5), json.Number("5")}, int64(5)},
+		{"f", []any{5, int8(5), int16(5), int32(5), int64(5), uint(5), uint8(5), uint16(5), uint32(5), uint64(5), float32(5), 5.0, namedFloat(5), json.Number("5"), json.Number("5.0")}, 5.0},
+		{"f", []any{json.Number("0.1")}, 0.1},
+		{"f", []any{json.Number("99999999999999999999")}, 1e20},
+		{"share", []any{0.5}, 0.5},
+		{"b", []any{true, namedFlag(true)}, true},
+		{"b", []any{false}, false},
+		{"u", []any{someID, "12345678-1234-1234-1234-123456789ABC", "{12345678-1234-1234-1234-123456789ABC}", uuid.MustParse(someID)}, someID},
+		{"e", []any{"a", namedText("a")}, "a"},
+		{"p", []any{"axb"}, "axb"},
+
+		// The driver sends a time.Time in a location named Offset as its offset alone.
+		{"ts", []any{dawn, "2024-01-02T03:04:05+00:00", "2024-01-02T03:04:05-00:00", at(0), at(0).UTC()}, instant(dawn)},
+		{"ts", []any{"2024-01-02T03:04:05.123456789+02:00"}, instant("2024-01-02T03:04:05.123456789+02:00")},
+		{"ts", []any{"2024-07-02T23:04:05-04:00", time.Date(2024, 7, 2, 23, 4, 5, 0, newYork)}, instant("2024-07-02T23:04:05-04:00")},
+		{"ts", []any{at(3600), time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("Offset", 3600))}, instant("2024-01-02T03:04:05+01:00")},
+		// The stored text holds the offset in whole minutes.
+		{"ts", []any{at(3600 + 59)}, instant("2024-01-02T03:04:05+01:00")},
+		{"ts", []any{"2024-01-02T03:04:05+18:00", at(18 * 3600), at(18*3600 + 59)}, instant("2024-01-02T03:04:05+18:00")},
+		{"ts", []any{"2024-01-02T03:04:05-18:00", at(-18 * 3600), at(-18*3600 - 59)}, instant("2024-01-02T03:04:05-18:00")},
+
+		// A date is the wall clock's, with no time of day.
+		{"d", []any{"1969-07-20", time.Date(1969, 7, 20, 18, 0, 0, 0, time.UTC), time.Date(1969, 7, 20, 23, 0, 0, 0, newYork)}, date("1969-07-20")},
+
+		{"v", []any{[]any{1.0, 2.5}, []any{int64(1), 2.5}, []float64{1, 2.5}, []float32{1, 2.5}, []any{json.Number("1"), 2.5}}, []float64{1, 2.5}},
+		{"ls", []any{[]any{"a", "b"}, []string{"a", "b"}, []namedText{"a", "b"}}, []string{"a", "b"}},
+		{"ls", []any{[]any{}}, []string{}},
+		{"li", []any{[]any{int64(1), int32(2), json.Number("3")}, []int{1, 2, 3}}, []int64{1, 2, 3}},
+		{"lf", []any{[]any{int64(1), 2.5, json.Number("3")}, []float64{1, 2.5, 3}}, []float64{1, 2.5, 3}},
+		{"lb", []any{[]any{true, false}, []bool{true, false}}, []bool{true, false}},
+		{"lt", []any{[]any{dawn, at(3600)}, []time.Time{at(0), at(3600)}}, []time.Time{instant(dawn), instant("2024-01-02T03:04:05+01:00")}},
+		{"ld", []any{[]any{"2024-01-02", at(0)}, []time.Time{at(0), at(0)}}, []dbtype.Date{date("2024-01-02"), date("2024-01-02")}},
+		{"lu", []any{[]any{"12345678-1234-1234-1234-123456789ABC"}, []uuid.UUID{uuid.MustParse(someID)}}, []string{someID}},
+		{"le", []any{[]any{"b", "a"}}, []string{"b", "a"}},
+		{"lp", []any{[]any{"axb"}}, []string{"axb"}},
 	} {
-		got, err := CoerceParams(map[string]any{"v": tc.val}, ParamTypes{"v": tc.c})
-		if !errors.Is(err, ErrUnrepresentable) || !contains(err, `param "v"`) {
-			t.Errorf("%s: CoerceParams = %v, %v; want a refusal naming the key that matches ErrUnrepresentable", name, got, err)
+		for _, given := range tc.given {
+			params, err := neo4j.CoerceParams(object{tc.property: given}, types)
+			require.NoError(t, err, "%s = %#v", tc.property, given)
+			yammmtest.Diff(t, object{tc.property: tc.want}, params, sent)
+
+			props := object{"at": dawn, "on": "2024-01-02", tc.property: given}
+			queries := nodeQueries(t, cypher.Config{}, snapshotOf(t, s, node{"Value", props}))
+			written := queries[0].Params["rows"].([]object)[0]["props"].(object)
+			yammmtest.Diff(t, tc.want, written[tc.property], sent)
 		}
 	}
-	given := map[string]any{"a": "b"}
-	got, err := CoerceParams(map[string]any{"v": given}, ParamTypes{"v": nil})
-	if err != nil || !reflect.DeepEqual(got["v"], given) {
-		t.Errorf("a map at a nil constraint: CoerceParams = %v, %v; want it as given", got, err)
-	}
 }
 
-func contains(err error, text string) bool {
-	return err != nil && strings.Contains(err.Error(), text)
-}
-
-func TestCoerceParams_NilValuePassThrough(t *testing.T) {
-	params := map[string]any{"deactivated_at": nil, "run_id": "runA"}
-	types := ParamTypes{"deactivated_at": schematest.Constraint(t, "Timestamp")}
-	out, err := CoerceParams(params, types)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if out["deactivated_at"] != nil {
-		t.Fatalf("nil value must pass through, got %#v", out["deactivated_at"])
-	}
-	if out["run_id"] != "runA" {
-		t.Fatalf("run_id passthrough broken: %#v", out["run_id"])
-	}
-}
-
-func TestCoerceParams_TopLevelListCoerced(t *testing.T) {
+// Every refusal matches ErrUnrepresentable. The validator refuses each of these values too.
+func TestCoerceParams_RefusesWhatTheValidatorRefuses(t *testing.T) {
 	t.Parallel()
-	params := map[string]any{
-		"scores": []any{int64(1), int64(2)}, // List<Float>
-		"labels": []any{"x", "y"},           // List<String>
+	s := loadFixture(t, "values")
+	types := valueTypes(t, s)
+	text, number := "abc", int64(5)
+	day := date("2024-01-02")
+	for _, tc := range []struct {
+		property string
+		given    any
+		want     string
+	}{
+		{"s", "toolong", "string length 7 exceeds maximum 5"},
+		{"s", 5, "expected string, got int"},
+		{"s", json.Number("5"), "expected string, got json.Number"},
+		{"s", &text, "expected string, got *string"},
+		{"s", (*string)(nil), "expected string, got *string"},
+		{"s", []any{"a"}, "expected string, got []interface {}"},
+		{"s", object{}, "expected string, got map[string]interface {}"},
+		{"s", map[string]string{"a": "b"}, "expected string, got map[string]string"},
+		{"s", []object{{"a": "b"}}, "expected string, got []map[string]interface {}"},
+		{"s", day, "expected string, got dbtype.Date"},
+		{"i", 11, "integer 11 exceeds maximum 10"},
+		{"i", 5.0, "expected integer, got float 5.0"},
+		{"i", json.Number("5.0"), "expected integer, got float 5.0"},
+		{"i", uint64(math.MaxInt64) + 1, "expected integer, got an integer outside the int64 range: 9223372036854775808"},
+		{"i", json.Number("9223372036854775808"), "expected integer, got an integer outside the int64 range: 9223372036854775808"},
+		{"i", "5", "expected integer, got string"},
+		{"i", true, "expected integer, got bool"},
+		{"i", &number, "expected integer, got *int64"},
+		{"f", "1.5", "expected float, got string"},
+		{"f", true, "expected float, got bool"},
+		{"f", math.NaN(), "float value is not finite (NaN or Inf)"},
+		{"f", math.Inf(1), "float value is not finite (NaN or Inf)"},
+		{"f", json.Number("1e400"), "expected float, got a number no float64 holds: 1e400"},
+		{"f", []any{1, 2}, "expected float, got []interface {}"},
+		{"share", 1.5, "float 1.5 exceeds maximum 1"},
+		{"b", "true", "expected boolean, got string"},
+		{"b", 1, "expected boolean, got int"},
+		{"ts", "nope", `invalid timestamp format: "nope"`},
+		{"ts", "2024-01-02", `invalid timestamp format: "2024-01-02"`},
+		{"ts", 5, "expected timestamp string or time.Time, got int"},
+		{"ts", true, "expected timestamp string or time.Time, got bool"},
+		{"ts", day, "expected timestamp string or time.Time, got dbtype.Date"},
+		{"lt", []dbtype.Date{day}, "element [0]: expected timestamp string or time.Time, got dbtype.Date"},
+		{"d", "01/02/2024", `invalid date format: "01/02/2024" (expected YYYY-MM-DD)`},
+		{"d", dawn, `invalid date format: "2024-01-02T03:04:05Z" (expected YYYY-MM-DD)`},
+		{"d", 5, "expected date string or time.Time, got int"},
+		{"d", day, "expected date string or time.Time, got dbtype.Date"},
+		{"ld", []dbtype.Date{day}, "element [0]: expected date string or time.Time, got dbtype.Date"},
+		{"u", "zz", `invalid UUID: "zz"`},
+		{"u", 5, "expected UUID string or uuid.UUID, got int"},
+		{"e", "c", `value "c" not in enum ["a" "b"]`},
+		{"p", "zzz", `value "zzz" does not match pattern "^a.b$"`},
+		{"v", []any{1.0}, "vector has 1 elements, expected 2"},
+		{"v", []any{1.0, nil}, "vector element [1]: expected float, got null"},
+		{"v", []any{1.0, math.NaN()}, "vector element [1]: float value is not finite (NaN or Inf)"},
+		{"v", 1.0, "expected a slice for vector, got float64"},
+		{"ls", "a", "expected a slice for list, got string"},
+		{"ls", []any{"a", 5}, "element [1]: expected string, got int"},
+		{"ls", []any{"a", nil}, "element [1]: expected string, got null"},
+		{"ls", []any{"a", "b", "c"}, "list length 3 exceeds maximum 2"},
+		{"ls", object{"a": "b"}, "expected a slice for list, got map[string]interface {}"},
+		{"ls", []object{{"a": "b"}}, "element [0]: expected string, got map[string]interface {}"},
+		{"li", []any{1.5}, "element [0]: expected integer, got float 1.5"},
+	} {
+		got, err := neo4j.CoerceParams(object{tc.property: tc.given}, types)
+		assert.Nil(t, got)
+		require.EqualError(t, err, fmt.Sprintf("param %q: %s", tc.property, tc.want))
+		require.ErrorIs(t, err, neo4j.ErrUnrepresentable)
+		require.NotErrorIs(t, err, neo4j.ErrUnsupportedListElem)
+
+		_, err = instance.NewValidator(s).ValidateOne(t.Context(), "Value", instance.RawInstance{
+			Properties: object{"at": dawn, "on": "2024-01-02", tc.property: tc.given},
+		})
+		require.Error(t, err, "%s = %#v", tc.property, tc.given)
 	}
-	types := ParamTypes{
-		"scores": schematest.Constraint(t, "List<Float>"),
-		"labels": schematest.Constraint(t, "List<String>"),
+}
+
+// Neo4j stores no nested collection, an empty one included, and no offset past 18 hours.
+func TestCoercion_RefusesWhatTheServerCannotStore(t *testing.T) {
+	t.Parallel()
+	s := loadFixture(t, "values")
+	types := valueTypes(t, s)
+	past := func(text, offset string) string {
+		return fmt.Sprintf("coerce Timestamp: cannot store %q: its UTC offset %s is past the 18 hours the server holds", text, offset)
 	}
-	out, err := CoerceParams(params, types)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	for _, tc := range []struct {
+		property string
+		given    any
+		want     string
+	}{
+		{"ts", "2024-01-02T03:04:05+18:01", past("2024-01-02T03:04:05+18:01", "+18:01")},
+		{"ts", "2024-01-02T03:04:05-23:59", past("2024-01-02T03:04:05-23:59", "-23:59")},
+		{"ts", time.Date(2024, 1, 2, 3, 4, 5, 0, time.FixedZone("", -18*3600-60)), past("2024-01-02T03:04:05-18:01", "-18:01")},
+		{"lt", []any{dawn, "2024-01-02T03:04:05+18:01"}, "list element 1: " + past("2024-01-02T03:04:05+18:01", "+18:01")},
+		{"matrix", []any{[]any{1}}, "neo4j: unsupported list element type: list element kind List"},
+		{"matrix", [][]int64{{1}}, "neo4j: unsupported list element type: list element kind List"},
+		{"matrix", []any{}, "neo4j: unsupported list element type: list element kind List"},
+		{"rows", [][]string{{"a"}}, "neo4j: unsupported list element type: list element kind List"},
+		{"grid", []any{[]any{1.0, 2.0}}, "neo4j: unsupported list element type: list element kind Vector"},
+	} {
+		_, paramErr := neo4j.CoerceParams(object{tc.property: tc.given}, types)
+		require.EqualError(t, paramErr, fmt.Sprintf("param %q: %s", tc.property, tc.want))
+
+		snap := snapshotOf(t, s, node{"Value", object{"at": dawn, "on": "2024-01-02", tc.property: tc.given}})
+		queries, nodeErr := neo4j.NodeQueries(t.Context(), cypher.Config{}, snap)
+		assert.Nil(t, queries)
+		require.EqualError(t, nodeErr, fmt.Sprintf("type \"Value\": property %q: %s", tc.property, tc.want))
+		for _, err := range []error{paramErr, nodeErr} {
+			require.ErrorIs(t, err, neo4j.ErrUnrepresentable)
+			assert.Equal(t, strings.HasPrefix(tc.want, "neo4j: "), errors.Is(err, neo4j.ErrUnsupportedListElem))
+		}
 	}
-	if _, ok := out["scores"].([]float64); !ok {
-		t.Fatalf("top-level List<Float> not element-coerced: scores is %T, want []float64", out["scores"])
+}
+
+// held is one Value as a .ys document states it: its key, its other properties, a LINK to itself, and one Note
+// with one reply.
+type held struct {
+	at, on                   string
+	props, link, note, reply object
+}
+
+func (h held) snapshot(t *testing.T, s schema.Schema) graph.Snapshot {
+	t.Helper()
+	value, _ := s.Type("Value")
+	note, _ := s.Type("Note")
+	props := object{"at": cmp.Or(h.at, dawn), "on": cmp.Or(h.on, "2024-01-02")}
+	key := immutable.WrapKey([]any{props["at"], props["on"]})
+	maps.Copy(props, h.props)
+	reply := snapparts.Instance{TypeID: note.ID(), Properties: immutable.WrapProperties(h.reply)}
+	return snappartstest.Loaded(t, s, snapparts.Parts{
+		Types: []schema.TypeID{value.ID()},
+		Instances: []snapparts.Instance{{
+			TypeID: value.ID(), PrimaryKey: key, Properties: immutable.WrapProperties(props),
+			Composed: map[string][]snapparts.Instance{"NOTES": {{
+				TypeID: note.ID(), Properties: immutable.WrapProperties(h.note), Composed: map[string][]snapparts.Instance{"REPLIES": {reply}},
+			}}},
+		}},
+		Edges: []snapparts.Edge{{
+			Relation: "LINK", SourceType: value.ID(), SourceKey: key, TargetKey: key, Properties: immutable.WrapProperties(h.link),
+		}},
+	})
+}
+
+// A document's reader judges no value, and the write path judges its form alone, not its bound. The call that
+// would send a value refuses it, and the other call does not.
+func TestQueries_RefuseADocumentsValueOfTheWrongForm(t *testing.T) {
+	t.Parallel()
+	s := loadFixture(t, "values")
+	property := func(name, want string) string { return fmt.Sprintf("type \"Value\": property %q: %s", name, want) }
+	const one = int64(1)
+	for _, tc := range []struct {
+		held         held
+		nodes, edges string
+	}{
+		{held: held{props: object{"s": "past its bound", "i": int64(99), "e": "c", "p": "no", "v": []any{1.0}, "ls": []any{"", "", ""}}, link: object{"label": nil}}},
+		{held: held{props: object{"s": int64(5)}}, nodes: property("s", "coerce String: cannot use int64 (want string)")},
+		{held: held{props: object{"i": 1.5}}, nodes: property("i", "coerce Integer: cannot use float64 (want int64)")},
+		{held: held{props: object{"i": json.Number("9223372036854775808")}}, nodes: property("i", `coerce Integer: cannot store "9223372036854775808": no driver number holds it`)},
+		{held: held{props: object{"f": "1.5"}}, nodes: property("f", "coerce Float: cannot use string (want float64)")},
+		{held: held{props: object{"f": json.Number("1e400")}}, nodes: property("f", `coerce Float: cannot store "1e400": no driver number holds it`)},
+		{held: held{props: object{"b": "true"}}, nodes: property("b", "coerce Boolean: cannot use string (want bool)")},
+		{held: held{props: object{"u": int64(5)}}, nodes: property("u", "coerce UUID: cannot use int64 (want string)")},
+		{held: held{props: object{"u": "{" + someID + ")"}}, nodes: property("u", `coerce UUID: cannot parse "{12345678-1234-1234-1234-1234567"… (38 bytes) as a UUID`)},
+		{held: held{props: object{"e": true}}, nodes: property("e", "coerce Enum: cannot use bool (want string)")},
+		{held: held{props: object{"p": int64(5)}}, nodes: property("p", "coerce Pattern: cannot use int64 (want string)")},
+		{held: held{props: object{"ts": int64(5)}}, nodes: property("ts", "coerce Timestamp: cannot use int64 (want string)")},
+		{held: held{props: object{"ts": "2024-01-02"}}, nodes: property("ts", `coerce Timestamp: cannot parse "2024-01-02" as an RFC3339 timestamp`)},
+		{held: held{props: object{"d": int64(5)}}, nodes: property("d", "coerce Date: cannot use int64 (want a YYYY-MM-DD string)")},
+		{held: held{props: object{"d": dawn}}, nodes: property("d", `coerce Date: cannot parse "2024-01-02T03:04:05Z" as a YYYY-MM-DD date`)},
+		{held: held{props: object{"v": "x"}}, nodes: property("v", "coerce Vector: cannot use string (want a list of floats)")},
+		{held: held{props: object{"v": []any{1.0, "x"}}}, nodes: property("v", "list element 1: coerce Float: cannot use string (want float64)")},
+		{held: held{props: object{"ls": "a"}}, nodes: property("ls", "coerce List: cannot use string (want a list)")},
+		{held: held{props: object{"ls": []any{"a", nil}}}, nodes: property("ls", "list element 1: coerce String: cannot use <nil> (want string)")},
+		{held: held{props: object{"ls": []any{json.Number("1e400")}}}, nodes: property("ls", `list element 0: coerce String: cannot store "1e400": no driver number holds it`)},
+		{held: held{props: object{"ls": []any{object{"a": "b"}}}}, nodes: property("ls", "list element 0: coerce String: cannot store map[string]interface {}, a map, as a property value")},
+		{held: held{props: object{"ls": []any{[]any{"a"}}}}, nodes: property("ls", "list element 0: coerce String: cannot use []interface {} (want string)")},
+		{held: held{props: object{"ls": object{"a": "b"}}}, nodes: property("ls", "coerce List: cannot store map[string]interface {}, a map, as a property value")},
+		{held: held{props: object{"li": []any{1.5}}}, nodes: property("li", "list element 0: coerce Integer: cannot use float64 (want int64)")},
+		{held: held{props: object{"lf": []any{"x"}}}, nodes: property("lf", "list element 0: coerce Float: cannot use string (want float64)")},
+		{held: held{props: object{"lb": []any{int64(1)}}}, nodes: property("lb", "list element 0: coerce Boolean: cannot use int64 (want bool)")},
+		{held: held{props: object{"lt": []any{"x"}}}, nodes: property("lt", `list element 0: coerce Timestamp: cannot parse "x" as an RFC3339 timestamp`)},
+		// The reader rewrites no element of a list that holds a bad one, and the bad one is refused.
+		{held: held{props: object{"lt": []any{"2024-01-02T03:04:05+00:00", "x"}}}, nodes: property("lt", `list element 1: coerce Timestamp: cannot parse "x" as an RFC3339 timestamp`)},
+		{held: held{props: object{"ld": []any{int64(5)}}}, nodes: property("ld", "list element 0: coerce Date: cannot use int64 (want a YYYY-MM-DD string)")},
+		{held: held{props: object{"lu": []any{"zz"}}}, nodes: property("lu", `list element 0: coerce UUID: cannot parse "zz" as a UUID`)},
+		{held: held{props: object{"s": []any{"a"}}}, nodes: property("s", "cannot coerce a list value against a scalar String constraint")},
+		{held: held{props: object{"s": object{}}}, nodes: property("s", "coerce String: cannot store map[string]interface {}, a map, as a property value")},
+		// The type is refused before any fault of its value.
+		{held: held{props: object{"matrix": []any{[]any{json.Number("1e400")}}}}, nodes: property("matrix", "neo4j: unsupported list element type: list element kind List")},
+		{held: held{props: object{"matrix": object{"a": "b"}}}, nodes: property("matrix", "neo4j: unsupported list element type: list element kind List")},
+		// The first property by name is refused, whatever order a map yields them in.
+		{held: held{props: object{"ts": one, "s": one, "e": one, "p": one, "u": one, "b": one, "d": one}}, nodes: property("b", "coerce Boolean: cannot use int64 (want bool)")},
+		{held: held{note: object{"body": object{"a": "b"}}}, nodes: `part values__Note: property "body": coerce String: cannot store map[string]interface {}, a map, as a property value`},
+		{held: held{note: object{"seen": "2024-01-02T03:04:05+18:01"}}, nodes: `part values__Note: property "seen": coerce Timestamp: cannot store "2024-01-02T03:04:05+18:01": its UTC offset +18:01 is past the 18 hours the server holds`},
+		{held: held{note: object{"matrix": []any{}}}, nodes: `part values__Note: property "matrix": neo4j: unsupported list element type: list element kind List`},
+		{held: held{reply: object{"seen": "soon"}}, nodes: `part values__Note: property "seen": coerce Timestamp: cannot parse "soon" as an RFC3339 timestamp`},
+		{held: held{link: object{"when": "soon", "rank": "x"}}, edges: `relation "LINK": property "rank": coerce Integer: cannot use string (want int64)`},
+		{held: held{link: object{"when": "soon"}}, edges: `relation "LINK": property "when": coerce Timestamp: cannot parse "soon" as an RFC3339 timestamp`},
+		// Every key component is reported, each under the node it names.
+		{
+			held: held{at: "soon", on: "someday"},
+			nodes: `type "Value": primary key "at": coerce Timestamp: cannot parse "soon" as an RFC3339 timestamp` + "\n" +
+				`type "Value": primary key "on": coerce Date: cannot parse "someday" as a YYYY-MM-DD date`,
+			edges: `source type "Value": primary key "at": coerce Timestamp: cannot parse "soon" as an RFC3339 timestamp` + "\n" +
+				`source type "Value": primary key "on": coerce Date: cannot parse "someday" as a YYYY-MM-DD date`,
+		},
+	} {
+		snap := tc.held.snapshot(t, s)
+		_, nodeErr := neo4j.NodeQueries(t.Context(), cypher.Config{}, snap)
+		_, edgeErr := neo4j.EdgeQueries(t.Context(), cypher.Config{}, snap)
+		for _, got := range []struct {
+			err  error
+			want string
+		}{{nodeErr, tc.nodes}, {edgeErr, tc.edges}} {
+			if got.want == "" {
+				require.NoError(t, got.err)
+				continue
+			}
+			require.EqualError(t, got.err, got.want)
+			require.ErrorIs(t, got.err, neo4j.ErrUnrepresentable)
+		}
 	}
-	if _, ok := out["labels"].([]string); !ok {
-		t.Fatalf("top-level List<String> not normalized: labels is %T, want []string", out["labels"])
+}
+
+// An imported type is named by the alias the entry schema gives its schema.
+func TestEdgeQueries_NameTheEndpointWhoseKeyIsRefused(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte("schema \"main\"\n\nimport \"lib\" as lib\n\ntype Holder {\n\tid String primary\n\t--> AT (_) lib.Slot\n}\n"),
+		"lib.yammm":  []byte("schema \"lib\"\n\ntype Slot {\n\tday Date primary\n\t--> NEXT (_) Slot\n}\n"),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+	require.NoError(t, err)
+	holder, _ := s.Type("Holder")
+	slot, ok := s.ResolveTypeName("lib.Slot")
+	require.True(t, ok)
+	key := func(v string) immutable.Key { return immutable.WrapKey([]any{v}) }
+	root := func(id schema.TypeID, name, v string) snapparts.Instance {
+		return snapparts.Instance{TypeID: id, PrimaryKey: key(v), Properties: immutable.WrapProperties(object{name: v})}
+	}
+	for want, edge := range map[string]snapparts.Edge{
+		`target type "lib.Slot": primary key "day": `: {Relation: "AT", SourceType: holder.ID(), SourceKey: key("h"), TargetKey: key("soon")},
+		`source type "lib.Slot": primary key "day": `: {Relation: "NEXT", SourceType: slot.ID(), SourceKey: key("soon"), TargetKey: key("2024-01-02")},
+	} {
+		snap := snappartstest.Loaded(t, s, snapparts.Parts{
+			Types:     []schema.TypeID{holder.ID(), slot.ID()},
+			Instances: []snapparts.Instance{root(holder.ID(), "id", "h"), root(slot.ID(), "day", "2024-01-02"), root(slot.ID(), "day", "soon")},
+			Edges:     []snapparts.Edge{edge},
+		})
+		const refusal = `coerce Date: cannot parse "soon" as a YYYY-MM-DD date`
+		_, err := neo4j.EdgeQueries(t.Context(), cypher.Config{}, snap)
+		require.EqualError(t, err, want+refusal)
+		_, err = neo4j.NodeQueries(t.Context(), cypher.Config{}, snap)
+		require.EqualError(t, err, `type "lib.Slot": primary key "day": `+refusal)
+	}
+}
+
+// The driver would write a nil slice as an empty list. No snapshot holds a null, so a write leaves the stored
+// property as it is.
+func TestCoerceParams_SendsAValueThatHoldsNoneAsNil(t *testing.T) {
+	t.Parallel()
+	s := loadFixture(t, "values")
+	types := valueTypes(t, s)
+	for _, none := range []any{nil, []any(nil), []string(nil), []float64(nil), []object(nil), object(nil)} {
+		params, want := object{"undeclared": none}, object{"undeclared": nil}
+		for name := range types {
+			params[name], want[name] = none, nil
+		}
+		got, err := neo4j.CoerceParams(params, types)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+}
+
+func TestQueries_LeaveOutANull(t *testing.T) {
+	t.Parallel()
+	s := loadFixture(t, "values")
+	link := object{"_target_at": dawn, "_target_on": "2024-01-02", "label": "x", "when": nil}
+	for _, snap := range []graph.Snapshot{
+		snapshotOf(t, s, node{"Value", object{"at": dawn, "on": "2024-01-02", "s": nil, "matrix": []any(nil), "link": []any{link}}}),
+		held{props: object{"s": nil, "matrix": nil}, link: object{"label": "x", "when": nil}}.snapshot(t, s),
+	} {
+		merge := nodeQueries(t, cypher.Config{}, snap)[0].Params["rows"].([]object)
+		yammmtest.Diff(t, object{"at": instant(dawn), "on": date("2024-01-02")}, merge[0]["props"], sent)
+		edges := edgeQueries(t, cypher.Config{}, snap)[0].Params["rows"].([]object)
+		assert.Equal(t, object{"label": "x"}, edges[0]["rel_props"])
+	}
+}
+
+// A value at no constraint passes as it is, a nested map and rows too, whatever their own keys spell. The
+// result is a map of its own.
+func TestCoerceParams_LeavesAnUntypedValueAsItIs(t *testing.T) {
+	t.Parallel()
+	given := func() object {
+		return object{
+			"f": 5, "nothing": "x", "count": 7,
+			"updates": object{"f": 5, "none": []any(nil)},
+			"rows":    []object{{"f": 5}, nil},
+			"list":    []any{object{"f": 5}, nil, []string(nil)},
+		}
+	}
+	types := neo4j.ParamTypes{"f": schematest.Constraint(t, "Float"), "nothing": nil, "absent": schematest.Constraint(t, "Float")}
+	params, want := given(), given()
+	want["f"] = 5.0
+	got, err := neo4j.CoerceParams(params, types)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	got["count"] = 8
+	assert.Equal(t, given(), params)
+
+	for _, none := range []neo4j.ParamTypes{nil, {}} {
+		got, err := neo4j.CoerceParams(params, none)
+		require.NoError(t, err)
+		assert.Equal(t, given(), got)
+		got["count"] = 8
+		assert.Equal(t, given(), params)
+	}
+}
+
+func TestCoerceParams_RefusesTheFirstKeyInOrder(t *testing.T) {
+	t.Parallel()
+	types, params := neo4j.ParamTypes{}, object{}
+	for _, name := range []string{"e", "c", "a", "d", "b"} {
+		types[name], params[name] = schematest.Constraint(t, "Date"), "soon"
+	}
+	for range 64 {
+		_, err := neo4j.CoerceParams(params, types)
+		require.EqualError(t, err, `param "a": invalid date format: "soon" (expected YYYY-MM-DD)`)
+	}
+}
+
+func TestCoerceParams_ReturnsEmptyParamsAsGiven(t *testing.T) {
+	t.Parallel()
+	given := object{}
+	got, err := neo4j.CoerceParams(given, valueTypes(t, loadFixture(t, "values")))
+	require.NoError(t, err)
+	given["added"] = true
+	assert.Equal(t, object{"added": true}, got)
+}
+
+// Every constraint is judged before any value, and one that no param holds is judged too. The refusal is no
+// value's, so it does not match ErrUnrepresentable.
+func TestCoerceParams_RefusesAConstraintNoSchemaHolds(t *testing.T) {
+	t.Parallel()
+	list, ok := schematest.Constraint(t, "List<String>").(schema.ListConstraint)
+	require.True(t, ok)
+	for _, bad := range []schema.Constraint{
+		schema.EnumConstraint{}, schema.ListConstraint{}, schema.PatternConstraint{}, schema.VectorConstraint{}, schema.AliasConstraint{}, &list,
+	} {
+		want := schema.CheckConstraint(bad)
+		require.Error(t, want)
+		types := neo4j.ParamTypes{"a": schematest.Constraint(t, "String"), "b": nil, "c": bad, "d": schema.ListConstraint{}, "e": bad}
+		for _, params := range []object{nil, {}, {"a": 5}, {"c": nil}} {
+			got, err := neo4j.CoerceParams(params, types)
+			assert.Nil(t, got)
+			require.EqualError(t, err, `param type "c": `+want.Error())
+			require.EqualError(t, errors.Unwrap(err), want.Error())
+			require.NotErrorIs(t, err, neo4j.ErrUnrepresentable)
+		}
+	}
+}
+
+// A date is left out, since it goes as a dbtype.Date, which the validator refuses.
+func TestCoerceParams_ReadsItsOwnOutput(t *testing.T) {
+	t.Parallel()
+	types := valueTypes(t, loadFixture(t, "values"))
+	first, err := neo4j.CoerceParams(object{
+		"s": "x", "i": 4, "f": 3, "b": true, "ts": "2024-01-02T03:04:05.5+02:00", "u": strings.ToUpper(someID), "v": []any{1, 2.5},
+		"ls": []any{"a"}, "lf": []any{1, 2.5}, "lt": []any{dawn, "2024-01-02T03:04:05-07:00"},
+	}, types)
+	require.NoError(t, err)
+	second, err := neo4j.CoerceParams(first, types)
+	require.NoError(t, err)
+	yammmtest.Diff(t, first, second, sent)
+}
+
+// time.Parse reads text at the host's own offset into time.Local. The test sets time.Local, so it does not
+// run in parallel.
+func TestCoerceParams_SendsNoInstantInTheHostsLocation(t *testing.T) {
+	restore := time.Local
+	t.Cleanup(func() { time.Local = restore })
+	types := neo4j.ParamTypes{"ts": schematest.Constraint(t, "Timestamp")}
+	for _, name := range []string{"Local", "XYZ", "UTC"} {
+		time.Local = time.FixedZone(name, -4*3600)
+		const text = "2026-08-19T12:00:00-04:00"
+		local := yammmtest.Must(time.Parse(time.RFC3339, text))
+		require.Same(t, time.Local, local.Location())
+		for _, given := range []any{text, local} {
+			got, err := neo4j.CoerceParams(object{"ts": given}, types)
+			require.NoError(t, err)
+			yammmtest.Diff(t, object{"ts": local.In(time.FixedZone("Offset", -4*3600))}, got, sent)
+		}
 	}
 }
 
 func TestParamTypesForType(t *testing.T) {
-	s := loadSchema(t, "basic.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity type not found in basic.yammm")
+	t.Parallel()
+	entry, ok := loadFixture(t, "store").Type("Entry")
+	require.True(t, ok)
+	got := map[string]string{}
+	for name, c := range neo4j.ParamTypesForType(entry) {
+		got[name] = c.String()
 	}
-
-	flat := ParamTypesForType(st)
-	if schema.ResolveAlias(flat["score"]).Kind() != schema.KindFloat {
-		t.Errorf("score: got %v, want KindFloat", flat["score"])
-	}
-	if schema.ResolveAlias(flat["created_at"]).Kind() != schema.KindTimestamp {
-		t.Errorf("created_at: got %v, want KindTimestamp", flat["created_at"])
-	}
-	if schema.ResolveAlias(flat["birth_date"]).Kind() != schema.KindDate {
-		t.Errorf("birth_date: got %v, want KindDate", flat["birth_date"])
-	}
-
-	out, err := CoerceParams(map[string]any{"score": int64(3)}, flat)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, isFloat := out["score"].(float64); !isFloat {
-		t.Fatalf("end-to-end: score not coerced to float64: %T", out["score"])
-	}
+	assert.Equal(t, map[string]string{
+		"region": "String", "update_props": "String", "origin": "String", "note": "String", "first_seen": "Timestamp",
+	}, got)
+	assert.Equal(t, neo4j.ParamTypes{}, neo4j.ParamTypesForType(schema.Type{}))
 }
 
-func TestCoerceParams_ListElementCoercion(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity type not found in list_properties.yammm")
-	}
-
-	// A JSON decode or a hand-built row holds a list as []any with elements no coercion has read.
-	params := map[string]any{
-		"id":     "e1",
-		"ratios": []any{int64(1), int64(2)},         // List<Float>
-		"dates":  []any{"2024-01-01", "2024-06-15"}, // List<Date>
-		"times":  []any{"2024-01-01T00:00:00Z"},     // List<Timestamp>
-		"tags":   []any{"x", "y"},                   // List<String>
-	}
-
-	row, err := CoerceParams(params, ParamTypesForType(st))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if _, ok := row["ratios"].([]float64); !ok {
-		t.Errorf("List<Float> param not element-coerced: ratios is %T, want []float64", row["ratios"])
-	}
-	if _, ok := row["dates"].([]dbtype.Date); !ok {
-		t.Errorf("List<Date> param not element-coerced: dates is %T, want []dbtype.Date", row["dates"])
-	}
-	if _, ok := row["times"].([]time.Time); !ok {
-		t.Errorf("List<Timestamp> param not element-coerced: times is %T, want []time.Time", row["times"])
-	}
-	if _, ok := row["tags"].([]string); !ok {
-		t.Errorf("List<String> param not normalized: tags is %T, want []string", row["tags"])
-	}
-}
-
-func TestCoerceParams_ListElementError(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity type not found in list_properties.yammm")
-	}
-	params := map[string]any{"id": "e1", "dates": []any{"not-a-date"}}
-	if _, err := CoerceParams(params, ParamTypesForType(st)); err == nil {
-		t.Fatal("want error for an unparseable List<Date> element, got nil")
-	}
-}
-
-func TestCoerceParams_ListElementTypeMismatchErrors(t *testing.T) {
-	t.Parallel()
-	params := map[string]any{"scores": []any{float64(1), "oops"}}
-	types := ParamTypes{"scores": schematest.Constraint(t, "List<Float>")}
-	if _, err := CoerceParams(params, types); err == nil {
-		t.Fatal("want error for a wrong-type List<Float> element, got nil")
-	}
-}
-
-func TestCoerceParams_ReturnsIndependentMap(t *testing.T) {
-	t.Parallel()
-	t.Run("NoCoercionPath", func(t *testing.T) {
-		t.Parallel()
-		in := map[string]any{"a": int64(1)}
-		out, err := CoerceParams(in, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out["a"] = int64(999)
-		if in["a"] != int64(1) {
-			t.Errorf("input mutated through returned map: in[a] = %v, want 1", in["a"])
-		}
-	})
-	t.Run("ActiveCoercionPath", func(t *testing.T) {
-		t.Parallel()
-		in := map[string]any{"a": int64(1), "b": "x"}
-		out, err := CoerceParams(in, ParamTypes{"a": schematest.Constraint(t, "Float")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		out["b"] = "mutated"
-		if in["b"] != "x" {
-			t.Errorf("input mutated through returned map: in[b] = %v, want x", in["b"])
-		}
-	})
-}
-
-func TestCoerceParams_DeterministicError(t *testing.T) {
-	t.Parallel()
-	types := ParamTypes{
-		"a_date": schematest.Constraint(t, "Date"),
-		"z_date": schematest.Constraint(t, "Date"),
-	}
-	params := map[string]any{"a_date": "not-a-date", "z_date": "also-bad"}
-
-	var first string
-	for i := range 64 {
-		_, err := CoerceParams(params, types)
-		if err == nil {
-			t.Fatal("want a coercion error, got nil")
-		}
-		if i == 0 {
-			first = err.Error()
-			continue
-		}
-		if err.Error() != first {
-			t.Fatalf("non-deterministic error: run %d = %q, first = %q", i, err.Error(), first)
-		}
-	}
-	if !strings.Contains(first, "a_date") {
-		t.Errorf("error should name the lexicographically-first bad key (a_date): %q", first)
-	}
-}
-
-func TestCoerceScalar_StrictRejectsUnrepairableInput(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name       string
-		constraint schema.Constraint
-		in         any
-	}{
-		{"Float/string", schematest.Constraint(t, "Float"), "1.5"},
-		{"Float/bool", schematest.Constraint(t, "Float"), true},
-		{"Timestamp/int", schematest.Constraint(t, "Timestamp"), int64(123)},
-		{"Timestamp/bool", schematest.Constraint(t, "Timestamp"), true},
-		{"Date/int", schematest.Constraint(t, "Date"), int64(123)},
-		{"Date/bool", schematest.Constraint(t, "Date"), true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := coerceScalar(tc.constraint, tc.in); err == nil {
-				t.Errorf("coerceScalar(%v, %#v): want error, got nil", tc.constraint, tc.in)
+// A batch job makes one call for each row, so a call must cost no more than its values do.
+func TestCoerceParams_Allocations(t *testing.T) {
+	raceskip.Skip(t)
+	types := valueTypes(t, loadFixture(t, "values"))
+	cost := func(params object, types neo4j.ParamTypes) float64 {
+		return testing.AllocsPerRun(100, func() {
+			if _, err := neo4j.CoerceParams(params, types); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
-}
+	assert.Zero(t, cost(nil, types), "judging the constraints")
 
-func TestCoerceParams_StrictRejectsWrongScalarType(t *testing.T) {
-	t.Parallel()
-	if _, err := CoerceParams(
-		map[string]any{"principal": "not-a-number"},
-		ParamTypes{"principal": schematest.Constraint(t, "Float")},
-	); err == nil {
-		t.Fatal("want error for a string under Float, got nil")
+	vector := func(n int) float64 {
+		return cost(object{"v": make([]float64, n)}, neo4j.ParamTypes{"v": schematest.Constraint(t, fmt.Sprintf("Vector[%d]", n))})
 	}
-	if _, err := CoerceParams(
-		map[string]any{"observed_at": int64(123)},
-		ParamTypes{"observed_at": schematest.Constraint(t, "Timestamp")},
-	); err == nil {
-		t.Fatal("want error for an int under Timestamp, got nil")
-	}
-}
+	assert.Equal(t, vector(8), vector(1536), "a []float64 costs nothing per element")
 
-func TestCoerceParams_VectorElementCoercion(t *testing.T) {
-	t.Parallel()
-	params := map[string]any{"embedding": []any{int64(1), int64(2), int64(3)}}
-	types := ParamTypes{"embedding": schematest.Constraint(t, "Vector[3]")}
-	out, err := CoerceParams(params, types)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	vec, ok := out["embedding"].([]float64)
-	if !ok {
-		t.Fatalf("Vector param not element-coerced: embedding is %T, want []float64", out["embedding"])
-	}
-	if len(vec) != 3 || vec[0] != 1 || vec[1] != 2 || vec[2] != 3 {
-		t.Fatalf("Vector elements wrong: %#v", vec)
-	}
-}
+	// Most instants are UTC, and a location costs an allocation.
+	assert.Less(t, cost(object{"ts": dawn}, types), cost(object{"ts": "2024-01-02T03:04:05+02:00"}, types), "UTC instants share one location")
 
-func TestCoerceParams_ListValueUnderScalarConstraintErrors(t *testing.T) {
-	t.Parallel()
-	params := map[string]any{"score": []any{int64(1), int64(2)}}
-	types := ParamTypes{"score": schematest.Constraint(t, "Float")}
-	if _, err := CoerceParams(params, types); err == nil {
-		t.Fatal("want error for a list value under a scalar Float constraint, got nil")
-	}
-}
+	assert.Equal(t, cost(object{"e": "a"}, types), cost(object{"u": someID}, types), "a stored UUID is not copied")
 
-// A batch row spells the merge key of `id` as key_id, which is also a legal property name.
-func TestParamTypes_AKeyNamedPropertyIsTheProperty(t *testing.T) {
-	s := loadSchema(t, "temporal_pk.yammm")
-	st, ok := s.Type("Order")
-	if !ok {
-		t.Fatal("Order type not found in temporal_pk.yammm")
-	}
-	if got := schema.ResolveAlias(ParamTypesForType(st)["key_id"]).Kind(); got != schema.KindString {
-		t.Errorf("ParamTypesForType(Order)[%q] = %v; want KindString", "key_id", got)
-	}
-}
-
-func TestCoerceParams_RefusesAConstraintNoSchemaHolds(t *testing.T) {
-	list := schematest.Constraint(t, "List<String>").(schema.ListConstraint)
-	for name, tc := range map[string]struct {
-		c    schema.Constraint
-		raw  any
-		want string
-	}{
-		"a reference with no name":          {schema.AliasConstraint{}, "2026-01-01", `datatype reference "" is not one`},
-		"a pointer to a List":               {&list, []any{"a"}, "none this package constructs"},
-		"a zero Vector, whatever the value": {schema.VectorConstraint{}, nil, "vector dimensions must be between"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, err := CoerceParams(map[string]any{"v": tc.raw}, ParamTypes{"v": tc.c})
-			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), `param type "v"`) {
-				t.Errorf("CoerceParams = %v, %v; want an error naming the key and %q", got, err, tc.want)
-			}
-		})
-	}
-}
-
-func TestCoerceParams_CoercesThroughAResolvedReference(t *testing.T) {
-	days := schematest.Constraint(t, "List<Day>", "type Day = Date")
-	got, err := CoerceParams(map[string]any{"days": []any{"2026-01-01"}}, ParamTypes{"days": days})
-	if err != nil {
-		t.Fatalf("CoerceParams: %v", err)
-	}
-	if _, ok := got["days"].([]dbtype.Date); !ok {
-		t.Errorf("days = %T; want []dbtype.Date", got["days"])
-	}
-}
-
-func TestCoerceParams_JudgesEveryTypeBeforeAnyValue(t *testing.T) {
-	bad := schema.VectorConstraint{}
-	for name, params := range map[string]map[string]any{
-		"a key params does not hold": {"a": int64(1)},
-		"empty params":               {},
-		"nil params":                 nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := CoerceParams(params, ParamTypes{"zz": bad})
-			if err == nil || !strings.Contains(err.Error(), `param type "zz"`) {
-				t.Errorf("CoerceParams = %v; want an error naming \"zz\"", err)
-			}
-		})
-	}
-	t.Run("the first refused key in sorted order", func(t *testing.T) {
-		types := ParamTypes{"d4": bad, "b2": bad, "c3": bad, "e5": bad}
-		for range 20 {
-			_, err := CoerceParams(map[string]any{}, types)
-			if err == nil || !strings.Contains(err.Error(), `param type "b2"`) {
-				t.Fatalf("CoerceParams = %v; want an error naming \"b2\"", err)
-			}
+	_, err := neo4j.CoerceParams(object{"matrix": []any{}}, types)
+	assert.Zero(t, testing.AllocsPerRun(100, func() {
+		if !errors.Is(err, neo4j.ErrUnrepresentable) || !errors.Is(err, neo4j.ErrUnsupportedListElem) {
+			t.Fatal("the refusal lost a class")
 		}
-	})
-	t.Run("a nil constraint passes its value through", func(t *testing.T) {
-		got, err := CoerceParams(map[string]any{"x": "s"}, ParamTypes{"x": nil})
-		if err != nil || got["x"] != "s" {
-			t.Errorf("CoerceParams = %v, %v; want x passed through", got, err)
-		}
-	})
+	}), "matching a refusal")
 }

@@ -1,0 +1,12 @@
+schema "main"
+
+import "./lib" as lib
+
+type Person extends lib.Contact {
+	id String primary
+}
+
+type Company {
+	id String primary
+	--> KNOWS (_:many) lib.Place { since Date required }
+}

@@ -1,59 +1,14 @@
 package neo4j
 
-import (
-	"encoding/json"
-	"errors"
-	"fmt"
-)
-
-// composedStep is one hop in a part node's address. keyOrIndex is nil for a (one) composition, the child's
-// primary key values ([]any) for a keyed part, and its 0-based position (int) for a keyless one.
-type composedStep struct {
-	relation   string
-	keyOrIndex any
-}
+import "encoding/json"
 
 // composedKey renders the [mapping.ComposedKeyProp] value, whose shape the package doc's Composition
-// Ownership section states.
-func composedKey(rootLabel string, rootKeyValues []any, path []composedStep) (string, error) {
-	if rootLabel == "" {
-		return "", errors.New("composed key: root label cannot be empty")
-	}
-	if len(rootKeyValues) == 0 {
-		return "", errors.New("composed key: root key values cannot be empty")
-	}
-	if len(path) == 0 {
-		return "", errors.New("composed key: a composed child is at least one hop from its root")
-	}
-
-	arr := make([]any, 0, len(path)+2)
-	arr = append(arr, rootLabel, rootKeyValues)
-	for i, step := range path {
-		if step.relation == "" {
-			return "", fmt.Errorf("composed key: path[%d] names no relation", i)
-		}
-		switch v := step.keyOrIndex.(type) {
-		case nil:
-			arr = append(arr, []any{step.relation})
-		case []any:
-			if len(v) == 0 {
-				return "", fmt.Errorf("composed key: path[%d] carries an empty key", i)
-			}
-			arr = append(arr, []any{step.relation, v})
-		case int:
-			if v < 0 {
-				return "", fmt.Errorf("composed key: path[%d] carries a negative index: %d", i, v)
-			}
-			arr = append(arr, []any{step.relation, v})
-		default:
-			return "", fmt.Errorf("composed key: path[%d] must carry nil, []any or int; got %T", i, step.keyOrIndex)
-		}
-	}
-
-	data, err := json.Marshal(arr)
+// Ownership section states. path holds one segment for each hop.
+func composedKey(rootLabel string, rootKeyValues []any, path []any) string {
+	data, err := json.Marshal(append([]any{rootLabel, rootKeyValues}, path...))
 	if err != nil {
-		// Unreachable: every element is a string, an int or a validated key value.
-		return "", fmt.Errorf("composed key: marshal: %w", err)
+		// Every element is a string, an int or a stored key value.
+		panic("neo4j: a composed key that JSON cannot write: " + err.Error())
 	}
-	return string(data), nil
+	return string(data)
 }

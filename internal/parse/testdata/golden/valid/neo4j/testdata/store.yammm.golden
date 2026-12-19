@@ -1,0 +1,556 @@
+{
+  "name": "\"store\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Tracked",
+      "name_span": {
+        "s": 30,
+        "e": 37
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "first_seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 55,
+              "e": 64
+            }
+          },
+          "required": true,
+          "anns": [
+            {
+              "name": "writeOnce",
+              "span": {
+                "s": 74,
+                "e": 84
+              }
+            }
+          ],
+          "span": {
+            "s": 44,
+            "e": 84
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 86
+      }
+    },
+    {
+      "name": "Entry",
+      "name_span": {
+        "s": 154,
+        "e": 159
+      },
+      "extends": [
+        {
+          "name": "Tracked",
+          "span": {
+            "s": 168,
+            "e": 175
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "region",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 195,
+              "e": 201
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 182,
+            "e": 209
+          }
+        },
+        {
+          "name": "update_props",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 227,
+              "e": 233
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 214,
+            "e": 241
+          }
+        },
+        {
+          "name": "origin",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 259,
+              "e": 265
+            }
+          },
+          "anns": [
+            {
+              "name": "writeOnce",
+              "span": {
+                "s": 266,
+                "e": 276
+              }
+            }
+          ],
+          "span": {
+            "s": 246,
+            "e": 276
+          }
+        },
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 294,
+              "e": 300
+            }
+          },
+          "span": {
+            "s": 281,
+            "e": 300
+          }
+        }
+      ],
+      "span": {
+        "s": 149,
+        "e": 302
+      }
+    },
+    {
+      "name": "Reading",
+      "name_span": {
+        "s": 364,
+        "e": 371
+      },
+      "extends": [
+        {
+          "name": "Tracked",
+          "span": {
+            "s": 380,
+            "e": 387
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 405,
+              "e": 414
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 394,
+            "e": 422
+          }
+        },
+        {
+          "name": "first_seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 438,
+              "e": 447
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 427,
+            "e": 456
+          }
+        },
+        {
+          "name": "value",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 472,
+              "e": 477
+            }
+          },
+          "span": {
+            "s": 461,
+            "e": 477
+          }
+        }
+      ],
+      "span": {
+        "s": 359,
+        "e": 479
+      }
+    },
+    {
+      "name": "Order",
+      "name_span": {
+        "s": 542,
+        "e": 547
+      },
+      "props": [
+        {
+          "name": "placed",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 561,
+              "e": 570
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 554,
+            "e": 578
+          }
+        },
+        {
+          "name": "number",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 590,
+              "e": 596
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 583,
+            "e": 607
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "AFTER",
+          "name_span": {
+            "s": 617,
+            "e": 622
+          },
+          "target": {
+            "name": "Order",
+            "span": {
+              "s": 632,
+              "e": 637
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 613,
+            "e": 637
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CITES",
+          "name_span": {
+            "s": 646,
+            "e": 651
+          },
+          "target": {
+            "name": "Reading",
+            "span": {
+              "s": 661,
+              "e": 668
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "seen",
+              "constraint": {
+                "kind": "Timestamp",
+                "span": {
+                  "s": 686,
+                  "e": 695
+                }
+              },
+              "span": {
+                "s": 679,
+                "e": 695
+              }
+            },
+            {
+              "name": "weight",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 711,
+                  "e": 716
+                }
+              },
+              "span": {
+                "s": 704,
+                "e": 716
+              }
+            }
+          ],
+          "span": {
+            "s": 642,
+            "e": 722
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "SECTIONS",
+          "name_span": {
+            "s": 731,
+            "e": 739
+          },
+          "target": {
+            "name": "Section",
+            "span": {
+              "s": 749,
+              "e": 756
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 727,
+            "e": 756
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "BILL_TO",
+          "name_span": {
+            "s": 765,
+            "e": 772
+          },
+          "target": {
+            "name": "Address",
+            "span": {
+              "s": 781,
+              "e": 788
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 761,
+            "e": 788
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "SHIP_TO",
+          "name_span": {
+            "s": 797,
+            "e": 804
+          },
+          "target": {
+            "name": "Address",
+            "span": {
+              "s": 813,
+              "e": 820
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 793,
+            "e": 820
+          }
+        }
+      ],
+      "span": {
+        "s": 537,
+        "e": 822
+      }
+    },
+    {
+      "name": "Section",
+      "name_span": {
+        "s": 834,
+        "e": 841
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "title",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 854,
+              "e": 860
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 848,
+            "e": 868
+          }
+        },
+        {
+          "name": "on",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 879,
+              "e": 883
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 873,
+            "e": 893
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "SUMMARY",
+          "name_span": {
+            "s": 903,
+            "e": 910
+          },
+          "target": {
+            "name": "Summary",
+            "span": {
+              "s": 919,
+              "e": 926
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 899,
+            "e": 926
+          }
+        }
+      ],
+      "span": {
+        "s": 824,
+        "e": 928
+      }
+    },
+    {
+      "name": "Summary",
+      "name_span": {
+        "s": 940,
+        "e": 947
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "text",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 959,
+              "e": 965
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 954,
+            "e": 974
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "MARKS",
+          "name_span": {
+            "s": 984,
+            "e": 989
+          },
+          "target": {
+            "name": "Mark",
+            "span": {
+              "s": 999,
+              "e": 1003
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 980,
+            "e": 1003
+          }
+        }
+      ],
+      "span": {
+        "s": 930,
+        "e": 1005
+      }
+    },
+    {
+      "name": "Mark",
+      "name_span": {
+        "s": 1017,
+        "e": 1021
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "mark",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 1033,
+              "e": 1040
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 1028,
+            "e": 1049
+          }
+        }
+      ],
+      "span": {
+        "s": 1007,
+        "e": 1051
+      }
+    },
+    {
+      "name": "Address",
+      "name_span": {
+        "s": 1063,
+        "e": 1070
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "line",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 1082,
+              "e": 1088
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 1077,
+            "e": 1096
+          }
+        }
+      ],
+      "span": {
+        "s": 1053,
+        "e": 1098
+      }
+    }
+  ]
+}

@@ -1,7 +1,73 @@
-CREATE CONSTRAINT `abstract_test__Widget_id_code_unique` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE (n.`id`, n.`code`) IS UNIQUE
-CREATE CONSTRAINT `abstract_test__Widget_id_not_null` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`id` IS NOT NULL
-CREATE CONSTRAINT `abstract_test__Widget_code_not_null` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`code` IS NOT NULL
-CREATE CONSTRAINT `abstract_test__Widget_name_not_null` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`name` IS NOT NULL
-CREATE CONSTRAINT `abstract_test__Widget_id_type` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`id` IS :: STRING
-CREATE CONSTRAINT `abstract_test__Widget_code_type` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`code` IS :: STRING
-CREATE CONSTRAINT `abstract_test__Widget_name_type` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`name` IS :: STRING
+[
+  {
+    "Name": "abstract_test__Widget_id_code_unique",
+    "Kind": 1,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "id",
+      "code"
+    ],
+    "TypeExpr": "",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_id_code_unique` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE (n.`id`, n.`code`) IS UNIQUE"
+  },
+  {
+    "Name": "abstract_test__Widget_id_not_null",
+    "Kind": 2,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "id"
+    ],
+    "TypeExpr": "",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_id_not_null` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`id` IS NOT NULL"
+  },
+  {
+    "Name": "abstract_test__Widget_code_not_null",
+    "Kind": 2,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "code"
+    ],
+    "TypeExpr": "",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_code_not_null` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`code` IS NOT NULL"
+  },
+  {
+    "Name": "abstract_test__Widget_name_not_null",
+    "Kind": 2,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "name"
+    ],
+    "TypeExpr": "",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_name_not_null` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`name` IS NOT NULL"
+  },
+  {
+    "Name": "abstract_test__Widget_id_type",
+    "Kind": 3,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "id"
+    ],
+    "TypeExpr": "STRING",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_id_type` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`id` IS :: STRING"
+  },
+  {
+    "Name": "abstract_test__Widget_code_type",
+    "Kind": 3,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "code"
+    ],
+    "TypeExpr": "STRING",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_code_type` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`code` IS :: STRING"
+  },
+  {
+    "Name": "abstract_test__Widget_name_type",
+    "Kind": 3,
+    "LabelOrType": "abstract_test__Widget",
+    "Properties": [
+      "name"
+    ],
+    "TypeExpr": "STRING",
+    "Statement": "CREATE CONSTRAINT `abstract_test__Widget_name_type` IF NOT EXISTS FOR (n:`abstract_test__Widget`) REQUIRE n.`name` IS :: STRING"
+  }
+]

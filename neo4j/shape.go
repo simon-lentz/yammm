@@ -2,7 +2,6 @@ package neo4j
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/mapping"
@@ -15,8 +14,8 @@ type nodeShape struct {
 	label       string
 	primaryKeys []string
 
-	// immutableKeys are the type's @writeOnce properties; see [immutableKeysFor].
-	immutableKeys []string
+	// writeOnce names the type's @writeOnce properties; see [writeOnceNames].
+	writeOnce []string
 
 	// keyConstraints maps each primary key to its constraint. A merge key bound raw where its property is
 	// coerced matches nothing.
@@ -58,16 +57,14 @@ func recordShape(shape *graphShape, t schema.Type, label string) {
 	var primary []string
 	keyConstraints := make(map[string]schema.Constraint)
 	for pk := range t.PrimaryKeys() {
-		if pkName := strings.TrimSpace(pk.Name()); pkName != "" {
-			primary = append(primary, pkName)
-			keyConstraints[pkName] = pk.Constraint()
-		}
+		primary = append(primary, pk.Name())
+		keyConstraints[pk.Name()] = pk.Constraint()
 	}
 
 	shape.types[t.ID()] = nodeShape{
 		label:          label,
 		primaryKeys:    primary,
-		immutableKeys:  immutableKeysFor(t),
+		writeOnce:      writeOnceNames(t),
 		keyConstraints: keyConstraints,
 	}
 }

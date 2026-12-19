@@ -1,0 +1,336 @@
+{
+  "name": "\"app\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Issue",
+      "name_span": {
+        "s": 19,
+        "e": 24
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 34,
+              "e": 40
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 31,
+            "e": 48
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 50
+      }
+    },
+    {
+      "name": "Doc",
+      "name_span": {
+        "s": 57,
+        "e": 60
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 77,
+              "e": 83
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 67,
+            "e": 94
+          }
+        },
+        {
+          "name": "title",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 109,
+              "e": 115
+            }
+          },
+          "required": true,
+          "anns": [
+            {
+              "name": "index",
+              "span": {
+                "s": 128,
+                "e": 134
+              }
+            }
+          ],
+          "span": {
+            "s": 99,
+            "e": 134
+          }
+        },
+        {
+          "name": "body",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 149,
+              "e": 155
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "span": {
+                "s": 159,
+                "e": 165
+              }
+            }
+          ],
+          "span": {
+            "s": 139,
+            "e": 165
+          }
+        },
+        {
+          "name": "text",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 180,
+              "e": 186
+            }
+          },
+          "anns": [
+            {
+              "name": "fulltext",
+              "span": {
+                "s": 190,
+                "e": 199
+              }
+            }
+          ],
+          "span": {
+            "s": 170,
+            "e": 199
+          }
+        },
+        {
+          "name": "embedding",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "4"
+            ],
+            "span": {
+              "s": 214,
+              "e": 223
+            }
+          },
+          "anns": [
+            {
+              "name": "vector",
+              "args": [
+                {
+                  "kind": "ident",
+                  "text": "cosine",
+                  "span": {
+                    "s": 232,
+                    "e": 238
+                  }
+                }
+              ],
+              "has_parens": true,
+              "span": {
+                "s": 224,
+                "e": 239
+              }
+            }
+          ],
+          "span": {
+            "s": 204,
+            "e": 239
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "HAS_MEMBER",
+          "name_span": {
+            "s": 249,
+            "e": 259
+          },
+          "target": {
+            "name": "Issue",
+            "span": {
+              "s": 269,
+              "e": 274
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "run_id",
+              "constraint": {
+                "kind": "UUID",
+                "span": {
+                  "s": 293,
+                  "e": 297
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 285,
+                "e": 306
+              }
+            },
+            {
+              "name": "funding",
+              "constraint": {
+                "kind": "Enum",
+                "args": [
+                  "\"a\"",
+                  "\"b\""
+                ],
+                "span": {
+                  "s": 323,
+                  "e": 337
+                }
+              },
+              "span": {
+                "s": 315,
+                "e": 337
+              }
+            }
+          ],
+          "span": {
+            "s": 245,
+            "e": 343
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "FUNDS",
+          "name_span": {
+            "s": 352,
+            "e": 357
+          },
+          "target": {
+            "name": "Issue",
+            "span": {
+              "s": 367,
+              "e": 372
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "amount",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 390,
+                  "e": 397
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 383,
+                "e": 406
+              }
+            }
+          ],
+          "span": {
+            "s": 348,
+            "e": 412
+          }
+        }
+      ],
+      "span": {
+        "s": 52,
+        "e": 414
+      }
+    },
+    {
+      "name": "Bank",
+      "name_span": {
+        "s": 421,
+        "e": 425
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 435,
+              "e": 441
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 432,
+            "e": 449
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FUNDS",
+          "name_span": {
+            "s": 459,
+            "e": 464
+          },
+          "target": {
+            "name": "Issue",
+            "span": {
+              "s": 474,
+              "e": 479
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "amount",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 497,
+                  "e": 503
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 490,
+                "e": 512
+              }
+            }
+          ],
+          "span": {
+            "s": 455,
+            "e": 518
+          }
+        }
+      ],
+      "span": {
+        "s": 416,
+        "e": 520
+      }
+    }
+  ]
+}

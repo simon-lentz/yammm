@@ -1,64 +1,82 @@
-package cypher
+package cypher_test
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-func loadSchema(t *testing.T, name string) schema.Schema {
+// loadFixture loads testdata/name.yammm.
+func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-	s, loadErr := schema.Load(t.Context(), filepath.Join("testdata", name))
-	if err := loadErr; err != nil {
-		t.Fatalf("schema %s has errors: %v", name, err)
-	}
+	s, err := schema.Load(t.Context(), filepath.Join("testdata", name+".yammm"))
+	require.NoError(t, err)
 	return s
 }
 
-func loadSource(t *testing.T, src string) schema.Schema {
+func loadString(t *testing.T, src string) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), src, "source.yammm")
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
+	require.NoError(t, err)
 	return s
 }
 
-// constraintStatements returns the statement of each constraint c emits for s, beside every issue the call
-// drew.
-func constraintStatements(tb testing.TB, c Config, s schema.Schema) ([]string, diag.Result) {
-	tb.Helper()
-	constraints, result := diagtest.Capture(tb, func(warn func(diag.Issue)) ([]Constraint, error) {
-		return c.Constraints(s, WithWarnings(warn))
-	})
-	if (diagtest.Err(result) != nil) || len(constraints) == 0 {
-		return nil, result
-	}
-	stmts := make([]string, len(constraints))
-	for i, con := range constraints {
-		stmts[i] = con.Statement
-	}
-	return stmts, result
+// constraintsOf returns the constraints c emits for s and the warnings it draws. A refusal fails t.
+func constraintsOf(t *testing.T, c cypher.Config, s schema.Schema) ([]cypher.Constraint, []diag.Issue) {
+	t.Helper()
+	var warnings []diag.Issue
+	constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) { warnings = append(warnings, is) }))
+	require.NoError(t, err)
+	return constraints, warnings
 }
 
-// indexStatements returns the statement of each index c emits for s, beside the failures the call drew.
-func indexStatements(tb testing.TB, c Config, s schema.Schema) ([]string, diag.Result) {
-	tb.Helper()
-	indexes, result := diagtest.Issues(tb, func() ([]Index, error) {
-		return c.Indexes(s)
-	})
-	if (diagtest.Err(result) != nil) || len(indexes) == 0 {
-		return nil, result
+func indexesOf(t *testing.T, c cypher.Config, s schema.Schema) []cypher.Index {
+	t.Helper()
+	indexes, err := c.Indexes(s)
+	require.NoError(t, err)
+	return indexes
+}
+
+func onRelationship(c cypher.Constraint) bool {
+	return c.Kind == cypher.ConstraintRelationshipNotNull || c.Kind == cypher.ConstraintRelationshipType
+}
+
+// requirements returns what follows REQUIRE in the statement of each node constraint.
+func requirements(constraints []cypher.Constraint) []string {
+	var out []string
+	for _, c := range constraints {
+		if !onRelationship(c) {
+			_, require, _ := strings.Cut(c.Statement, "REQUIRE ")
+			out = append(out, require)
+		}
 	}
-	stmts := make([]string, len(indexes))
-	for i, idx := range indexes {
-		stmts[i] = idx.Statement
+	return out
+}
+
+func relationshipStatements(constraints []cypher.Constraint) []string {
+	var out []string
+	for _, c := range constraints {
+		if onRelationship(c) {
+			out = append(out, c.Statement)
+		}
 	}
-	return stmts, result
+	return out
+}
+
+// lines renders each issue as "SEVERITY CODE message".
+func lines(issues []diag.Issue) []string {
+	var out []string
+	for _, is := range issues {
+		out = append(out, is.Severity().String()+" "+is.Code().String()+" "+is.Message())
+	}
+	return out
 }

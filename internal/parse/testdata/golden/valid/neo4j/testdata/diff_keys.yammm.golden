@@ -1,0 +1,217 @@
+{
+  "name": "\"keys\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Keyed",
+      "name_span": {
+        "s": 102,
+        "e": 107
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "b",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 116,
+              "e": 122
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 114,
+            "e": 130
+          }
+        },
+        {
+          "name": "a",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 137,
+              "e": 143
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 135,
+            "e": 151
+          }
+        }
+      ],
+      "type_anns": [
+        {
+          "name": "index",
+          "args": [
+            {
+              "kind": "ident",
+              "text": "b",
+              "span": {
+                "s": 165,
+                "e": 166
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "a",
+              "span": {
+                "s": 168,
+                "e": 169
+              }
+            }
+          ],
+          "has_parens": true,
+          "span": {
+            "s": 157,
+            "e": 170
+          }
+        },
+        {
+          "name": "index",
+          "args": [
+            {
+              "kind": "ident",
+              "text": "a",
+              "span": {
+                "s": 183,
+                "e": 184
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "b",
+              "span": {
+                "s": 186,
+                "e": 187
+              }
+            }
+          ],
+          "has_parens": true,
+          "span": {
+            "s": 175,
+            "e": 188
+          }
+        }
+      ],
+      "span": {
+        "s": 88,
+        "e": 190
+      }
+    },
+    {
+      "name": "Pair",
+      "name_span": {
+        "s": 197,
+        "e": 201
+      },
+      "extends": [
+        {
+          "name": "Keyed",
+          "span": {
+            "s": 210,
+            "e": 215
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 227,
+              "e": 233
+            }
+          },
+          "span": {
+            "s": 222,
+            "e": 233
+          }
+        }
+      ],
+      "span": {
+        "s": 192,
+        "e": 235
+      }
+    },
+    {
+      "name": "Triple",
+      "name_span": {
+        "s": 242,
+        "e": 248
+      },
+      "extends": [
+        {
+          "name": "Keyed",
+          "span": {
+            "s": 257,
+            "e": 262
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "c",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 271,
+              "e": 277
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 269,
+            "e": 285
+          }
+        }
+      ],
+      "span": {
+        "s": 237,
+        "e": 287
+      }
+    },
+    {
+      "name": "Sole",
+      "name_span": {
+        "s": 294,
+        "e": 298
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 310,
+              "e": 316
+            }
+          },
+          "primary": true,
+          "anns": [
+            {
+              "name": "fulltext",
+              "span": {
+                "s": 325,
+                "e": 334
+              }
+            }
+          ],
+          "span": {
+            "s": 305,
+            "e": 334
+          }
+        }
+      ],
+      "span": {
+        "s": 289,
+        "e": 336
+      }
+    }
+  ]
+}

@@ -1,0 +1,295 @@
+{
+  "name": "\"col\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 19,
+        "e": 23
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 39,
+              "e": 45
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 27,
+            "e": 53
+          }
+        },
+        {
+          "name": "a",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 67,
+              "e": 73
+            }
+          },
+          "span": {
+            "s": 55,
+            "e": 73
+          }
+        },
+        {
+          "name": "b",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 87,
+              "e": 93
+            }
+          },
+          "span": {
+            "s": 75,
+            "e": 93
+          }
+        },
+        {
+          "name": "b_c",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 107,
+              "e": 113
+            }
+          },
+          "span": {
+            "s": 95,
+            "e": 113
+          }
+        },
+        {
+          "name": "c_d_e",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 127,
+              "e": 133
+            }
+          },
+          "span": {
+            "s": 115,
+            "e": 133
+          }
+        },
+        {
+          "name": "d_e_f_g_h_i",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 147,
+              "e": 153
+            }
+          },
+          "span": {
+            "s": 135,
+            "e": 153
+          }
+        },
+        {
+          "name": "f",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 167,
+              "e": 173
+            }
+          },
+          "span": {
+            "s": 155,
+            "e": 173
+          }
+        },
+        {
+          "name": "g_h_i_j_k",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 187,
+              "e": 193
+            }
+          },
+          "span": {
+            "s": 175,
+            "e": 193
+          }
+        },
+        {
+          "name": "j_k_l_m",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 207,
+              "e": 213
+            }
+          },
+          "span": {
+            "s": 195,
+            "e": 213
+          }
+        },
+        {
+          "name": "l_m",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 227,
+              "e": 233
+            }
+          },
+          "span": {
+            "s": 215,
+            "e": 233
+          }
+        },
+        {
+          "name": "n_o",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 247,
+              "e": 253
+            }
+          },
+          "span": {
+            "s": 235,
+            "e": 253
+          }
+        }
+      ],
+      "type_anns": [
+        {
+          "name": "index",
+          "args": [
+            {
+              "kind": "ident",
+              "text": "a",
+              "span": {
+                "s": 264,
+                "e": 265
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "b_c",
+              "span": {
+                "s": 267,
+                "e": 270
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "d_e_f_g_h_i",
+              "span": {
+                "s": 272,
+                "e": 283
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "j_k_l_m",
+              "span": {
+                "s": 285,
+                "e": 292
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "n_o",
+              "span": {
+                "s": 294,
+                "e": 297
+              }
+            }
+          ],
+          "has_parens": true,
+          "span": {
+            "s": 256,
+            "e": 298
+          }
+        },
+        {
+          "name": "index",
+          "args": [
+            {
+              "kind": "ident",
+              "text": "a",
+              "span": {
+                "s": 308,
+                "e": 309
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "b",
+              "span": {
+                "s": 311,
+                "e": 312
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "c_d_e",
+              "span": {
+                "s": 314,
+                "e": 319
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "f",
+              "span": {
+                "s": 321,
+                "e": 322
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "g_h_i_j_k",
+              "span": {
+                "s": 324,
+                "e": 333
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "l_m",
+              "span": {
+                "s": 335,
+                "e": 338
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "n_o",
+              "span": {
+                "s": 340,
+                "e": 343
+              }
+            }
+          ],
+          "has_parens": true,
+          "span": {
+            "s": 300,
+            "e": 344
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 346
+      }
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"./lib\"",
+      "alias": "lib",
+      "span": {
+        "s": 15,
+        "e": 36
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 43,
+        "e": 49
+      },
+      "extends": [
+        {
+          "qualifier": "lib",
+          "name": "Contact",
+          "span": {
+            "s": 58,
+            "e": 69
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 76,
+              "e": 82
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 73,
+            "e": 90
+          }
+        }
+      ],
+      "span": {
+        "s": 38,
+        "e": 92
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 99,
+        "e": 106
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 113,
+              "e": 119
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 110,
+            "e": 127
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 133,
+            "e": 138
+          },
+          "target": {
+            "qualifier": "lib",
+            "name": "Place",
+            "span": {
+              "s": 148,
+              "e": 157
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 166,
+                  "e": 170
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 160,
+                "e": 179
+              }
+            }
+          ],
+          "span": {
+            "s": 129,
+            "e": 181
+          }
+        }
+      ],
+      "span": {
+        "s": 94,
+        "e": 183
+      }
+    }
+  ]
+}

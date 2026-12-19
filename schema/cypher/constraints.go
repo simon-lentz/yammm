@@ -105,11 +105,7 @@ func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string,
 
 	// Runs under every setting: it also judges each list's element.
 	constraints = append(constraints, c.listTypeConstraints(s, t, label, collector)...)
-	if c.TypeConstraints != NoProperties {
-		constraints = append(constraints, c.scalarTypeConstraints(t, label)...)
-	}
-
-	return constraints
+	return append(constraints, c.scalarTypeConstraints(t, label)...)
 }
 
 // useNodeKeyConstraints is the one source of whether a primary key is a NODE KEY. If the emitters that choose
@@ -180,9 +176,6 @@ func constraintKindClause(k ConstraintKind) string {
 
 func (c Config) primaryKeyConstraints(t schema.Type, label string) []Constraint {
 	pks := slices.Collect(t.PrimaryKeys())
-	if len(pks) == 0 {
-		return nil
-	}
 
 	kind := ConstraintUnique
 	suffix := "IS UNIQUE"
@@ -247,42 +240,22 @@ func (c Config) composedKeyConstraints(label string) []Constraint {
 
 func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
-	seen := make(map[string]struct{})
 
 	// A NODE KEY implies its key's NOT NULL, but a part's declared key gets no NODE KEY.
 	useNodeKey := c.useNodeKeyConstraints() && !t.IsPart()
-	pkNames := make(map[string]struct{})
-	if useNodeKey {
-		for pk := range t.PrimaryKeys() {
-			pkNames[pk.Name()] = struct{}{}
-		}
-	}
 
 	for prop := range t.AllProperties() {
-		propName := prop.Name()
-		if propName == "" || !prop.IsRequired() {
+		if !prop.IsRequired() || useNodeKey && prop.IsPrimaryKey() {
 			continue
 		}
-		if _, exists := seen[propName]; exists {
-			continue
-		}
-		if useNodeKey {
-			if _, isPK := pkNames[propName]; isPK {
-				continue
-			}
-		}
-		seen[propName] = struct{}{}
-
-		props := []string{propName}
-		stmt := c.buildStatement(label, props, ConstraintNotNull,
-			"REQUIRE "+nodeProperty(propName)+" IS NOT NULL")
-
+		props := []string{prop.Name()}
 		constraints = append(constraints, Constraint{
 			Name:        constraintName(label, props, ConstraintNotNull),
 			Kind:        ConstraintNotNull,
 			LabelOrType: label,
 			Properties:  props,
-			Statement:   stmt,
+			Statement: c.buildStatement(label, props, ConstraintNotNull,
+				"REQUIRE "+nodeProperty(prop.Name())+" IS NOT NULL"),
 		})
 	}
 	return constraints
@@ -292,53 +265,26 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 // element Neo4j cannot hold under every setting, the ones that emit no such constraint included.
 func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
-	seen := make(map[string]struct{})
-
 	for prop := range t.AllProperties() {
-		propName := prop.Name()
-		if propName == "" {
-			continue
-		}
-		if _, exists := seen[propName]; exists {
-			continue
-		}
-		pc := schema.ResolveAlias(prop.Constraint())
-		lc, ok := pc.(schema.ListConstraint)
+		lc, ok := schema.ResolveAlias(prop.Constraint()).(schema.ListConstraint)
 		if !ok {
 			continue
 		}
-
 		elemType, err := mapping.ListElementType(lc.Element())
 		if err != nil {
 			issue := diag.NewIssue(diag.Error, E_NEO4J_UNSUPPORTED_TYPE,
-				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", propName, schema.TagForm(s, t.ID()), err)).
+				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", prop.Name(), schema.TagForm(s, t.ID()), err)).
 				WithDetail(diag.DetailKeyFormat, "neo4j").
 				WithDetail(diag.DetailKeyType, schema.TagForm(s, t.ID())).
-				WithDetail(diag.DetailKeyProperty, propName).
+				WithDetail(diag.DetailKeyProperty, prop.Name()).
 				WithDetail(diag.DetailKeyDetail, err.Error()).
 				Build()
 			collector.Collect(issue)
-			seen[propName] = struct{}{}
 			continue
 		}
-		if !c.typeConstraintsFor(prop.IsRequired()) {
-			continue
+		if c.typeConstraintsFor(prop.IsRequired()) {
+			constraints = append(constraints, c.typeConstraint(label, prop.Name(), "LIST<"+elemType+">"))
 		}
-		seen[propName] = struct{}{}
-
-		typeExpr := "LIST<" + elemType + ">"
-		props := []string{propName}
-		stmt := c.buildStatement(label, props, ConstraintType,
-			"REQUIRE "+nodeProperty(propName)+" IS :: "+typeExpr)
-
-		constraints = append(constraints, Constraint{
-			Name:        constraintName(label, props, ConstraintType),
-			Kind:        ConstraintType,
-			LabelOrType: label,
-			Properties:  props,
-			TypeExpr:    typeExpr,
-			Statement:   stmt,
-		})
 	}
 	return constraints
 }
@@ -346,49 +292,26 @@ func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string
 // scalarTypeConstraints generates IS :: T constraints for every property that is no List.
 func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
-	seen := make(map[string]struct{})
-
 	for prop := range t.AllProperties() {
-		propName := prop.Name()
-		if propName == "" {
-			continue
+		typeExpr, ok := neo4jScalarType(prop.Constraint())
+		if ok && c.typeConstraintsFor(prop.IsRequired()) {
+			constraints = append(constraints, c.typeConstraint(label, prop.Name(), typeExpr))
 		}
-		if _, exists := seen[propName]; exists {
-			continue
-		}
-		if !c.typeConstraintsFor(prop.IsRequired()) {
-			continue
-		}
-
-		pc := schema.ResolveAlias(prop.Constraint())
-
-		if pc.Kind() == schema.KindList {
-			seen[propName] = struct{}{}
-			continue
-		}
-
-		typeExpr, ok := neo4jScalarType(pc)
-		if !ok {
-			seen[propName] = struct{}{}
-			continue
-		}
-
-		seen[propName] = struct{}{}
-
-		props := []string{propName}
-		stmt := c.buildStatement(label, props, ConstraintType,
-			"REQUIRE "+nodeProperty(propName)+" IS :: "+typeExpr)
-
-		constraints = append(constraints, Constraint{
-			Name:        constraintName(label, props, ConstraintType),
-			Kind:        ConstraintType,
-			LabelOrType: label,
-			Properties:  props,
-			TypeExpr:    typeExpr,
-			Statement:   stmt,
-		})
 	}
 	return constraints
+}
+
+func (c Config) typeConstraint(label, prop, typeExpr string) Constraint {
+	props := []string{prop}
+	return Constraint{
+		Name:        constraintName(label, props, ConstraintType),
+		Kind:        ConstraintType,
+		LabelOrType: label,
+		Properties:  props,
+		TypeExpr:    typeExpr,
+		Statement: c.buildStatement(label, props, ConstraintType,
+			"REQUIRE "+nodeProperty(prop)+" IS :: "+typeExpr),
+	}
 }
 
 func (c Config) buildStatement(label string, properties []string, kind ConstraintKind, requireClause string) string {
@@ -427,19 +350,12 @@ func constraintName(label string, properties []string, kind ConstraintKind) stri
 	return label + "_" + strings.Join(properties, "_") + "_" + suffix
 }
 
-// neo4jScalarType maps a yammm constraint to a Neo4j property type, or returns false where
-// [listTypeConstraints] owns the mapping.
+// neo4jScalarType maps a yammm constraint to a Neo4j property type, or returns false for a List, whose
+// mapping [Config.listTypeConstraints] owns.
 func neo4jScalarType(c schema.Constraint) (string, bool) {
-	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
-	switch c.Kind() {
-	case schema.KindString:
-		return "STRING", true
-	case schema.KindUUID:
-		return "STRING", true
-	case schema.KindEnum:
-		return "STRING", true
-	case schema.KindPattern:
+	switch schema.ResolveAlias(c).Kind() {
+	case schema.KindString, schema.KindUUID, schema.KindEnum, schema.KindPattern:
 		return "STRING", true
 	case schema.KindInteger:
 		return "INTEGER", true
@@ -455,14 +371,9 @@ func neo4jScalarType(c schema.Constraint) (string, bool) {
 		// The write path sends a list of floats, which Neo4j 2026's native VECTOR type refuses. A list of any
 		// length satisfies this type, so the declared dimension is held by validation alone.
 		return "LIST<FLOAT NOT NULL>", true
-	case schema.KindList:
-		return "", false
-	case schema.KindAlias:
-		// Unreachable: c is alias-resolved.
-		return "", false
-	default:
-		return "", false
+	case schema.KindList, schema.KindAlias:
 	}
+	return "", false
 }
 
 // disambiguateConstraintNames adds a digest to each name two constraints share or that is too long, as

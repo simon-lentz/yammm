@@ -1,0 +1,29 @@
+schema "app"
+
+type Issue {
+    id String primary
+}
+
+type Doc {
+    id        String    primary
+    title     String    required @index
+    body      String    @index
+    text      String    @fulltext
+    embedding Vector[4] @vector(cosine)
+
+    --> HAS_MEMBER (_:many) Issue {
+        run_id  UUID required
+        funding Enum["a", "b"]
+    }
+    --> FUNDS (_:many) Issue {
+        amount Integer required
+    }
+}
+
+type Bank {
+    id String primary
+
+    --> FUNDS (_:many) Issue {
+        amount String required
+    }
+}

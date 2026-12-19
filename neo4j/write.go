@@ -3,20 +3,20 @@ package neo4j
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/internal/typeorder"
-	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -187,6 +187,8 @@ func NodeQueries(
 		return nil, err
 	}
 	var queries []NodeQuery
+	// keyRows holds each root's key entries in the order of its type's instances.
+	keyRows := make(map[schema.TypeID][]map[string]any)
 
 	for _, typeID := range snap.Types() {
 		if err := ctx.Err(); err != nil {
@@ -196,38 +198,31 @@ func NodeQueries(
 		nodeShape := shapes.types[typeID]
 		schemaType, _ := snap.Schema().TypeByID(typeID)
 
-		writeOnceKeys := nodeShape.immutableKeys
-		km := mutableKeys
-		if len(writeOnceKeys) > 0 {
-			km = immutableKeys
-		}
-
-		instances := slices.Collect(snap.InstancesOf(typeID))
+		writeOnce := len(nodeShape.writeOnce) > 0
 		var rows []map[string]any
 		where := fmt.Sprintf("type %q", typeName)
 
-		for _, inst := range instances {
-			keyProps, err := extractKeyProps(inst.Properties(), &nodeShape, where)
+		for inst := range snap.InstancesOf(typeID) {
+			keys, err := keyRow(inst.Properties(), &nodeShape, batchKeyParamPrefix, where)
 			if err != nil {
 				return nil, err
 			}
+			keyRows[typeID] = append(keyRows[typeID], keys)
 
-			props, err := propsToParamMap(inst.Properties(), schemaType)
+			props, err := driverProps(inst.Properties(), schemaType.Property)
 			if err != nil {
 				return nil, fmt.Errorf("type %q: %w", typeName, err)
 			}
-			row := make(map[string]any, len(keyProps)+2)
-			for k, v := range keyProps {
-				row[batchKeyParamPrefix+k] = v
-			}
+			row := make(map[string]any, len(keys)+2)
+			maps.Copy(row, keys)
 			row["props"] = props
-			if len(writeOnceKeys) > 0 {
-				row["update_props"] = removeKeys(props, writeOnceKeys)
+			if writeOnce {
+				row["update_props"] = removeKeys(props, nodeShape.writeOnce)
 			}
 			rows = append(rows, row)
 		}
 
-		stmt := buildBatchNodeMergeQuery(nodeShape.label, nodeShape.primaryKeys, km)
+		stmt := buildBatchNodeMergeQuery(nodeShape.label, nodeShape.primaryKeys, writeOnce)
 		for _, chunk := range chunkSlice(rows, cfg.nodeChunkSize) {
 			queries = append(queries, NodeQuery{
 				Statement: stmt,
@@ -237,7 +232,7 @@ func NodeQueries(
 		}
 	}
 
-	composed, err := composedQueries(ctx, snap, shapes, &cfg)
+	composed, err := composedQueries(ctx, snap, shapes, keyRows, cfg.nodeChunkSize)
 	if err != nil {
 		return nil, err
 	}
@@ -246,8 +241,8 @@ func NodeQueries(
 	return queries, nil
 }
 
-// EdgeQueries returns the batched MERGE queries for snap's edges, one for each chunk of each source type,
-// relation and target type. It takes [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot]
+// EdgeQueries returns the batched MERGE queries for snap's edges, one for each chunk of each source type
+// and relation. It takes [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot]
 // and a value Neo4j cannot store with [ErrUnrepresentable].
 func EdgeQueries(
 	ctx context.Context,
@@ -271,20 +266,10 @@ func EdgeQueries(
 		return nil, err
 	}
 
-	edges := slices.Collect(snap.Edges())
-	groups := groupEdgesBySignature(edges)
-
-	sigs := make([]edgeSignature, 0, len(groups))
-	for sig := range groups {
-		sigs = append(sigs, sig)
-	}
+	groups := groupEdgesBySignature(snap.Edges())
 	order := typeorder.New(snap.Schema())
-	slices.SortFunc(sigs, func(a, b edgeSignature) int {
-		return cmp.Or(
-			order.Compare(a.sourceType, b.sourceType),
-			cmp.Compare(a.relType, b.relType),
-			order.Compare(a.targetType, b.targetType),
-		)
+	sigs := slices.SortedFunc(maps.Keys(groups), func(a, b edgeSignature) int {
+		return cmp.Or(order.Compare(a.sourceType, b.sourceType), cmp.Compare(a.relType, b.relType))
 	})
 
 	var queries []EdgeQuery
@@ -295,69 +280,49 @@ func EdgeQueries(
 		}
 		sigEdges := groups[sig]
 
-		srcShape := shapes.types[sig.sourceType]
-		tgtShape := shapes.types[sig.targetType]
-
 		// By identity, since an imported type's name is in no table of the entry schema.
-		var rel schema.Relation
-		if len(sigEdges) > 0 {
-			if srcType, ok := snap.Schema().TypeByID(sigEdges[0].Source().TypeID()); ok {
-				rel, _ = srcType.Relation(sig.relType)
-			}
-		}
+		srcType, _ := snap.Schema().TypeByID(sig.sourceType)
+		rel, _ := srcType.Relation(sig.relType)
 
-		hasProps := false
-		for _, edge := range sigEdges {
-			if edge.HasProperties() {
-				hasProps = true
-				break
-			}
-		}
+		srcShape := shapes.types[sig.sourceType]
+		tgtShape := shapes.types[rel.TargetID()]
+
+		hasProps := slices.ContainsFunc(sigEdges, graph.Edge.HasProperties)
 
 		// One coercion per distinct endpoint, since a hub node ends many edges.
-		keyCache := make(map[string]map[string]any)
-		endpointKeys := func(inst graph.Instance, shape *nodeShape, where string) (map[string]any, error) {
-			id := inst.TypeID().String() + "\x00" + inst.PrimaryKey().String()
-			if cached, ok := keyCache[id]; ok {
+		sources, targets := make(map[string]map[string]any), make(map[string]map[string]any)
+		endpointKeys := func(cache map[string]map[string]any, inst graph.Instance, shape *nodeShape, prefix, where string) (map[string]any, error) {
+			id := inst.PrimaryKey().String()
+			if cached, ok := cache[id]; ok {
 				return cached, nil
 			}
-			keys, err := extractKeyProps(inst.Properties(), shape, where)
+			keys, err := keyRow(inst.Properties(), shape, prefix, where)
 			if err != nil {
 				return nil, err
 			}
-			keyCache[id] = keys
+			cache[id] = keys
 			return keys, nil
 		}
 		srcWhere := fmt.Sprintf("source type %q", schema.TagForm(snap.Schema(), sig.sourceType))
-		tgtWhere := fmt.Sprintf("target type %q", schema.TagForm(snap.Schema(), sig.targetType))
+		tgtWhere := fmt.Sprintf("target type %q", schema.TagForm(snap.Schema(), rel.TargetID()))
 
 		var rows []map[string]any
 		for _, edge := range sigEdges {
-			srcKeys, err := endpointKeys(edge.Source(), &srcShape, srcWhere)
+			srcKeys, err := endpointKeys(sources, edge.Source(), &srcShape, RelFromRowPrefix, srcWhere)
 			if err != nil {
 				return nil, err
 			}
-			tgtKeys, err := endpointKeys(edge.Target(), &tgtShape, tgtWhere)
+			tgtKeys, err := endpointKeys(targets, edge.Target(), &tgtShape, RelToRowPrefix, tgtWhere)
 			if err != nil {
 				return nil, err
 			}
 
-			row := make(map[string]any)
-			for k, v := range srcKeys {
-				row[RelFromRowPrefix+k] = v
-			}
-			for k, v := range tgtKeys {
-				row[RelToRowPrefix+k] = v
-			}
+			row := make(map[string]any, len(srcKeys)+len(tgtKeys)+1)
+			maps.Copy(row, srcKeys)
+			maps.Copy(row, tgtKeys)
 			if hasProps {
-				if edge.HasProperties() {
-					relProps, err := coerceRelProps(edge.Properties().Clone(), rel)
-					if err != nil {
-						return nil, err
-					}
-					row["rel_props"] = relProps
-				} else {
-					row["rel_props"] = map[string]any{}
+				if row["rel_props"], err = driverProps(edge.Properties(), rel.Property); err != nil {
+					return nil, fmt.Errorf("relation %q: %w", sig.relType, err)
 				}
 			}
 			rows = append(rows, row)
@@ -381,117 +346,29 @@ func EdgeQueries(
 	return queries, nil
 }
 
-// propsToParamMap returns props with each value as the driver's value at its property's constraint. Keys are
-// read in sorted order, so the error names the same property on every run.
-func propsToParamMap(props immutable.Properties, schemaType schema.Type) (map[string]any, error) {
-	raw := props.Clone()
-	for _, key := range slices.Sorted(maps.Keys(raw)) {
-		val := raw[key]
-		if value.Absent(val) {
-			raw[key] = nil
-			continue
-		}
-		c := propertyConstraint(schemaType, key)
-		// A property type Neo4j cannot store is refused first, so no element's own fault takes its place.
-		if err := nestedCollection(c); err != nil {
-			return nil, fmt.Errorf("property %q: %w", key, markUnrepresentable(err))
-		}
-		val, err := heldForm(val, c)
+// driverProps returns props with each value as the driver's value at the constraint property gives its name.
+// Values are read in sorted name order, so the error names the same property on every run.
+func driverProps(props immutable.Properties, property func(name string) (schema.Property, bool)) (map[string]any, error) {
+	out := make(map[string]any, props.Len())
+	for name, v := range props.All() {
+		// Every writer of a snapshot refuses a property its type does not declare.
+		p, _ := property(name)
+		dv, err := driverValue(v.Clone(), p.Constraint())
 		if err != nil {
-			return nil, fmt.Errorf("property %q: %w", key, err)
+			return nil, fmt.Errorf("property %q: %w", name, err)
 		}
-		cv, err := coerceValue(c, val)
-		if err != nil {
-			return nil, fmt.Errorf("property %q: %w", key, err)
-		}
-		raw[key] = cv
+		out[name] = dv
 	}
-	return raw, nil
+	return out, nil
 }
 
-// errNoForm refuses a list or a map nested past [maxFormDepth].
-var errNoForm = unrepresentable("holds a list or a map nested past the depth the write path writes")
-
-// errUnheldNumber refuses a json.Number no driver number holds, which the .ys reader keeps as its text.
-var errUnheldNumber = unrepresentable("holds a json.Number no driver number holds, so the server would store another number")
-
-// heldForm returns v with each json.Number in it as the driver's number at c, the constraint v's position
-// declares, or nil. It refuses a value nested past [maxFormDepth].
-func heldForm(v any, c schema.Constraint) (any, error) {
-	f, _, err := heldFormAt(v, c, 0)
-	return f, err
-}
-
-const maxFormDepth = 256
-
-// heldFormAt is [heldForm] at a depth, and reports whether the form differs from x. It copies a list or a map
-// only when an element changed, since x can share storage with the snapshot.
-func heldFormAt(x any, c schema.Constraint, depth int) (any, bool, error) {
-	if depth > maxFormDepth {
-		return nil, false, errNoForm
+// driverValue returns v, a value a snapshot holds at c, as the driver's value. No snapshot holds a null.
+func driverValue(v any, c schema.Constraint) (any, error) {
+	// A property type Neo4j cannot store is refused first, so no element's own fault takes its place.
+	if err := nestedCollection(c); err != nil {
+		return nil, markUnrepresentable(err)
 	}
-	switch t := x.(type) {
-	case []any:
-		if t == nil {
-			return nil, true, nil
-		}
-		elem := elementConstraint(c)
-		out := t
-		for i, e := range t {
-			f, changed, err := heldFormAt(e, elem, depth+1)
-			if err != nil {
-				return nil, false, err
-			}
-			if changed {
-				if len(out) > 0 && &out[0] == &t[0] {
-					out = slices.Clone(t)
-				}
-				out[i] = f
-			}
-		}
-		if len(out) == 0 || &out[0] == &t[0] {
-			return x, false, nil
-		}
-		return out, true, nil
-	case map[string]any:
-		if t == nil {
-			return nil, true, nil
-		}
-		var out map[string]any
-		for k, e := range t {
-			f, changed, err := heldFormAt(e, nil, depth+1)
-			if err != nil {
-				return nil, false, err
-			}
-			if changed {
-				if out == nil {
-					out = maps.Clone(t)
-				}
-				out[k] = f
-			}
-		}
-		if out == nil {
-			return x, false, nil
-		}
-		return out, true, nil
-	case json.Number:
-		n, err := driverNumber(t, c)
-		if err != nil {
-			return nil, false, err
-		}
-		return n, true, nil
-	}
-	return x, false, nil
-}
-
-// driverNumber reads n as the validator reads it at c ([value.ReadAt]), and refuses one that reading leaves a
-// json.Number: text that is no literal, or a number no int64 or finite float64 holds.
-func driverNumber(n json.Number, c schema.Constraint) (any, error) {
-	read := value.ReadAt(n, c)
-	if _, unread := read.(json.Number); unread {
-		return nil, errUnheldNumber
-	}
-	return read, nil
+	return coerceValue(c, v)
 }
 
 // nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
@@ -508,8 +385,8 @@ func nestedCollection(c schema.Constraint) error {
 	return nil
 }
 
-// coerceSlice converts raw, a list in the form the validator stores, to the typed slice Neo4j requires at c.
-// A list under a scalar constraint and a List of collections are errors.
+// coerceSlice converts raw, a list in the form the validator stores, to the typed slice Neo4j requires at c,
+// which [nestedCollection] accepts. A list under a scalar constraint is an error.
 func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	c = schema.ResolveAlias(c)
 	// A judged constraint's List holds an element, so no element means a scalar.
@@ -532,12 +409,8 @@ func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	case schema.KindTimestamp:
 		return elements[time.Time](raw, elem)
 	case schema.KindVector, schema.KindList, schema.KindAlias:
-		// KindAlias is unreachable: elem is resolved.
-		_, err := mapping.ListElementType(elem)
-		return nil, fmt.Errorf("%w: %w", ErrUnsupportedListElem, err)
-	default:
-		return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 	}
+	return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 }
 
 // elements returns raw as the []T the driver sends. T is the Go type [scalarForm] returns at elem's kind.
@@ -548,86 +421,34 @@ func elements[T any](raw []any, elem schema.Constraint) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("list element %d: %w", i, err)
 		}
-		e, ok := cv.(T)
-		if !ok {
-			return nil, fmt.Errorf("list element %d: coerce %s: the rule returned %T", i, elem.Kind(), cv)
-		}
-		out[i] = e
+		out[i] = cv.(T) //nolint:errcheck // scalarForm returns a T at elem's kind
 	}
 	return out, nil
 }
 
-// coerceRelProps coerces props in place against rel's declared constraints, as [propsToParamMap] does a
-// node's, and returns it. A property rel does not declare passes through as [heldForm] reads it.
-func coerceRelProps(props map[string]any, rel schema.Relation) (map[string]any, error) {
-	declares := !rel.IsZero() && rel.HasProperties()
-	for _, k := range slices.Sorted(maps.Keys(props)) {
-		v := props[k]
-		if value.Absent(v) {
-			props[k] = nil
-			continue
-		}
-		var c schema.Constraint
-		if declares {
-			if p, ok := rel.Property(k); ok {
-				c = p.Constraint()
-			}
-		}
-		read, err := heldForm(v, c)
-		if err != nil {
-			return nil, fmt.Errorf("relation %q: property %q: %w", rel.Name(), k, err)
-		}
-		if c == nil {
-			props[k] = read
-			continue
-		}
-		cv, err := coerceValue(c, read)
-		if err != nil {
-			return nil, fmt.Errorf("relation %q: property %q: %w", rel.Name(), k, err)
-		}
-		props[k] = cv
-	}
-	return props, nil
-}
-
-// coerceKey coerces one primary-key value as its property is coerced. A key left raw matches no stored node,
+// keyRow returns the row entries a node of shape is matched on, its coerced key values under prefix, or one
+// joined error for every key it cannot coerce, each prefixed by where. A key left raw matches no stored node,
 // and each write then inserts a duplicate.
-func coerceKey(shape *nodeShape, name string, raw any) (any, error) {
-	c := shape.keyConstraints[name]
-	held, err := heldForm(raw, c)
-	if err != nil {
-		return nil, fmt.Errorf("primary key %q: %w", name, err)
-	}
-	cv, err := coerceValue(c, held)
-	if err != nil {
-		return nil, fmt.Errorf("primary key %q: %w", name, err)
-	}
-	return cv, nil
-}
-
-// extractKeyProps returns a root's coerced primary key properties, or one joined error for every key it
-// cannot coerce, each prefixed by where.
-func extractKeyProps(props immutable.Properties, shape *nodeShape, where string) (map[string]any, error) {
-	result := make(map[string]any, len(shape.primaryKeys))
+func keyRow(props immutable.Properties, shape *nodeShape, prefix, where string) (map[string]any, error) {
+	row := make(map[string]any, len(shape.primaryKeys))
 	var errs []error
 	for _, name := range shape.primaryKeys {
 		val, _ := props.Get(name)
-		cv, err := coerceKey(shape, name, val.Any())
+		dv, err := driverValue(val.Any(), shape.keyConstraints[name])
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", where, err))
+			errs = append(errs, fmt.Errorf("%s: primary key %q: %w", where, name, err))
 			continue
 		}
-		result[name] = cv
+		row[prefix+name] = dv
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	return result, nil
+	return row, nil
 }
 
 func removeKeys(props map[string]any, keys []string) map[string]any {
-	result := make(map[string]any, len(props))
-	maps.Copy(result, props)
+	result := maps.Clone(props)
 	for _, k := range keys {
 		delete(result, k)
 	}
@@ -644,22 +465,17 @@ func chunkSlice[T any](items []T, size int) [][]T {
 	return chunks
 }
 
-// edgeSignature identifies edges that can be batched together. The endpoints are identities, since two
-// schemas can share a type name.
+// edgeSignature identifies the edges one statement merges. The source is an identity, since two schemas can
+// share a type name, and the relation fixes the target.
 type edgeSignature struct {
 	sourceType schema.TypeID
 	relType    string
-	targetType schema.TypeID
 }
 
-func groupEdgesBySignature(edges []graph.Edge) map[edgeSignature][]graph.Edge {
+func groupEdgesBySignature(edges iter.Seq[graph.Edge]) map[edgeSignature][]graph.Edge {
 	groups := make(map[edgeSignature][]graph.Edge)
-	for _, edge := range edges {
-		sig := edgeSignature{
-			sourceType: edge.Source().TypeID(),
-			relType:    edge.Relation(),
-			targetType: edge.Target().TypeID(),
-		}
+	for edge := range edges {
+		sig := edgeSignature{sourceType: edge.Source().TypeID(), relType: edge.Relation()}
 		groups[sig] = append(groups[sig], edge)
 	}
 	return groups

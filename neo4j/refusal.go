@@ -1,19 +1,6 @@
 package neo4j
 
-import (
-	"errors"
-	"fmt"
-)
-
-// unrepresentableError matches [ErrUnrepresentable] under its own message.
-type unrepresentableError struct{ msg string }
-
-func (e *unrepresentableError) Error() string { return e.msg }
-func (e *unrepresentableError) Unwrap() error { return ErrUnrepresentable }
-
-func unrepresentable(format string, a ...any) error {
-	return &unrepresentableError{msg: fmt.Sprintf(format, a...)}
-}
+import "errors"
 
 // markedError wraps an error and [ErrUnrepresentable] under the error's own message. The pair is an array, so
 // a walk allocates nothing.

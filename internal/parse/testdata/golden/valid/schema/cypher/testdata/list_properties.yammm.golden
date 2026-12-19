@@ -182,11 +182,51 @@
             "s": 216,
             "e": 233
           }
+        },
+        {
+          "name": "labels",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 247,
+                "e": 253
+              }
+            },
+            "span": {
+              "s": 242,
+              "e": 254
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 235,
+            "e": 263
+          }
+        },
+        {
+          "name": "embed",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "3"
+            ],
+            "span": {
+              "s": 272,
+              "e": 281
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 265,
+            "e": 290
+          }
         }
       ],
       "span": {
         "s": 20,
-        "e": 235
+        "e": 292
       }
     }
   ]

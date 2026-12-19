@@ -1,0 +1,49 @@
+schema "values"
+
+type Day = Date
+type Codes = List<String>
+
+// Every kind a property can hold. at and on make the keys' own coercion visible.
+type Value {
+    at     Timestamp primary
+    on     Date      primary
+    s      String[1, 5]
+    text   String
+    i      Integer[0, 10]
+    f      Float
+    share  Float[0, 1]
+    b      Boolean
+    ts     Timestamp
+    d      Day
+    u      UUID
+    e      Enum["a", "b"]
+    p      Pattern["^a.b$"]
+    v      Vector[2]
+    ls     List<String>[0, 2]
+    li     List<Integer>
+    lf     List<Float>
+    lb     List<Boolean>
+    lt     List<Timestamp>
+    ld     List<Day>
+    lu     List<UUID>
+    le     List<Enum["a", "b"]>
+    lp     List<Pattern["^a.b$"]>
+    matrix List<List<Integer>>
+    rows   List<Codes>
+    grid   List<Vector[2]>
+
+    --> LINK (_:many) Value {
+        when  Timestamp
+        label String
+        rank  Integer
+    }
+    *-> NOTES (_:many) Note
+}
+
+part type Note {
+    body   String
+    seen   Timestamp
+    matrix List<List<Integer>>
+
+    *-> REPLIES (_:many) Note
+}

@@ -1,0 +1,18 @@
+schema "col"
+
+type Item {
+	id          String primary
+	a           String
+	b           String
+	b_c         String
+	c_d_e       String
+	d_e_f_g_h_i String
+	f           String
+	g_h_i_j_k   String
+	j_k_l_m     String
+	l_m         String
+	n_o         String
+
+	@@index(a, b_c, d_e_f_g_h_i, j_k_l_m, n_o)
+	@@index(a, b, c_d_e, f, g_h_i_j_k, l_m, n_o)
+}

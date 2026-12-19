@@ -1,120 +1,78 @@
-package neo4j
+package neo4j_test
 
 import (
-	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/google/go-cmp/cmp"
+	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-func loadSchema(t *testing.T, name string) schema.Schema {
+// loadFixture loads testdata/name.yammm.
+func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-	s, loadErr := schema.Load(context.Background(), filepath.Join("testdata", name))
-	if err := loadErr; err != nil {
-		t.Fatalf("schema %s has errors: %v", name, err)
-	}
+	s, err := schema.Load(t.Context(), filepath.Join("testdata", name+".yammm"))
+	require.NoError(t, err)
 	return s
 }
 
-func loadSchemaAndValidator(t *testing.T, name string) (schema.Schema, *instance.Validator) {
+func loadString(t *testing.T, src string) schema.Schema {
 	t.Helper()
-	s := loadSchema(t, name)
-	return s, instance.NewValidator(s)
+	s, err := schema.LoadString(t.Context(), src, "source.yammm")
+	require.NoError(t, err)
+	return s
 }
 
-func mustShape(t *testing.T, a cypher.Config, s schema.Schema) *graphShape {
-	t.Helper()
-	shape, err := shapeFor(a, s)
-	if err != nil {
-		t.Fatalf("shapeFor: %s", err)
-	}
-	return shape
+// object is one JSON object, or one statement's parameters.
+type object = map[string]any
+
+type node struct {
+	typeName string
+	props    object
 }
 
-// buildGraphResult validates instances and builds a graph.Snapshot.
-func buildGraphResult(t *testing.T, s schema.Schema, v *instance.Validator, instances map[string][]map[string]any) graph.Snapshot {
+// snapshotOf returns the graph of nodes, each validated.
+func snapshotOf(t *testing.T, s schema.Schema, nodes ...node) graph.Snapshot {
 	t.Helper()
-	ctx := context.Background()
 	g := graph.New(s)
-	for typeName, records := range instances {
-		for _, props := range records {
-			valid, validateErr := v.ValidateOne(ctx, typeName, instance.RawInstance{Properties: props})
-			if validateErr != nil {
-				t.Fatalf("validate %s failed: %v", typeName, validateErr)
-			}
-			addErr := g.Add(ctx, valid)
-			if err := addErr; err != nil {
-				t.Fatalf("graph.Add %s issues: %v", typeName, err)
-			}
-		}
+	for _, n := range nodes {
+		require.NoError(t, g.Add(t.Context(), schematest.Valid(t, s, n.typeName, n.props)))
 	}
 	return g.Snapshot()
 }
 
-func typeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
-	t.Helper()
-	ty, ok := s.Type(name)
-	if !ok {
-		t.Fatalf("schema has no type %q", name)
-	}
-	return ty.ID()
+func rows(rows ...object) object {
+	return object{"rows": rows}
 }
 
-func schemaType(t *testing.T, s schema.Schema, name string) schema.Type {
-	t.Helper()
-	ty, ok := s.Type(name)
-	if !ok {
-		t.Fatalf("schema has no type %q", name)
-	}
-	return ty
+// instant is the time.Time the driver sends as text's instant at its offset.
+func instant(text string) time.Time {
+	t := yammmtest.Must(time.Parse(time.RFC3339, text))
+	_, offset := t.Zone()
+	return t.In(time.FixedZone("Offset", offset))
 }
 
-// constraintStatements returns the statement of each constraint c emits for s, and every issue the call drew.
-func constraintStatements(tb testing.TB, c cypher.Config, s schema.Schema) ([]string, diag.Result) {
-	tb.Helper()
-	constraints, result := diagtest.Capture(tb, func(warn func(diag.Issue)) ([]cypher.Constraint, error) {
-		return c.Constraints(s, cypher.WithWarnings(warn))
-	})
-	if (diagtest.Err(result) != nil) || len(constraints) == 0 {
-		return nil, result
-	}
-	stmts := make([]string, len(constraints))
-	for i, con := range constraints {
-		stmts[i] = con.Statement
-	}
-	return stmts, result
+func date(text string) dbtype.Date {
+	return dbtype.Date(yammmtest.Must(time.Parse(time.DateOnly, text)))
 }
 
-// indexStatements returns the statement of each index c emits for s, and the failures the call drew.
-func indexStatements(tb testing.TB, c cypher.Config, s schema.Schema) ([]string, diag.Result) {
-	tb.Helper()
-	indexes, result := diagtest.Issues(tb, func() ([]cypher.Index, error) {
-		return c.Indexes(s)
-	})
-	if (diagtest.Err(result) != nil) || len(indexes) == 0 {
-		return nil, result
-	}
-	stmts := make([]string, len(indexes))
-	for i, idx := range indexes {
-		stmts[i] = idx.Statement
-	}
-	return stmts, result
+// sent compares driver values as the driver writes them: a time.Time with its offset and its location's name.
+var sent = cmp.Options{
+	cmp.Comparer(sameInstant),
+	cmp.Comparer(func(a, b dbtype.Date) bool { return sameInstant(time.Time(a), time.Time(b)) }),
 }
 
-func loadInline(t *testing.T, src string) schema.Schema {
-	t.Helper()
-	s, loadErr := schema.LoadString(t.Context(), src, "inline.yammm")
-	if err := loadErr; err != nil {
-		t.Fatalf("fixture is not valid yammm: %v", err)
-	}
-	return s
+func sameInstant(a, b time.Time) bool {
+	aName, aOffset := a.Zone()
+	bName, bOffset := b.Zone()
+	return a.Equal(b) && aName == bName && aOffset == bOffset && a.Location().String() == b.Location().String()
 }

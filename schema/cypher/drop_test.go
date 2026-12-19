@@ -1,104 +1,30 @@
-package cypher
+package cypher_test
 
 import (
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-func TestDropStatements_RenderByName(t *testing.T) {
+func TestDropStatements_QuoteTheNameAsGiven(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name       string
-		identifier string
-		constraint string
-		index      string
-	}{
-		{
-			name:       "a generated name is quoted like any other",
-			identifier: "book_catalog__Publisher_publisher_id_unique",
-			constraint: "DROP CONSTRAINT `book_catalog__Publisher_publisher_id_unique` IF EXISTS",
-			index:      "DROP INDEX `book_catalog__Publisher_publisher_id_unique` IF EXISTS",
-		},
-		{
-			name:       "hyphen fails validation and is quoted",
-			identifier: "legacy-constraint",
-			constraint: "DROP CONSTRAINT `legacy-constraint` IF EXISTS",
-			index:      "DROP INDEX `legacy-constraint` IF EXISTS",
-		},
-		{
-			name:       "reserved word is quoted, not rejected",
-			identifier: "MATCH",
-			constraint: "DROP CONSTRAINT `MATCH` IF EXISTS",
-			index:      "DROP INDEX `MATCH` IF EXISTS",
-		},
-		{
-			name:       "embedded backtick is doubled inside the quotes",
-			identifier: "we`ird",
-			constraint: "DROP CONSTRAINT `we``ird` IF EXISTS",
-			index:      "DROP INDEX `we``ird` IF EXISTS",
-		},
-		{
-			name:       "internal spaces survive inside the quotes",
-			identifier: "my constraint",
-			constraint: "DROP CONSTRAINT `my constraint` IF EXISTS",
-			index:      "DROP INDEX `my constraint` IF EXISTS",
-		},
-		{
-			name:       "an empty name renders as the empty quoted name",
-			identifier: "",
-			constraint: "DROP CONSTRAINT `` IF EXISTS",
-			index:      "DROP INDEX `` IF EXISTS",
-		},
-		{
-			name:       "surrounding spaces are kept",
-			identifier: " x ",
-			constraint: "DROP CONSTRAINT ` x ` IF EXISTS",
-			index:      "DROP INDEX ` x ` IF EXISTS",
-		},
-		{
-			name:       "leading digit fails validation and is quoted",
-			identifier: "1st_index",
-			constraint: "DROP CONSTRAINT `1st_index` IF EXISTS",
-			index:      "DROP INDEX `1st_index` IF EXISTS",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := DropConstraintStatement(tt.identifier); got != tt.constraint {
-				t.Errorf("DropConstraintStatement(%q) = %q, want %q", tt.identifier, got, tt.constraint)
-			}
-			if got := DropIndexStatement(tt.identifier); got != tt.index {
-				t.Errorf("DropIndexStatement(%q) = %q, want %q", tt.identifier, got, tt.index)
-			}
-		})
-	}
-}
-
-func TestDropStatements_QuotingContainsInjection(t *testing.T) {
-	t.Parallel()
-	got := DropConstraintStatement("x` IF EXISTS; DROP CONSTRAINT y")
-	want := "DROP CONSTRAINT `x`` IF EXISTS; DROP CONSTRAINT y` IF EXISTS"
-	if got != want {
-		t.Fatalf("DropConstraintStatement = %q, want %q", got, want)
-	}
-	if strings.Count(got, "`")%2 != 0 {
-		t.Errorf("unbalanced backticks in %q", got)
-	}
-}
-
-func TestConstraintDropStatement(t *testing.T) {
-	t.Parallel()
-	c := Constraint{Name: "app__Person_id_unique"}
-	if got, want := c.DropStatement(), "DROP CONSTRAINT `app__Person_id_unique` IF EXISTS"; got != want {
-		t.Errorf("Constraint.DropStatement() = %q, want %q", got, want)
-	}
-}
-
-func TestIndexDropStatement(t *testing.T) {
-	t.Parallel()
-	i := Index{Name: "app__Person_state_idx"}
-	if got, want := i.DropStatement(), "DROP INDEX `app__Person_state_idx` IF EXISTS"; got != want {
-		t.Errorf("Index.DropStatement() = %q, want %q", got, want)
+	for name, quoted := range map[string]string{
+		"app__Person_id_unique":           "`app__Person_id_unique`",
+		"legacy-constraint":               "`legacy-constraint`",
+		"MATCH":                           "`MATCH`",
+		"my constraint":                   "`my constraint`",
+		" x ":                             "` x `",
+		"1st_index":                       "`1st_index`",
+		"":                                "``",
+		"we`ird":                          "`we``ird`",
+		"x` IF EXISTS; DROP CONSTRAINT y": "`x`` IF EXISTS; DROP CONSTRAINT y`",
+	} {
+		constraint, index := "DROP CONSTRAINT "+quoted+" IF EXISTS", "DROP INDEX "+quoted+" IF EXISTS"
+		assert.Equal(t, constraint, cypher.DropConstraintStatement(name))
+		assert.Equal(t, constraint, cypher.Constraint{Name: name}.DropStatement())
+		assert.Equal(t, index, cypher.DropIndexStatement(name))
+		assert.Equal(t, index, cypher.Index{Name: name}.DropStatement())
 	}
 }

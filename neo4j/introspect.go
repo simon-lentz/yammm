@@ -3,6 +3,7 @@ package neo4j
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"strings"
 )
 
@@ -53,37 +54,20 @@ func (ri RemoteIndex) IsOnline() bool {
 // whole number in int's range. A server accepts a VECTOR index created without vector.dimensions and reports
 // none for it.
 func (ri RemoteIndex) VectorDimensions() (int, bool) {
-	cfg, ok := ri.indexConfig()
-	if !ok {
-		return 0, false
-	}
-	return toInt(cfg["vector.dimensions"])
+	return toInt(ri.indexConfig()["vector.dimensions"])
 }
 
 // VectorSimilarity returns a VECTOR index's similarity function, or ("", false) when the index reports none.
 // The value is in the server's casing, "COSINE" where the schema side is "cosine", so compare it
 // case-insensitively.
 func (ri RemoteIndex) VectorSimilarity() (string, bool) {
-	cfg, ok := ri.indexConfig()
-	if !ok {
-		return "", false
-	}
-	s, ok := cfg["vector.similarity_function"].(string)
-	if !ok {
-		return "", false
-	}
-	return s, true
+	s, ok := ri.indexConfig()["vector.similarity_function"].(string)
+	return s, ok
 }
 
-func (ri RemoteIndex) indexConfig() (map[string]any, bool) {
-	if ri.Options == nil {
-		return nil, false
-	}
-	cfg, ok := ri.Options["indexConfig"].(map[string]any)
-	if !ok {
-		return nil, false
-	}
-	return cfg, true
+func (ri RemoteIndex) indexConfig() map[string]any {
+	cfg, _ := ri.Options["indexConfig"].(map[string]any) //nolint:errcheck // a nil config is an absent one
+	return cfg
 }
 
 // ShowConstraints is the Cypher query for fetching all constraints. Pass its results to [ParseConstraints].
@@ -145,24 +129,13 @@ func ParseIndexes(records []map[string]any) ([]RemoteIndex, error) {
 }
 
 func parseStringField(rec map[string]any, key string) string {
-	v, ok := rec[key]
-	if !ok || v == nil {
-		return ""
-	}
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
+	s, _ := rec[key].(string) //nolint:errcheck // a column of another type reads as absent
 	return s
 }
 
 // parseStringSliceField converts the driver's []any, dropping each element that is no string.
 func parseStringSliceField(rec map[string]any, key string) []string {
-	v, ok := rec[key]
-	if !ok || v == nil {
-		return nil
-	}
-	list, ok := v.([]any)
+	list, ok := rec[key].([]any)
 	if !ok {
 		return nil
 	}
@@ -178,11 +151,7 @@ func parseStringSliceField(rec map[string]any, key string) []string {
 // parseMapField copies the map at every depth, so a caller that reuses its records cannot change a parsed
 // index's Options.
 func parseMapField(rec map[string]any, key string) map[string]any {
-	v, ok := rec[key]
-	if !ok || v == nil {
-		return nil
-	}
-	m, ok := v.(map[string]any)
+	m, ok := rec[key].(map[string]any)
 	if !ok {
 		return nil
 	}
@@ -212,9 +181,6 @@ func cloneValue(v any) any {
 	}
 }
 
-// intBits is the platform's int width.
-const intBits = 32 << (^uint(0) >> 63)
-
 // toInt coerces a driver's numeric value to int. A float64 that is no whole number or does not fit an int is
 // refused, since a truncated dimension could compare equal to the declared one.
 func toInt(v any) (int, bool) {
@@ -228,7 +194,7 @@ func toInt(v any) (int, bool) {
 		return n, true
 	case float64:
 		// float64(math.MaxInt) rounds up to 2^(bits-1), one past the range, so the upper bound is exclusive.
-		limit := math.Ldexp(1, intBits-1)
+		limit := math.Ldexp(1, bits.UintSize-1)
 		if n != math.Trunc(n) || n < -limit || n >= limit {
 			return 0, false
 		}

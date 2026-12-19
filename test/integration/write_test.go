@@ -32,93 +32,92 @@ func countNodes(t *testing.T, ctx context.Context, label string) int64 {
 	return n
 }
 
-// If the template and the row's key entries disagreed, every re-ingestion would insert a duplicate.
-func TestBatchMerge_KeyNamespaceMatchesTemplate(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	dropAll(t, ctx)
-	t.Cleanup(func() {
-		run(t, ctx, "MATCH (n:wr__Thing) DETACH DELETE n")
-		dropAll(t, ctx)
-	})
-	run(t, ctx, "MATCH (n:wr__Thing) DETACH DELETE n")
-
-	const label = "wr__Thing"
-	stmt := n4j.BuildBatchNodeMergeQuery(label, []string{"thing_id"}, n4j.MutableKeys)
-
-	row := func(title string) map[string]any {
-		return map[string]any{
-			"key_thing_id": "t1",
-			"props":        map[string]any{"thing_id": "t1", "title": title},
+// writeOne sends the node statements of a graph that holds one validated instance of typeName.
+func writeOne(t *testing.T, ctx context.Context, c cypher.Config, s schema.Schema, typeName string, props map[string]any) {
+	t.Helper()
+	valid, err := instance.NewValidator(s).ValidateOne(ctx, typeName, instance.RawInstance{Properties: props})
+	require.NoError(t, err)
+	g := graph.New(s)
+	require.NoError(t, g.Add(ctx, valid))
+	queries, err := n4j.NodeQueries(ctx, c, g.Snapshot())
+	require.NoError(t, err)
+	for _, q := range queries {
+		if q.Kind != n4j.CompositionReplace {
+			execWithParams(t, ctx, q.Statement, q.Params)
+			continue
 		}
+		result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), q.Statement, q.Params, neo4jdriver.EagerResultTransformer)
+		require.NoError(t, err, q.Statement)
+		m, _ := result.Records[0].AsMap()[n4j.MatchedRowsColumn].(int64)
+		assert.Equal(t, int64(1), m)
 	}
-
-	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("first")}})
-	require.Equal(t, int64(1), countNodes(t, ctx, label))
-
-	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("second")}})
-	assert.Equal(t, int64(1), countNodes(t, ctx, label), "the second MERGE did not match")
-	rec := single(t, ctx, "MATCH (n:"+label+") RETURN n.title AS title")
-	assert.Equal(t, "second", rec["title"])
 }
 
-func TestBatchMerge_WriteOncePreservedOnMatch(t *testing.T) {
+// A second write finds the node by its key and keeps its write-once property. The key update_props has the name
+// of a row entry, whose map the server refuses in a MERGE.
+func TestNodeQueries_ASecondWriteUpdatesTheNode(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
-	dropAll(t, ctx)
-	t.Cleanup(func() {
-		run(t, ctx, "MATCH (n:wr__Audited) DETACH DELETE n")
+	cleanup := func() {
+		run(t, ctx, "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'wr__') DETACH DELETE n")
 		dropAll(t, ctx)
-	})
-	run(t, ctx, "MATCH (n:wr__Audited) DETACH DELETE n")
-
-	const label = "wr__Audited"
-	stmt := n4j.BuildBatchNodeMergeQuery(label, []string{"aid"}, n4j.ImmutableKeys)
-
-	// first_seen is write-once: in props, for ON CREATE, and absent from update_props, for ON MATCH.
-	row := func(firstSeen, title string) map[string]any {
-		return map[string]any{
-			"key_aid":      "a1",
-			"props":        map[string]any{"aid": "a1", "first_seen": firstSeen, "title": title},
-			"update_props": map[string]any{"aid": "a1", "title": title},
-		}
 	}
+	t.Cleanup(cleanup)
+	cleanup()
 
-	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("2024-01-01", "first")}})
-	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("2025-06-30", "second")}})
+	s, err := schema.LoadString(ctx, `schema "wr"
 
-	require.Equal(t, int64(1), countNodes(t, ctx, label))
-	rec := single(t, ctx, "MATCH (n:"+label+") RETURN n.first_seen AS first_seen, n.title AS title")
-	assert.Equal(t, map[string]any{"first_seen": "2024-01-01", "title": "second"}, rec)
+type Thing {
+	thing_id String primary
+	title String
 }
 
-// update_props is a legal property name. Without the key_ prefix the row's property map would take the key's
-// place, and the server rejects a MERGE on a map.
-func TestBatchMerge_KeyNamedUpdateProps(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	dropAll(t, ctx)
-	t.Cleanup(func() {
-		run(t, ctx, "MATCH (n:wr__Collide) DETACH DELETE n")
-		dropAll(t, ctx)
-	})
-	run(t, ctx, "MATCH (n:wr__Collide) DETACH DELETE n")
+type Audited {
+	aid String primary
+	first_seen String @writeOnce
+	title String
+}
 
-	const label = "wr__Collide"
-	stmt := n4j.BuildBatchNodeMergeQuery(label, []string{"update_props"}, n4j.ImmutableKeys)
+type Collide {
+	update_props String primary
+	first_seen String @writeOnce
+	title String
+}
+`, "wr.yammm")
+	require.NoError(t, err)
+	c := newConfig(t, ctx, cypher.Config{})
 
-	row := func(title string) map[string]any {
-		return map[string]any{
-			"key_update_props": "u1",
-			"props":            map[string]any{"update_props": "u1", "title": title},
-			"update_props":     map[string]any{"update_props": "u1", "title": title},
-		}
+	for _, tc := range []struct {
+		typeName            string
+		first, second, want map[string]any
+	}{
+		{
+			typeName: "Thing",
+			first:    map[string]any{"thing_id": "t1", "title": "first"},
+			second:   map[string]any{"thing_id": "t1", "title": "second"},
+			want:     map[string]any{"thing_id": "t1", "title": "second"},
+		},
+		{
+			typeName: "Audited",
+			first:    map[string]any{"aid": "a1", "first_seen": "2024-01-01", "title": "first"},
+			second:   map[string]any{"aid": "a1", "first_seen": "2025-06-30", "title": "second"},
+			want:     map[string]any{"aid": "a1", "first_seen": "2024-01-01", "title": "second"},
+		},
+		{
+			typeName: "Collide",
+			first:    map[string]any{"update_props": "u1", "first_seen": "2024-01-01", "title": "first"},
+			second:   map[string]any{"update_props": "u1", "first_seen": "2025-06-30", "title": "second"},
+			want:     map[string]any{"update_props": "u1", "first_seen": "2024-01-01", "title": "second"},
+		},
+	} {
+		label := "wr__" + tc.typeName
+		writeOne(t, ctx, c, s, tc.typeName, tc.first)
+		assert.Equal(t, int64(1), countNodes(t, ctx, label), label)
+		writeOne(t, ctx, c, s, tc.typeName, tc.second)
+		assert.Equal(t, int64(1), countNodes(t, ctx, label), label)
+		rec := single(t, ctx, "MATCH (n:"+label+") RETURN properties(n) AS props LIMIT 1")
+		assert.Equal(t, tc.want, rec["props"], label)
 	}
-
-	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("first")}})
-	execWithParams(t, ctx, stmt, map[string]any{"rows": []map[string]any{row("second")}})
-
-	assert.Equal(t, int64(1), countNodes(t, ctx, label), "the key collided with the row's property map")
 }
 
 // Two levels deep, so both the root-keyed and the composed-key parent matches execute. The replace counts its
@@ -155,29 +154,10 @@ part type Note {
 	}, "cw.yammm", schema.WithModuleRoot("."), schema.WithSourcesOnly(true))
 	require.NoError(t, res)
 	a := newConfig(t, ctx, cypher.Config{})
-	v := instance.NewValidator(s)
 
 	writeOrder := func(sections []any) {
 		t.Helper()
-		valid, vres := v.ValidateOne(ctx, "Order", instance.RawInstance{Properties: map[string]any{
-			"order_id": "o1",
-			"sections": sections,
-		}})
-		require.NoError(t, vres)
-		g := graph.New(s)
-		require.NoError(t, g.Add(ctx, valid))
-		queries, err := n4j.NodeQueries(ctx, a, g.Snapshot())
-		require.NoError(t, err)
-		for _, q := range queries {
-			if q.Kind != n4j.CompositionReplace {
-				execWithParams(t, ctx, q.Statement, q.Params)
-				continue
-			}
-			result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), q.Statement, q.Params, neo4jdriver.EagerResultTransformer)
-			require.NoError(t, err, q.Statement)
-			m, _ := result.Records[0].AsMap()[n4j.MatchedRowsColumn].(int64)
-			assert.Equal(t, int64(1), m)
-		}
+		writeOne(t, ctx, a, s, "Order", map[string]any{"order_id": "o1", "sections": sections})
 	}
 	counts := func() map[string]any {
 		t.Helper()
