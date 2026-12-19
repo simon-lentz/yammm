@@ -3,6 +3,8 @@ package instance_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -11,18 +13,10 @@ import (
 
 func TestProvenance_TheZeroHandleAnswersAsTheRoot(t *testing.T) {
 	var zero instance.Provenance
-	if !zero.IsZero() {
-		t.Error("the zero Provenance must report zero")
-	}
-	if got := zero.SourceName(); got != "" {
-		t.Errorf("SourceName = %q, want empty", got)
-	}
-	if got := zero.Path(); got != path.Root {
-		t.Errorf("Path = %q, want %q", got, path.Root)
-	}
-	if got := zero.Span(); !got.IsZero() {
-		t.Errorf("Span = %v, want the zero span", got)
-	}
+	assert.True(t, zero.IsZero())
+	assert.Empty(t, zero.SourceName())
+	assert.Equal(t, path.Root, zero.Path())
+	assert.Zero(t, zero.Span())
 }
 
 // The path is kept verbatim, and the empty path is not the root.
@@ -32,19 +26,11 @@ func TestProvenance_KeepsWhatItWasGiven(t *testing.T) {
 		Start:  location.Position{Line: 7, Column: 2, Offset: 40},
 		End:    location.Position{Line: 7, Column: 9, Offset: 47},
 	}
-	for _, p := range []path.Path{path.Root.Key("Item"), `$["Item"]`, "$.Item[special=format]", ""} {
+	for _, p := range []path.Path{path.Root.Key("Item").Index(5), `$["Item"]`, "$.Item[special=format]", ""} {
 		prov := instance.NewProvenance("data.json", p, span)
-		if prov.IsZero() {
-			t.Fatalf("NewProvenance(%q) is zero", p)
-		}
-		if got := prov.Path(); got != p {
-			t.Errorf("Path = %q, want %q", got, p)
-		}
-		if got := prov.SourceName(); got != "data.json" {
-			t.Errorf("SourceName = %q, want data.json", got)
-		}
-		if got := prov.Span(); got != span {
-			t.Errorf("Span = %v, want %v", got, span)
-		}
+		assert.False(t, prov.IsZero())
+		assert.Equal(t, "data.json", prov.SourceName())
+		assert.Equal(t, p, prov.Path())
+		assert.Equal(t, span, prov.Span())
 	}
 }

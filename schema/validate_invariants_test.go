@@ -1,6 +1,7 @@
 package schema_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -9,6 +10,8 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -111,7 +114,7 @@ func TestLoad_AnAssociationWithNoKnownKeyMakesNoClaim(t *testing.T) {
 
 func TestStaticInvariant_AnUnknownNameIsRefused(t *testing.T) {
 	t.Parallel()
-	wantIssue(t, `E_UNKNOWN_PROPERTY unknown property "nope"`, `nope != ""`, `name -> TrimPrefix(nope) != ""`, `nope ? { true : false }`)
+	wantIssue(t, `E_UNKNOWN_PROPERTY unknown property "nope"`, `nope != ""`, `nope > 0 && nope < 9`, `name -> TrimPrefix(nope) != ""`, `nope ? { true : false }`)
 	wantIssue(t, `E_UNKNOWN_PROPERTY unknown property "nope" on type "Order"`, `$self.nope != ""`)
 	wantIssue(t, `E_UNKNOWN_PROPERTY unknown property "nope" on type "Line"`,
 		`LINES -> All |$l| { $l.nope > 0 }`,
@@ -144,6 +147,7 @@ func TestStaticInvariant_AnUnknownFunctionIsRefused(t *testing.T) {
 	wantIssue(t, `E_INVALID_INVARIANT unknown function "p"`,
 		`id -> p`, `$self -> p`, `self -> p`, `1 -> p`, `"nope" -> p`, `"id" -> p`, `"name" -> p > 1`, `id -> p()`, `tags -> p |$x| { $x }`,
 	)
+	wantIssue(t, `E_INVALID_INVARIANT unknown function "Bogus"`, `LINES -> Bogus |$l| { $l.qty > 0 }`)
 	wantIssue(t, `E_INVALID_INVARIANT unknown function "in"`, `"a" -> in(tags)`)
 }
 
@@ -384,7 +388,7 @@ func TestStaticInvariant_AnArgumentIsWhatTheFunctionTakes(t *testing.T) {
 	wantIssue(t, argumentIssue("Join", "a string", "1"), `tags -> Join(1) != ""`, `tags -> Join(nil) != ""`)
 	wantIssue(t, argumentIssue("Replace", "a string", "1"), `name -> Replace(1, "b") != ""`, `name -> Replace(nil, "b") != ""`)
 	wantIssue(t, argumentIssue("Replace", "a string", "2"), `name -> Replace("a", 1) != ""`)
-	wantIssue(t, argumentIssue("Substring", "an integer", "1"), `name -> Substring("a") != ""`, `name -> Substring(nil) != ""`)
+	wantIssue(t, argumentIssue("Substring", "an integer", "1"), `name -> Substring("a") != ""`, `name -> Substring(nil) != ""`, `name -> Substring(vec[0]) == ""`)
 	wantIssue(t, argumentIssue("Substring", "an integer", "2"), `name -> Substring(1, "b") != ""`, `name -> Substring(1, nil) != ""`)
 	wantIssue(t, argumentIssue("Match", "a pattern literal", "1"), `name -> Match("nor") -> Len > 0`, `name -> Match(nil) -> Len > 0`)
 	wantIssue(t, argumentIssue("Compare", "a value the total order ranks", "1"), `name -> Compare(MAIN_LINE) > 0`)
@@ -428,6 +432,15 @@ func TestStaticInvariant_AStageIsJudgedByTheKindOfTheOneBefore(t *testing.T) {
 		`(MAIN_LINE -> Then |$l| { $l.qty }) -> Upper != ""`,
 		`(nil -> With |$x| { $x -> Upper }) == nil`,
 		`(name != "" ? { MAIN_LINE.qty : MAIN_LINE.qty }) -> Upper != ""`,
+		`(name =~ /n/) -> Upper != ""`,
+		`(MAIN_LINE.qty > 0) -> Upper != ""`,
+		`(!f1) -> Upper != ""`,
+		`[1, 1.5] -> First -> Upper == ""`,
+		`(matrix[0] -> Filter |$x| { true })[0] -> Upper == ""`,
+		`(matrix[0] -> Compact)[0] -> Upper == ""`,
+		`(matrix[0] -> Unique)[0] -> Upper == ""`,
+		`(matrix[0] -> Sort)[0] -> Upper == ""`,
+		`(matrix[0] -> Reverse)[0] -> Upper == ""`,
 	)
 	wantIssue(t, receiverIssue("Abs", "a number"),
 		`name -> Upper -> Abs > 0`,
@@ -440,7 +453,16 @@ func TestStaticInvariant_AStageIsJudgedByTheKindOfTheOneBefore(t *testing.T) {
 		`(name != "" ? { name : name }) -> Abs > 0`,
 		`(f1 ? { nil : name }) -> Abs > 0`,
 		`(f1 ? { name : nil }) -> Abs > 0`,
+		`(name + name) -> Abs == 1`,
+		// the lower of a number and a boolean is the boolean
+		`(vec[0] -> Min(true)) -> Abs == 1`,
 	)
+	// a list function over nil gives a list
+	wantIssue(t, "E_INVALID_INVARIANT Default takes a fallback of its receiver's kind", `(nil -> Compact) -> Default(true)`)
+	wantIssue(t, `E_INVALID_INVARIANT "x" is read from a list`, `(nil -> Reverse).x == 1`)
+	// a refused stage gives its result no kind
+	wantIssue(t, receiverIssue("Sort", "a list"), `((f1 -> Sort) + 1) == 1`)
+	wantIssue(t, receiverIssue("Compact", "a list"), `(name -> Compact) -> Abs == 1`)
 	wantIssue(t, receiverIssue("Len", "a string, a list or a map"), `(name -> IsNil) -> Len > 0`)
 	wantLoads(t,
 		`(name -> Len) -> Abs == 5`,
@@ -460,6 +482,57 @@ func TestStaticInvariant_AStageIsJudgedByTheKindOfTheOneBefore(t *testing.T) {
 		// an element of the empty list has no known kind
 		`[] -> All |$x| { !$x && $x % 2 == 0 }`,
 	)
+}
+
+// Each row gives a function's result to one that refuses its kind, so a result the catalogue gives no kind loads.
+func TestStaticInvariant_EveryFunctionsResultIsJudgedByItsKind(t *testing.T) {
+	t.Parallel()
+	results := map[string]string{
+		"Count":      `LINES -> Count { true }`,
+		"Len":        `name -> Len`,
+		"Sum":        `LINES -> Map |$l| { $l.qty } -> Sum`,
+		"Abs":        `MAIN_LINE.qty -> Abs`,
+		"Floor":      `MAIN_LINE.qty -> Floor`,
+		"Ceil":       `MAIN_LINE.qty -> Ceil`,
+		"Round":      `MAIN_LINE.qty -> Round`,
+		"Compare":    `name -> Compare("a")`,
+		"All":        `LINES -> All |$l| { $l.qty > 0 }`,
+		"Any":        `LINES -> Any |$l| { $l.qty > 0 }`,
+		"AllOrNone":  `LINES -> AllOrNone |$l| { $l.qty > 0 }`,
+		"Contains":   `LINES -> Contains(LINES[0])`,
+		"StartsWith": `name -> StartsWith("n")`,
+		"EndsWith":   `name -> EndsWith("h")`,
+		"IsNil":      `name -> IsNil`,
+		"Upper":      `name -> Upper`,
+		"Lower":      `name -> Lower`,
+		"Trim":       `name -> Trim`,
+		"TrimPrefix": `name -> TrimPrefix("n")`,
+		"TrimSuffix": `name -> TrimSuffix("h")`,
+		"Join":       `tags -> Join(",")`,
+		"Replace":    `name -> Replace("n", "N")`,
+		"Substring":  `name -> Substring(1)`,
+		"TypeOf":     `name -> TypeOf`,
+	}
+	refusals := map[expr.BuiltinResult][2]string{
+		expr.ResultNumber:         {`-> Upper != ""`, receiverIssue("Upper", "a string")},
+		expr.ResultReceiverNumber: {`-> Upper != ""`, receiverIssue("Upper", "a string")},
+		expr.ResultString:         {`-> Abs > 0`, receiverIssue("Abs", "a number")},
+		expr.ResultBoolean:        {`-> Abs > 0`, receiverIssue("Abs", "a number")},
+	}
+	names := string(yammmtest.Must(os.ReadFile("../internal/expr/testdata/builtin_names.txt")))
+	for name := range strings.FieldsSeq(names) {
+		function, ok := expr.LookupBuiltin(name)
+		require.True(t, ok, name)
+		refusal, ok := refusals[function.Result]
+		if !ok {
+			continue
+		}
+		if assert.Contains(t, results, name) {
+			wantIssue(t, refusal[1], "("+results[name]+") "+refusal[0])
+			delete(results, name)
+		}
+	}
+	assert.Empty(t, results)
 }
 
 // internal/value.Order ranks a number below a string and nil below both. Max yields the lower when the higher
@@ -504,14 +577,17 @@ func TestStaticInvariant_AnOperandIsWhatTheOperatorTakes(t *testing.T) {
 		`1 && 2`: {operandIssue("&&", "a boolean", "its left operand"), operandIssue("&&", "a boolean", "its right operand")},
 	})
 	wantIssue(t, operandIssue("%", "an integer", "its left operand"), `nil % 1 > 0`, `1.5 % 1 > 0`, `(name -> Then |$x| { $x % 2 }) == nil`,
-		`(MAIN_LINE.qty + 1.5) % 2 == 0`, `(1.5 + MAIN_LINE.qty) % 2 == 0`, `-(vec[0]) % 2 == 0`, `(1.5 -> Abs) % 2 == 0`)
+		`(MAIN_LINE.qty + 1.5) % 2 == 0`, `(1.5 + MAIN_LINE.qty) % 2 == 0`, `(vec[0] * 2) % 2 == 0`, `(2 * vec[0]) % 2 == 0`,
+		`vec[0] % 2 == 0`, `-(vec[0]) % 2 == 0`, `(1.5 -> Abs) % 2 == 0`, `(1.5 -> Floor) % 2 == 0`, `(1.5 -> Ceil) % 2 == 0`, `(1.5 -> Round) % 2 == 0`)
+	wantIssue(t, operandIssue("%", "an integer", "its right operand"), `MAIN_LINE.qty % vec[0] == 0`)
 	wantIssue(t, operandIssue("unary -", "a number", "its operand"), `(-nil) > 0`, `(-name) > 0`)
 	wantIssue(t, operandIssue("!", "a boolean", "its operand"), `!name`)
 	wantIssue(t, operandIssue("a conditional", "a boolean", "its condition"), `name ? { true : false }`)
-	wantIssue(t, operandIssue("indexing", "an integer", "its index"), `tags["a"] == nil`, `tags[1.5] == nil`)
+	wantIssue(t, operandIssue("indexing", "an integer", "its index"), `tags["a"] == nil`, `tags[1.5] == nil`, `tags[vec[0]] == nil`)
 	wantIssue(t, "E_INVALID_INVARIANT + takes two numbers, two strings or two lists",
 		`(f1 + f2) != nil`, `(f1 + MAIN_LINE.qty) != nil`, `nil + 1 > 0`, `(name + nil) != ""`, `(MAIN_LINE + 1) != nil`, `REGION + "!" != ""`, `(name + 1) != nil`, `(1 + name) != nil`,
-		`(f1 + (tags -> Reduce(0) |$a, $x| { $a })) != nil`,
+		// a boolean has no +, whatever stands beside it
+		`(f1 + (tags -> Reduce(0) |$a, $x| { $a })) != nil`, `(f1 + ([] -> First)) == 1`, `([1, "a"][0] + f1) == 1`,
 	)
 	wantLoads(t,
 		`([1] + [2]) -> First == 1`,
@@ -524,7 +600,7 @@ func TestStaticInvariant_AnOperandIsWhatTheOperatorTakes(t *testing.T) {
 
 func TestStaticInvariant_OnlyAListOrAStringIsIndexed(t *testing.T) {
 	t.Parallel()
-	wantIssue(t, "E_INVALID_INVARIANT a number cannot be indexed", `LINES[0].qty[0] > 0`, `1.5[0] > 0`)
+	wantIssue(t, "E_INVALID_INVARIANT a number cannot be indexed", `LINES[0].qty[0] > 0`, `1.5[0] > 0`, `vec[0][0] == nil`, `(MAIN_LINE.qty -> Default(1.5))[0] == nil`)
 	wantIssue(t, "E_INVALID_INVARIANT a boolean cannot be indexed", `(name == "n")[0] != nil`)
 	wantIssue(t, `E_INVALID_INVARIANT type "Line" cannot be indexed`, `MAIN_LINE[0] != nil`)
 	wantIssue(t, "E_INVALID_INVARIANT the types the value may be (Item or Line) cannot be indexed", `(f1 ? { MAIN_LINE : MAIN_LINE.ITEM })[0] != nil`)
@@ -1051,6 +1127,7 @@ func TestStaticInvariant_APatternPositionDrawsOneIssue(t *testing.T) {
 		// a pattern literal elsewhere still draws its issue, once per invariant
 		`(f1 ? { /a/ : /b/ }) == nil`:                {stray},
 		`name =~ /a/ && /b/ == nil`:                  {stray},
+		`/a/.x == 1`:                                 {stray},
 		`name =~ (f1 ? { /a/ : /b/ }) && /c/ == nil`: {matchRight, stray},
 		"name =~ \"a\xff\"":                          {"E_SYNTAX invalid UTF-8 encoding"},
 		"(name -> Match(\"a\xff\") -> Len) > 0":      {"E_SYNTAX invalid UTF-8 encoding"},

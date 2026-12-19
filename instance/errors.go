@@ -4,59 +4,30 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+
+	"github.com/simon-lentz/yammm/diag"
 )
 
-// internalErrorKind names the pass that panicked.
-type internalErrorKind int
-
-const (
-	kindInvariantPanic internalErrorKind = iota + 1
-	kindConstraintPanic
-)
-
-func (k internalErrorKind) String() string {
-	switch k {
-	case kindInvariantPanic:
-		return "invariant evaluation panic"
-	case kindConstraintPanic:
-		return "constraint checking panic"
-	default:
-		return fmt.Sprintf("internalErrorKind(%d)", int(k))
-	}
-}
-
-// internalError is a panic recovered inside the validator, reported as a Fatal E_INTERNAL.
+// internalError is a panic recovered inside the validator.
 type internalError struct {
-	Kind  internalErrorKind
-	Cause error
-	Stack string
+	message string
+	stack   string
 }
 
-func (e *internalError) Error() string {
-	kindStr := e.Kind.String()
-	if e.Cause != nil {
-		return kindStr + ": " + e.Cause.Error()
-	}
-	return kindStr
+// recovered returns the [internalError] of the panic value r. It reads the stack, so the deferred function
+// that recovered r calls it.
+func recovered(pass string, r any) *internalError {
+	return &internalError{message: fmt.Sprintf("%s panic: %v", pass, r), stack: string(debug.Stack())}
 }
 
-func (e *internalError) Unwrap() error {
-	return e.Cause
+// isInternal reports whether err is a recovered panic, which stops the instance or the edge target that drew it.
+func isInternal(err error) bool {
+	_, ok := errors.AsType[*internalError](err)
+	return ok
 }
 
-func wrapPanicValue(r any, kind internalErrorKind) *internalError {
-	var cause error
-	switch v := r.(type) {
-	case error:
-		cause = v
-	case string:
-		cause = errors.New(v)
-	default:
-		cause = fmt.Errorf("panic: %v", v)
-	}
-	return &internalError{
-		Kind:  kind,
-		Cause: cause,
-		Stack: string(debug.Stack()),
-	}
+func (e *internalError) Error() string { return e.message }
+
+func (e *internalError) issue() *diag.IssueBuilder {
+	return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, e.message).WithDetail(diag.DetailKeyStackTrace, e.stack)
 }

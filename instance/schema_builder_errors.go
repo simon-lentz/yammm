@@ -1,27 +1,26 @@
 package instance
 
 import (
+	"fmt"
 	"runtime"
-	"strconv"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagbuild"
 )
 
-// buildFault is one fault and the program counter of the call that made it, zero when unknown. Keeping the
-// counter and not its text spares each call an allocation.
+// buildFault is one fault and the program counter of the call that made it. Keeping the counter and not its
+// text spares each call an allocation.
 type buildFault struct {
 	issue    diag.Issue
 	callerPC uintptr
 }
 
-// render returns the fault's issue, its message led by the call site, when known, and the type's name.
+// render returns the fault's issue, its message led by the call site and the type's name. It reads the counter
+// through runtime.CallersFrames, since runtime.FuncForPC would place a return address one line late.
 func (f buildFault) render(typeName string) diag.Issue {
-	lead := diag.CutValue(typeName) + ": "
-	if caller := symbolizePC(f.callerPC); caller != "" {
-		lead = caller + ": " + lead
-	}
-	return diagbuild.Rebuild(f.issue, f.issue.Severity(), lead+f.issue.Message()).Build()
+	call, _ := runtime.CallersFrames([]uintptr{f.callerPC}).Next()
+	message := fmt.Sprintf("%s:%d: %s: %s", call.File, call.Line, diag.CutValue(typeName), f.issue.Message())
+	return diagbuild.Rebuild(f.issue, f.issue.Severity(), message).Build()
 }
 
 // capturePC returns the program counter of the user's call to a SchemaBuilder method. That method must call
@@ -29,21 +28,6 @@ func (f buildFault) render(typeName string) diag.Issue {
 func capturePC() uintptr {
 	var pcs [1]uintptr
 	const userFrameSkip = 3
-	if runtime.Callers(userFrameSkip, pcs[:]) == 0 {
-		return 0
-	}
+	runtime.Callers(userFrameSkip, pcs[:])
 	return pcs[0]
-}
-
-// symbolizePC returns the "file:line" of a [capturePC] result, or "" for zero. It uses runtime.CallersFrames
-// because runtime.Callers records return addresses, which runtime.FuncForPC would place one line late.
-func symbolizePC(pc uintptr) string {
-	if pc == 0 {
-		return ""
-	}
-	frame, _ := runtime.CallersFrames([]uintptr{pc}).Next()
-	if frame.File == "" {
-		return ""
-	}
-	return frame.File + ":" + strconv.Itoa(frame.Line)
 }

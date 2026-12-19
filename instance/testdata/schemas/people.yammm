@@ -1,0 +1,37 @@
+schema "people"
+
+type Code = String
+
+type Grade = Integer[0, 5]
+
+type Company {
+	id Code primary
+}
+
+type Site {
+	region String primary
+	number String primary
+}
+
+type Asset {
+	id UUID primary
+}
+
+type Person {
+	id String primary
+	name String
+
+	--> BACKUP (_) Company
+	--> LEAD (one) Company
+	--> CLIENTS (many) Company
+	--> PARTNERS (one:many) Company
+	--> SITE (_) Site
+	--> EMPLOYER (_) Company {
+		role String required
+		grade Grade
+		note String
+	}
+	--> ASSETS (many) Asset {
+		since String
+	}
+}

@@ -72,7 +72,7 @@ func (v *Validator) validateComposition(
 	relPath path.Path,
 	depth int,
 ) []ValidInstance {
-	arr, ok := toSliceOfAny(rawValue)
+	arr, ok := value.ListElems(rawValue)
 	if !ok {
 		collector.Collect(shapeMismatch(rel, fmt.Sprintf("composition %q: expected array, got %s", rel.Name(), kindOf(rawValue)),
 			"array", kindOf(rawValue), prov, relPath))

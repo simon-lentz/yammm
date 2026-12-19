@@ -3,7 +3,6 @@ package instance
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"iter"
 	"maps"
@@ -65,7 +64,7 @@ func (v *Validator) validateEdgeData(
 	relPath path.Path,
 ) ValidEdgeData {
 	if rel.IsMany() {
-		arr, ok := toSliceOfAny(rawValue)
+		arr, ok := value.ListElems(rawValue)
 		if !ok {
 			collector.Collect(shapeMismatch(rel, "edge "+rel.Name()+": expected array, got "+kindOf(rawValue),
 				"array", kindOf(rawValue), prov, relPath))
@@ -159,30 +158,6 @@ func targetKeyFields(pks []schema.Property) []string {
 	return fields
 }
 
-// checkIssue classifies an error of [checkValueRecovering]: a recovered panic is a Fatal E_INTERNAL with its
-// stack, and any other is E_CONSTRAINT_FAIL or E_TYPE_MISMATCH.
-func checkIssue(err error, message string) *diag.IssueBuilder {
-	if internalErr, ok := errors.AsType[*internalError](err); ok {
-		return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
-			WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
-	}
-	code := diag.E_TYPE_MISMATCH
-	if checkErr, ok := errors.AsType[*value.CheckError](err); ok && checkErr.Kind == value.KindConstraintFail {
-		code = diag.E_CONSTRAINT_FAIL
-	}
-	return diag.NewIssue(diag.Error, code, message+": "+err.Error())
-}
-
-// coercionIssue classifies an error of [coerceValueRecovering]: a recovered panic is a Fatal E_INTERNAL with
-// its stack, and any other is E_TYPE_MISMATCH.
-func coercionIssue(err error, message string) *diag.IssueBuilder {
-	if internalErr, ok := errors.AsType[*internalError](err); ok {
-		return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
-			WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
-	}
-	return diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, message+": coercion error: "+err.Error())
-}
-
 // validateEdgeTarget validates one edge object at targetPath, and returns nil when it fails. A target-key
 // field holding a [value.Resolved] gives the key its component unjudged.
 func (v *Validator) validateEdgeTarget(
@@ -250,32 +225,18 @@ func (v *Validator) validateEdgeTarget(
 			continue
 		}
 
-		// A Fatal ends the target, as it ends the instance for a property.
-		if err := checkValueRecovering(val, pk.Constraint()); err != nil {
+		stored, err := storedValue(val, pk.Constraint())
+		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("FK field %q", fkFieldName)).
 				WithDetails(relationField(rel.Name(), fkFieldName)...)
 			diagbuild.PlaceAt(issue, prov, fkPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
+			targetCollector.Collect(issue.Build())
+			if isInternal(err) {
 				return nil
 			}
 			continue
 		}
-
-		coercedVal, err := coerceValueRecovering(val, pk.Constraint())
-		if err != nil {
-			issue := coercionIssue(err, fmt.Sprintf("FK field %q", fkFieldName)).
-				WithDetails(relationField(rel.Name(), fkFieldName)...)
-			diagbuild.PlaceAt(issue, prov, fkPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
-				return nil
-			}
-			continue
-		}
-		pkComponents = append(pkComponents, coercedVal)
+		pkComponents = append(pkComponents, stored)
 	}
 
 	expectedCount := len(allExpectedFKFields)
@@ -298,35 +259,19 @@ func (v *Validator) validateEdgeTarget(
 			continue
 		}
 		present[prop.Name()] = true
-		propPath := targetPath.Key(prop.Name())
-
-		if err := checkValueRecovering(fieldVal, prop.Constraint()); err != nil {
+		stored, err := storedValue(fieldVal, prop.Constraint())
+		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("edge property %q", prop.Name())).
 				WithDetail(diag.DetailKeyRelation, rel.Name()).
 				WithDetail(diag.DetailKeyProperty, prop.Name())
-			diagbuild.PlaceAt(issue, prov, propPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
+			diagbuild.PlaceAt(issue, prov, targetPath.Key(prop.Name()))
+			targetCollector.Collect(issue.Build())
+			if isInternal(err) {
 				return nil
 			}
 			continue
 		}
-
-		coercedVal, err := coerceValueRecovering(fieldVal, prop.Constraint())
-		if err != nil {
-			issue := coercionIssue(err, fmt.Sprintf("edge property %q", prop.Name())).
-				WithDetail(diag.DetailKeyRelation, rel.Name()).
-				WithDetail(diag.DetailKeyProperty, prop.Name())
-			diagbuild.PlaceAt(issue, prov, propPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
-				return nil
-			}
-			continue
-		}
-		edgeProps[prop.Name()] = coercedVal
+		edgeProps[prop.Name()] = stored
 	}
 
 	// A value that failed its check is present, so it is not also missing.
@@ -397,11 +342,6 @@ func kindOf(v any) string {
 		return "number"
 	}
 	return reflect.TypeOf(v).String()
-}
-
-// toSliceOfAny reads a []any, an [immutable.Slice] or a typed slice, under [value.ListElems]'s rules.
-func toSliceOfAny(val any) ([]any, bool) {
-	return value.ListElems(val)
 }
 
 // toMapOfAny reads a map[string]any, an [immutable.Properties] or a typed map with string keys. A nil map is

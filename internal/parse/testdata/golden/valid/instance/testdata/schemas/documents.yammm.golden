@@ -1,0 +1,626 @@
+{
+  "name": "\"documents\"",
+  "span": {
+    "s": 0,
+    "e": 18
+  },
+  "types": [
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 30,
+        "e": 34
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 41,
+              "e": 47
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 38,
+            "e": 55
+          }
+        }
+      ],
+      "span": {
+        "s": 20,
+        "e": 57
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 69,
+        "e": 73
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 79,
+              "e": 85
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 77,
+            "e": 93
+          }
+        },
+        {
+          "name": "qty",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 99,
+              "e": 106
+            }
+          },
+          "span": {
+            "s": 95,
+            "e": 106
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "ITEM",
+          "name_span": {
+            "s": 113,
+            "e": 117
+          },
+          "target": {
+            "name": "Item",
+            "span": {
+              "s": 122,
+              "e": 126
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 109,
+            "e": 126
+          }
+        }
+      ],
+      "span": {
+        "s": 59,
+        "e": 128
+      }
+    },
+    {
+      "name": "Cell",
+      "name_span": {
+        "s": 140,
+        "e": 144
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "row",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 152,
+              "e": 158
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 148,
+            "e": 166
+          }
+        },
+        {
+          "name": "col",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 172,
+              "e": 178
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 168,
+            "e": 186
+          }
+        }
+      ],
+      "span": {
+        "s": 130,
+        "e": 188
+      }
+    },
+    {
+      "name": "Stamp",
+      "name_span": {
+        "s": 200,
+        "e": 205
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 212,
+              "e": 221
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 209,
+            "e": 229
+          }
+        }
+      ],
+      "span": {
+        "s": 190,
+        "e": 231
+      }
+    },
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 243,
+        "e": 247
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "text",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 256,
+              "e": 262
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 251,
+            "e": 271
+          }
+        }
+      ],
+      "span": {
+        "s": 233,
+        "e": 273
+      }
+    },
+    {
+      "name": "Parcel",
+      "name_span": {
+        "s": 285,
+        "e": 291
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 298,
+              "e": 304
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 295,
+            "e": 312
+          }
+        },
+        {
+          "name": "grams",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 320,
+              "e": 327
+            }
+          },
+          "span": {
+            "s": 314,
+            "e": 327
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"next\"",
+          "expr": "(\u003e (+ (p \"grams\") 1) 0)",
+          "span": {
+            "s": 382,
+            "e": 404
+          }
+        }
+      ],
+      "span": {
+        "s": 275,
+        "e": 406
+      }
+    },
+    {
+      "name": "Doc",
+      "name_span": {
+        "s": 413,
+        "e": 416
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 423,
+              "e": 429
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 420,
+            "e": 437
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "COVER",
+          "name_span": {
+            "s": 444,
+            "e": 449
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 454,
+              "e": 458
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 440,
+            "e": 458
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 464,
+            "e": 469
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 477,
+              "e": 481
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 460,
+            "e": 481
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "CELLS",
+          "name_span": {
+            "s": 487,
+            "e": 492
+          },
+          "target": {
+            "name": "Cell",
+            "span": {
+              "s": 500,
+              "e": 504
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 483,
+            "e": 504
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "STAMPS",
+          "name_span": {
+            "s": 510,
+            "e": 516
+          },
+          "target": {
+            "name": "Stamp",
+            "span": {
+              "s": 524,
+              "e": 529
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 506,
+            "e": 529
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "NOTES",
+          "name_span": {
+            "s": 535,
+            "e": 540
+          },
+          "target": {
+            "name": "Note",
+            "span": {
+              "s": 548,
+              "e": 552
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 531,
+            "e": 552
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "PARCELS",
+          "name_span": {
+            "s": 558,
+            "e": 565
+          },
+          "target": {
+            "name": "Parcel",
+            "span": {
+              "s": 573,
+              "e": 579
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 554,
+            "e": 579
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "NEXT",
+          "name_span": {
+            "s": 586,
+            "e": 590
+          },
+          "target": {
+            "name": "Doc",
+            "span": {
+              "s": 598,
+              "e": 601
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 582,
+            "e": 601
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"few lines\"",
+          "expr": "(\u003c (Len (p \"LINES\") (args ) (params ) \u003cnil\u003e) 9)",
+          "span": {
+            "s": 604,
+            "e": 634
+          }
+        }
+      ],
+      "span": {
+        "s": 408,
+        "e": 636
+      }
+    },
+    {
+      "name": "Book",
+      "name_span": {
+        "s": 643,
+        "e": 647
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 654,
+              "e": 660
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 651,
+            "e": 668
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "HEAD",
+          "name_span": {
+            "s": 675,
+            "e": 679
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 686,
+              "e": 690
+            }
+          },
+          "span": {
+            "s": 671,
+            "e": 690
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "PAGES",
+          "name_span": {
+            "s": 696,
+            "e": 701
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 713,
+              "e": 717
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 692,
+            "e": 717
+          }
+        }
+      ],
+      "span": {
+        "s": 638,
+        "e": 719
+      }
+    },
+    {
+      "name": "Node",
+      "name_span": {
+        "s": 731,
+        "e": 735
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 741,
+              "e": 747
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 739,
+            "e": 755
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "KIDS",
+          "name_span": {
+            "s": 762,
+            "e": 766
+          },
+          "target": {
+            "name": "Node",
+            "span": {
+              "s": 774,
+              "e": 778
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 758,
+            "e": 778
+          }
+        }
+      ],
+      "span": {
+        "s": 721,
+        "e": 780
+      }
+    },
+    {
+      "name": "Tree",
+      "name_span": {
+        "s": 787,
+        "e": 791
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 798,
+              "e": 804
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 795,
+            "e": 812
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "KIDS",
+          "name_span": {
+            "s": 819,
+            "e": 823
+          },
+          "target": {
+            "name": "Node",
+            "span": {
+              "s": 831,
+              "e": 835
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 815,
+            "e": 835
+          }
+        }
+      ],
+      "span": {
+        "s": 782,
+        "e": 837
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 391,
+      "e": 404
+    },
+    {
+      "s": 618,
+      "e": 634
+    }
+  ]
+}

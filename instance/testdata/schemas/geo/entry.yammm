@@ -1,0 +1,16 @@
+schema "geo"
+
+import "common.yammm" as common
+
+// Region and Item take the names of common's Region and Item, under other keys.
+type Region {
+	code String primary
+}
+
+part type Item {
+	note String
+}
+
+type City extends common.Located {
+	code String primary
+}

@@ -23,6 +23,14 @@ graph/testdata/schemas/people.yammm
 graph/testdata/schemas/runs.yammm
 instance/testdata/contract/contract_err.yammm
 instance/testdata/contract/contract_pass.yammm
+instance/testdata/schemas/documents.yammm
+instance/testdata/schemas/geo/base.yammm
+instance/testdata/schemas/geo/common.yammm
+instance/testdata/schemas/geo/entry.yammm
+instance/testdata/schemas/keys.yammm
+instance/testdata/schemas/order.yammm
+instance/testdata/schemas/people.yammm
+instance/testdata/schemas/values.yammm
 internal/format/testdata/all_constraint_bracket_types.yammm
 internal/format/testdata/blank_line_collapsing_idempotent.yammm
 internal/format/testdata/blank_lines_at_start.yammm

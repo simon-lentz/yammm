@@ -1,0 +1,401 @@
+{
+  "name": "\"values\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "datatypes": [
+    {
+      "name": "Short",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "2",
+          "4"
+        ],
+        "span": {
+          "s": 30,
+          "e": 42
+        }
+      },
+      "span": {
+        "s": 17,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Labelled",
+      "name_span": {
+        "s": 49,
+        "e": 57
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 64,
+              "e": 70
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 61,
+            "e": 78
+          }
+        },
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 86,
+              "e": 92
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 80,
+            "e": 101
+          }
+        },
+        {
+          "name": "labels",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 115,
+                "e": 121
+              }
+            },
+            "span": {
+              "s": 110,
+              "e": 122
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 103,
+            "e": 131
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 133
+      }
+    },
+    {
+      "name": "Values",
+      "name_span": {
+        "s": 180,
+        "e": 186
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 193,
+              "e": 199
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 190,
+            "e": 207
+          }
+        },
+        {
+          "name": "text",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 214,
+              "e": 220
+            }
+          },
+          "span": {
+            "s": 209,
+            "e": 220
+          }
+        },
+        {
+          "name": "short",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Short"
+            ],
+            "span": {
+              "s": 228,
+              "e": 233
+            }
+          },
+          "span": {
+            "s": 222,
+            "e": 233
+          }
+        },
+        {
+          "name": "count",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 241,
+              "e": 248
+            }
+          },
+          "span": {
+            "s": 235,
+            "e": 248
+          }
+        },
+        {
+          "name": "grade",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "0",
+              "5"
+            ],
+            "span": {
+              "s": 256,
+              "e": 269
+            }
+          },
+          "span": {
+            "s": 250,
+            "e": 269
+          }
+        },
+        {
+          "name": "share",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 277,
+              "e": 282
+            }
+          },
+          "span": {
+            "s": 271,
+            "e": 282
+          }
+        },
+        {
+          "name": "done",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 289,
+              "e": 296
+            }
+          },
+          "span": {
+            "s": 284,
+            "e": 296
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 301,
+              "e": 310
+            }
+          },
+          "span": {
+            "s": 298,
+            "e": 310
+          }
+        },
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 316,
+              "e": 320
+            }
+          },
+          "span": {
+            "s": 312,
+            "e": 320
+          }
+        },
+        {
+          "name": "uid",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 326,
+              "e": 330
+            }
+          },
+          "span": {
+            "s": 322,
+            "e": 330
+          }
+        },
+        {
+          "name": "kind",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"ab\"",
+              "\"cd\""
+            ],
+            "span": {
+              "s": 337,
+              "e": 353
+            }
+          },
+          "span": {
+            "s": 332,
+            "e": 353
+          }
+        },
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "Pattern",
+            "args": [
+              "\"^a.b$\""
+            ],
+            "span": {
+              "s": 360,
+              "e": 376
+            }
+          },
+          "span": {
+            "s": 355,
+            "e": 376
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 388,
+                "e": 394
+              }
+            },
+            "span": {
+              "s": 383,
+              "e": 395
+            }
+          },
+          "span": {
+            "s": 378,
+            "e": 395
+          }
+        },
+        {
+          "name": "counts",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Integer",
+              "span": {
+                "s": 409,
+                "e": 416
+              }
+            },
+            "span": {
+              "s": 404,
+              "e": 417
+            }
+          },
+          "span": {
+            "s": 397,
+            "e": 417
+          }
+        },
+        {
+          "name": "codes",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Pattern",
+              "args": [
+                "\"^a.b$\""
+              ],
+              "span": {
+                "s": 430,
+                "e": 446
+              }
+            },
+            "span": {
+              "s": 425,
+              "e": 447
+            }
+          },
+          "span": {
+            "s": 419,
+            "e": 447
+          }
+        },
+        {
+          "name": "grid",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "List",
+              "elem": {
+                "kind": "String",
+                "span": {
+                  "s": 464,
+                  "e": 470
+                }
+              },
+              "span": {
+                "s": 459,
+                "e": 471
+              }
+            },
+            "span": {
+              "s": 454,
+              "e": 472
+            }
+          },
+          "span": {
+            "s": 449,
+            "e": 472
+          }
+        },
+        {
+          "name": "point",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "2"
+            ],
+            "span": {
+              "s": 480,
+              "e": 489
+            }
+          },
+          "span": {
+            "s": 474,
+            "e": 489
+          }
+        }
+      ],
+      "span": {
+        "s": 175,
+        "e": 491
+      }
+    }
+  ]
+}

@@ -8,407 +8,124 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/location"
-	"github.com/simon-lentz/yammm/schema"
 )
 
-const validRecordsSchema = `schema "valid"
+func TestValidInstance_HoldsWhatWasValidated(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "keys")
+	raw := rowAt(object{"region": "eu", "opened": "2024-01-05", "owner": "8f14e45f-ceea-467a-9575-1c2b5b5c3b7a", "label": "l"}, 2)
+	inst, issues := outcomeRaw(t, instance.NewValidator(s), "Account", raw)
+	require.Empty(t, issues)
 
-type Person {
-	id String primary
-	name String
-	age Integer
-	email String
-	*-> ADDRESSES (many) Address
-	*-> PHONES (many) Phone
+	typ, _ := s.Type("Account")
+	assert.True(t, inst.Type() == typ) //nolint:testifylint // one handle of the validator's load
+	assert.Equal(t, "Account", inst.TypeName())
+	assert.Equal(t, `["eu","2024-01-05","8f14e45f-ceea-467a-9575-1c2b5b5c3b7a"]`, inst.PrimaryKey().String())
+	assert.Equal(t, raw.Provenance, inst.Provenance())
+	assert.Equal(t, raw.Properties, inst.Properties().Clone())
+	label, ok := inst.Property("label")
+	assert.True(t, ok)
+	assert.Equal(t, "l", label.Any())
+	_, ok = inst.Property("Label")
+	assert.False(t, ok)
 }
 
-part type Address {
-	id String primary
-}
+func TestValidInstance_AnEdgeHoldsItsTargets(t *testing.T) {
+	t.Parallel()
+	inst, issues := outcome(t, instance.NewValidator(loadSchema(t, "people")), "Person", with(person, object{
+		"clients":  []any{},
+		"site":     object{"_target_region": "r", "_target_number": "1"},
+		"employer": with(to("c"), object{"role": "r", "grade": 3}),
+	}))
+	require.Empty(t, issues)
 
-part type Phone {
-	id String primary
-}
-
-type RegionalOrder {
-	region String primary
-	number String primary
-}
-
-type Employee {
-	id String primary
-	--> MANAGER (_:one) Employee {
-		since String
-		role String
-		priority Integer
+	edges := maps.Collect(inst.Edges())
+	assert.Equal(t, []string{"CLIENTS", "EMPLOYER", "LEAD", "PARTNERS", "SITE"}, slices.Sorted(maps.Keys(edges)))
+	for declared, field := range map[string]string{"CLIENTS": "clients", "EMPLOYER": "employer", "SITE": "site"} {
+		for _, name := range []string{declared, field} {
+			edge, ok := inst.Edge(name)
+			assert.True(t, ok, name)
+			assert.Equal(t, edges[declared], edge, name)
+		}
 	}
-	--> COWORKER (_:many) Employee
-	--> ORDER (_:one) RegionalOrder
-}
-`
+	for _, absent := range []string{"BACKUP", "backup", "Employer", "ghost"} {
+		edge, ok := inst.Edge(absent)
+		assert.False(t, ok, absent)
+		assert.True(t, edge.IsZero(), absent)
+	}
 
-func loadValidRecords(t *testing.T) schema.Schema {
-	t.Helper()
-	s, err := schema.LoadString(t.Context(), validRecordsSchema, "valid.yammm")
-	require.NoError(t, err)
-	return s
-}
+	assert.False(t, edges["CLIENTS"].IsZero())
+	assert.True(t, edges["CLIENTS"].IsEmpty())
+	assert.Empty(t, slices.Collect(edges["CLIENTS"].Targets()))
 
-func managerTarget(t *testing.T, edgeProps map[string]any) instance.ValidEdgeTarget {
-	t.Helper()
-	manager := map[string]any{"_target_id": "1"}
-	maps.Copy(manager, edgeProps)
-	vi := schematest.Valid(t, loadValidRecords(t), "Employee", map[string]any{"id": "9", "manager": manager})
-	edge, ok := vi.Edge("MANAGER")
-	require.True(t, ok)
-	targets := slices.Collect(edge.Targets())
-	require.Len(t, targets, 1)
-	return targets[0]
-}
+	assert.False(t, edges["EMPLOYER"].IsEmpty())
+	employer := slices.Collect(edges["EMPLOYER"].Targets())
+	require.Len(t, employer, 1)
+	assert.Equal(t, `["c"]`, employer[0].TargetKey().String())
+	assert.True(t, employer[0].HasProperties())
+	assert.Equal(t, object{"role": "r", "grade": int64(3)}, employer[0].Properties().Clone())
+	grade, ok := employer[0].Property("grade")
+	assert.True(t, ok)
+	assert.Equal(t, int64(3), grade.Any())
+	_, ok = employer[0].Property("note")
+	assert.False(t, ok)
 
-func TestValidInstance_TypeName(t *testing.T) {
-	vi := schematest.Valid(t, loadValidRecords(t), "Person", map[string]any{"id": "1"})
-
-	assert.Equal(t, "Person", vi.TypeName())
-}
-
-func TestValidInstance_Type(t *testing.T) {
-	s := loadValidRecords(t)
-	typ, ok := s.Type("Person")
-	require.True(t, ok)
-	vi := schematest.Valid(t, s, "Person", map[string]any{"id": "1"})
-
-	assert.Equal(t, typ, vi.Type())
+	site := slices.Collect(edges["SITE"].Targets())
+	require.Len(t, site, 1)
+	assert.Equal(t, `["r","1"]`, site[0].TargetKey().String())
+	assert.False(t, site[0].HasProperties())
+	assert.Zero(t, site[0].Properties().Len())
 }
 
-func TestValidInstance_PrimaryKey(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("single_key", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Person", map[string]any{"id": "42"})
-
-		assert.Equal(t, immutable.WrapKey([]any{"42"}), vi.PrimaryKey())
-		assert.Equal(t, `["42"]`, vi.PrimaryKey().String())
-	})
-
-	t.Run("composite_key", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "RegionalOrder", map[string]any{"region": "us-east", "number": "123"})
-
-		assert.Equal(t, `["us-east","123"]`, vi.PrimaryKey().String())
-	})
-}
-
-func TestValidInstance_Property(t *testing.T) {
-	vi := schematest.Valid(t, loadValidRecords(t), "Person", map[string]any{
-		"id":   "1",
-		"name": "Alice",
-		"age":  int64(30),
-	})
-
-	t.Run("existing_property", func(t *testing.T) {
-		val, ok := vi.Property("name")
-		require.True(t, ok)
-		s, ok := val.AsString()
-		require.True(t, ok)
-		assert.Equal(t, "Alice", s)
-	})
-
-	t.Run("another_property", func(t *testing.T) {
-		val, ok := vi.Property("age")
-		require.True(t, ok)
-		i, ok := val.AsInt()
-		require.True(t, ok)
-		assert.Equal(t, int64(30), i)
-	})
-
-	t.Run("missing_property", func(t *testing.T) {
-		_, ok := vi.Property("nonexistent")
-		assert.False(t, ok)
-	})
-}
-
-func TestValidInstance_Properties(t *testing.T) {
-	vi := schematest.Valid(t, loadValidRecords(t), "Person", map[string]any{
-		"id":    "1",
-		"name":  "Bob",
-		"email": "bob@example.com",
-	})
-
-	allProps := vi.Properties()
-
-	nameVal, ok := allProps.Get("name")
-	require.True(t, ok)
-	name, _ := nameVal.AsString()
-	assert.Equal(t, "Bob", name)
-
-	emailVal, ok := allProps.Get("email")
-	require.True(t, ok)
-	email, _ := emailVal.AsString()
-	assert.Equal(t, "bob@example.com", email)
-}
-
-func TestValidInstance_Edge(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("existing_edge", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{
-			"id":      "1",
-			"manager": map[string]any{"_target_id": "100"},
-		})
-
-		edge, ok := vi.Edge("MANAGER")
-		require.True(t, ok)
-		require.False(t, edge.IsZero())
-		assert.Len(t, slices.Collect(edge.Targets()), 1)
-
-		byField, ok := vi.Edge("manager")
-		require.True(t, ok, "the field-name spelling")
-		assert.Len(t, slices.Collect(byField.Targets()), 1)
-
-		for _, name := range []string{"MANAGER", "manager", "nonexistent"} {
-			allocs := testing.AllocsPerRun(10, func() { _, _ = vi.Edge(name) })
-			assert.Zero(t, allocs, "Edge(%q) allocates", name)
+func TestValidInstance_ComposedYieldsTheChildrenInOrder(t *testing.T) {
+	t.Parallel()
+	inst, issues := outcome(t, instance.NewValidator(loadSchema(t, "documents")), "Doc", object{"id": "d", "lines": []any{line("2"), line("1")}})
+	require.Empty(t, issues)
+	for _, name := range []string{"LINES", "lines"} {
+		assert.Equal(t, []string{`Line["2"]`, `Line["1"]`}, childrenOf(inst, name))
+		for child := range inst.Composed(name) {
+			assert.Equal(t, `["2"]`, child.PrimaryKey().String())
+			break // a range may stop early
 		}
-	})
-
-	t.Run("missing_edge", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{"id": "1"})
-
-		edge, ok := vi.Edge("MANAGER")
-		assert.False(t, ok)
-		assert.True(t, edge.IsZero())
-	})
-
-	t.Run("nonexistent_relation", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{
-			"id":       "1",
-			"coworker": []any{},
-		})
-
-		edge, ok := vi.Edge("nonexistent")
-		assert.False(t, ok)
-		assert.True(t, edge.IsZero())
-	})
+	}
+	for _, name := range []string{"CELLS", "NEXT", "ghost"} {
+		assert.Empty(t, childrenOf(inst, name), name)
+	}
 }
 
-func TestValidInstance_Provenance(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("with_provenance", func(t *testing.T) {
-		prov := instance.NewProvenance(
-			"test.json",
-			path.Root.Key("users").Index(0),
-			location.Span{Source: location.SourceID{}, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 20, Column: 100}},
-		)
-		vi := schematest.ValidRaw(t, s, "Person", instance.RawInstance{
-			Properties: map[string]any{"id": "1"},
-			Provenance: prov,
-		})
-
-		result := vi.Provenance()
-		require.False(t, result.IsZero())
-		assert.Equal(t, "test.json", result.SourceName())
-		assert.Equal(t, "$.users[0]", result.Path().String())
-	})
-
-	t.Run("without_provenance", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Person", map[string]any{"id": "1"})
-
-		assert.True(t, vi.Provenance().IsZero())
-	})
+// A writer looks up and ranges each relation of every record.
+func TestValidInstance_ALookupOfARelationAllocatesNothing(t *testing.T) {
+	v := instance.NewValidator(loadSchema(t, "documents"))
+	inst, issues := outcome(t, v, "Doc", object{"id": "d", "next": []any{to("a")}, "lines": []any{line("1")}})
+	require.Empty(t, issues)
+	for _, name := range []string{"NEXT", "next", "LINES", "lines", "ghost"} {
+		assert.Zero(t, testing.AllocsPerRun(10, func() { _, _ = inst.Edge(name) }), "Edge(%q)", name)
+		assert.Zero(t, testing.AllocsPerRun(10, func() {
+			for child := range inst.Composed(name) {
+				_ = child
+			}
+		}), "a range over Composed(%q)", name)
+	}
 }
 
-func TestValidEdgeData_Targets(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("non_nil_with_targets", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{
-			"id":       "9",
-			"coworker": []any{map[string]any{"_target_id": "1"}, map[string]any{"_target_id": "2"}},
-		})
-		edge, ok := vi.Edge("COWORKER")
-		require.True(t, ok)
+func TestValidRecords_TheZeroHandlesHoldNothing(t *testing.T) {
+	t.Parallel()
+	var inst instance.ValidInstance
+	assert.True(t, inst.IsZero())
+	assert.Empty(t, inst.TypeName())
+	assert.True(t, inst.Type().IsZero())
+	assert.Zero(t, inst.PrimaryKey())
+	assert.Zero(t, inst.Properties())
+	assert.True(t, inst.Provenance().IsZero())
+	_, ok := inst.Property("x")
+	assert.False(t, ok)
+	edge, ok := inst.Edge("X")
+	assert.False(t, ok)
+	assert.Empty(t, maps.Collect(inst.Edges()))
+	assert.Empty(t, childrenOf(inst, "X"))
 
-		result := slices.Collect(edge.Targets())
-		assert.Len(t, result, 2)
-	})
-
-	t.Run("zero_edge", func(t *testing.T) {
-		var edge instance.ValidEdgeData
-		assert.Nil(t, slices.Collect(edge.Targets()))
-	})
-
-	t.Run("empty_targets", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{"id": "9", "coworker": []any{}})
-		edge, ok := vi.Edge("COWORKER")
-		require.True(t, ok)
-		assert.False(t, edge.IsZero())
-		assert.Nil(t, slices.Collect(edge.Targets()))
-	})
-}
-
-func TestValidEdgeData_IsEmpty(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("with_targets", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{
-			"id":       "9",
-			"coworker": []any{map[string]any{"_target_id": "1"}},
-		})
-		edge, ok := vi.Edge("COWORKER")
-		require.True(t, ok)
-
-		assert.False(t, edge.IsEmpty())
-	})
-
-	t.Run("zero_edge", func(t *testing.T) {
-		var edge instance.ValidEdgeData
-		assert.True(t, edge.IsEmpty())
-	})
-
-	t.Run("empty_targets", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{"id": "9", "coworker": []any{}})
-		edge, ok := vi.Edge("COWORKER")
-		require.True(t, ok)
-		assert.True(t, edge.IsEmpty())
-	})
-}
-
-func TestValidEdgeTarget_TargetKey(t *testing.T) {
-	vi := schematest.Valid(t, loadValidRecords(t), "Employee", map[string]any{
-		"id":    "9",
-		"order": map[string]any{"_target_region": "us-east", "_target_number": "456"},
-	})
-	edge, ok := vi.Edge("ORDER")
-	require.True(t, ok)
-	target := slices.Collect(edge.Targets())[0]
-
-	assert.Equal(t, immutable.WrapKey([]any{"us-east", "456"}), target.TargetKey())
-	assert.Equal(t, `["us-east","456"]`, target.TargetKey().String())
-}
-
-func TestValidEdgeTarget_Properties(t *testing.T) {
-	t.Run("with_properties", func(t *testing.T) {
-		target := managerTarget(t, map[string]any{"since": "2024-01-01", "priority": int64(5)})
-
-		result := target.Properties()
-		sinceVal, ok := result.Get("since")
-		require.True(t, ok)
-		since, _ := sinceVal.AsString()
-		assert.Equal(t, "2024-01-01", since)
-	})
-
-	t.Run("without_properties", func(t *testing.T) {
-		target := managerTarget(t, nil)
-
-		result := target.Properties()
-		_, ok := result.Get("anything")
-		assert.False(t, ok)
-	})
-}
-
-func TestValidInstance_Edges_Iterator(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("with_edges", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{
-			"id":       "1",
-			"manager":  map[string]any{"_target_id": "100"},
-			"coworker": []any{map[string]any{"_target_id": "200"}, map[string]any{"_target_id": "201"}},
-		})
-
-		count := 0
-		for name, edge := range vi.Edges() {
-			count++
-			assert.NotEmpty(t, name)
-			assert.False(t, edge.IsZero())
-		}
-		assert.Equal(t, 2, count)
-	})
-
-	t.Run("no_edges", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Employee", map[string]any{"id": "1"})
-
-		count := 0
-		for range vi.Edges() {
-			count++
-		}
-		assert.Equal(t, 0, count)
-	})
-}
-
-func TestValidInstance_Composed(t *testing.T) {
-	s := loadValidRecords(t)
-	t.Run("with_compositions", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Person", map[string]any{
-			"id":        "1",
-			"addresses": []any{map[string]any{"id": "1"}},
-			"phones":    []any{map[string]any{"id": "2"}},
-		})
-
-		for rel, wantKey := range map[string]string{"ADDRESSES": `["1"]`, "PHONES": `["2"]`} {
-			children := slices.Collect(vi.Composed(rel))
-			require.Len(t, children, 1, rel)
-			assert.Equal(t, wantKey, children[0].PrimaryKey().String(), rel)
-		}
-		assert.Empty(t, slices.Collect(vi.Composed("NONE")))
-		assert.Len(t, slices.Collect(vi.Composed("addresses")), 1, "the field-name spelling")
-
-		// A writer ranges it once per record.
-		for _, name := range []string{"ADDRESSES", "addresses", "NONE"} {
-			allocs := testing.AllocsPerRun(10, func() {
-				for child := range vi.Composed(name) {
-					_ = child
-				}
-			})
-			assert.Zero(t, allocs, "a range over Composed(%q) allocates", name)
-		}
-	})
-
-	t.Run("no_compositions", func(t *testing.T) {
-		vi := schematest.Valid(t, s, "Person", map[string]any{"id": "1"})
-
-		for rel := range vi.Type().AllCompositions() {
-			assert.Empty(t, slices.Collect(vi.Composed(rel.Name())), rel.Name())
-		}
-	})
-}
-
-func TestValidEdgeTarget_Property(t *testing.T) {
-	t.Run("existing_property", func(t *testing.T) {
-		target := managerTarget(t, map[string]any{"since": "2024-01-01", "role": "mentor"})
-
-		val, ok := target.Property("since")
-		require.True(t, ok)
-		s, ok := val.AsString()
-		require.True(t, ok)
-		assert.Equal(t, "2024-01-01", s)
-	})
-
-	t.Run("missing_property", func(t *testing.T) {
-		target := managerTarget(t, map[string]any{"since": "2024-01-01"})
-
-		_, ok := target.Property("nonexistent")
-		assert.False(t, ok)
-	})
-
-	t.Run("no_properties", func(t *testing.T) {
-		target := managerTarget(t, nil)
-
-		_, ok := target.Property("anything")
-		assert.False(t, ok)
-	})
-}
-
-func TestValidEdgeTarget_HasProperties(t *testing.T) {
-	t.Run("with_properties", func(t *testing.T) {
-		target := managerTarget(t, map[string]any{"since": "2024-01-01"})
-
-		assert.True(t, target.HasProperties())
-	})
-
-	t.Run("no_properties", func(t *testing.T) {
-		target := managerTarget(t, nil)
-
-		assert.False(t, target.HasProperties())
-	})
+	assert.True(t, edge.IsZero())
+	assert.True(t, edge.IsEmpty())
+	assert.Empty(t, slices.Collect(edge.Targets()))
 }

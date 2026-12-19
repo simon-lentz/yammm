@@ -1,0 +1,24 @@
+schema "common"
+
+import "base.yammm" as base
+
+abstract type Located {
+	--> IN_REGION (_) Region
+	*-> HOLDS (many) Item
+}
+
+type Region {
+	id String primary
+	name String required
+
+	--> IN_BASIN (_) base.Basin
+	*-> CELLS (many) base.Cell
+}
+
+part type Item {
+	sku String primary
+}
+
+type Box extends Located {
+	id String primary
+}

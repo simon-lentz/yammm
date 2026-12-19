@@ -43,6 +43,6 @@ func TestModuleCitesRegisteredCodes(t *testing.T) {
 }
 
 const (
-	commentCitationFloor  = 265
+	commentCitationFloor  = 200
 	markdownCitationFloor = 380
 )

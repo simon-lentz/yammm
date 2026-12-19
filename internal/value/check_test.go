@@ -16,6 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestCheck_Nil(t *testing.T) {
@@ -1059,5 +1060,26 @@ func TestCheck_AConstraintOfAnotherTypeIsRefused(t *testing.T) {
 		if err := value.Check(tc.val, tc.c); err == nil || err.Error() != tc.want {
 			t.Errorf("Check(%v, %T) = %v, want %q", tc.val, tc.c, err, tc.want)
 		}
+	}
+}
+
+// A float is written with its indicator, so a whole 3.0 does not read as the integer 3. Text that is no literal
+// is named so, even where no float64 would hold its value.
+func TestCheck_NamesTheNumberAKindRefuses(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		kind string
+		val  any
+		want string
+	}{
+		{"Integer", 3.0, "expected integer, got float 3.0"},
+		{"Integer", float32(7), "expected integer, got float 7.0"},
+		{"Integer", -1e19, "expected integer, got float -10000000000000000000.0"},
+		{"Integer", math.NaN(), "expected integer, got float NaN"},
+		{"Float", json.Number("1e400"), "expected float, got a number no float64 holds: 1e400"},
+		{"Float", json.Number("0x1p5000"), `expected float, got a json.Number that is no JSON number literal: "0x1p5000"`},
+		{"Float", json.Number("1_0e400"), `expected float, got a json.Number that is no JSON number literal: "1_0e400"`},
+	} {
+		assert.EqualError(t, value.Check(row.val, schematest.Constraint(t, row.kind)), row.want)
 	}
 }
