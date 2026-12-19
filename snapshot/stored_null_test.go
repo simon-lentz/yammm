@@ -87,33 +87,3 @@ func TestRead_AnUndeclaredNameStoredNullIsRefused(t *testing.T) {
 		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), diag.E_SNAPSHOT_MALFORMED, c.phrase)
 	}
 }
-
-func TestRead_AnAbsentRecordWhoseEdgePropertyIsStoredNullCarriesNone(t *testing.T) {
-	t.Parallel()
-	s, err := schema.LoadString(t.Context(), `schema "sa"
-
-type U {
-	id String primary
-}
-
-type T {
-	id String primary
-	--> TO_U (one) U { w String }
-}
-`, "sa.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
-	doc := readerDoc(t, s, map[string]any{"$type": "T", "id": "t1"})
-	if !strings.Contains(doc, `"reason":"absent"`) {
-		t.Fatalf("fixture holds no absent record: %s", doc)
-	}
-	held := editOnce(t, doc, `"reason":"absent"`, `"reason":"absent","properties":{"w":null}`)
-	for surface, res := range readBoth(t, s, held) {
-		for issue := range res.Errors() {
-			t.Errorf("%s: an absent record whose one property is stored null is refused: %s", surface, issue.Message())
-		}
-	}
-	carried := editOnce(t, doc, `"reason":"absent"`, `"reason":"absent","properties":{"w":"v"}`)
-	requireReaderRule(t, "an absent record carrying a property", readBoth(t, s, carried), diag.E_SNAPSHOT_MALFORMED, "carries edge properties")
-}

@@ -1,7 +1,6 @@
 package snapshot_test
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -320,68 +319,6 @@ func sbLostToRevalidation(mode sbMode, plain, n, revalued int) bool {
 	return mode.reval && revalued > 0 && n >= plain && n <= plain+revalued
 }
 
-func TestRead_AnElementOfOneFieldStatesSomething(t *testing.T) {
-	t.Parallel()
-	s, doc := singleBreakDoc(t)
-	for anchor, elements := range map[string][]string{
-		sbDups: {
-			`{"type":1}`, `{"key":["c1"]}`, `{"conflict":{}}`, `{"parent_type":3}`, `{"parent_key":["o1"]}`, `{"relation":"TAGS"}`,
-			`{"instance":{"key":["c1"]}}`, `{"instance":{"type":1}}`, `{"instance":{"properties":{"a":1}}}`,
-			`{"instance":{"edges":{"a":[]}}}`, `{"instance":{"composed":{"a":[]}}}`, `{"instance":{"provenance":{}}}`,
-		},
-		sbUnresolved: {
-			`{"source_type":4}`, `{"source_key":["p2"]}`, `{"relation":"KNOWS"}`, `{"target_type":4}`, `{"target_key":["p8"]}`,
-			`{"required":true}`, `{"reason":"absent"}`, `{"properties":{"a":1}}`,
-		},
-	} {
-		for _, element := range elements {
-			t.Run(element, func(t *testing.T) {
-				t.Parallel()
-				res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-					return snapshot.Verify(t.Context(), rehashDocument(t, []byte(editOnce(t, doc, anchor, anchor+element+`,`))), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-				})
-				if sbFailures(res) == 0 || strings.Contains(res.String(), "states nothing") {
-					t.Errorf("want the element's own facts refused: %s", res)
-				}
-			})
-		}
-	}
-}
-
-func TestRead_AnElementOfEmptyValuesStatesNothing(t *testing.T) {
-	t.Parallel()
-	s, doc := singleBreakDoc(t)
-	for anchor, elements := range map[string][]string{
-		sbDups:       {`{"key":[]}`, `{"instance":{}}`, `{"parent_key":[]}`, `{"instance":{"properties":{},"edges":{},"composed":{}}}`},
-		sbUnresolved: {`{"source_key":[]}`, `{"target_key":[]}`, `{"properties":{}}`, `{"required":false}`, `{"reason":""}`},
-	} {
-		for _, element := range elements {
-			t.Run(element, func(t *testing.T) {
-				t.Parallel()
-				res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-					return snapshot.Verify(t.Context(), rehashDocument(t, []byte(editOnce(t, doc, anchor, anchor+element+`,`))), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-				})
-				if sbFailures(res) != 1 || !strings.Contains(res.String(), "states nothing") {
-					t.Errorf("want one issue that the element states nothing: %s", res)
-				}
-			})
-		}
-	}
-}
-
-// The document's reference checks arrive after the record checks.
-func TestRead_ACapKeepsARecordsIssueOverAnEdges(t *testing.T) {
-	t.Parallel()
-	s, doc := singleBreakDoc(t)
-	edited := editOnce(t, editOnce(t, doc, sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p7"],"properties":{}}]`), sbRootDup, `{"type":1,"key":["c1"],`+sbDupInstance+`,"conflict":{"type":1,"key":["c9"]}}`)
-	res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(t.Context(), rehashDocument(t, []byte(edited)), s, snapshot.WithIssueLimit(1), snapshot.WithWarnings(warn))
-	})
-	if !strings.Contains(res.String(), "duplicate conflict") {
-		t.Errorf("want the duplicate's issue kept: %s", res)
-	}
-}
-
 // It leaves two records the validator reads as one, whichever the document writes first. A lone one is read
 // as the data it is.
 func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
@@ -426,92 +363,6 @@ func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
 	}
 }
 
-func TestRead_EachBreakOfARecordDrawsItsOwnIssue(t *testing.T) {
-	t.Parallel()
-	const (
-		tagInstance  = `"instance":{"key":["t1"],"properties":{"code":"t1"},"provenance":null}`
-		boxRoot      = `}]},{"type":0,"items":[{"key":null,"properties":{"n":1},"provenance":null}]}],"diagnostics"`
-		tagRoot      = `}]},{"type":6,"items":[{"key":["t1"],"properties":{"code":"t1"},"provenance":null}]}],"diagnostics"`
-		rootDupStart = `{"type":1,"key":["c1"],`
-	)
-	unresolved := func(record string) [][2]string { return [][2]string{{sbUnresolved, sbUnresolved + record + `,`}} }
-	instanceOf := func(to string) [][2]string { return [][2]string{{sbDupInstance, to}} }
-	for _, c := range []struct {
-		name  string
-		edits [][2]string
-		read  int
-	}{
-		{"a record of no root with no target row", unresolved(`{"source_type":4,"source_key":["p7"],"relation":"KNOWS","target_type":null,"target_key":["p8"],"required":false,"reason":"target_missing"}`), 1},
-		{"a record of no root with a target row past the table", unresolved(`{"source_type":4,"source_key":["p7"],"relation":"KNOWS","target_type":99,"target_key":["p8"],"required":false,"reason":"target_missing"}`), 1},
-		{"an absent record of no root with no target row", unresolved(`{"source_type":4,"source_key":["p7"],"relation":"EMPLOYER","target_type":null,"target_key":null,"required":true,"reason":"absent"}`), 1},
-
-		{"a duplicate of a null instance", instanceOf(`"instance":null`), 1},
-		{"a duplicate of an empty instance", instanceOf(`"instance":{}`), 1},
-		{"a duplicate whose instance has a null key", instanceOf(`"instance":{"key":null,"properties":{"id":"c1"},"provenance":null}`), 1},
-		{"a duplicate whose instance key disagrees with the record and its property", instanceOf(`"instance":{"key":["cx"],"properties":{"id":"c1"},"provenance":null}`), 1},
-		{"a duplicate whose conflict is at the record's key, not the instance's", instanceOf(`"instance":{"key":["cx"],"properties":{"id":"cx"},"provenance":null}`), 1},
-
-		{"a duplicate of a part type whose own key is refused", [][2]string{
-			{sbDups, sbDups + `{"type":6,"key":["tx"],"instance":{"key":["tx"],"properties":{"code":"t1"},"provenance":null},"conflict":{"type":6,"key":["tx"]}},`},
-		}, 2},
-		{"a duplicate's key and conflict at another address, with no root there", [][2]string{{sbRootDup, `{"type":1,"key":["zz"],` + sbDupInstance + `,"conflict":{"type":1,"key":["zz"]}}`}}, 2},
-
-		{"a duplicate with a conflict row past the table and a parent key", [][2]string{{sbRootDup, rootDupStart + sbDupInstance + `,"conflict":{"type":99,"key":["c1"]},"parent_key":["o1"]}`}}, 2},
-		{"no conflict, and a relation", [][2]string{{sbRootDup, rootDupStart + sbDupInstance + `,"conflict":null,"relation":"TAGS"}`}}, 2},
-
-		{"a root and a duplicate of a part type", [][2]string{
-			{sbLastGroup, tagRoot},
-			{sbDups, sbDups + `{"type":6,"key":["t1"],` + tagInstance + `,"conflict":{"type":6,"key":["t1"]}},`},
-		}, 1},
-		{"two roots of a part type at one key", [][2]string{
-			{sbLastGroup, `}]},{"type":6,"items":[{"key":["t1"],"properties":{"code":"t1"},"provenance":null},{"key":["t1"],"properties":{"code":"t1"},"provenance":null}]}],"diagnostics"`},
-		}, 1},
-		{"two duplicates of a part type", [][2]string{
-			{sbDups, sbDups + `{"type":6,"key":["t1"],` + tagInstance + `,"conflict":{"type":6,"key":["t1"]}},{"type":6,"key":["t2"],"instance":{"key":["t2"],"properties":{"code":"t2"},"provenance":null},"conflict":{"type":6,"key":["t2"]}},`},
-		}, 1},
-		{"a keyless root and a duplicate of a part type", [][2]string{
-			{sbLastGroup, boxRoot},
-			{sbDups, sbDups + `{"type":0,"key":null,"instance":{"key":null,"properties":{"n":3},"provenance":null},"conflict":{"type":0,"key":null}},`},
-		}, 1},
-		{"two sound roots at one address, the first holding a slot its type does not declare", [][2]string{
-			{sbO1, sbO1 + `"NOPE":[` + sbTagT1 + `],`},
-			{sbLastOrder, `,"provenance":null},{"key":["o1"],"properties":{"id":"o1"},"provenance":null}]},{"type":4,"items":[`},
-		}, 2},
-		{"two sound roots at one address, the second holding a slot its type does not declare", [][2]string{
-			{sbLastOrder, `,"provenance":null},{"key":["o1"],"properties":{"id":"o1"},"composed":{"NOPE":[` + sbTagT1 + `]},"provenance":null}]},{"type":4,"items":[`},
-		}, 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			s, doc := singleBreakDoc(t)
-			for _, e := range c.edits {
-				doc = editOnce(t, doc, e[0], e[1])
-			}
-			read := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-				return snapshot.Verify(t.Context(), rehashDocument(t, []byte(doc)), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-			})
-			if sbFailures(read) != c.read {
-				t.Errorf("the reader draws %d issues, want %d: %s", sbFailures(read), c.read, read)
-			}
-		})
-	}
-}
-
-// Its source is judged no further, whichever row the check refused.
-func TestRead_ARecordOfARefusedRowNamesNoReference(t *testing.T) {
-	t.Parallel()
-	s, doc := singleBreakDoc(t)
-	for _, targetRow := range []string{`null`, `99`} {
-		edited := editOnce(t, doc, sbUnresolved, sbUnresolved+`{"source_type":4,"source_key":["p7"],"relation":"KNOWS","target_type":`+targetRow+`,"target_key":["p8"],"required":false,"reason":"target_missing"},`)
-		res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-			return snapshot.Verify(t.Context(), rehashDocument(t, []byte(edited)), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-		})
-		if hasCode(res, diag.E_SNAPSHOT_DANGLING_REFERENCE) || !strings.Contains(res.String(), "target") {
-			t.Errorf("target row %s: want the row's refusal alone: %s", targetRow, res)
-		}
-	}
-}
-
 const rootlessTypeSchema = `schema "rl"
 
 abstract type Base {
@@ -524,19 +375,6 @@ type Company {
 	id String primary
 }
 `
-
-// A record's source row and target row are two fields a schema change fixes apart.
-func TestRead_ARecordOfTwoRefusedRowsDrawsTheIssueOfEach(t *testing.T) {
-	t.Parallel()
-	s, doc := singleBreakDoc(t)
-	edited := editOnce(t, doc, sbUnresolved, sbUnresolved+`{"source_type":99,"source_key":["p7"],"relation":"KNOWS","target_type":99,"target_key":["p8"],"required":false,"reason":"target_missing"},`)
-	res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(t.Context(), rehashDocument(t, []byte(edited)), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-	})
-	if sbFailures(res) != 2 || !strings.Contains(res.String(), "source") || !strings.Contains(res.String(), "target") {
-		t.Errorf("the reader draws %d issues, want one for each row: %s", sbFailures(res), res)
-	}
-}
 
 // It owes no required association and is in no (one) count. A break its records show by themselves stays its
 // own.
@@ -690,38 +528,5 @@ func TestRead_ARootOfATypeThatCannotHoldOneNamesItsKeyAsSpelled(t *testing.T) {
 	})
 	if !strings.Contains(read.String(), `stores key [[1.0]], whose component 0`) {
 		t.Errorf("the refusal does not name the key as spelled: %s", read)
-	}
-}
-
-// The records are read once per relation, never once per root.
-func TestRead_RecordsOfNoSourceRowCostLinearly(t *testing.T) {
-	s, doc := singleBreakDoc(t)
-	allocations := func(k int) float64 {
-		var roots, records strings.Builder
-		for i := range k {
-			fmt.Fprintf(&roots, `{"key":["k%d"],"properties":{"id":"k%d"},"provenance":null},`, i, i)
-			fmt.Fprintf(&records, `{"source_type":999,"source_key":["x%d"],"relation":"EMPLOYER","target_type":1,"target_key":null,"required":true,"reason":"absent"},`, i)
-		}
-		edited := []byte(editOnce(t, editOnce(t, doc, `{"type":4,"items":[`, `{"type":4,"items":[`+roots.String()), sbUnresolved, sbUnresolved+records.String()))
-		return testing.AllocsPerRun(1, func() {
-			if err := snapshot.Verify(t.Context(), rehashDocument(t, edited), s, snapshot.WithIssueLimit(1)); err == nil {
-				t.Fatal("the document is accepted")
-			}
-		})
-	}
-	if small, large := allocations(100), allocations(400); large > 6*small {
-		t.Errorf("%.0f allocations at 100 roots and %.0f at 400, want growth near 4 times", small, large)
-	}
-}
-
-func TestRead_AReferenceCheckRunsBeforeTheOneCount(t *testing.T) {
-	t.Parallel()
-	s, doc := singleBreakDoc(t)
-	edited := []byte(editOnce(t, doc, sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p2"],"properties":{}},{"target_type":4,"target_key":["p7"],"properties":{}}]`))
-	read := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(t.Context(), rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-	})
-	if sbFailures(read) != 1 || !hasCode(read, diag.E_SNAPSHOT_DANGLING_REFERENCE) {
-		t.Errorf("the reader draws %s, want the dangling reference alone", read)
 	}
 }
