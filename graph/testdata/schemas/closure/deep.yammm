@@ -1,0 +1,20 @@
+schema "deep"
+
+part type Mark {
+	note String
+}
+
+part type Shard {
+	name String primary
+}
+
+type Peer {
+	id String primary
+}
+
+type Beacon {
+	id String primary
+	--> MATE (one) Peer
+	--> PEERS (many) Peer
+	! "one_peer" PEERS -> Len <= 1
+}

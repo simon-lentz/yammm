@@ -1,0 +1,9 @@
+schema "base"
+
+import "deep.yammm" as deep
+
+type Basin {
+	id String primary
+	*-> MARKS (many) deep.Mark
+	*-> PIECES (many) deep.Shard
+}

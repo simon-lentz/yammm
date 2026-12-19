@@ -152,6 +152,10 @@ func setNote(n string) mutation        { return func(o map[string]any) { o["note
 func setExtras(x ...any) mutation      { return func(o map[string]any) { o["extras"] = x } }
 func setF1(b bool) mutation            { return func(o map[string]any) { o["f1"] = b } }
 
+func setCustomers(id string) mutation {
+	return func(o map[string]any) { o["customers"] = []any{map[string]any{"_target_id": id}} }
+}
+
 // dropName removes the property, so a guard takes its fallback.
 func dropName(o map[string]any) { delete(o, "name") }
 
@@ -216,7 +220,7 @@ func TestInvariantContract_AcceptRows(t *testing.T) {
 		{`(note -> Lest { name -> Upper }) == "NORTH"`, setName("x")},
 		{`(note -> Lest { name }) == "north"`, setName("x")},
 		{`PLACED_BY != nil`, nil},
-		{`CUSTOMERS -> Len > 1`, nil},
+		{`CUSTOMERS -> Len > 1`, setCustomers("c1")},
 		{`CUSTOMERS -> All |$c| { $c != nil }`, nil},
 		{`PLACED_BY == "c1"`, setPlacedBy("c9")},
 		// A bare self reads the owner's members, and a parameter named self shadows it.

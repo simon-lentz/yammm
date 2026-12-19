@@ -1,0 +1,180 @@
+{
+  "name": "\"deep\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Mark",
+      "name_span": {
+        "s": 25,
+        "e": 29
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 38,
+              "e": 44
+            }
+          },
+          "span": {
+            "s": 33,
+            "e": 44
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 46
+      }
+    },
+    {
+      "name": "Shard",
+      "name_span": {
+        "s": 58,
+        "e": 63
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 72,
+              "e": 78
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 67,
+            "e": 86
+          }
+        }
+      ],
+      "span": {
+        "s": 48,
+        "e": 88
+      }
+    },
+    {
+      "name": "Peer",
+      "name_span": {
+        "s": 95,
+        "e": 99
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 106,
+              "e": 112
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 103,
+            "e": 120
+          }
+        }
+      ],
+      "span": {
+        "s": 90,
+        "e": 122
+      }
+    },
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 129,
+        "e": 135
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 142,
+              "e": 148
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 139,
+            "e": 156
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "MATE",
+          "name_span": {
+            "s": 162,
+            "e": 166
+          },
+          "target": {
+            "name": "Peer",
+            "span": {
+              "s": 173,
+              "e": 177
+            }
+          },
+          "span": {
+            "s": 158,
+            "e": 177
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "PEERS",
+          "name_span": {
+            "s": 183,
+            "e": 188
+          },
+          "target": {
+            "name": "Peer",
+            "span": {
+              "s": 196,
+              "e": 200
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 179,
+            "e": 200
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"one_peer\"",
+          "expr": "(\u003c= (Len (p \"PEERS\") (args ) (params ) \u003cnil\u003e) 1)",
+          "span": {
+            "s": 202,
+            "e": 232
+          }
+        }
+      ],
+      "span": {
+        "s": 124,
+        "e": 234
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 215,
+      "e": 232
+    }
+  ]
+}

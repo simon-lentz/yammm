@@ -1,0 +1,576 @@
+{
+  "name": "\"accounts\"",
+  "span": {
+    "s": 0,
+    "e": 17
+  },
+  "types": [
+    {
+      "name": "Vendor",
+      "name_span": {
+        "s": 24,
+        "e": 30
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 37,
+              "e": 41
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 34,
+            "e": 49
+          }
+        }
+      ],
+      "span": {
+        "s": 19,
+        "e": 51
+      }
+    },
+    {
+      "name": "Site",
+      "name_span": {
+        "s": 58,
+        "e": 62
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 71,
+              "e": 77
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 66,
+            "e": 85
+          }
+        },
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 91,
+              "e": 95
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 87,
+            "e": 103
+          }
+        }
+      ],
+      "span": {
+        "s": 53,
+        "e": 105
+      }
+    },
+    {
+      "name": "Ticket",
+      "name_span": {
+        "s": 112,
+        "e": 118
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 125,
+              "e": 131
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 122,
+            "e": 139
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FOR",
+          "name_span": {
+            "s": 145,
+            "e": 148
+          },
+          "target": {
+            "name": "Vendor",
+            "span": {
+              "s": 155,
+              "e": 161
+            }
+          },
+          "span": {
+            "s": 141,
+            "e": 161
+          }
+        }
+      ],
+      "span": {
+        "s": 107,
+        "e": 163
+      }
+    },
+    {
+      "name": "Listed",
+      "name_span": {
+        "s": 284,
+        "e": 290
+      },
+      "abstract": true,
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "VENDORS",
+          "name_span": {
+            "s": 298,
+            "e": 305
+          },
+          "target": {
+            "name": "Vendor",
+            "span": {
+              "s": 313,
+              "e": 319
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 330,
+                  "e": 334
+                }
+              },
+              "span": {
+                "s": 324,
+                "e": 334
+              }
+            },
+            {
+              "name": "weight",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 344,
+                  "e": 349
+                }
+              },
+              "span": {
+                "s": 337,
+                "e": 349
+              }
+            }
+          ],
+          "span": {
+            "s": 294,
+            "e": 352
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"few_vendors\"",
+          "expr": "(\u003c= (Len (p \"VENDORS\") (args ) (params ) \u003cnil\u003e) 3)",
+          "span": {
+            "s": 354,
+            "e": 389
+          }
+        }
+      ],
+      "span": {
+        "s": 270,
+        "e": 391
+      }
+    },
+    {
+      "name": "Account",
+      "name_span": {
+        "s": 398,
+        "e": 405
+      },
+      "extends": [
+        {
+          "name": "Listed",
+          "span": {
+            "s": 414,
+            "e": 420
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 427,
+              "e": 433
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 424,
+            "e": 441
+          }
+        },
+        {
+          "name": "opened",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 450,
+              "e": 454
+            }
+          },
+          "span": {
+            "s": 443,
+            "e": 454
+          }
+        },
+        {
+          "name": "seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 461,
+              "e": 470
+            }
+          },
+          "span": {
+            "s": 456,
+            "e": 470
+          }
+        },
+        {
+          "name": "rate",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 477,
+              "e": 482
+            }
+          },
+          "span": {
+            "s": 472,
+            "e": 482
+          }
+        },
+        {
+          "name": "count",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 490,
+              "e": 497
+            }
+          },
+          "span": {
+            "s": 484,
+            "e": 497
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 509,
+                "e": 515
+              }
+            },
+            "span": {
+              "s": 504,
+              "e": 516
+            }
+          },
+          "span": {
+            "s": 499,
+            "e": 516
+          }
+        },
+        {
+          "name": "on",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 521,
+              "e": 528
+            }
+          },
+          "span": {
+            "s": 518,
+            "e": 528
+          }
+        },
+        {
+          "name": "vec",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "2"
+            ],
+            "span": {
+              "s": 534,
+              "e": 543
+            }
+          },
+          "span": {
+            "s": 530,
+            "e": 543
+          }
+        },
+        {
+          "name": "tier",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"gold\"",
+              "\"silver\""
+            ],
+            "span": {
+              "s": 550,
+              "e": 572
+            }
+          },
+          "span": {
+            "s": 545,
+            "e": 572
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "SITES",
+          "name_span": {
+            "s": 578,
+            "e": 583
+          },
+          "target": {
+            "name": "Site",
+            "span": {
+              "s": 591,
+              "e": 595
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 574,
+            "e": 595
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "OWNER",
+          "name_span": {
+            "s": 601,
+            "e": 606
+          },
+          "target": {
+            "name": "Vendor",
+            "span": {
+              "s": 615,
+              "e": 621
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 597,
+            "e": 621
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "COOWNER",
+          "name_span": {
+            "s": 627,
+            "e": 634
+          },
+          "target": {
+            "name": "Vendor",
+            "span": {
+              "s": 643,
+              "e": 649
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 623,
+            "e": 649
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 655,
+            "e": 660
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 668,
+              "e": 672
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 651,
+            "e": 672
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "NOTE",
+          "name_span": {
+            "s": 678,
+            "e": 682
+          },
+          "target": {
+            "name": "Note",
+            "span": {
+              "s": 691,
+              "e": 695
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 674,
+            "e": 695
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"one_holder\"",
+          "expr": "(|| (== (p \"OWNER\") nil) (== (p \"COOWNER\") nil))",
+          "span": {
+            "s": 697,
+            "e": 742
+          }
+        }
+      ],
+      "span": {
+        "s": 393,
+        "e": 744
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 756,
+        "e": 760
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "seq",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 768,
+              "e": 774
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 764,
+            "e": 782
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 787,
+              "e": 796
+            }
+          },
+          "span": {
+            "s": 784,
+            "e": 796
+          }
+        },
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 800,
+              "e": 807
+            }
+          },
+          "span": {
+            "s": 798,
+            "e": 807
+          }
+        }
+      ],
+      "span": {
+        "s": 746,
+        "e": 809
+      }
+    },
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 821,
+        "e": 825
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "text",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 834,
+              "e": 840
+            }
+          },
+          "span": {
+            "s": 829,
+            "e": 840
+          }
+        }
+      ],
+      "span": {
+        "s": 811,
+        "e": 842
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 370,
+      "e": 389
+    },
+    {
+      "s": 712,
+      "e": 742
+    }
+  ]
+}

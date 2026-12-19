@@ -23,6 +23,7 @@ func TestOrderStored_RanksAMapAboveEveryOtherValueAndOrdersTwoByContent(t *testi
 	}{
 		{"a list below a map", []any{"z"}, m(map[string]any{"a": int64(1)})},
 		{"nil below a map", nil, m(map[string]any{})},
+		{"a nil list below an empty list", immutable.WrapSlice(nil), []any{}},
 		{"a nil map below an empty map", immutable.WrapProperties(nil), m(map[string]any{})},
 		{"names first", m(map[string]any{"a": int64(9)}), m(map[string]any{"b": int64(1)})},
 		{"then values, by value", m(map[string]any{"a": int64(2)}), m(map[string]any{"a": float64(10)})},
@@ -44,6 +45,9 @@ func TestOrderStored_RanksAMapAboveEveryOtherValueAndOrdersTwoByContent(t *testi
 	}
 	if c, err := value.OrderStored(immutable.WrapProperties(nil), nil); err != nil || c != 0 {
 		t.Errorf("a nil map against nil: OrderStored = %d, %v; want 0", c, err)
+	}
+	if c, err := value.OrderStored(immutable.WrapSlice(nil), nil); err != nil || c != 0 {
+		t.Errorf("a nil list against nil: OrderStored = %d, %v; want 0", c, err)
 	}
 	for name, pair := range map[string][2]any{
 		"a map against a channel": {m(map[string]any{}), make(chan int)},

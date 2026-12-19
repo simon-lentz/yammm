@@ -13,7 +13,14 @@ editors/vscode/tests/integration/fixtures/workspace/valid.yammm
 editors/vscode/tests/snapshot/annotations.yammm
 editors/vscode/tests/snapshot/schema.yammm
 editors/vscode/tests/snapshot/sibling.yammm
-graph/testdata/composed.yammm
+graph/testdata/schemas/accounts.yammm
+graph/testdata/schemas/closure/base.yammm
+graph/testdata/schemas/closure/deep.yammm
+graph/testdata/schemas/closure/entry.yammm
+graph/testdata/schemas/composed.yammm
+graph/testdata/schemas/issues.yammm
+graph/testdata/schemas/people.yammm
+graph/testdata/schemas/runs.yammm
 instance/testdata/contract/contract_err.yammm
 instance/testdata/contract/contract_pass.yammm
 internal/format/testdata/all_constraint_bracket_types.yammm

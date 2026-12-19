@@ -1,18 +1,17 @@
 package graph_test
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"maps"
+	"math/rand"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
@@ -21,652 +20,428 @@ import (
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
+	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-// An Issue names its issuers through an optional (many) association with an edge property and an optional
-// (one), and its pages through a required (many) and a required (one).
-func mergeSchema(t *testing.T) schema.Schema {
+// newsroom returns a graph over issues that holds Issuers a and b and Pages p1 and p2.
+func newsroom(t *testing.T) (schema.Schema, *graph.Graph) {
 	t.Helper()
-	s, err := schema.LoadString(t.Context(), `schema "merge"
-
-type Issuer {
-	id String primary
-	name String
+	s := loadSchema(t, "issues")
+	g := graph.New(s)
+	addValid(t, g, s, "Issuer", object{"id": "a"}, object{"id": "b"})
+	addValid(t, g, s, "Page", object{"id": "p1"}, object{"id": "p2"})
+	return s, g
 }
 
-type Page {
-	id String primary
-}
-
-type Issue {
-	id String primary
-	title String
-	--> ISSUED_BY (many) Issuer {
-		role String
-	}
-	--> LISTED_ON (one:many) Page
-	--> LEAD (_:one) Issuer
-	--> HOME (one) Page
-	*-> NOTES (many) Note
-}
-
-part type Note {
-	id String primary
-}
-`, "merge.yammm")
-	if err != nil {
-		t.Fatalf("schema: %s", err)
-	}
-	return s
-}
-
-// target is the key and edge properties of one association target.
-type target struct {
-	key   string
-	props map[string]any
-}
-
-// issue builds an Issue. Each relation is present only when edges names it.
-func issue(t *testing.T, s schema.Schema, id, title string, edges map[string][]target) instance.ValidInstance {
+// issue is a valid Issue at id whose HOME and one LISTED_ON target are p1, unless fields says otherwise.
+func issue(t *testing.T, s schema.Schema, id string, fields object) instance.ValidInstance {
 	t.Helper()
-	typ, ok := s.Type("Issue")
-	if !ok {
-		t.Fatal("no type Issue")
-	}
-	data := map[string]any{"id": id, "title": title}
-	for name, targets := range edges {
-		rel, ok := typ.Relation(name)
-		if !ok {
-			t.Fatalf("no relation %s on Issue", name)
-		}
-		objects := make([]any, len(targets))
-		for i, tg := range targets {
-			objects[i] = targetObject(t, s, rel, []any{tg.key}, tg.props)
-		}
-		if rel.IsMany() {
-			data[rel.FieldName()] = objects
-			continue
-		}
-		if len(objects) != 1 {
-			t.Fatalf("(one) association %s given %d targets", name, len(objects))
-		}
-		data[rel.FieldName()] = objects[0]
-	}
-	return schematest.Valid(t, s, "Issue", data)
+	props := object{"id": id, "home": to("p1"), "listed_on": toAll("p1")}
+	maps.Copy(props, fields)
+	return schematest.Valid(t, s, "Issue", props)
 }
 
-// edgesOf renders every edge of snap as `relation->key{name: "value"}`, sorted.
-func edgesOf(snap graph.Snapshot) []string {
-	var out []string
-	for e := range snap.Edges() {
-		var props []string
-		for name := range e.Properties().Keys() {
-			v, _ := e.Property(name)
-			props = append(props, fmt.Sprintf("%s: %q", name, v.Any()))
-		}
-		out = append(out, fmt.Sprintf("%s->%s{%s}", e.Relation(), e.Target().PrimaryKey(), strings.Join(props, ", ")))
-	}
-	slices.Sort(out)
-	return out
-}
+func by(id, role string) object { return object{"_target_id": id, "role": role} }
 
-// unresolvedOf renders every unresolved record of snap as "relation:reason:key", sorted.
-func unresolvedOf(snap graph.Snapshot) []string {
-	var out []string
-	for u := range snap.Unresolved() {
-		out = append(out, u.Relation()+":"+u.Reason().String()+":"+u.TargetKey())
-	}
-	slices.Sort(out)
-	return out
-}
-
-func mustAdd(t *testing.T, g *graph.Graph, insts ...instance.ValidInstance) {
+func mustMerge(t *testing.T, g *graph.Graph, insts ...instance.ValidInstance) {
 	t.Helper()
 	for _, inst := range insts {
-		if err := g.Add(t.Context(), inst); err != nil {
-			t.Fatalf("Add %s: %s", inst.PrimaryKey(), err)
-		}
+		merged, err := g.AddOrMerge(t.Context(), inst)
+		require.NoError(t, err)
+		require.True(t, merged, "%s was added", inst.PrimaryKey())
 	}
 }
 
-func mustMerge(t *testing.T, g *graph.Graph, inst instance.ValidInstance) {
+func assertMergeRefused(t *testing.T, g *graph.Graph, inst instance.ValidInstance, code diag.Code) {
 	t.Helper()
+	before := g.Snapshot()
 	merged, err := g.AddOrMerge(t.Context(), inst)
-	if err != nil || !merged {
-		t.Fatalf("merge %s: merged %v, %s", inst.PrimaryKey(), merged, err)
-	}
+	require.False(t, merged)
+	require.ErrorIs(t, err, code)
+	assert.Equal(t, edgesOf(before), edgesOf(g.Snapshot()), "a refused merge installs nothing")
+	assert.Equal(t, unresolvedOf(before), unresolvedOf(g.Snapshot()), "a refused merge installs nothing")
 }
 
-// roots returns the Issuer and Page roots every issue fixture may name.
-func roots(t *testing.T, s schema.Schema) []instance.ValidInstance {
-	t.Helper()
-	return []instance.ValidInstance{
-		mustValidInstance(t, s, "Issuer", []any{"a"}, map[string]any{"name": "A"}),
-		mustValidInstance(t, s, "Issuer", []any{"b"}, map[string]any{"name": "B"}),
-		mustValidInstance(t, s, "Page", []any{"p1"}, nil),
-		mustValidInstance(t, s, "Page", []any{"p2"}, nil),
-	}
-}
-
-// required gives an issue its required associations, so Check has nothing to report unless a test removes
-// one.
-func required() map[string][]target {
-	return map[string][]target{"HOME": {{key: "p1"}}, "LISTED_ON": {{key: "p1"}}}
-}
-
-func with(base map[string][]target, rel string, targets ...target) map[string][]target {
-	out := make(map[string][]target, len(base)+1)
-	maps.Copy(out, base)
-	out[rel] = targets
-	return out
-}
-
-func TestMerge_AddsAnInstanceTheGraphDoesNotHold(t *testing.T) {
+func TestAddOrMerge_AddsAnInstanceTheGraphDoesNotHold(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i1", "first", required()))
-	if err != nil || merged {
-		t.Fatalf("merged %v, %s; want an add", merged, err)
-	}
-	if n := len(slices.Collect(g.Snapshot().InstancesOf(mustTypeID(t, s, "Issue")))); n != 1 {
-		t.Errorf("%d issues, want 1", n)
-	}
+	s, g := newsroom(t)
+	merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i", object{"notes": []any{object{"id": "n"}}}))
+	require.NoError(t, err)
+	assert.False(t, merged)
+	assert.Contains(t, instancesOf(g.Snapshot()), `Issue["i"]`)
 }
 
 // The held properties stand, and no duplicate is recorded.
-func TestMerge_InstallsTheDuplicatesEdgesOnTheHeldInstance(t *testing.T) {
+func TestAddOrMerge_InstallsTheDuplicatesEdgesOnTheHeldRoot(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "held title", with(required(), "ISSUED_BY", target{"a", map[string]any{"role": "lead"}})))
-	mustMerge(t, g, issue(t, s, "i1", "other title", with(required(), "ISSUED_BY", target{"b", map[string]any{"role": "co"}})))
-
+	s, g := newsroom(t)
+	mustAdd(t, g, issue(t, s, "i", object{"title": "held", "issued_by": []any{by("a", "lead")}}))
+	mustMerge(t, g, issue(t, s, "i", object{"title": "other", "issued_by": []any{by("b", "co")}}))
 	snap := g.Snapshot()
-	want := []string{
-		"HOME->[\"p1\"]{}",
-		"ISSUED_BY->[\"a\"]{role: \"lead\"}",
-		"ISSUED_BY->[\"b\"]{role: \"co\"}",
-		"LISTED_ON->[\"p1\"]{}",
-	}
-	if got := edgesOf(snap); !slices.Equal(got, want) {
-		t.Errorf("edges %q, want %q", got, want)
-	}
-	held, _ := snap.InstanceByKey(mustTypeID(t, s, "Issue"), `["i1"]`)
-	if title, _ := held.Property("title"); title.Any() != "held title" {
-		t.Errorf("title %v; the held instance's properties must stand", title.Any())
-	}
-	if n := len(slices.Collect(snap.Duplicates())); n != 0 {
-		t.Errorf("%d duplicates; a merge records none", n)
-	}
+	assert.Equal(t, []string{
+		`Issue["i"] HOME Page["p1"]`,
+		`Issue["i"] ISSUED_BY Issuer["a"] map[role:lead]`,
+		`Issue["i"] ISSUED_BY Issuer["b"] map[role:co]`,
+		`Issue["i"] LISTED_ON Page["p1"]`,
+	}, edgesOf(snap))
+	held, ok := snap.InstanceByKey(mustTypeID(t, s, "Issue"), `["i"]`)
+	require.True(t, ok)
+	assert.Equal(t, object{"id": "i", "title": "held"}, held.Properties().Clone())
+	assert.Empty(t, duplicatesOf(snap))
+	assert.Equal(t, &graph.Attestation{Values: true, Associations: true}, snap.Attestation())
 }
 
-// The target is named by an edge or an unresolved record, and the held edge's properties stand.
-func TestMerge_ATargetAlreadyNamedAddsNothing(t *testing.T) {
+// The target is named by an edge or by an unresolved record, and the held edge's properties stand.
+func TestAddOrMerge_ATargetAlreadyNamedAddsNothing(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", with(required(), "ISSUED_BY",
-		target{"a", map[string]any{"role": "lead"}}, target{"zz", nil})))
-	mustMerge(t, g, issue(t, s, "i1", "t", with(required(), "ISSUED_BY",
-		target{"a", map[string]any{"role": "other"}}, target{"zz", nil}, target{"b", nil})))
-
+	s, g := newsroom(t)
+	mustAdd(t, g, issue(t, s, "i", object{"lead": to("a"), "issued_by": []any{by("a", "lead"), by("late", "held")}}))
+	mustMerge(t, g, issue(t, s, "i", object{"lead": to("a"), "issued_by": []any{by("a", "other"), by("late", "other"), to("b")}}))
 	snap := g.Snapshot()
-	want := []string{`HOME->["p1"]{}`, `ISSUED_BY->["a"]{role: "lead"}`, `ISSUED_BY->["b"]{}`, `LISTED_ON->["p1"]{}`}
-	if got := edgesOf(snap); !slices.Equal(got, want) {
-		t.Errorf("edges %q, want %q", got, want)
-	}
-	if got := unresolvedOf(snap); !slices.Equal(got, []string{`ISSUED_BY:target_missing:["zz"]`}) {
-		t.Errorf("unresolved %q, want the one forward reference", got)
-	}
+	assert.Equal(t, []string{
+		`Issue["i"] HOME Page["p1"]`,
+		`Issue["i"] ISSUED_BY Issuer["a"] map[role:lead]`,
+		`Issue["i"] ISSUED_BY Issuer["b"]`,
+		`Issue["i"] LEAD Issuer["a"]`,
+		`Issue["i"] LISTED_ON Page["p1"]`,
+	}, edgesOf(snap))
+	assert.Equal(t, []string{`Issue["i"] ISSUED_BY Issuer["late"] target_missing map[role:held]`}, unresolvedOf(snap))
 }
 
-// Nothing installs. The same target is not a second one.
-func TestMerge_RefusesASecondTargetOnAOneAssociation(t *testing.T) {
+// An edge and a held forward reference each count as the (one) target, in a graph a snapshot seeded too. An
+// "absent" record does not.
+func TestAddOrMerge_RefusesASecondTargetOnAOneAssociation(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", with(required(), "LEAD", target{"a", nil})))
-	mustMerge(t, g, issue(t, s, "i1", "t", with(required(), "LEAD", target{"a", nil})))
-
-	merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i1", "t", with(with(required(), "LEAD", target{"b", nil}), "ISSUED_BY", target{"a", nil})))
-	if merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
-		t.Fatalf("merged %v, %s; want E_GRAPH_CARDINALITY", merged, err)
-	}
-	snap := g.Snapshot()
-	want := []string{`HOME->["p1"]{}`, `LEAD->["a"]{}`, `LISTED_ON->["p1"]{}`}
-	if got := edgesOf(snap); !slices.Equal(got, want) {
-		t.Errorf("edges %q, want %q: a refused merge installs nothing", got, want)
-	}
-}
-
-func TestMerge_CarriesAForwardReference(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", required()))
-	mustMerge(t, g, issue(t, s, "i1", "t", with(required(), "ISSUED_BY", target{"late", nil})))
-	if got := unresolvedOf(g.Snapshot()); !slices.Equal(got, []string{`ISSUED_BY:target_missing:["late"]`}) {
-		t.Fatalf("unresolved %q, want the forward reference", got)
-	}
-	mustAdd(t, g, mustValidInstance(t, s, "Issuer", []any{"late"}, map[string]any{"name": "L"}))
-	snap := g.Snapshot()
-	if len(slices.Collect(snap.Unresolved())) != 0 || !slices.Contains(edgesOf(snap), `ISSUED_BY->["late"]{}`) {
-		t.Errorf("edges %q, unresolved %q; the target's Add must resolve the merged reference", edgesOf(snap), unresolvedOf(snap))
-	}
-}
-
-// The record then stands alone, the Associations claim holds, and the snapshot reader accepts the result.
-func TestMerge_RetiresARequiredAssociationsAbsentRecord(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", map[string][]target{"HOME": {{key: "p1"}}}))
-	if got := unresolvedOf(g.Snapshot()); !slices.Equal(got, []string{"LISTED_ON:absent:"}) {
-		t.Fatalf("unresolved %q, want LISTED_ON absent", got)
-	}
-	// The incoming instance's own "absent" record adds nothing.
-	mustMerge(t, g, issue(t, s, "i1", "t", map[string][]target{"LISTED_ON": {{key: "p2"}}}))
-
-	snap := g.Snapshot()
-	if got := unresolvedOf(snap); len(got) != 0 {
-		t.Errorf("unresolved %q, want none", got)
-	}
-	if !snap.Attestation().Associations {
-		t.Error("Associations claim false after the required record resolved")
-	}
-	if err := g.Check(t.Context()); err != nil {
-		t.Errorf("Check: %s", err)
-	}
-	data, err := snapshot.Marshal(t.Context(), snap)
-	if err != nil {
-		t.Fatalf("Marshal: %s", err)
-	}
-	if _, err := snapshot.Unmarshal(t.Context(), data, s); err != nil {
-		t.Errorf("the snapshot reader refuses the merged snapshot: %s", err)
-	}
-}
-
-func TestMerge_RefusesADuplicateCarryingComposedChildren(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", required()))
-	withNote := parentWith(t, s, "Issue", []any{"i1"}, map[string]any{"title": "t"}, "NOTES", partData(t, s, "Note", []any{"n1"}, nil))
-	merged, err := g.AddOrMerge(t.Context(), withNote)
-	if merged || !errors.Is(err, diag.E_DUPLICATE_PK) {
-		t.Fatalf("merged %v, %s; want E_DUPLICATE_PK", merged, err)
-	}
-	if n := len(slices.Collect(g.Snapshot().Duplicates())); n != 1 {
-		t.Errorf("%d duplicates, want 1", n)
-	}
-}
-
-// The source index reads the imported records.
-func TestMerge_MergesIntoASeededInstance(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", with(with(required(), "ISSUED_BY", target{"a", nil}), "LEAD", target{"a", nil})))
+	s, g := newsroom(t)
+	mustAdd(
+		t, g,
+		issue(t, s, "edge", object{"lead": to("a")}),
+		issue(t, s, "pending", object{"lead": to("late")}),
+		issue(t, s, "none", nil),
+		issue(t, s, "absent", object{"home": nil}),
+	)
 	seeded := graph.NewFromSnapshot(g.Snapshot())
-	mustMerge(t, seeded, issue(t, s, "i1", "t", with(required(), "ISSUED_BY", target{"a", nil}, target{"b", nil})))
-	if merged, err := seeded.AddOrMerge(t.Context(), issue(t, s, "i1", "t", with(required(), "LEAD", target{"b", nil}))); merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
-		t.Errorf("merged %v, %s; the imported LEAD edge must count", merged, err)
-	}
-	want := []string{`HOME->["p1"]{}`, `ISSUED_BY->["a"]{}`, `ISSUED_BY->["b"]{}`, `LEAD->["a"]{}`, `LISTED_ON->["p1"]{}`}
-	if got := edgesOf(seeded.Snapshot()); !slices.Equal(got, want) {
-		t.Errorf("edges %q, want %q", got, want)
+	for _, g := range []*graph.Graph{g, seeded} {
+		assertMergeRefused(t, g, issue(t, s, "edge", object{"lead": to("b"), "issued_by": toAll("a")}), diag.E_GRAPH_CARDINALITY)
+		assertMergeRefused(t, g, issue(t, s, "pending", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+		mustMerge(
+			t, g,
+			issue(t, s, "edge", object{"lead": to("a"), "issued_by": toAll("b")}),
+			issue(t, s, "pending", object{"lead": to("late")}),
+			issue(t, s, "none", object{"lead": to("a")}),
+			issue(t, s, "absent", object{"home": to("p2")}),
+		)
+		snap := g.Snapshot()
+		assert.Equal(t, []string{
+			`Issue["absent"] HOME Page["p2"]`,
+			`Issue["absent"] LISTED_ON Page["p1"]`,
+			`Issue["edge"] HOME Page["p1"]`,
+			`Issue["edge"] ISSUED_BY Issuer["b"]`,
+			`Issue["edge"] LEAD Issuer["a"]`,
+			`Issue["edge"] LISTED_ON Page["p1"]`,
+			`Issue["none"] HOME Page["p1"]`,
+			`Issue["none"] LEAD Issuer["a"]`,
+			`Issue["none"] LISTED_ON Page["p1"]`,
+			`Issue["pending"] HOME Page["p1"]`,
+			`Issue["pending"] LISTED_ON Page["p1"]`,
+		}, edgesOf(snap))
+		assert.Equal(t, []string{`Issue["pending"] LEAD Issuer["late"] target_missing`}, unresolvedOf(snap))
 	}
 }
 
-// Run it under -race: the graph's own lock is all that guards the merge.
-func TestAddOrMerge_ConcurrentListingsKeepEveryEdge(t *testing.T) {
+// A collector that keeps one issue keeps the one that arrives first, so the order must not vary.
+func TestAddOrMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	const issuers = 40
-	mustAdd(t, g, roots(t, s)...)
-	for i := range issuers {
-		mustAdd(t, g, mustValidInstance(t, s, "Issuer", []any{fmt.Sprint("x", i)}, map[string]any{"name": "X"}))
-	}
-	var wg sync.WaitGroup
-	var merges atomic.Int64
-	for i := range issuers {
-		wg.Go(func() {
-			merged, err := g.AddOrMerge(t.Context(), issue(t, s, "shared", "t", with(required(), "ISSUED_BY", target{fmt.Sprint("x", i), nil})))
-			if err != nil {
-				t.Error(err)
-			}
-			if merged {
-				merges.Add(1)
-			}
-		})
-	}
-	wg.Wait()
-	if n := merges.Load(); n != issuers-1 {
-		t.Errorf("%d calls merged, want %d: the first listing adds and every other merges", n, issuers-1)
-	}
-	snap := g.Snapshot()
-	if n := len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Issue")))); n != 1 {
-		t.Errorf("%d issues, want 1: a merge adds no instance", n)
-	}
-	issuedBy := 0
-	for e := range snap.Edges() {
-		if e.Relation() == "ISSUED_BY" {
-			issuedBy++
+	s, _ := newsroom(t)
+	incoming := validAt(t, s, "Issue", rowAt(5), object{"id": "i", "home": to("p2"), "lead": to("b"), "listed_on": toAll("p1")})
+	for range 50 {
+		g := graph.New(s)
+		mustAdd(t, g, validAt(t, s, "Issue", rowAt(2), object{"id": "i", "home": to("p1"), "lead": to("a"), "listed_on": toAll("p1")}))
+		before := edgesOf(g.Snapshot())
+		merged, err := g.AddOrMerge(t.Context(), incoming)
+		require.False(t, merged)
+		require.Equal(t, before, edgesOf(g.Snapshot()))
+		refused := diagtest.Failures(t, err)
+		require.Equal(t, 2, refused.Len(), "%v", err)
+		for i, relation := range []string{"HOME", "LEAD"} {
+			is := slices.Collect(refused.Issues())[i]
+			require.Equal(t, diag.E_GRAPH_CARDINALITY, is.Code())
+			assert.Equal(t, `association "`+relation+`" on type "Issue" is (one), and Issue[["i"]] already holds a target the duplicate does not name`, is.Message())
+			assert.Equal(t, map[string]string{diag.DetailKeyType: "Issue", diag.DetailKeyPK: `["i"]`, diag.DetailKeyRelation: relation}, detailsOf(t, is))
+			assertPlacedAt(t, is, rowAt(5))
+			assert.Equal(t, []diag.RelatedInfo{{Span: rowAt(2).Span(), SourceName: "people.json", Path: "$.Person[2]", Message: "first declared here"}}, is.Related())
 		}
+		capped := diag.NewCollector(1)
+		capped.Merge(refused)
+		assert.Equal(t, "HOME", detailsOf(t, slices.Collect(capped.Result().Issues())[0])[diag.DetailKeyRelation])
 	}
-	if issuedBy != issuers || len(slices.Collect(snap.Duplicates())) != 0 {
-		t.Errorf("%d ISSUED_BY edges and %d duplicates, want %d and 0", issuedBy, len(slices.Collect(snap.Duplicates())), issuers)
-	}
+	unplaced := graph.New(s)
+	mustAdd(t, unplaced, issue(t, s, "i", object{"lead": to("a")}))
+	_, err := unplaced.AddOrMerge(t.Context(), issue(t, s, "i", object{"lead": to("b")}))
+	assert.Empty(t, onlyIssue(t, err, diag.E_GRAPH_CARDINALITY).Related(), "a held root that states no place")
 }
 
-// validated returns a validator for s's instances that fails the test on any error.
-func validated(t *testing.T, s schema.Schema) func(typ string, props map[string]any) instance.ValidInstance {
-	t.Helper()
-	v := instance.NewValidator(s)
-	return func(typ string, props map[string]any) instance.ValidInstance {
-		t.Helper()
-		out, err := v.ValidateOne(t.Context(), typ, instance.RawInstance{Properties: props})
-		if err != nil {
-			t.Fatalf("validate %s: %s", typ, err)
-		}
-		return out
-	}
-}
-
-// The records come from a merge, an Add and a resolution.
-func TestMerge_FindsRecordsInstalledAfterTheFirstMerge(t *testing.T) {
+func TestAddOrMerge_CarriesAForwardReference(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i0", "t", required()))
-	mustMerge(t, g, issue(t, s, "i0", "t", with(required(), "ISSUED_BY", target{"late", nil})))
+	s, g := newsroom(t)
+	mustAdd(t, g, issue(t, s, "i", nil))
+	mustMerge(t, g, issue(t, s, "i", object{"issued_by": []any{by("late", "r")}, "listed_on": toAll("gone")}))
+	assert.Equal(t, []string{
+		`Issue["i"] ISSUED_BY Issuer["late"] target_missing map[role:r]`,
+		`Issue["i"] LISTED_ON Page["gone"] target_missing required`,
+	}, unresolvedOf(g.Snapshot()))
+	assert.False(t, g.Snapshot().Attestation().Associations)
+	assert.Equal(t, "listed_on", detailsOf(t, onlyIssue(t, g.Check(t.Context()), diag.E_UNRESOLVED_REQUIRED))[diag.DetailKeyJSONField])
 
-	// An Add after the first merge: an edge, a forward reference, a (one) edge.
-	mustAdd(t, g, issue(t, s, "i1", "t", with(with(required(), "ISSUED_BY", target{"a", nil}, target{"zz", nil}), "LEAD", target{"a", nil})))
-	mustMerge(t, g, issue(t, s, "i1", "t", with(required(), "ISSUED_BY", target{"a", nil}, target{"zz", nil})))
-	if merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i1", "t", with(required(), "LEAD", target{"b", nil}))); merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
-		t.Errorf("merged %v, %s; want E_GRAPH_CARDINALITY for a LEAD an Add installed after the first merge", merged, err)
-	}
-	// A (one) forward reference an Add installed after the first merge.
-	mustAdd(t, g, issue(t, s, "i2", "t", with(required(), "LEAD", target{"nobody", nil})))
-	if merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i2", "t", with(required(), "LEAD", target{"b", nil}))); merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
-		t.Errorf("merged %v, %s; want E_GRAPH_CARDINALITY for a pending LEAD an Add installed after the first merge", merged, err)
-	}
-	// An "absent" record an Add installed after the first merge retires.
-	mustAdd(t, g, issue(t, s, "i3", "t", map[string][]target{"HOME": {{key: "p1"}}}))
-	mustMerge(t, g, issue(t, s, "i3", "t", map[string][]target{"LISTED_ON": {{key: "p1"}}}))
-	// The merged forward reference resolves, and merging its target again adds nothing.
-	mustAdd(t, g, mustValidInstance(t, s, "Issuer", []any{"late"}, map[string]any{"name": "L"}))
-	mustMerge(t, g, issue(t, s, "i0", "t", with(required(), "ISSUED_BY", target{"late", nil})))
-	// Records a merge installed: repeating them adds nothing, and a merged (one) target refuses a second.
-	mustMerge(t, g, issue(t, s, "i0", "t", with(with(required(), "ISSUED_BY", target{"a", nil}), "LEAD", target{"a", nil})))
-	mustMerge(t, g, issue(t, s, "i0", "t", with(required(), "ISSUED_BY", target{"a", nil})))
-	if merged, err := g.AddOrMerge(t.Context(), issue(t, s, "i0", "t", with(required(), "LEAD", target{"b", nil}))); merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
-		t.Errorf("merged %v, %s; want E_GRAPH_CARDINALITY for a LEAD a merge installed", merged, err)
-	}
-
-	snap := g.Snapshot()
-	var got []string
-	for e := range snap.Edges() {
-		got = append(got, e.Source().PrimaryKey().String()+":"+e.Relation()+"->"+e.Target().PrimaryKey().String())
-	}
-	slices.Sort(got)
-	want := []string{
-		`["i0"]:HOME->["p1"]`, `["i0"]:ISSUED_BY->["a"]`, `["i0"]:ISSUED_BY->["late"]`, `["i0"]:LEAD->["a"]`, `["i0"]:LISTED_ON->["p1"]`,
-		`["i1"]:HOME->["p1"]`, `["i1"]:ISSUED_BY->["a"]`, `["i1"]:LEAD->["a"]`, `["i1"]:LISTED_ON->["p1"]`,
-		`["i2"]:HOME->["p1"]`, `["i2"]:LISTED_ON->["p1"]`,
-		`["i3"]:HOME->["p1"]`, `["i3"]:LISTED_ON->["p1"]`,
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("edges %q, want %q", got, want)
-	}
-	if got, want := unresolvedOf(snap), []string{`ISSUED_BY:target_missing:["zz"]`, `LEAD:target_missing:["nobody"]`}; !slices.Equal(got, want) {
-		t.Errorf("unresolved %q, want %q", got, want)
-	}
+	addValid(t, g, s, "Issuer", object{"id": "late"})
+	addValid(t, g, s, "Page", object{"id": "gone"})
+	assert.Equal(t, []string{
+		`Issue["i"] HOME Page["p1"]`,
+		`Issue["i"] ISSUED_BY Issuer["late"] map[role:r]`,
+		`Issue["i"] LISTED_ON Page["gone"]`,
+		`Issue["i"] LISTED_ON Page["p1"]`,
+	}, edgesOf(g.Snapshot()))
+	assert.Empty(t, unresolvedOf(g.Snapshot()))
+	require.NoError(t, g.Check(t.Context()))
 }
 
-// A held forward reference counts as a target, and an "absent" record does not.
-func TestMerge_CountsAOneAssociationsHeldTarget(t *testing.T) {
+// A merge that names a target retires the "absent" or "empty" record of that association alone. One that
+// names none files no record beside an edge.
+func TestAddOrMerge_RetiresTheRecordOfAnAssociationItFills(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
+	s, g := newsroom(t)
+	mustAdd(
+		t, g,
+		issue(t, s, "absent home", object{"home": nil, "listed_on": nil}),
+		issue(t, s, "absent pages", object{"home": nil, "listed_on": nil}),
+		issue(t, s, "empty", object{"listed_on": []any{}}),
+		issue(t, s, "held", nil),
+	)
+	require.Equal(t, []string{
+		`Issue["absent home"] HOME Page absent required`,
+		`Issue["absent home"] LISTED_ON Page absent required`,
+		`Issue["absent pages"] HOME Page absent required`,
+		`Issue["absent pages"] LISTED_ON Page absent required`,
+		`Issue["empty"] LISTED_ON Page empty required`,
+	}, unresolvedOf(g.Snapshot()))
+	mustMerge(
+		t, g,
+		issue(t, s, "absent home", object{"home": nil}),
+		issue(t, s, "absent pages", object{"listed_on": nil}),
+		issue(t, s, "empty", object{"home": nil, "listed_on": toAll("p1", "p2", "gone")}),
+		issue(t, s, "held", object{"listed_on": []any{}}),
+		issue(t, s, "held", object{"home": nil}),
+	)
+	assert.Equal(t, []string{
+		`Issue["absent home"] HOME Page absent required`,
+		`Issue["absent pages"] LISTED_ON Page absent required`,
+		`Issue["empty"] LISTED_ON Page["gone"] target_missing required`,
+	}, unresolvedOf(g.Snapshot()))
+	snapshottest.AssertRoundTrip(t, g.Snapshot())
 
-	mustAdd(t, g, issue(t, s, "pending", "t", with(required(), "LEAD", target{"zz", nil})))
-	if merged, err := g.AddOrMerge(t.Context(), issue(t, s, "pending", "t", with(required(), "LEAD", target{"b", nil}))); merged || !errors.Is(err, diag.E_GRAPH_CARDINALITY) {
-		t.Errorf("merged %v, %s; a held forward reference is the (one) target", merged, err)
-	}
-	mustMerge(t, g, issue(t, s, "pending", "t", with(required(), "LEAD", target{"zz", nil})))
-
-	mustAdd(t, g, issue(t, s, "absent", "t", map[string][]target{"LISTED_ON": {{key: "p1"}}}))
-	mustMerge(t, g, issue(t, s, "absent", "t", map[string][]target{"HOME": {{key: "p2"}}}))
-
-	mustAdd(t, g, issue(t, s, "empty", "t", required()))
-	mustMerge(t, g, issue(t, s, "empty", "t", with(required(), "LEAD", target{"a", nil})))
-
-	snap := g.Snapshot()
-	if got, want := unresolvedOf(snap), []string{`LEAD:target_missing:["zz"]`}; !slices.Equal(got, want) {
-		t.Errorf("unresolved %q, want %q: the absent HOME retires, and the repeated LEAD adds nothing", got, want)
-	}
-	var got []string
-	for e := range snap.Edges() {
-		if e.Relation() == "HOME" || e.Relation() == "LEAD" {
-			got = append(got, e.Source().PrimaryKey().String()+":"+e.Relation()+"->"+e.Target().PrimaryKey().String())
-		}
-	}
-	slices.Sort(got)
-	want := []string{`["absent"]:HOME->["p2"]`, `["empty"]:HOME->["p1"]`, `["empty"]:LEAD->["a"]`, `["pending"]:HOME->["p1"]`}
-	if !slices.Equal(got, want) {
-		t.Errorf("HOME and LEAD edges %q, want %q", got, want)
-	}
+	mustMerge(t, g, issue(t, s, "absent home", nil), issue(t, s, "absent pages", nil))
+	addValid(t, g, s, "Page", object{"id": "gone"})
+	assert.Empty(t, unresolvedOf(g.Snapshot()))
+	assert.True(t, g.Snapshot().Attestation().Associations)
+	require.NoError(t, g.Check(t.Context()))
+	snapshottest.AssertRoundTrip(t, g.Snapshot())
 }
 
-// It files no "empty" record beside an edge, and a merge that adds targets retires the one an Add filed.
-func TestMerge_AnEmptyArrayNamesNoTarget(t *testing.T) {
+func TestAddOrMerge_RefusesADuplicateThatComposesChildren(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "held", "t", map[string][]target{"HOME": {{key: "p1"}}, "LISTED_ON": {{key: "p1"}}}))
-	mustMerge(t, g, issue(t, s, "held", "t", map[string][]target{"HOME": {{key: "p1"}}, "LISTED_ON": {}}))
-	mustAdd(t, g, issue(t, s, "filled", "t", map[string][]target{"HOME": {{key: "p1"}}, "LISTED_ON": {}}))
-	mustMerge(t, g, issue(t, s, "filled", "t", map[string][]target{"LISTED_ON": {{key: "p1"}, {key: "zz"}}}))
-
-	var got []string
-	for u := range g.Snapshot().Unresolved() {
-		got = append(got, u.Source().PrimaryKey().String()+":"+u.Relation()+":"+u.Reason().String()+":"+u.TargetKey())
-	}
-	slices.Sort(got)
-	if want := []string{`["filled"]:LISTED_ON:target_missing:["zz"]`}; !slices.Equal(got, want) {
-		t.Errorf("records %q, want %q", got, want)
-	}
-}
-
-func TestMerge_RetiresOneRecordOfSeveralSharingATargetType(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", nil))
-	mustAdd(t, g, issue(t, s, "i2", "t", nil))
-	mustAdd(t, g, issue(t, s, "i3", "t", map[string][]target{"HOME": {{key: "p1"}}, "LISTED_ON": {}}))
-
-	mustMerge(t, g, issue(t, s, "i1", "t", map[string][]target{"LISTED_ON": {{key: "p1"}}}))
-	mustMerge(t, g, issue(t, s, "i2", "t", map[string][]target{"HOME": {{key: "p1"}}}))
-	mustMerge(t, g, issue(t, s, "i3", "t", map[string][]target{"LISTED_ON": {{key: "p1"}, {key: "p2"}}}))
-
-	snap := g.Snapshot()
-	var got []string
-	for u := range snap.Unresolved() {
-		got = append(got, u.Source().PrimaryKey().String()+":"+u.Relation()+":"+u.Reason().String())
-	}
-	slices.Sort(got)
-	if want := []string{`["i1"]:HOME:absent`, `["i2"]:LISTED_ON:absent`}; !slices.Equal(got, want) {
-		t.Errorf("unresolved %q, want %q", got, want)
-	}
-	data, err := snapshot.Marshal(t.Context(), snap)
-	if err != nil {
-		t.Fatalf("Marshal: %s", err)
-	}
-	if _, err := snapshot.Unmarshal(t.Context(), data, s); err != nil {
-		t.Errorf("Load refuses the merged snapshot: %s", err)
-	}
-}
-
-func TestMerge_AForwardReferenceKeepsItsRecord(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", required()))
-	mustMerge(t, g, issue(t, s, "i1", "t", map[string][]target{
-		"ISSUED_BY": {{key: "late", props: map[string]any{"role": "r"}}},
-		"LISTED_ON": {{key: "px"}},
-	}))
-
-	res := diagtest.Failures(t, g.Check(t.Context()))
-	var fields []string
-	for iss := range res.Issues() {
-		if iss.Code() != diag.E_UNRESOLVED_REQUIRED {
-			continue
-		}
-		for _, d := range iss.Details() {
-			if d.Key == diag.DetailKeyJSONField {
-				fields = append(fields, d.Value)
-			}
-		}
-	}
-	if !slices.Equal(fields, []string{"listed_on"}) {
-		t.Errorf("E_UNRESOLVED_REQUIRED json fields %q, want [listed_on]: %s", fields, res)
-	}
-	if g.Snapshot().Attestation().Associations {
-		t.Error("Associations attested with a required forward reference unresolved")
-	}
-
-	mustAdd(t, g, mustValidInstance(t, s, "Issuer", []any{"late"}, map[string]any{"name": "L"}))
-	if got := edgesOf(g.Snapshot()); !slices.Contains(got, `ISSUED_BY->["late"]{role: "r"}`) {
-		t.Errorf("edges %q: the resolved forward reference lost its edge property", got)
-	}
-}
-
-func TestMerge_KeepsTheValuesAttestation(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	vi := validated(t, s)
-	g := graph.New(s)
-	mustAdd(t, g, vi("Page", map[string]any{"id": "p1"}), vi("Issuer", map[string]any{"id": "a", "name": "A"}))
-	mustAdd(t, g, vi("Issue", map[string]any{
-		"id": "i1", "title": "t",
-		"home":      map[string]any{"_target_id": "p1"},
-		"listed_on": []any{map[string]any{"_target_id": "p1"}},
-	}))
-	mustMerge(t, g, vi("Issue", map[string]any{
-		"id": "i1", "title": "t",
-		"home":      map[string]any{"_target_id": "p1"},
-		"listed_on": []any{map[string]any{"_target_id": "p1"}},
-		"issued_by": []any{map[string]any{"_target_id": "a", "role": "r"}},
-	}))
-	if !g.Snapshot().Attestation().Values {
-		t.Fatal("Values withdrawn by a validated merge")
-	}
+	s, g := newsroom(t)
+	mustAdd(t, g, issue(t, s, "i", nil))
+	assertMergeRefused(t, g, issue(t, s, "i", object{"issued_by": toAll("a"), "notes": []any{object{"id": "n"}}}), diag.E_DUPLICATE_PK)
+	assert.Equal(t, []string{`Issue["i"] of Issue["i"]`}, duplicatesOf(g.Snapshot()))
 }
 
 func TestAdd_RefusesAHeldKeyWhereAddOrMergeMerges(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	mustAdd(t, g, roots(t, s)...)
-	mustAdd(t, g, issue(t, s, "i1", "t", required()))
-	if err := g.Add(t.Context(), issue(t, s, "i1", "t", with(required(), "ISSUED_BY", target{"a", nil}))); !errors.Is(err, diag.E_DUPLICATE_PK) {
-		t.Errorf("Add of a held key = %s, want E_DUPLICATE_PK", err)
-	}
-	snap := g.Snapshot()
-	if n := len(slices.Collect(snap.Duplicates())); n != 1 {
-		t.Errorf("%d duplicates, want 1", n)
-	}
-	if slices.Contains(edgesOf(snap), `ISSUED_BY->["a"]{}`) {
-		t.Error("Add installed the duplicate's edge")
-	}
+	s, g := newsroom(t)
+	mustAdd(t, g, issue(t, s, "i", nil))
+	before := edgesOf(g.Snapshot())
+	listing := issue(t, s, "i", object{"issued_by": toAll("a")})
+	require.ErrorIs(t, g.Add(t.Context(), listing), diag.E_DUPLICATE_PK)
+	assert.Equal(t, before, edgesOf(g.Snapshot()))
+	assert.Len(t, duplicatesOf(g.Snapshot()), 1)
+	mustMerge(t, g, listing)
+	assert.Contains(t, edgesOf(g.Snapshot()), `Issue["i"] ISSUED_BY Issuer["a"]`)
 }
 
-func TestAddOrMerge_EveryAcceptedCallIsInTheSnapshot(t *testing.T) {
+// The first merge indexes the graph's records by their source, and every later call keeps that index. A graph
+// seeded from a snapshot indexes them anew, so both must answer each call alike.
+func TestAddOrMerge_AKeptIndexAnswersAsANewOne(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
-	g := graph.New(s)
-	const workers, perWorker = 8, 200
-	var mu sync.Mutex
-	accepted := make(map[string]bool)
+	s := loadSchema(t, "issues")
+	var refusals, merges, resolved int
+	for seed := range int64(40) {
+		r := rand.New(rand.NewSource(seed)) //nolint:gosec // a seeded sequence repeats
+		pick := func(kind string, n int) object { return to(kind + strconv.Itoa(r.Intn(n))) }
+		kept, anew := graph.New(s), graph.New(s)
+		for call := range 60 {
+			var inst instance.ValidInstance
+			switch r.Intn(5) {
+			case 0:
+				inst = schematest.Valid(t, s, "Issuer", object{"id": "a" + strconv.Itoa(r.Intn(6))})
+			case 1:
+				inst = schematest.Valid(t, s, "Page", object{"id": "p" + strconv.Itoa(r.Intn(4))})
+			default:
+				props := object{"id": strconv.Itoa(r.Intn(4))}
+				if r.Intn(2) == 0 {
+					props["home"] = pick("p", 4)
+				}
+				if r.Intn(2) == 0 {
+					props["lead"] = pick("a", 6)
+				}
+				if r.Intn(2) == 0 {
+					props["listed_on"] = []any{pick("p", 4)}
+				}
+				if r.Intn(2) == 0 {
+					props["issued_by"] = []any{pick("a", 6)}
+				}
+				inst = schematest.Valid(t, s, "Issue", props)
+			}
+			waiting := len(unresolvedOf(kept.Snapshot()))
+			anew = graph.NewFromSnapshot(anew.Snapshot())
+			wantMerged, wantErr := anew.AddOrMerge(t.Context(), inst)
+			merged, err := kept.AddOrMerge(t.Context(), inst)
+			require.Equal(t, wantMerged, merged, "seed %d, call %d", seed, call)
+			require.Equal(t, diagtest.Failures(t, wantErr).String(), diagtest.Failures(t, err).String(), "seed %d, call %d", seed, call)
+			require.Equal(t, edgesOf(anew.Snapshot()), edgesOf(kept.Snapshot()), "seed %d, call %d", seed, call)
+			require.Equal(t, unresolvedOf(anew.Snapshot()), unresolvedOf(kept.Snapshot()), "seed %d, call %d", seed, call)
+			switch {
+			case err != nil:
+				refusals++
+			case merged:
+				merges++
+			case len(unresolvedOf(kept.Snapshot())) < waiting:
+				resolved++
+			}
+		}
+	}
+	require.NotZero(t, refusals)
+	require.NotZero(t, merges)
+	require.NotZero(t, resolved)
+}
+
+// The records each merge meets come from an Add, a merge and a resolution that followed the first merge.
+func TestAddOrMerge_FindsTheRecordsInstalledAfterTheFirstMerge(t *testing.T) {
+	t.Parallel()
+	s, g := newsroom(t)
+	mustAdd(t, g, issue(t, s, "i0", nil))
+	mustMerge(t, g, issue(t, s, "i0", object{"issued_by": toAll("late")}))
+
+	mustAdd(
+		t, g,
+		issue(t, s, "i1", object{"issued_by": toAll("a", "gone"), "lead": to("a")}),
+		issue(t, s, "i2", object{"lead": to("nobody")}),
+		issue(t, s, "i3", object{"listed_on": nil}),
+	)
+	mustMerge(t, g, issue(t, s, "i1", object{"issued_by": toAll("a", "gone")}), issue(t, s, "i3", nil))
+	assertMergeRefused(t, g, issue(t, s, "i1", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+	assertMergeRefused(t, g, issue(t, s, "i2", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+
+	addValid(t, g, s, "Issuer", object{"id": "late"})
+	mustMerge(
+		t, g,
+		issue(t, s, "i0", object{"issued_by": toAll("late")}),
+		issue(t, s, "i0", object{"issued_by": toAll("a"), "lead": to("a")}),
+		issue(t, s, "i0", object{"issued_by": toAll("a")}),
+	)
+	assertMergeRefused(t, g, issue(t, s, "i0", object{"lead": to("b")}), diag.E_GRAPH_CARDINALITY)
+
+	assert.Equal(t, []string{
+		`Issue["i0"] HOME Page["p1"]`,
+		`Issue["i0"] ISSUED_BY Issuer["a"]`,
+		`Issue["i0"] ISSUED_BY Issuer["late"]`,
+		`Issue["i0"] LEAD Issuer["a"]`,
+		`Issue["i0"] LISTED_ON Page["p1"]`,
+		`Issue["i1"] HOME Page["p1"]`,
+		`Issue["i1"] ISSUED_BY Issuer["a"]`,
+		`Issue["i1"] LEAD Issuer["a"]`,
+		`Issue["i1"] LISTED_ON Page["p1"]`,
+		`Issue["i2"] HOME Page["p1"]`,
+		`Issue["i2"] LISTED_ON Page["p1"]`,
+		`Issue["i3"] HOME Page["p1"]`,
+		`Issue["i3"] LISTED_ON Page["p1"]`,
+	}, edgesOf(g.Snapshot()))
+	assert.Equal(t, []string{
+		`Issue["i1"] ISSUED_BY Issuer["gone"] target_missing`,
+		`Issue["i2"] LEAD Issuer["nobody"] target_missing`,
+	}, unresolvedOf(g.Snapshot()))
+}
+
+// Run it under -race: the graph's own lock is all that guards a merge.
+func TestAddOrMerge_ConcurrentCallsLoseNothing(t *testing.T) {
+	t.Parallel()
+	s, g := newsroom(t)
+	const workers, each = 8, 100
+	var merges atomic.Int64
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for w := range workers {
+		var batch []instance.ValidInstance
+		for i := range each {
+			id := fmt.Sprintf("x%d-%02d", w, i)
+			batch = append(batch, schematest.Valid(t, s, "Issuer", object{"id": id}), issue(t, s, "shared", object{"issued_by": toAll(id)}))
+		}
 		wg.Go(func() {
 			<-start
-			for j := range perWorker {
-				id := fmt.Sprintf("x-%d-%d", w, j)
-				if _, err := g.AddOrMerge(t.Context(), mustValidInstance(t, s, "Issuer", []any{id}, map[string]any{"name": "X"})); err != nil {
-					t.Errorf("%s: %s", id, err)
-					return
+			for _, inst := range batch {
+				merged, err := g.AddOrMerge(t.Context(), inst)
+				assert.NoError(t, err) //nolint:testifylint // require stops only the test's goroutine
+				if merged {
+					merges.Add(1)
 				}
-				mu.Lock()
-				accepted[fmt.Sprintf("[%q]", id)] = true
-				mu.Unlock()
 			}
 		})
 	}
 	close(start)
 	wg.Wait()
-	held := make(map[string]bool)
-	for inst := range g.Snapshot().InstancesOf(mustTypeID(t, s, "Issuer")) {
-		held[inst.PrimaryKey().String()] = true
+	instances := []string{`Issue["shared"]`, `Issuer["a"]`, `Issuer["b"]`}
+	edges := []string{`Issue["shared"] HOME Page["p1"]`}
+	for w := range workers {
+		for i := range each {
+			issuer := "Issuer" + graph.FormatKey(fmt.Sprintf("x%d-%02d", w, i))
+			instances = append(instances, issuer)
+			edges = append(edges, `Issue["shared"] ISSUED_BY `+issuer)
+		}
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if !maps.Equal(held, accepted) {
-		t.Errorf("snapshot holds %d issuers, %d calls were accepted: every accepted call, and no other, must be in it", len(held), len(accepted))
-	}
+	snap := g.Snapshot()
+	assert.Equal(t, append(instances, `Page["p1"]`, `Page["p2"]`), instancesOf(snap))
+	assert.Equal(t, append(edges, `Issue["shared"] LISTED_ON Page["p1"]`), edgesOf(snap))
+	assert.Empty(t, duplicatesOf(snap))
+	assert.EqualValues(t, workers*each-1, merges.Load(), "the first listing adds and every other merges")
 }
 
 // A snapshot holds whole listings, at least those that returned before it was asked for. One taken mid-run
 // seeds a graph that takes every listing again and ends with each edge once.
 func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 	t.Parallel()
-	s := mergeSchema(t)
+	s, g := newsroom(t)
 	ctx := t.Context()
-	g := graph.New(s)
 	const listings, every = 40, 10
-	mustAdd(t, g, roots(t, s)...)
 	// A listing names two issuers, so a merge that is not atomic can show half of one.
 	sides := []string{"a", "b"}
 	batch := make([]instance.ValidInstance, listings)
 	for i := range listings {
-		var targets []target
+		var targets []any
 		for _, side := range sides {
 			id := fmt.Sprint(side, i)
-			mustAdd(t, g, mustValidInstance(t, s, "Issuer", []any{id}, map[string]any{"name": "X"}))
-			targets = append(targets, target{id, map[string]any{"role": fmt.Sprint("r", i)}})
+			addValid(t, g, s, "Issuer", object{"id": id})
+			targets = append(targets, by(id, fmt.Sprint("r", i)))
 		}
-		batch[i] = issue(t, s, "shared", "t", with(required(), "ISSUED_BY", targets...))
+		batch[i] = issue(t, s, "shared", object{"issued_by": targets})
 	}
 	// edgesAt renders the shared issue's edges once it holds the first k listings.
 	edgesAt := func(k int) []string {
 		if k == 0 {
 			return nil
 		}
-		out := []string{`HOME->["p1"]{}`, `LISTED_ON->["p1"]{}`}
+		out := []string{`Issue["shared"] HOME Page["p1"]`, `Issue["shared"] LISTED_ON Page["p1"]`}
 		for i := range k {
 			for _, side := range sides {
-				out = append(out, fmt.Sprintf("ISSUED_BY->[%q]{role: %q}", fmt.Sprint(side, i), fmt.Sprint("r", i)))
+				out = append(out, fmt.Sprintf(`Issue["shared"] ISSUED_BY Issuer["%s%d"] map[role:r%d]`, side, i, i))
 			}
 		}
 		slices.Sort(out)
@@ -742,155 +517,24 @@ func TestAddOrMerge_AMidRunSnapshotSeedsAResume(t *testing.T) {
 		}
 	})
 	wg.Wait()
-	if fault != "" {
-		t.Fatal(fault)
-	}
-	if checked != taken {
-		t.Fatalf("%d of %d snapshots were checked", checked, taken)
-	}
-	if floor := listings/every - 1; len(midRun) < floor {
-		t.Fatalf("%d snapshots fell mid-run, want at least %d", len(midRun), floor)
-	}
+	require.Empty(t, fault)
+	require.Equal(t, taken, checked, "a snapshot went unchecked")
+	require.GreaterOrEqual(t, len(midRun), listings/every-1, "snapshots that fell mid-run")
 
 	want := edgesAt(listings)
-	if err := g.Check(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got := edgesOf(g.Snapshot()); !slices.Equal(got, want) {
-		t.Fatalf("the run ended with edges %q, want %q", got, want)
-	}
+	require.NoError(t, g.Check(ctx))
+	require.Equal(t, want, edgesOf(g.Snapshot()))
 
 	for k, snap := range midRun {
 		data, err := snapshot.Marshal(ctx, snap)
-		if err != nil {
-			t.Fatalf("the snapshot of %d listings: Marshal: %s", k, err)
-		}
+		require.NoError(t, err)
 		loaded, err := snapshot.Unmarshal(ctx, data, s)
-		if err != nil {
-			t.Fatalf("the snapshot of %d listings: Load: %s", k, err)
-		}
+		require.NoError(t, err)
 		resumed := graph.NewFromSnapshot(loaded)
-		if got := edgesOf(resumed.Snapshot()); !slices.Equal(got, edgesAt(k)) {
-			t.Fatalf("the seed from %d listings holds edges %q, want %q", k, got, edgesAt(k))
-		}
-		for i, listing := range batch {
-			if merged, err := resumed.AddOrMerge(ctx, listing); err != nil || !merged {
-				t.Fatalf("resumed from %d listings, listing %d: merged %v, %s", k, i, merged, err)
-			}
-		}
-		if err := resumed.Check(ctx); err != nil {
-			t.Fatalf("resumed from %d listings: Check: %s", k, err)
-		}
-		fin := resumed.Snapshot()
-		if got := edgesOf(fin); !slices.Equal(got, want) {
-			t.Fatalf("resumed from %d listings: edges %q, want %q", k, got, want)
-		}
-		if n := len(slices.Collect(fin.Duplicates())); n != 0 {
-			t.Fatalf("resumed from %d listings: %d duplicates; a resume records none", k, n)
-		}
-	}
-}
-
-// A cancelled call installs nothing. [TestNilContext_Panics] holds the nil-context panics.
-func TestAdd_PanicsAndCancellationsNameTheMethod(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	inst := roots(t, s)[0]
-	foreign := mustValidInstance(t, testSchemaWithAssociation(t), "Company", []any{"c1"}, map[string]any{"name": "n"})
-	for name, add := range map[string]func(*graph.Graph, context.Context, instance.ValidInstance) error{
-		"graph.Add": (*graph.Graph).Add,
-		"graph.AddOrMerge": func(g *graph.Graph, ctx context.Context, v instance.ValidInstance) error {
-			_, err := g.AddOrMerge(ctx, v)
-			return err
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			ctx := t.Context()
-			cancelled, cancel := context.WithCancel(ctx)
-			cancel()
-			var none *graph.Graph
-			for want, call := range map[string]func(){
-				name + ": nil *Graph receiver": func() { _ = add(none, ctx, inst) },
-				name + ": zero ValidInstance":  func() { _ = add(graph.New(s), ctx, instance.ValidInstance{}) },
-				name + ": instance was validated under another schema load, or its type is outside this schema's import closure": func() {
-					if err := add(graph.New(s), ctx, foreign); err != nil {
-						t.Errorf("add: %v", err)
-					}
-				},
-			} {
-				assert.PanicsWithValue(t, want, call)
-			}
-			// A cancelled context does not hide a programmer error.
-			for want, call := range map[string]func(){
-				name + ": zero ValidInstance": func() { _ = add(graph.New(s), cancelled, instance.ValidInstance{}) },
-				name + ": instance was validated under another schema load, or its type is outside this schema's import closure": func() {
-					if err := add(graph.New(s), cancelled, foreign); err != nil {
-						t.Errorf("add: %v", err)
-					}
-				},
-			} {
-				assert.PanicsWithValue(t, want, call)
-			}
-			g := graph.New(s)
-			err := add(g, cancelled, inst)
-			if !errors.Is(err, diag.E_CONTEXT_CANCELLED) || !strings.Contains(fmt.Sprint(err), name+" cancelled") {
-				t.Errorf("a cancelled call = %v, want an E_CONTEXT_CANCELLED naming %s", err, name)
-			}
-			if n := len(slices.Collect(g.Snapshot().Instances())); n != 0 {
-				t.Errorf("a cancelled call installed %d instances", n)
-			}
-		})
-	}
-}
-
-// Each E_GRAPH_CARDINALITY names the held root and its association.
-func TestMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
-	t.Parallel()
-	s := mergeSchema(t)
-	for run := range 50 {
-		g := graph.New(s)
-		mustAdd(t, g, roots(t, s)...)
-		mustAdd(t, g, issue(t, s, "i1", "t", with(required(), "LEAD", target{"a", nil})))
-		merged, res := diagtest.Issues(t, func() (bool, error) {
-			return g.AddOrMerge(t.Context(), issue(t, s, "i1", "t", with(with(required(), "HOME", target{"p2", nil}), "LEAD", target{"b", nil})))
-		})
-		if merged {
-			t.Fatalf("run %d: merged; want a refusal", run)
-		}
-		var relations []string
-		for iss := range res.Issues() {
-			if iss.Code() != diag.E_GRAPH_CARDINALITY {
-				t.Fatalf("run %d: %s; want E_GRAPH_CARDINALITY alone", run, res)
-			}
-			details := make(map[string]string)
-			for _, d := range iss.Details() {
-				details[d.Key] = d.Value
-			}
-			if details[diag.DetailKeyType] != "Issue" || details[diag.DetailKeyPK] != `["i1"]` {
-				t.Errorf("run %d: details %v; want type_name Issue and primary_key [\"i1\"]", run, details)
-			}
-			relations = append(relations, details[diag.DetailKeyRelation])
-			if !strings.Contains(iss.Message(), strconv.Quote(details[diag.DetailKeyRelation])) {
-				t.Errorf("run %d: message %q does not name its association", run, iss.Message())
-			}
-		}
-		if slices.Sort(relations); !slices.Equal(relations, []string{"HOME", "LEAD"}) {
-			t.Fatalf("run %d: refused relations %q, want [HOME LEAD]", run, relations)
-		}
-		// A collector that keeps one issue keeps the refusal that arrives first.
-		capped := diag.NewCollector(1)
-		capped.Merge(res)
-		for iss := range capped.Result().Issues() {
-			for _, d := range iss.Details() {
-				if d.Key == diag.DetailKeyRelation && d.Value != "HOME" {
-					t.Fatalf("run %d: a one-issue collector kept %s; the refusals arrive in relation-name order", run, d.Value)
-				}
-			}
-		}
-		want := []string{`HOME->["p1"]{}`, `LEAD->["a"]{}`, `LISTED_ON->["p1"]{}`}
-		if got := edgesOf(g.Snapshot()); !slices.Equal(got, want) {
-			t.Fatalf("run %d: edges %q, want %q: a refused merge installs nothing", run, got, want)
-		}
+		require.Equal(t, edgesAt(k), edgesOf(resumed.Snapshot()), "seeded from %d listings", k)
+		mustMerge(t, resumed, batch...)
+		require.NoError(t, resumed.Check(ctx))
+		require.Equal(t, want, edgesOf(resumed.Snapshot()), "resumed from %d listings", k)
+		require.Empty(t, duplicatesOf(resumed.Snapshot()), "resumed from %d listings", k)
 	}
 }

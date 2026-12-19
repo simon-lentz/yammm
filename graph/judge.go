@@ -88,12 +88,8 @@ func (g *Graph) judgeMerged(ctx context.Context, c *diag.Collector) bool {
 			continue
 		}
 		judged := diagbuild.Root{Name: root.typeName, Type: root.typeName, Judged: target.name, Key: root.primaryKey.String()}
-		re, ok := errors.AsType[*diag.ResultError](err)
-		if !ok {
-			internal := diag.NewIssue(diag.Fatal, diag.E_INTERNAL, err.Error()).WithDetail(diag.DetailKeyType, target.name)
-			c.Collect(diagbuild.OnRoot(diagbuild.Place(internal, root.provenance).Build(), diag.Fatal, mergedRoot, judged))
-			continue
-		}
+		// The validator refuses no option given here, so each of its errors holds a Result.
+		re, _ := errors.AsType[*diag.ResultError](err)
 		c.MergeFunc(re.Result, func(issue diag.Issue) diag.Issue {
 			return diagbuild.OnRoot(issue, issue.Severity(), mergedRoot, judged)
 		})

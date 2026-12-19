@@ -1,0 +1,13 @@
+schema "entry"
+
+import "base.yammm" as geo
+
+type Beacon {
+	id String primary
+	power Float
+}
+
+type Visit {
+	id String primary
+	--> BASIN (_:one) geo.Basin
+}

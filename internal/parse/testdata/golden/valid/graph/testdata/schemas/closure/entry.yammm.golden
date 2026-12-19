@@ -1,0 +1,112 @@
+{
+  "name": "\"entry\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "imports": [
+    {
+      "path": "\"base.yammm\"",
+      "alias": "geo",
+      "span": {
+        "s": 16,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 49,
+        "e": 55
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 62,
+              "e": 68
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 59,
+            "e": 76
+          }
+        },
+        {
+          "name": "power",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 84,
+              "e": 89
+            }
+          },
+          "span": {
+            "s": 78,
+            "e": 89
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 91
+      }
+    },
+    {
+      "name": "Visit",
+      "name_span": {
+        "s": 98,
+        "e": 103
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 110,
+              "e": 116
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 107,
+            "e": 124
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "BASIN",
+          "name_span": {
+            "s": 130,
+            "e": 135
+          },
+          "target": {
+            "qualifier": "geo",
+            "name": "Basin",
+            "span": {
+              "s": 144,
+              "e": 153
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 126,
+            "e": 153
+          }
+        }
+      ],
+      "span": {
+        "s": 93,
+        "e": 155
+      }
+    }
+  ]
+}

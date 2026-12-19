@@ -1,0 +1,93 @@
+{
+  "name": "\"base\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"deep.yammm\"",
+      "alias": "deep",
+      "span": {
+        "s": 15,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Basin",
+      "name_span": {
+        "s": 49,
+        "e": 54
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 61,
+              "e": 67
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 58,
+            "e": 75
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "MARKS",
+          "name_span": {
+            "s": 81,
+            "e": 86
+          },
+          "target": {
+            "qualifier": "deep",
+            "name": "Mark",
+            "span": {
+              "s": 94,
+              "e": 103
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 77,
+            "e": 103
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "PIECES",
+          "name_span": {
+            "s": 109,
+            "e": 115
+          },
+          "target": {
+            "qualifier": "deep",
+            "name": "Shard",
+            "span": {
+              "s": 123,
+              "e": 133
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 105,
+            "e": 133
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 135
+      }
+    }
+  ]
+}

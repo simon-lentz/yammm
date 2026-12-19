@@ -5,310 +5,256 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
+	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
+	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
-func rebuildTestSchema(t *testing.T) schema.Schema {
-	t.Helper()
-	s, err := schema.LoadString(t.Context(), `schema "rebuild_test"
-
-type Person {
-	id String primary
-	name String required
-	--> EMPLOYER (one) Company
+func TestRebuild_HoldsEveryRecordAddMakes(t *testing.T) {
+	t.Parallel()
+	_, g := issuesGraph(t)
+	snapshottest.AssertRoundTrip(t, g.Snapshot())
+	snapshottest.AssertRoundTrip(t, graph.New(loadSchema(t, "issues")).Snapshot())
 }
 
-type Company {
-	id String primary
-	title String required
-}
-`, "rebuild.yammm")
-	if err != nil {
-		t.Fatalf("rebuildTestSchema: %s", err)
-	}
-	return s
-}
-
-func TestRebuild_EmptyParts(t *testing.T) {
-	s := rebuildTestSchema(t)
-	parts := snapparts.Parts{
-		Types:     []schema.TypeID{},
-		Instances: []snapparts.Instance{},
-	}
-
-	snap := rebuild(s, parts)
-	if snap.IsZero() {
-		t.Fatal("expected non-nil snapshot")
-	}
-	if len(snap.Types()) != 0 {
-		t.Errorf("expected 0 types, got %d", len(snap.Types()))
-	}
+// The entry schema names base's types through its alias, and deep's through no import of its own.
+func TestRebuild_NamesEachInstanceAsAddDoes(t *testing.T) {
+	t.Parallel()
+	s, base, deep := loadClosure(t)
+	g := graph.New(s)
+	mustAdd(
+		t, g,
+		schematest.Valid(t, s, "Beacon", object{"id": "e"}),
+		schematest.Valid(t, base, "Basin", object{"id": "b", "marks": []any{object{"note": "n"}}, "pieces": []any{object{"name": "s"}}}),
+		schematest.Valid(t, deep, "Beacon", object{"id": "d"}),
+	)
+	built := g.Snapshot()
+	require.Equal(t, []string{`geo.Basin["b"]`, `deep#Beacon["d"]`, `Beacon["e"]`}, instancesOf(built))
+	basin := slices.Collect(built.InstancesOf(mustTypeID(t, base, "Basin")))[0]
+	piece := slices.Collect(basin.Composed("PIECES"))[0]
+	assert.Equal(t, `deep#Shard["s"]`, place(piece))
+	assert.Equal(t, mustTypeID(t, deep, "Shard"), piece.TypeID())
+	snapshottest.AssertRoundTrip(t, built)
+	snapshottest.DiffSnapshots(t, built, graph.NewFromSnapshot(built).Snapshot())
 }
 
-func TestRebuild_WithInstances(t *testing.T) {
-	s := rebuildTestSchema(t)
-	parts := snapparts.Parts{
-		Types: []schema.TypeID{mustTypeID(t, s, "Company"), mustTypeID(t, s, "Person")},
+// The records come back in the snapshot's order, not the document's.
+func TestRebuild_SortsTheRecords(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "people")
+	company, person := mustTypeID(t, s, "Company"), mustTypeID(t, s, "Person")
+	root := func(id schema.TypeID, key string) snapparts.Instance {
+		return snapparts.Instance{TypeID: id, PrimaryKey: wrapKey(key), Properties: wrapProps(object{"id": key})}
+	}
+	client := func(source, target string) snapparts.Edge {
+		return snapparts.Edge{Relation: "CLIENTS", SourceType: person, SourceKey: wrapKey(source), TargetKey: wrapKey(target)}
+	}
+	absent := func(source string) snapparts.Unresolved {
+		return snapparts.Unresolved{SourceType: person, SourceKey: wrapKey(source), Relation: "EMPLOYER", Reason: "absent"}
+	}
+	snap := snappartstest.Loaded(t, s, snapparts.Parts{
+		Types:      []schema.TypeID{person, company},
+		Instances:  []snapparts.Instance{root(person, "p2"), root(company, "c3"), root(person, "p1"), root(company, "c1"), root(company, "c2")},
+		Edges:      []snapparts.Edge{client("p2", "c1"), client("p1", "c3"), client("p1", "c2")},
+		Duplicates: []snapparts.Instance{root(company, "c3"), root(company, "c1"), root(company, "c2")},
+		Unresolved: []snapparts.Unresolved{absent("p2"), absent("p1")},
+	})
+	assert.Equal(t, []schema.TypeID{company, person}, snap.Types())
+	assert.Equal(t, []string{`Company["c1"]`, `Company["c2"]`, `Company["c3"]`, `Person["p1"]`, `Person["p2"]`}, instancesOf(snap))
+	assert.Equal(t, []string{
+		`Person["p1"] CLIENTS Company["c2"]`,
+		`Person["p1"] CLIENTS Company["c3"]`,
+		`Person["p2"] CLIENTS Company["c1"]`,
+	}, edgesOf(snap))
+	assert.Equal(t, []string{`Company["c1"] of Company["c1"]`, `Company["c2"] of Company["c2"]`, `Company["c3"] of Company["c3"]`}, duplicatesOf(snap))
+	assert.Equal(t, []string{`Person["p1"] EMPLOYER Company absent required`, `Person["p2"] EMPLOYER Company absent required`}, unresolvedOf(snap))
+}
+
+func TestRebuild_HoldsATypeNoRootHas(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "people")
+	company := mustTypeID(t, s, "Company")
+	snap := snappartstest.Loaded(t, s, snapparts.Parts{Types: []schema.TypeID{company}})
+	assert.Equal(t, []schema.TypeID{company}, snap.Types())
+	assert.Empty(t, instancesOf(snap))
+}
+
+const (
+	upperUUID = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+	lowerUUID = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+)
+
+// A read runs no validation, so the canonicalizer is what rewrites a document's spelling.
+func TestRebuild_HoldsEachPropertyInTheFormAddStores(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "runs")
+	run, step := mustTypeID(t, s, "Run"), mustTypeID(t, s, "Step")
+	const later, laterCanonical = "2021-01-01T00:00:00+00:00", "2021-01-01T00:00:00Z"
+	parsed, err := time.Parse(time.RFC3339, rawInstant)
+	require.NoError(t, err)
+
+	g := graph.New(s)
+	addValid(
+		t, g, s, "Run",
+		object{"at": later},
+		object{
+			"at": rawInstant, "seen": parsed, "day": "2020-01-02", "trace": upperUUID,
+			"words": []any{"w"}, "stamps": []any{rawInstant}, "days": []any{"2020-01-02"}, "traces": []any{upperUUID},
+			"previous": []any{object{"_target_at": later, "noted": rawInstant}, object{"_target_at": "2022-01-01T00:00:00+00:00", "noted": rawInstant}},
+			"steps":    []any{object{"at": rawInstant, "seen": parsed}},
+		},
+	)
+	require.ErrorIs(t, g.Add(t.Context(), schematest.Valid(t, s, "Run", object{"at": rawInstant, "seen": rawInstant})), diag.E_DUPLICATE_PK)
+	added := g.Snapshot()
+
+	key := wrapKey(canonInstant)
+	noted := wrapProps(object{"noted": rawInstant})
+	loaded := snappartstest.Loaded(t, s, snapparts.Parts{
 		Instances: []snapparts.Instance{
+			{TypeID: run, PrimaryKey: wrapKey(laterCanonical), Properties: wrapProps(object{"at": later})},
 			{
-				TypeID:     mustTypeID(t, s, "Company"),
-				PrimaryKey: immutable.WrapKey([]any{"c1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "c1", "title": "Acme"}),
-			},
-			{
-				TypeID:     mustTypeID(t, s, "Person"),
-				PrimaryKey: immutable.WrapKey([]any{"p1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "p1", "name": "Alice"}),
-			},
-		},
-		// Graph.Add records a required association the data does not name.
-		Unresolved: []snapparts.Unresolved{{
-			SourceType: mustTypeID(t, s, "Person"), SourceKey: immutable.WrapKey([]any{"p1"}),
-			Relation: "EMPLOYER", Reason: "absent",
-		}},
-	}
-
-	snap := rebuild(s, parts)
-
-	if len(snap.Types()) != 2 {
-		t.Errorf("expected 2 types, got %d", len(snap.Types()))
-	}
-	if len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Company")))) != 1 {
-		t.Errorf("expected 1 Company, got %d", len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Company")))))
-	}
-	if len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))) != 1 {
-		t.Errorf("expected 1 Person, got %d", len(slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))))
-	}
-}
-
-func TestRebuild_WithEdges(t *testing.T) {
-	s := rebuildTestSchema(t)
-	parts := snapparts.Parts{
-		Types: []schema.TypeID{mustTypeID(t, s, "Company"), mustTypeID(t, s, "Person")},
-		Instances: []snapparts.Instance{
-			{
-				TypeID:     mustTypeID(t, s, "Company"),
-				PrimaryKey: immutable.WrapKey([]any{"c1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "c1", "title": "Acme"}),
-			},
-			{
-				TypeID:     mustTypeID(t, s, "Person"),
-				PrimaryKey: immutable.WrapKey([]any{"p1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "p1", "name": "Alice"}),
+				TypeID: run, PrimaryKey: key,
+				Properties: wrapProps(object{
+					"at": rawInstant, "seen": rawInstant, "day": "2020-01-02", "trace": upperUUID,
+					"words": []any{"w"}, "stamps": []any{rawInstant}, "days": []any{"2020-01-02"}, "traces": []any{upperUUID},
+				}),
+				Composed: map[string][]snapparts.Instance{"STEPS": {{
+					TypeID: step, PrimaryKey: key, Properties: wrapProps(object{"at": rawInstant, "seen": rawInstant}),
+				}}},
 			},
 		},
-		Edges: []snapparts.Edge{
-			{
-				Relation:   "EMPLOYER",
-				SourceType: mustTypeID(t, s, "Person"),
-				SourceKey:  immutable.WrapKey([]any{"p1"}),
-				TargetKey:  immutable.WrapKey([]any{"c1"}),
-				Properties: immutable.Properties{},
-			},
-		},
-	}
-
-	snap := rebuild(s, parts)
-
-	edges := slices.Collect(snap.Edges())
-	if len(edges) != 1 {
-		t.Fatalf("expected 1 edge, got %d", len(edges))
-	}
-
-	e := edges[0]
-	if e.Relation() != "EMPLOYER" {
-		t.Errorf("edge relation: got %q, want %q", e.Relation(), "EMPLOYER")
-	}
-
-	persons := slices.Collect(snap.InstancesOf(mustTypeID(t, s, "Person")))
-	if len(persons) != 1 {
-		t.Fatalf("expected 1 Person")
-	}
-	edgesFrom := slices.Collect(snap.EdgesFrom(persons[0]))
-	if len(edgesFrom) != 1 {
-		t.Errorf("EdgesFrom: expected 1, got %d", len(edgesFrom))
-	}
-}
-
-func TestRebuild_WithDuplicates(t *testing.T) {
-	s := rebuildTestSchema(t)
-	parts := snapparts.Parts{
-		Types: []schema.TypeID{mustTypeID(t, s, "Company")},
-		Instances: []snapparts.Instance{
-			{
-				TypeID:     mustTypeID(t, s, "Company"),
-				PrimaryKey: immutable.WrapKey([]any{"c1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "c1", "title": "Acme"}),
-			},
-		},
+		Edges: []snapparts.Edge{{Relation: "PREVIOUS", SourceType: run, SourceKey: key, TargetKey: wrapKey(laterCanonical), Properties: noted}},
 		Duplicates: []snapparts.Instance{
-			{
-				TypeID:     mustTypeID(t, s, "Company"),
-				PrimaryKey: immutable.WrapKey([]any{"c1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "c1", "title": "Acme Corp"}),
-			},
+			{TypeID: run, PrimaryKey: key, Properties: wrapProps(object{"at": rawInstant, "seen": rawInstant})},
 		},
-	}
-
-	snap := rebuild(s, parts)
-
-	dups := slices.Collect(snap.Duplicates())
-	if len(dups) != 1 {
-		t.Fatalf("expected 1 duplicate, got %d", len(dups))
-	}
-
-	dup := dups[0]
-	if dup.Instance().TypeName() != "Company" {
-		t.Errorf("duplicate type: got %q", dup.Instance().TypeName())
-	}
-	if dup.Conflict().IsZero() {
-		t.Error("conflict should be resolved")
-	}
-}
-
-func TestRebuild_WithUnresolved(t *testing.T) {
-	s := rebuildTestSchema(t)
-	parts := snapparts.Parts{
-		Types: []schema.TypeID{mustTypeID(t, s, "Person")},
-		Instances: []snapparts.Instance{
-			{
-				TypeID:     mustTypeID(t, s, "Person"),
-				PrimaryKey: immutable.WrapKey([]any{"p1"}),
-				Properties: immutable.WrapProperties(map[string]any{"id": "p1", "name": "Alice"}),
-			},
-		},
-		Unresolved: []snapparts.Unresolved{
-			{
-				SourceType: mustTypeID(t, s, "Person"),
-				SourceKey:  immutable.WrapKey([]any{"p1"}),
-				Relation:   "EMPLOYER",
-				TargetKey:  immutable.WrapKey([]any{"c99"}),
-				Reason:     "target_missing",
-			},
-		},
-	}
-
-	snap := rebuild(s, parts)
-
-	unresolved := slices.Collect(snap.Unresolved())
-	if len(unresolved) != 1 {
-		t.Fatalf("expected 1 unresolved, got %d", len(unresolved))
-	}
-
-	u := unresolved[0]
-	if u.Relation() != "EMPLOYER" {
-		t.Errorf("unresolved relation: got %q", u.Relation())
-	}
-	if u.Source().IsZero() {
-		t.Error("source should be resolved")
-	}
-}
-
-func TestRebuild_EstablishesTheDocumentedOrdering(t *testing.T) {
-	t.Parallel()
-	s := testSchemaWithComposition(t)
-	parentID := mustTypeID(t, s, "Parent")
-
-	ip := func(key string) snapparts.Instance {
-		return snapparts.Instance{
-			TypeID:     parentID,
-			PrimaryKey: immutable.WrapKey([]any{key}),
-			Properties: immutable.WrapProperties(map[string]any{"id": key, "name": key}),
-		}
-	}
-
-	// Unsorted, with a repeated identity.
-	snap := rebuild(s, snapparts.Parts{
-		Types: []schema.TypeID{parentID, parentID},
-		Instances: []snapparts.Instance{
-			ip("p3"),
-			ip("p1"),
-			ip("p2"),
-		},
+		Unresolved: []snapparts.Unresolved{{
+			SourceType: run, SourceKey: key, Relation: "PREVIOUS", TargetKey: wrapKey("2022-01-01T00:00:00Z"),
+			Reason: "target_missing", Properties: noted,
+		}},
+		Attestation: &snapparts.Attestation{Values: true, Associations: true},
 	})
+	snapshottest.DiffSnapshots(t, added, loaded)
 
-	if got := snap.Types(); len(got) != 1 {
-		t.Errorf("Types() = %d entries, want 1 — a repeated identity was not deduplicated", len(got))
-	}
-	var keys []string
-	for inst := range snap.InstancesOf(parentID) {
-		keys = append(keys, inst.PrimaryKey().String())
-	}
-	if !slices.IsSorted(keys) {
-		t.Errorf("InstancesOf is not sorted by primary key: %v", keys)
-	}
-	// A repeated identity would yield every instance twice.
-	n := 0
-	for range snap.Instances() {
-		n++
-	}
-	if n != 3 {
-		t.Errorf("Instances yielded %d instances, want 3", n)
-	}
+	root, ok := loaded.InstanceByKey(run, graph.FormatKey(canonInstant))
+	require.True(t, ok)
+	assert.Equal(t, object{
+		"at": canonInstant, "seen": canonInstant, "day": "2020-01-02", "trace": lowerUUID,
+		"words": []any{"w"}, "stamps": []any{canonInstant}, "days": []any{"2020-01-02"}, "traces": []any{lowerUUID},
+	}, root.Properties().Clone())
+	child := slices.Collect(root.Composed("STEPS"))[0]
+	assert.Equal(t, graph.FormatKey(canonInstant), child.PrimaryKey().String())
+	assert.Equal(t, object{"at": canonInstant, "seen": canonInstant}, child.Properties().Clone())
+	assert.Equal(t, object{"noted": canonInstant}, slices.Collect(loaded.Edges())[0].Properties().Clone())
+	assert.Equal(t, object{"noted": canonInstant}, slices.Collect(loaded.Unresolved())[0].Properties().Clone())
+	assert.Equal(t, object{"at": canonInstant, "seen": canonInstant}, slices.Collect(loaded.Duplicates())[0].Instance().Properties().Clone())
 }
 
-// The order of the Add calls must not reach a marshalled document.
-func TestSnapshot_DuplicatesComeBackSorted(t *testing.T) {
+// The edge property is the schema's one canonicalizing kind.
+func TestRebuild_CanonicalizesWhereOnlyAnEdgePropertyHasAForm(t *testing.T) {
 	t.Parallel()
-	s := rebuildTestSchema(t)
-	personID := mustTypeID(t, s, "Person")
+	s, err := schema.LoadString(t.Context(), `schema "cited"
 
-	ip := func(key string) snapparts.Instance {
-		return snapparts.Instance{
-			TypeID:     personID,
-			PrimaryKey: immutable.WrapKey([]any{key}),
-			Properties: immutable.WrapProperties(map[string]any{"id": key, "name": key}),
-		}
+type Note {
+	id String primary
+	--> CITES (many) Note {
+		seen_at Timestamp
 	}
-	// Graph.Add records a required association the data does not name.
-	absent := func(key string) snapparts.Unresolved {
-		return snapparts.Unresolved{SourceType: personID, SourceKey: immutable.WrapKey([]any{key}), Relation: "EMPLOYER", Reason: "absent"}
-	}
-	// A rejected duplicate of each root, as Graph.Add records it.
-	dp := func(key string) snapparts.Instance {
-		rejected := ip(key)
-		rejected.Properties = immutable.WrapProperties(map[string]any{"id": key, "name": "rejected " + key})
-		return rejected
-	}
-
-	// Handed in descending key order.
-	snap := rebuild(s, snapparts.Parts{
-		Types:      []schema.TypeID{personID},
-		Instances:  []snapparts.Instance{ip("d1"), ip("d2"), ip("d3")},
-		Duplicates: []snapparts.Instance{dp("d3"), dp("d1"), dp("d2")},
-		Unresolved: []snapparts.Unresolved{absent("d1"), absent("d2"), absent("d3")},
+}
+`, "cited.yammm")
+	require.NoError(t, err)
+	note := mustTypeID(t, s, "Note")
+	snap := snappartstest.Loaded(t, s, snapparts.Parts{
+		Instances: []snapparts.Instance{{TypeID: note, PrimaryKey: wrapKey("n"), Properties: wrapProps(object{"id": "n"})}},
+		Edges: []snapparts.Edge{{
+			Relation: "CITES", SourceType: note, SourceKey: wrapKey("n"), TargetKey: wrapKey("n"), Properties: wrapProps(object{"seen_at": rawInstant}),
+		}},
 	})
+	assert.Equal(t, []string{`Note["n"] CITES Note["n"] map[seen_at:` + canonInstant + `]`}, edgesOf(snap))
+}
 
-	var keys []string
-	for d := range snap.Duplicates() {
-		keys = append(keys, d.Instance().PrimaryKey().String())
+// A read does not validate a document, so one that holds what no validator stores must load.
+func TestRebuild_KeepsWhatItCannotRender(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "runs")
+	run := mustTypeID(t, s, "Run")
+	props := object{"at": "not a time", "seen": "not a time either", "trace": "not a UUID"}
+	snap := snappartstest.Loaded(t, s, snapparts.Parts{Instances: []snapparts.Instance{
+		{TypeID: run, PrimaryKey: wrapKey("not a time"), Properties: wrapProps(props)},
+	}})
+	inst, ok := snap.InstanceByKey(run, `["not a time"]`)
+	require.True(t, ok)
+	assert.Equal(t, props, inst.Properties().Clone())
+}
+
+// A component after one its constraint cannot render is still held to the text its kind stores.
+func TestRebuild_JudgesTheKeyComponentsAfterOneItCannotRender(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), "schema \"m\"\n\ntype C {\n\tb Timestamp primary\n\tc UUID primary\n}\n", "m.yammm")
+	require.NoError(t, err)
+	parts := func(id string) snapparts.Parts {
+		return snapparts.Parts{Instances: []snapparts.Instance{{
+			TypeID: mustTypeID(t, s, "C"), PrimaryKey: wrapKey("not a time", id), Properties: wrapProps(object{"b": "not a time", "c": upperUUID}),
+		}}}
 	}
-	if !slices.IsSorted(keys) {
-		t.Errorf("Duplicates() is not in compareDuplicates order: %v", keys)
+	assert.Equal(t, []string{`C["not a time","` + lowerUUID + `"]`}, instancesOf(snappartstest.Loaded(t, s, parts(lowerUUID))))
+	_, err = snapshot.Unmarshal(t.Context(), snappartstest.Document(t, s, parts(upperUUID)), s)
+	assert.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED)
+}
+
+// A document's {} cannot say which empty value the writer held. Only runs has a value to canonicalize.
+func TestRebuild_AnEdgeWithNoPropertyHoldsTheZeroProperties(t *testing.T) {
+	t.Parallel()
+	people, runs := loadSchema(t, "people"), loadSchema(t, "runs")
+	for name, inst := range map[string]instance.ValidInstance{
+		"people": schematest.Valid(t, people, "Person", object{"id": "p", "mentors": toAll("p", "gone")}),
+		"runs":   schematest.Valid(t, runs, "Run", object{"at": rawInstant, "previous": []any{object{"_target_at": rawInstant}, object{"_target_at": "2021-01-01T00:00:00Z"}}}),
+	} {
+		g := graph.New(map[string]schema.Schema{"people": people, "runs": runs}[name])
+		mustAdd(t, g, inst)
+		added := g.Snapshot()
+		data, err := snapshot.Marshal(t.Context(), added)
+		require.NoError(t, err)
+		loaded, err := snapshot.Unmarshal(t.Context(), data, added.Schema())
+		require.NoError(t, err)
+		for _, snap := range []graph.Snapshot{added, loaded} {
+			require.Len(t, edgesOf(snap), 1, name)
+			require.NotEmpty(t, unresolvedOf(snap), name)
+			for e := range snap.Edges() {
+				assert.True(t, immutable.IsNilContainer(e.Properties()), name)
+			}
+			for u := range snap.Unresolved() {
+				assert.True(t, immutable.IsNilContainer(u.Properties()), name)
+			}
+		}
 	}
 }
 
 func TestRebuild_DuplicatesCostLinearly(t *testing.T) {
-	s := loadAs(t, "schema \"stamped\"\n\ntype Order {\n\tid Timestamp primary\n}\n")
-	order := mustTypeID(t, s, "Order")
+	s := loadSchema(t, "runs")
 	allocations := func(k int) float64 {
-		parts := snapparts.Parts{
-			Instances:  make([]snapparts.Instance, k),
-			Duplicates: make([]snapparts.Instance, k),
-		}
+		parts := snapparts.Parts{}
 		for i := range k {
 			at := time.Unix(int64(i), 0).UTC().Format(time.RFC3339)
-			record := snapparts.Instance{
-				TypeID: order, PrimaryKey: immutable.WrapKey([]any{at}),
-				Properties: immutable.WrapProperties(map[string]any{"id": at}),
-			}
-			parts.Instances[i], parts.Duplicates[i] = record, record
+			parts.Instances = append(parts.Instances, snapparts.Instance{
+				TypeID: mustTypeID(t, s, "Run"), PrimaryKey: wrapKey(at), Properties: wrapProps(object{"at": at}),
+			})
 		}
-		return testing.AllocsPerRun(1, func() { rebuild(s, parts) })
+		parts.Duplicates = parts.Instances
+		doc := snappartstest.Document(t, s, parts)
+		return testing.AllocsPerRun(1, func() {
+			_, err := snapshot.Unmarshal(t.Context(), doc, s)
+			require.NoError(t, err)
+		})
 	}
-	if small, large := allocations(100), allocations(400); large > 6*small {
-		t.Errorf("%.0f allocations at 100 duplicates and %.0f at 400, want growth near 4 times", small, large)
-	}
+	assert.LessOrEqual(t, allocations(400), 6*allocations(100), "allocations at 400 duplicates, where growth near 4 times is linear")
 }

@@ -50,8 +50,8 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 	edges := make([]Edge, 0, len(parts.Edges))
 	for _, ep := range parts.Edges {
 		ep.Properties = canon.edgeProperties(ep.SourceType, ep.Relation, ep.Properties)
-		source := lookupInstance(instanceIndex, ep.SourceType, ep.SourceKey.String())
-		target := lookupInstance(instanceIndex, associationTarget(s, ep.SourceType, ep.Relation), ep.TargetKey.String())
+		source := instanceIndex[ep.SourceType][ep.SourceKey.String()]
+		target := instanceIndex[associationTarget(s, ep.SourceType, ep.Relation)][ep.TargetKey.String()]
 		edges = append(edges, newEdge(ep.Relation, source, target, ep.Properties))
 	}
 
@@ -59,14 +59,14 @@ func rebuildSnapshot(s schema.Schema, parts snapparts.Parts) Snapshot {
 	duplicates := make([]Duplicate, 0, len(parts.Duplicates))
 	for _, ip := range parts.Duplicates {
 		dupInst := rebuildInstance(name, canon.instance(ip))
-		conflict := lookupInstance(instanceIndex, dupInst.typeID, dupInst.primaryKey.String())
+		conflict := instanceIndex[dupInst.typeID][dupInst.primaryKey.String()]
 		duplicates = append(duplicates, newDuplicate(dupInst, conflict))
 	}
 
 	unresolvedEdges := make([]UnresolvedEdge, 0, len(parts.Unresolved))
 	for _, up := range parts.Unresolved {
 		up.Properties = canon.edgeProperties(up.SourceType, up.Relation, up.Properties)
-		source := lookupInstance(instanceIndex, up.SourceType, up.SourceKey.String())
+		source := instanceIndex[up.SourceType][up.SourceKey.String()]
 
 		// Key.String() renders an empty key as "[]", and a record that names no target holds "".
 		targetKey := ""
@@ -111,14 +111,6 @@ func tagForms(s schema.Schema) func(schema.TypeID) string {
 		}
 		return n
 	}
-}
-
-func lookupInstance(index map[schema.TypeID]map[string]Instance, id schema.TypeID, keyStr string) Instance {
-	typeIdx := index[id]
-	if typeIdx == nil {
-		return Instance{}
-	}
-	return typeIdx[keyStr]
 }
 
 // compareEdges orders edges by the tuple [Snapshot.Edges] sorts by.
