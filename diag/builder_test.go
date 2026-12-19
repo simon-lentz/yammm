@@ -1,337 +1,156 @@
-package diag
+package diag_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/issuecause"
+	"github.com/simon-lentz/yammm/schema"
 )
 
-func TestNewIssue(t *testing.T) {
-	issue := NewIssue(Error, codeC, "test message").Build()
+func syntaxError() *diag.IssueBuilder { return diag.NewIssue(diag.Error, schema.E_SYNTAX, "m") }
 
-	if issue.Severity() != Error {
-		t.Errorf("Severity() = %v; want %v", issue.Severity(), Error)
-	}
-	if issue.Code() != codeC {
-		t.Errorf("Code() = %v; want %v", issue.Code(), codeC)
-	}
-	if issue.Message() != "test message" {
-		t.Errorf("Message() = %q; want %q", issue.Message(), "test message")
-	}
-	if !issue.IsValid() {
-		t.Error("NewIssue should produce valid issue")
-	}
-}
-
-func TestIssueBuilder_WithSpan(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
-
-	issue := NewIssue(Error, codeC, "test").
-		WithSpan(span).
-		Build()
-
-	if issue.Span() != span {
-		t.Errorf("Span() = %v; want %v", issue.Span(), span)
-	}
-	if !issue.HasSpan() {
-		t.Error("HasSpan() = false; want true")
-	}
-}
-
-func TestIssueBuilder_WithPath(t *testing.T) {
-	issue := NewIssue(Error, codeD, "test").
-		WithPath("data.json", "$.items[0].name").
-		Build()
-
-	if issue.SourceName() != "data.json" {
-		t.Errorf("SourceName() = %q; want %q", issue.SourceName(), "data.json")
-	}
-	if issue.Path() != "$.items[0].name" {
-		t.Errorf("Path() = %q; want %q", issue.Path(), "$.items[0].name")
-	}
-}
-
-func TestIssueBuilder_WithHint(t *testing.T) {
-	issue := NewIssue(Error, codeA, "test").
-		WithHint("rename one of the types").
-		Build()
-
-	if issue.Hint() != "rename one of the types" {
-		t.Errorf("Hint() = %q; want %q", issue.Hint(), "rename one of the types")
-	}
-}
-
-func TestIssueBuilder_WithRelated(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	related1 := RelatedInfo{
-		Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-		Message: "previous definition here",
-	}
-	related2 := RelatedInfo{
-		Span:    location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}},
-		Message: "also defined here",
-	}
-
-	issue := NewIssue(Error, codeA, "test").
-		WithRelated(related1).
-		WithRelated(related2).
-		Build()
-
-	related := issue.Related()
-	if len(related) != 2 {
-		t.Fatalf("len(Related()) = %d; want 2", len(related))
-	}
-	if related[0].Message != "previous definition here" {
-		t.Errorf("Related()[0].Message = %q; want %q", related[0].Message, "previous definition here")
-	}
-	if related[1].Message != "also defined here" {
-		t.Errorf("Related()[1].Message = %q; want %q", related[1].Message, "also defined here")
-	}
-}
-
-func TestIssueBuilder_WithRelated_Variadic(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	related := []RelatedInfo{
-		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "first"},
-		{Span: location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}, Message: "second"},
-	}
-
-	issue := NewIssue(Error, codeA, "test").
-		WithRelated(related...).
-		Build()
-
-	got := issue.Related()
-	if len(got) != 2 {
-		t.Fatalf("len(Related()) = %d; want 2", len(got))
-	}
-}
-
-func TestIssueBuilder_WithDetail(t *testing.T) {
-	issue := NewIssue(Error, codeD, "test").
-		WithDetail(DetailKeyType, "Person").
-		WithDetail(DetailKeyProperty, "name").
-		Build()
-
-	details := issue.Details()
-	if len(details) != 2 {
-		t.Fatalf("len(Details()) = %d; want 2", len(details))
-	}
-	if details[0].Key != DetailKeyType || details[0].Value != "Person" {
-		t.Errorf("Details()[0] = %v; want {%q, %q}", details[0], DetailKeyType, "Person")
-	}
-	if details[1].Key != DetailKeyProperty || details[1].Value != "name" {
-		t.Errorf("Details()[1] = %v; want {%q, %q}", details[1], DetailKeyProperty, "name")
-	}
-}
-
-func TestIssueBuilder_WithDetails(t *testing.T) {
-	issue := NewIssue(Error, codeD, "test").
-		WithDetails(Detail{Key: DetailKeyType, Value: "Person"}).
-		WithDetails(Detail{Key: DetailKeyProperty, Value: "name"}).
-		Build()
-
-	details := issue.Details()
-	if len(details) != 2 {
-		t.Fatalf("len(Details()) = %d; want 2", len(details))
-	}
-	if details[0].Key != DetailKeyType || details[0].Value != "Person" {
-		t.Errorf("Details()[0] = %v; want {%q, %q}", details[0], DetailKeyType, "Person")
-	}
-	if details[1].Key != DetailKeyProperty || details[1].Value != "name" {
-		t.Errorf("Details()[1] = %v; want {%q, %q}", details[1], DetailKeyProperty, "name")
-	}
-}
-
-func TestIssueBuilder_WithDetails_Variadic(t *testing.T) {
-	details := []Detail{{Key: DetailKeyType, Value: "Person"}, {Key: DetailKeyProperty, Value: "name"}}
-
-	issue := NewIssue(Error, codeE, "test").
-		WithDetails(details...).
-		Build()
-
-	got := issue.Details()
-	if len(got) != 2 {
-		t.Fatalf("len(Details()) = %d; want 2", len(got))
-	}
-}
-
-func TestIssueBuilder_FluentChaining(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
-	related := RelatedInfo{
-		Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-		Message: "previous definition",
-	}
-
-	issue := NewIssue(Error, codeA, `type "Person" already defined`).
-		WithSpan(span).
-		WithHint("rename one of the types").
-		WithRelated(related).
-		WithDetails(Detail{Key: DetailKeyType, Value: "Person"}).
-		Build()
-
-	if !issue.HasSpan() {
-		t.Error("issue should have span")
-	}
-	if issue.Hint() == "" {
-		t.Error("issue should have hint")
-	}
-	if len(issue.Related()) != 1 {
-		t.Error("issue should have related info")
-	}
-	if len(issue.Details()) != 1 {
-		t.Error("issue should have details")
-	}
-	if !issue.IsValid() {
-		t.Error("issue should be valid")
-	}
-}
-
-func TestIssueBuilder_BuildImmutability(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	builder := NewIssue(Error, codeA, "test").
-		WithRelated(RelatedInfo{
-			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-			Message: "original",
-		}).
-		WithDetails(Detail{Key: DetailKeyType, Value: "original"})
-
-	issue1 := builder.Build()
-
-	builder.WithRelated(RelatedInfo{
-		Span:    location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}},
-		Message: "added",
-	})
-	builder.WithDetails(Detail{Key: DetailKeyProperty, Value: "added"})
-
-	issue2 := builder.Build()
-
-	if len(issue1.Related()) != 1 {
-		t.Errorf("issue1 Related() len = %d; want 1 (builder modifications affected built issue)",
-			len(issue1.Related()))
-	}
-	if len(issue1.Details()) != 1 {
-		t.Errorf("issue1 Details() len = %d; want 1 (builder modifications affected built issue)",
-			len(issue1.Details()))
-	}
-
-	if len(issue2.Related()) != 2 {
-		t.Errorf("issue2 Related() len = %d; want 2", len(issue2.Related()))
-	}
-	if len(issue2.Details()) != 2 {
-		t.Errorf("issue2 Details() len = %d; want 2", len(issue2.Details()))
-	}
-}
-
-func TestIssueBuilder_BuildDeepCopy(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	builder := NewIssue(Error, codeA, "test").
-		WithRelated(RelatedInfo{
-			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-			Message: "related",
-		}).
-		WithDetails(Detail{Key: DetailKeyType, Value: "type"})
-
-	issue := builder.Build()
-
-	related := issue.Related()
-	details := issue.Details()
-
-	related[0].Message = "modified"
-	details[0].Value = "modified"
-
-	if issue.Related()[0].Message == "modified" {
-		t.Error("modifying Related() return value affected issue")
-	}
-	if issue.Details()[0].Value == "modified" {
-		t.Error("modifying Details() return value affected issue")
-	}
-}
-
-func TestIssueBuilder_EmptySlices(t *testing.T) {
-	issue := NewIssue(Error, codeC, "test").Build()
-
-	if issue.Related() != nil {
-		t.Error("Related() should be nil when no related info added")
-	}
-	if issue.Details() != nil {
-		t.Error("Details() should be nil when no details added")
-	}
-}
-
-func TestNewIssue_AllSeverities(t *testing.T) {
-	severities := []Severity{Fatal, Error, Warning, Info, Hint}
-
-	for _, sev := range severities {
-		t.Run(sev.String(), func(t *testing.T) {
-			issue := NewIssue(sev, codeC, "test").Build()
-			if issue.Severity() != sev {
-				t.Errorf("Severity() = %v; want %v", issue.Severity(), sev)
-			}
-			if !issue.IsValid() {
-				t.Error("issue should be valid")
-			}
-		})
-	}
-}
-
-func TestNewIssue_PanicsOnInvalidInput(t *testing.T) {
-	tests := []struct {
-		name string
-		fn   func()
+func TestNewIssue_Panics(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		severity diag.Severity
+		code     diag.Code
+		message  string
+		want     string
 	}{
-		{"invalid severity", func() { NewIssue(Severity(255), codeC, "test") }},
-		{"zero code", func() { NewIssue(Error, Code{}, "test") }},
-		{"empty message", func() { NewIssue(Error, codeC, "") }},
-		{"severity just above Hint", func() { NewIssue(Hint+1, codeC, "test") }},
-		{"the zero severity", func() { NewIssue(Severity(0), codeC, "test") }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Panics(t, tt.fn)
-		})
+		{0, schema.E_SYNTAX, "m", "diag.NewIssue: invalid severity 0 (must be 1-5)"},
+		{diag.Hint + 1, schema.E_SYNTAX, "m", "diag.NewIssue: invalid severity 6 (must be 1-5)"},
+		{255, schema.E_SYNTAX, "m", "diag.NewIssue: invalid severity 255 (must be 1-5)"},
+		{diag.Error, diag.Code{}, "m", "diag.NewIssue: zero code (use package-defined codes like E_SYNTAX)"},
+		{diag.Error, schema.E_SYNTAX, "", "diag.NewIssue: empty message"},
+	} {
+		assert.PanicsWithValue(t, row.want, func() { diag.NewIssue(row.severity, row.code, row.message) })
 	}
 }
 
-func TestFromIssue_ValidatesInput(t *testing.T) {
-	t.Run("panics on zero issue", func(t *testing.T) {
-		defer func() {
-			if r := recover(); r == nil {
-				t.Error("FromIssue with zero issue should panic")
-			}
-		}()
-		FromIssue(Issue{})
-	})
+func TestIssueBuilder_BuildsWhatItIsGiven(t *testing.T) {
+	t.Parallel()
+	previous := diag.RelatedInfo{Span: spanAt(5, 1), Message: "previous definition"}
+	other := diag.RelatedInfo{SourceName: "other.json", Path: "$.b", Message: "declared here too"}
+	last := diag.RelatedInfo{Message: "no place"}
 
-	t.Run("panics on invalid issue (missing code)", func(t *testing.T) {
-		defer func() {
-			if r := recover(); r == nil {
-				t.Error("FromIssue with invalid issue should panic")
-			}
-		}()
-		invalid := Issue{
-			severity: Error,
-			message:  "test",
-			// code is zero - invalid
-		}
-		FromIssue(invalid)
-	})
+	issue := diag.NewIssue(diag.Warning, schema.E_SYNTAX, "m").
+		WithSpan(spanAt(10, 5)).
+		WithPath("data.json", "$.items[0].name").
+		WithHint("rename it").
+		WithRelated(previous).
+		WithRelated(other, last).
+		WithDetail("type", "Person").
+		WithDetails(details("property", "name", "got", "1")...).
+		Build()
 
-	t.Run("accepts valid issue", func(t *testing.T) {
-		valid := NewIssue(Error, codeC, "test message").Build()
-		builder := FromIssue(valid)
-		if builder == nil {
-			t.Error("FromIssue should return non-nil builder for valid issue")
+	assert.Equal(t, diag.Warning, issue.Severity())
+	assert.Equal(t, schema.E_SYNTAX, issue.Code())
+	assert.Equal(t, "m", issue.Message())
+	assert.True(t, issue.HasSpan())
+	assert.Equal(t, spanAt(10, 5), issue.Span())
+	assert.Equal(t, "data.json", issue.SourceName())
+	assert.Equal(t, "$.items[0].name", issue.Path())
+	assert.Equal(t, "rename it", issue.Hint())
+	assert.Equal(t, []diag.RelatedInfo{previous, other, last}, issue.Related())
+	assert.Equal(t, details("type", "Person", "property", "name", "got", "1"), issue.Details())
+}
+
+func TestIssueBuilder_ADetailKeySetAgainTakesTheNewValueInItsPlace(t *testing.T) {
+	t.Parallel()
+	for name, b := range map[string]*diag.IssueBuilder{
+		"WithDetail":           syntaxError().WithDetail("a", "1").WithDetail("b", "2").WithDetail("a", "3"),
+		"WithDetails":          syntaxError().WithDetail("a", "1").WithDetails(details("b", "2", "a", "3")...),
+		"one WithDetails call": syntaxError().WithDetails(details("a", "1", "b", "2", "a", "3")...),
+		"FromIssue":            diag.FromIssue(syntaxError().WithDetails(details("a", "1", "b", "2")...).Build()).WithDetail("a", "3"),
+	} {
+		assert.Equal(t, details("a", "3", "b", "2"), b.Build().Details(), name)
+	}
+}
+
+func TestIssueBuilder_QuotesADetailValueThatIsNotValidUTF8(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct{ value, want string }{
+		{"amount", "amount"},
+		{"", ""},
+		{"naïve ✓", "naïve ✓"},
+		{"a\uFFFDb", "a\uFFFDb"},
+		{`a"b\c`, `a"b\c`},
+		{"ok\x00nul", "ok\x00nul"},
+		{"te\xffxt", `"te\xffxt"`},
+		{"abcde\xff", `"abcde\xff"`},
+		{"é\xffé", `"é\xffé"`},
+		{"\xc3", `"\xc3"`},
+		{"\xe2\x82", `"\xe2\x82"`},
+		{"\xc0\xaf", `"\xc0\xaf"`},
+		{"\xed\xa0\x80", `"\xed\xa0\x80"`},
+		{"\xf5\x80\x80\x80", `"\xf5\x80\x80\x80"`},
+	} {
+		for name, b := range map[string]*diag.IssueBuilder{
+			"WithDetail":        syntaxError().WithDetail("k", row.value),
+			"WithDetails":       syntaxError().WithDetails(details("k", row.value)...),
+			"a replacing value": syntaxError().WithDetail("k", "\xff").WithDetail("k", row.value),
+		} {
+			assert.Equal(t, details("k", row.want), b.Build().Details(), "%s(%q)", name, row.value)
 		}
-		rebuilt := builder.Build()
-		if rebuilt.Message() != "test message" {
-			t.Errorf("Message() = %q; want %q", rebuilt.Message(), "test message")
-		}
+	}
+}
+
+// The builder goes on after Build, and the issue it built keeps its related locations and details.
+func TestIssueBuilder_ABuiltIssueSharesNothingWithItsBuilder(t *testing.T) {
+	t.Parallel()
+	first, second := diag.RelatedInfo{Message: "first"}, diag.RelatedInfo{Message: "second"}
+	b := syntaxError().WithRelated(first).WithDetails(details("a", "1", "b", "2")...)
+	before := b.Build()
+	after := b.WithRelated(second).WithDetails(details("a", "3", "c", "4")...).Build()
+
+	assert.Equal(t, []diag.RelatedInfo{first}, before.Related())
+	assert.Equal(t, details("a", "1", "b", "2"), before.Details())
+	assert.Equal(t, []diag.RelatedInfo{first, second}, after.Related())
+	assert.Equal(t, details("a", "3", "b", "2", "c", "4"), after.Details())
+}
+
+func TestIssueBuilder_LeavesTheSlicesItIsGiven(t *testing.T) {
+	t.Parallel()
+	related, set := []diag.RelatedInfo{{Message: "first"}}, details("a", "\xff")
+	b := syntaxError().WithRelated(related...).WithDetails(set...)
+	assert.Equal(t, details("a", "\xff"), set)
+
+	related[0].Message, set[0].Key = "changed", "changed"
+	issue := b.Build()
+	assert.Equal(t, []diag.RelatedInfo{{Message: "first"}}, issue.Related())
+	assert.Equal(t, details("a", `"\xff"`), issue.Details())
+}
+
+func TestIssueBuilder_BuildPanicsOnABuilderNoConstructorMade(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "diag.IssueBuilder.Build: builder not made by NewIssue or FromIssue", func() {
+		new(diag.IssueBuilder).Build()
 	})
+}
+
+func TestFromIssue(t *testing.T) {
+	t.Parallel()
+	first := diag.RelatedInfo{Message: "first"}
+	b := syntaxError().
+		WithSpan(spanAt(10, 5)).
+		WithPath("data.json", "$.a").
+		WithHint("h").
+		WithRelated(first).
+		WithDetail("a", "1")
+	issuecause.Set(b, context.Canceled)
+	issue := b.Build()
+	assert.Equal(t, issue, diag.FromIssue(issue).Build())
+	assert.Equal(t, context.Canceled, issuecause.Of(diag.FromIssue(issue).Build()))
+
+	changed := diag.FromIssue(issue).WithRelated(diag.RelatedInfo{Message: "second"}).WithDetail("a", "2").Build()
+	assert.Len(t, changed.Related(), 2)
+	assert.Equal(t, details("a", "2"), changed.Details())
+	assert.Equal(t, []diag.RelatedInfo{first}, issue.Related())
+	assert.Equal(t, details("a", "1"), issue.Details())
+
+	assert.PanicsWithValue(t, "diag.FromIssue: zero-value Issue", func() { diag.FromIssue(diag.Issue{}) })
 }

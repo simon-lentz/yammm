@@ -1,465 +1,88 @@
-package diag
+package diag_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"log/slog"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
 )
 
-func TestIssue_Accessors(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	span := location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}
-	related := []RelatedInfo{
-		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "previous definition here"},
+func TestIssue_HoldsNothingItWasNotGiven(t *testing.T) {
+	t.Parallel()
+	for name, issue := range map[string]diag.Issue{"the zero issue": {}, "a bare issue": syntaxError().Build()} {
+		assert.False(t, issue.HasSpan(), name)
+		assert.True(t, issue.Span().IsZero(), name)
+		assert.Empty(t, issue.SourceName()+issue.Path()+issue.Hint(), name)
+		assert.Nil(t, issue.Related(), name)
+		assert.Nil(t, issue.Details(), name)
 	}
-	details := []Detail{
-		{Key: DetailKeyType, Value: "Person"},
-	}
-
-	issue := Issue{
-		span:       span,
-		sourceName: "data.json",
-		path:       "$.items[0].name",
-		severity:   Error,
-		code:       codeA,
-		message:    "type collision detected",
-		hint:       "rename one of the types",
-		related:    related,
-		details:    details,
-	}
-
-	if got := issue.Severity(); got != Error {
-		t.Errorf("Severity() = %v; want %v", got, Error)
-	}
-	if got := issue.Code(); got != codeA {
-		t.Errorf("Code() = %v; want %v", got, codeA)
-	}
-	if got := issue.Message(); got != "type collision detected" {
-		t.Errorf("Message() = %q; want %q", got, "type collision detected")
-	}
-	if got := issue.Span(); got != span {
-		t.Errorf("Span() = %v; want %v", got, span)
-	}
-	if got := issue.SourceName(); got != "data.json" {
-		t.Errorf("SourceName() = %q; want %q", got, "data.json")
-	}
-	if got := issue.Path(); got != "$.items[0].name" {
-		t.Errorf("Path() = %q; want %q", got, "$.items[0].name")
-	}
-	if got := issue.Hint(); got != "rename one of the types" {
-		t.Errorf("Hint() = %q; want %q", got, "rename one of the types")
+	assert.True(t, diag.Issue{}.IsZero())
+	assert.False(t, diag.Issue{}.IsValid())
+	for _, sev := range severities() {
+		issue := build(sev, diag.E_INTERNAL, "m")
+		assert.False(t, issue.IsZero(), "%s", sev)
+		assert.True(t, issue.IsValid(), "%s", sev)
 	}
 }
 
-func TestIssue_HasSpan(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
+func TestIssue_RelatedAndDetailsAreCopies(t *testing.T) {
+	t.Parallel()
+	issue := syntaxError().WithRelated(diag.RelatedInfo{Message: "original"}).WithDetail("k", "original").Build()
+	issue.Related()[0].Message = "changed"
+	issue.Details()[0].Value = "changed"
+	assert.Equal(t, "original", issue.Related()[0].Message)
+	assert.Equal(t, "original", issue.Details()[0].Value)
+}
 
-	tests := []struct {
-		name  string
-		issue Issue
-		want  bool
-	}{
-		{
-			name:  "zero issue",
-			issue: Issue{},
-			want:  false,
-		},
-		{
-			name: "issue with span",
-			issue: Issue{
-				span:     location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
-				severity: Error,
-				code:     codeC,
-				message:  "test",
-			},
-			want: true,
-		},
-		{
-			name: "issue without span",
-			issue: Issue{
-				sourceName: "data.json",
-				path:       "$.x",
-				severity:   Error,
-				code:       codeD,
-				message:    "test",
-			},
-			want: false,
-		},
+type logCase struct {
+	issue diag.Issue
+	want  slog.Value
+}
+
+func logCases() map[string]logCase {
+	group := func(attrs ...slog.Attr) slog.Value {
+		return slog.GroupValue(append([]slog.Attr{slog.String("severity", "error"), slog.String("message", "m"), slog.String("code", "E_SYNTAX")}, attrs...)...)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.issue.HasSpan(); got != tt.want {
-				t.Errorf("HasSpan() = %v; want %v", got, tt.want)
-			}
-		})
+	name, path := slog.String("source_name", "data.json"), slog.String("path", "$.a")
+	place := slog.Group("location", slog.String("source", "test://schema.yammm"), slog.Int("line", 7), slog.Int("column", 3))
+	return map[string]logCase{
+		"a bare issue":             {syntaxError().Build(), group()},
+		"a span":                   {syntaxError().WithSpan(spanAt(7, 3)).Build(), group(place)},
+		"a path":                   {syntaxError().WithPath("", "$.a").Build(), group(path)},
+		"a source name and a path": {syntaxError().WithPath("data.json", "$.a").Build(), group(name, path)},
+		"everything": {
+			syntaxError().WithSpan(spanAt(7, 3)).WithPath("data.json", "$.a").WithHint("h").
+				WithDetails(details("type", "Widget", "property", "name")...).
+				WithRelated(diag.RelatedInfo{Message: "not logged"}).Build(),
+			group(name, path, place, slog.String("hint", "h"), slog.Group("details", slog.String("type", "Widget"), slog.String("property", "name"))),
+		},
 	}
 }
 
-func TestIssue_IsZero(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	tests := []struct {
-		name  string
-		issue Issue
-		want  bool
-	}{
-		{
-			name:  "zero value",
-			issue: Issue{},
-			want:  true,
-		},
-		{
-			name: "only code set",
-			issue: Issue{
-				code: codeC,
-			},
-			want: false,
-		},
-		{
-			name: "only message set",
-			issue: Issue{
-				message: "test",
-			},
-			want: false,
-		},
-		{
-			name: "only span set",
-			issue: Issue{
-				span: location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
-			},
-			want: false,
-		},
-		{
-			name: "only sourceName set",
-			issue: Issue{
-				sourceName: "data.json",
-			},
-			want: false,
-		},
-		{
-			name: "only path set",
-			issue: Issue{
-				path: "$.x",
-			},
-			want: false,
-		},
-		{
-			name: "full issue",
-			issue: Issue{
-				span:     location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
-				severity: Error,
-				code:     codeC,
-				message:  "test",
-			},
-			want: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.issue.IsZero(); got != tt.want {
-				t.Errorf("IsZero() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIssue_IsValid(t *testing.T) {
-	tests := []struct {
-		name  string
-		issue Issue
-		want  bool
-	}{
-		{
-			name:  "zero value",
-			issue: Issue{},
-			want:  false,
-		},
-		{
-			name: "only code set",
-			issue: Issue{
-				code: codeC,
-			},
-			want: false,
-		},
-		{
-			name: "only message set",
-			issue: Issue{
-				message: "test",
-			},
-			want: false,
-		},
-		{
-			name: "code and message set, the zero severity",
-			issue: Issue{
-				code:    codeC,
-				message: "test",
-			},
-			want: false,
-		},
-		{
-			name: "full issue",
-			issue: Issue{
-				severity: Error,
-				code:     codeC,
-				message:  "test",
-			},
-			want: true,
-		},
-		{
-			name: "invalid severity (255)",
-			issue: Issue{
-				severity: Severity(255),
-				code:     codeC,
-				message:  "test",
-			},
-			want: false,
-		},
-		{
-			name: "invalid severity (Hint+1)",
-			issue: Issue{
-				severity: Hint + 1,
-				code:     codeC,
-				message:  "test",
-			},
-			want: false,
-		},
-		{
-			name: "highest valid severity (Hint)",
-			issue: Issue{
-				severity: Hint,
-				code:     codeC,
-				message:  "test",
-			},
-			want: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.issue.IsValid(); got != tt.want {
-				t.Errorf("IsValid() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestIssue_Related_DefensiveCopy(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	original := []RelatedInfo{
-		{Span: location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}, Message: "original"},
-	}
-
-	issue := Issue{
-		severity: Error,
-		code:     codeC,
-		message:  "test",
-		related:  original,
-	}
-
-	copy1 := issue.Related()
-	copy1[0].Message = "modified"
-
-	copy2 := issue.Related()
-	if copy2[0].Message != "original" {
-		t.Errorf("Related() returned reference, not copy; got %q, want %q",
-			copy2[0].Message, "original")
-	}
-
-	if original[0].Message != "original" {
-		t.Error("original slice was modified")
-	}
-}
-
-func TestIssue_Related_NilForEmpty(t *testing.T) {
-	issue := Issue{
-		severity: Error,
-		code:     codeC,
-		message:  "test",
-	}
-
-	if got := issue.Related(); got != nil {
-		t.Errorf("Related() = %v; want nil for empty", got)
-	}
-}
-
-func TestIssue_Details_DefensiveCopy(t *testing.T) {
-	original := []Detail{
-		{Key: DetailKeyType, Value: "original"},
-	}
-
-	issue := Issue{
-		severity: Error,
-		code:     codeC,
-		message:  "test",
-		details:  original,
-	}
-
-	copy1 := issue.Details()
-	copy1[0].Value = "modified"
-
-	copy2 := issue.Details()
-	if copy2[0].Value != "original" {
-		t.Errorf("Details() returned reference, not copy; got %q, want %q",
-			copy2[0].Value, "original")
-	}
-
-	if original[0].Value != "original" {
-		t.Error("original slice was modified")
-	}
-}
-
-func TestIssue_Details_NilForEmpty(t *testing.T) {
-	issue := Issue{
-		severity: Error,
-		code:     codeC,
-		message:  "test",
-	}
-
-	if got := issue.Details(); got != nil {
-		t.Errorf("Details() = %v; want nil for empty", got)
-	}
-}
-
-func logValueAttrs(t *testing.T, v slog.Value) []slog.Attr {
+// assertSameValue compares two log values by kind and content. testify reads the pointers inside a group.
+func assertSameValue(t *testing.T, want, got slog.Value, name string) {
 	t.Helper()
-	if v.Kind() != slog.KindGroup {
-		t.Fatalf("expected group value, got kind %v", v.Kind())
-	}
-	return v.Group()
+	assert.True(t, want.Equal(got), "%s: got %v, want %v", name, got, want)
 }
 
-func issueLogAttr(t *testing.T, v slog.Value, key string) (slog.Value, bool) {
+func TestIssue_LogValue(t *testing.T) {
+	t.Parallel()
+	for name, c := range logCases() {
+		assertSameValue(t, c.want, c.issue.LogValue(), name)
+	}
+}
+
+// logged returns value as a JSON log handler writes it.
+func logged(t *testing.T, value any) any {
 	t.Helper()
-	for _, a := range logValueAttrs(t, v) {
-		if a.Key == key {
-			return a.Value, true
-		}
-	}
-	return slog.Value{}, false
-}
-
-func TestIssue_LogValue_MinimalIssue(t *testing.T) {
-	issue := NewIssue(Error, codeC, "bare issue").Build()
-	val := issue.LogValue()
-	attrs := logValueAttrs(t, val)
-
-	sv, ok := issueLogAttr(t, val, "severity")
-	if !ok || sv.String() != "error" {
-		t.Errorf("severity = %v (ok=%v), want \"error\"", sv.String(), ok)
-	}
-	mv, ok := issueLogAttr(t, val, "message")
-	if !ok || mv.String() != "bare issue" {
-		t.Errorf("message = %v (ok=%v), want \"bare issue\"", mv.String(), ok)
-	}
-	cv, ok := issueLogAttr(t, val, "code")
-	if !ok || cv.String() != codeC.String() {
-		t.Errorf("code = %v (ok=%v)", cv.String(), ok)
-	}
-
-	for _, key := range []string{"path", "location", "hint", "details"} {
-		if _, found := issueLogAttr(t, val, key); found {
-			t.Errorf("attribute %q present on minimal issue, want omitted", key)
-		}
-	}
-
-	if len(attrs) != 3 {
-		t.Errorf("attr count = %d, want 3 (severity, message, code)", len(attrs))
-	}
-}
-
-func TestIssue_LogValue_FullIssue(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	issue := NewIssue(Error, codeA, "full issue").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 7, Column: 3}, End: location.Position{Line: 7, Column: 3}}).
-		WithPath("data.json", "$.Widget[0].name").
-		WithHint("rename it").
-		WithDetails(
-			Detail{Key: DetailKeyType, Value: "Widget"},
-			Detail{Key: DetailKeyProperty, Value: "name"},
-		).
-		Build()
-	val := issue.LogValue()
-
-	if sv, _ := issueLogAttr(t, val, "severity"); sv.String() != "error" {
-		t.Errorf("severity = %q, want error", sv.String())
-	}
-	if mv, _ := issueLogAttr(t, val, "message"); mv.String() != "full issue" {
-		t.Errorf("message = %q", mv.String())
-	}
-	if cv, _ := issueLogAttr(t, val, "code"); cv.String() != codeA.String() {
-		t.Errorf("code = %q", cv.String())
-	}
-	if pv, _ := issueLogAttr(t, val, "path"); pv.String() != "$.Widget[0].name" {
-		t.Errorf("path = %q", pv.String())
-	}
-	if hv, _ := issueLogAttr(t, val, "hint"); hv.String() != "rename it" {
-		t.Errorf("hint = %q", hv.String())
-	}
-
-	loc, ok := issueLogAttr(t, val, "location")
-	if !ok || loc.Kind() != slog.KindGroup {
-		t.Fatalf("location group missing or wrong kind: %v", loc.Kind())
-	}
-	srcVal, _ := issueLogAttr(t, loc, "source")
-	if srcVal.String() != source.String() {
-		t.Errorf("location.source = %q, want %q", srcVal.String(), source.String())
-	}
-	lineVal, _ := issueLogAttr(t, loc, "line")
-	if lineVal.Int64() != 7 {
-		t.Errorf("location.line = %d, want 7", lineVal.Int64())
-	}
-	colVal, _ := issueLogAttr(t, loc, "column")
-	if colVal.Int64() != 3 {
-		t.Errorf("location.column = %d, want 3", colVal.Int64())
-	}
-
-	det, ok := issueLogAttr(t, val, "details")
-	if !ok || det.Kind() != slog.KindGroup {
-		t.Fatalf("details group missing or wrong kind: %v", det.Kind())
-	}
-	typeVal, _ := issueLogAttr(t, det, DetailKeyType)
-	if typeVal.String() != "Widget" {
-		t.Errorf("details.type = %q, want Widget", typeVal.String())
-	}
-	propVal, _ := issueLogAttr(t, det, DetailKeyProperty)
-	if propVal.String() != "name" {
-		t.Errorf("details.property = %q, want name", propVal.String())
-	}
-}
-
-func TestIssue_LogValue_OmitsEmptyFields(t *testing.T) {
-	issue := NewIssue(Warning, codeA, "instance-only").
-		WithPath("source", "$.items[0]").
-		Build()
-	val := issue.LogValue()
-	if _, ok := issueLogAttr(t, val, "path"); !ok {
-		t.Error("instance-only issue missing path attribute")
-	}
-	if _, ok := issueLogAttr(t, val, "location"); ok {
-		t.Error("instance-only issue emitted location group, want omitted")
-	}
-	if _, ok := issueLogAttr(t, val, "hint"); ok {
-		t.Error("issue without hint emitted hint attribute, want omitted")
-	}
-	if _, ok := issueLogAttr(t, val, "details"); ok {
-		t.Error("issue without details emitted details group, want omitted")
-	}
-}
-
-func TestIssue_LogValue_SchemaOnly_OmitsPath(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	issue := NewIssue(Error, codeA, "schema-only").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-	val := issue.LogValue()
-	if _, ok := issueLogAttr(t, val, "location"); !ok {
-		t.Error("schema-only issue missing location group")
-	}
-	if _, ok := issueLogAttr(t, val, "path"); ok {
-		t.Error("schema-only issue emitted path attribute, want omitted")
-	}
+	var buf bytes.Buffer
+	slog.New(slog.NewJSONHandler(&buf, nil)).Error("op failed", slog.Any("diagnostic", value))
+	var line map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &line), buf.String())
+	return line["diagnostic"]
 }

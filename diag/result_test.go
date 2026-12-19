@@ -1,486 +1,327 @@
-package diag
+package diag_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"slices"
-	"strings"
+	"log/slog"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/issuecause"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
 )
 
-func TestResult_TruncationNote(t *testing.T) {
-	c := NewCollector(2)
-	c.Collect(NewIssue(Error, codeC, "a").Build())
-	c.Collect(NewIssue(Error, codeC, "b").Build())
-	c.Collect(NewIssue(Error, codeC, "c").Build()) // dropped past the limit
-
-	const want = "1 more issue(s) dropped at an issue limit; resolve issues and re-run to see the rest"
-	if note := c.Result().TruncationNote(); note != want {
-		t.Errorf("TruncationNote() = %q; want %q", note, want)
-	}
-
-	if got := (Result{}).TruncationNote(); got != "" {
-		t.Errorf("TruncationNote() on a non-truncated result = %q; want empty", got)
-	}
+func TestResult_TheZeroResultHoldsNothing(t *testing.T) {
+	t.Parallel()
+	var res diag.Result
+	assert.Zero(t, res.Len())
+	assert.Empty(t, messages(res.Issues()))
+	assert.False(t, res.LimitReached())
+	assert.Zero(t, res.DroppedCount())
+	assert.Empty(t, res.TruncationNote())
+	assert.False(t, res.HasFatal())
+	assert.False(t, res.HasWarnings())
+	assert.False(t, res.HasCode(schema.E_SYNTAX))
+	assert.Equal(t, diag.SeverityCounts{}, res.SeverityCounts())
+	assert.Equal(t, map[diag.Code]int{}, res.CodeCounts(diag.Error))
+	assert.Equal(t, "OK", res.String())
 }
 
-// A Result reports no cap, so the collector it is merged into cannot change what the note says.
-func TestResult_TruncationNote_SameAfterAMerge(t *testing.T) {
-	src := NewCollector(1)
-	src.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
-	src.Collect(NewIssue(Error, codeC, "dropped but real").Build())
-	want := src.Result().TruncationNote()
-
-	for _, limit := range []int{NoLimit, 50} {
-		dst := NewCollector(limit)
-		dst.Merge(src.Result())
-		r := dst.Result()
-		if !r.LimitReached() || r.DroppedCount() != 1 {
-			t.Fatalf("limit %d: LimitReached=%v DroppedCount=%d; want true/1", limit, r.LimitReached(), r.DroppedCount())
-		}
-		if note := r.TruncationNote(); note != want {
-			t.Errorf("merged into a collector of limit %d, TruncationNote() = %q; want %q", limit, note, want)
-		}
+func TestResult_ReadsBySeverity(t *testing.T) {
+	t.Parallel()
+	res := collected(diag.NoLimit, named("h1 i1 w1 e1 f1")...)
+	assert.Equal(t, 5, res.Len())
+	assert.Equal(t, diag.SeverityCounts{Fatal: 1, Errors: 1, Warnings: 1, Info: 1, Hints: 1}, res.SeverityCounts())
+	assert.Equal(t, []string{"f1", "e1", "w1", "i1", "h1"}, messages(res.Issues()))
+	assert.Equal(t, []string{"f1", "e1"}, messages(res.Errors()))
+	for sev, want := range map[diag.Severity]string{
+		diag.Fatal: "f1", diag.Error: "e1", diag.Warning: "w1", diag.Info: "i1", diag.Hint: "h1",
+	} {
+		assert.Equal(t, []string{want}, messages(res.BySeverity(sev)), "%s", sev)
 	}
+
+	for arrive, want := range map[string][2]bool{"f1": {true, false}, "w1": {false, true}, "e1 i1 h1": {false, false}} {
+		res := collected(diag.NoLimit, named(arrive)...)
+		assert.Equal(t, want, [2]bool{res.HasFatal(), res.HasWarnings()}, arrive)
+	}
+	assert.True(t, collected(1, named("e1 w1")...).HasWarnings(), "a dropped warning")
 }
 
-// sawFailure reports whether r saw a Fatal or Error issue, stored or dropped.
-func sawFailure(r Result) bool {
-	counts := r.SeverityCounts()
-	return counts.Fatal+counts.Errors > 0
-}
-
-// collected returns the Result of a Collector with no limit that collected issues.
-func collected(issues ...Issue) Result {
-	c := NewCollector(NoLimit)
-	for _, issue := range issues {
-		c.Collect(issue)
-	}
-	return c.Result()
-}
-
-// collectedPastLimit returns the Result of a Collector with the given limit that collected n errors.
-func collectedPastLimit(limit, n int) Result {
-	c := NewCollector(limit)
-	for i := range n {
-		c.Collect(NewIssue(Error, codeC, fmt.Sprintf("error %d", i)).Build())
-	}
-	return c.Result()
-}
-
-func TestResult_ZeroIsEmpty(t *testing.T) {
-	var r Result
-	if sawFailure(r) {
-		t.Error("the zero Result saw a failure")
-	}
-	if r.Len() != 0 {
-		t.Errorf("Len() = %d; want 0", r.Len())
-	}
-	if r.LimitReached() {
-		t.Error("LimitReached() = true; want false")
-	}
-	if r.DroppedCount() != 0 {
-		t.Errorf("DroppedCount() = %d; want 0", r.DroppedCount())
-	}
-	if got := r.SeverityCounts(); got != (SeverityCounts{}) {
-		t.Errorf("SeverityCounts() = %+v; want zero", got)
-	}
-}
-
-func TestResult_HasCode(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Error, codeC, "error").Build(),
-		NewIssue(Warning, codeB, "warning").Build(),
-	}
-	r := collected(issues...)
-
-	if !r.HasCode(codeC) {
-		t.Error("HasCode(E_SAMPLE_C) = false; want true")
-	}
-	if !r.HasCode(codeB) {
-		t.Error("HasCode(E_SAMPLE_B) = false; want true (any severity matches)")
-	}
-	if r.HasCode(E_INTERNAL) {
-		t.Error("HasCode(E_INTERNAL) = true; want false")
-	}
-	if (Result{}).HasCode(codeC) {
-		t.Error("empty result HasCode(E_SAMPLE_C) = true; want false")
-	}
-}
-
-func TestResult_HasCode_ReflectsRetainedIssuesUnderTruncation(t *testing.T) {
-	c := NewCollector(1)
-	c.Collect(NewIssue(Error, codeC, "fills the limit").Build())
-	c.Collect(NewIssue(Error, E_INTERNAL, "dropped past the limit").Build())
-	r := c.Result()
-
-	if !r.LimitReached() || r.DroppedCount() != 1 {
-		t.Fatalf("setup: LimitReached=%v DroppedCount=%d; want true/1", r.LimitReached(), r.DroppedCount())
-	}
-	if r.HasCode(E_INTERNAL) {
-		t.Error("HasCode(E_INTERNAL) = true; want false (the issue was dropped past the limit)")
-	}
-	if got := r.SeverityCounts().Errors; got != 2 {
-		t.Errorf("SeverityCounts().Errors = %d; want 2 — the dropped Error is still an Error the collector saw", got)
-	}
-	if !r.HasCode(codeC) {
-		t.Error("HasCode(E_SAMPLE_C) = false; want true (the retained issue)")
-	}
-}
-
-// A flood of warnings must not displace the errors that explain a failure.
-func TestCollector_LimitRetainsMostSevere(t *testing.T) {
-	c := NewCollector(3)
-	for range 5 {
-		c.Collect(NewIssue(Warning, codeC, "shadowed annotation").Build())
-	}
-	c.Collect(NewIssue(Error, E_INTERNAL, "the error that explains the failure").Build())
-	r := c.Result()
-
-	if !r.HasCode(E_INTERNAL) {
-		t.Error("the Error must be retained in place of a Warning, not dropped at the cap")
-	}
-	if got := r.Len(); got != 3 {
-		t.Errorf("Len() = %d; want 3 — the cap still bounds storage", got)
-	}
-	// Six issues seen and three stored, whether an issue was rejected or evicted.
-	if got := r.DroppedCount(); got != 3 {
-		t.Errorf("DroppedCount() = %d; want 3 (seen minus retained)", got)
-	}
-	if got := r.SeverityCounts(); got.Warnings != 5 || got.Errors != 1 {
-		t.Errorf("SeverityCounts() = %+v; want 5 warnings / 1 error seen", got)
-	}
-}
-
-// Eviction keeps the earliest to arrive of one severity.
-func TestCollector_LimitEvictsLatestOfLeastSevere(t *testing.T) {
-	c := NewCollector(2)
-	c.Collect(NewIssue(Warning, codeC, "first warning").Build())
-	c.Collect(NewIssue(Warning, codeB, "second warning").Build())
-	c.Collect(NewIssue(Error, E_INTERNAL, "error displaces the LAST warning").Build())
-	r := c.Result()
-
-	if !r.HasCode(codeC) {
-		t.Error("the first warning should survive; eviction takes the latest of the least severe")
-	}
-	if r.HasCode(codeB) {
-		t.Error("the second warning should have been evicted")
-	}
-	if !r.HasCode(E_INTERNAL) {
-		t.Error("the error should be retained")
-	}
-}
-
-// Merge stores as Collect does.
-func TestCollector_MergeRetainsMostSevere(t *testing.T) {
-	full := NewCollector(2)
-	full.Collect(NewIssue(Warning, codeC, "w1").Build())
-	full.Collect(NewIssue(Warning, codeC, "w2").Build())
-
-	errs := NewCollector(NoLimit)
-	errs.Collect(NewIssue(Error, E_INTERNAL, "the real failure").Build())
-
-	full.Merge(errs.Result())
-	r := full.Result()
-
-	if !r.HasCode(E_INTERNAL) {
-		t.Error("a merged Error must displace a stored Warning at the limit")
-	}
-}
-
-func TestResult_SeverityQueries(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Fatal, E_INTERNAL, "internal fault").Build(),
-		NewIssue(Error, codeC, "error").Build(),
-		NewIssue(Warning, codeB, "warning").Build(),
-		NewIssue(Info, E_INTERNAL, "info").Build(),
-		NewIssue(Hint, E_INTERNAL, "hint").Build(),
-	}
-
-	r := collected(issues...)
-
-	if !r.HasFatal() {
-		t.Error("HasFatal() = false; want true")
-	}
-	if !r.HasWarnings() {
-		t.Error("HasWarnings() = false; want true")
-	}
-
-	counts := r.SeverityCounts()
-	if counts.Fatal != 1 {
-		t.Errorf("SeverityCounts().Fatal = %d; want 1", counts.Fatal)
-	}
-	if counts.Errors != 1 {
-		t.Errorf("SeverityCounts().Errors = %d; want 1", counts.Errors)
-	}
-	if counts.Warnings != 1 {
-		t.Errorf("SeverityCounts().Warnings = %d; want 1", counts.Warnings)
-	}
-	if counts.Info != 1 {
-		t.Errorf("SeverityCounts().Info = %d; want 1", counts.Info)
-	}
-	if counts.Hints != 1 {
-		t.Errorf("SeverityCounts().Hints = %d; want 1", counts.Hints)
-	}
-}
-
-func TestResult_WarningsAloneAreNoFailure(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Warning, codeB, "warning").Build(),
-		NewIssue(Info, E_INTERNAL, "info").Build(),
-	}
-
-	r := collected(issues...)
-
-	if sawFailure(r) {
-		t.Errorf("SeverityCounts() = %+v; want no Fatal or Error (only warnings)", r.SeverityCounts())
-	}
-}
-
-func TestResult_LimitTracking(t *testing.T) {
-	r := collectedPastLimit(1, 6)
-
-	if !r.LimitReached() {
-		t.Error("LimitReached() = false; want true")
-	}
-	if r.DroppedCount() != 5 {
-		t.Errorf("DroppedCount() = %d; want 5", r.DroppedCount())
-	}
-}
-
-func TestResult_Issues_Iterator(t *testing.T) {
-	// Collected second, third, first. Issues yields the sorted order, here by code.
-	r := collected(
-		NewIssue(Warning, codeB, "second").Build(),
-		NewIssue(Error, codeC, "third").Build(),
-		NewIssue(Error, codeA, "first").Build(),
-	)
-
-	var count int
-	var messages []string
-	for issue := range r.Issues() {
-		count++
-		messages = append(messages, issue.Message())
-	}
-
-	if count != 3 {
-		t.Errorf("Issues() yielded %d; want 3", count)
-	}
-	if messages[0] != "first" || messages[1] != "second" || messages[2] != "third" {
-		t.Errorf("Issues() order wrong: %v", messages)
-	}
-}
-
-func TestResult_Issues_EarlyBreak(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Error, codeC, "first").Build(),
-		NewIssue(Error, codeC, "second").Build(),
-		NewIssue(Error, codeC, "third").Build(),
-	}
-
-	r := collected(issues...)
-
-	var count int
-	for range r.Issues() {
-		count++
-		if count == 2 {
-			break
-		}
-	}
-
-	if count != 2 {
-		t.Errorf("early break yielded %d; want 2", count)
-	}
-}
-
-func TestResult_Errors(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Fatal, E_INTERNAL, "fatal").Build(),
-		NewIssue(Error, codeC, "error").Build(),
-		NewIssue(Warning, codeB, "warning").Build(),
-	}
-
-	r := collected(issues...)
-
-	var count int
-	for issue := range r.Errors() {
-		if !issue.Severity().isFailure() {
-			t.Errorf("Errors() yielded %s issue", issue.Severity())
-		}
-		count++
-	}
-
-	if count != 2 {
-		t.Errorf("Errors() yielded %d; want 2", count)
-	}
-}
-
-func TestResult_BySeverity(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Fatal, E_INTERNAL, "fatal").Build(),
-		NewIssue(Error, codeC, "error").Build(),
-		NewIssue(Warning, codeB, "warning").Build(),
-		NewIssue(Info, E_INTERNAL, "info").Build(),
-		NewIssue(Hint, E_INTERNAL, "hint").Build(),
-	}
-
-	r := collected(issues...)
-
-	for _, sev := range []Severity{Fatal, Error, Warning, Info, Hint} {
-		var count int
-		for issue := range r.BySeverity(sev) {
-			if issue.Severity() != sev {
-				t.Errorf("BySeverity(%s) yielded %s issue", sev, issue.Severity())
+func TestResult_AnIteratorStopsWhenItsLoopDoes(t *testing.T) {
+	t.Parallel()
+	res := collected(diag.NoLimit, named("e1 e2 e3")...)
+	for name, all := range map[string]func(func(diag.Issue) bool){
+		"Issues": res.Issues(), "Errors": res.Errors(), "BySeverity": res.BySeverity(diag.Error),
+	} {
+		var got []string
+		for issue := range all {
+			got = append(got, issue.Message())
+			if len(got) == 2 {
+				break
 			}
-			count++
 		}
-		if count != 1 {
-			t.Errorf("BySeverity(%s) yielded %d; want 1", sev, count)
+		assert.Equal(t, []string{"e1", "e2"}, got, name)
+	}
+}
+
+// HasCode reads the stored issues, and CodeCounts every issue seen.
+func TestResult_ReadsByCode(t *testing.T) {
+	t.Parallel()
+	res := collected(3,
+		build(diag.Error, schema.E_SYNTAX, "kept"),
+		build(diag.Warning, schema.E_SYNTAX, "kept"),
+		build(diag.Warning, schema.E_UNKNOWN_TYPE, "kept"),
+		build(diag.Warning, schema.E_SYNTAX, "dropped"),
+		build(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "dropped"),
+	)
+	assert.True(t, res.HasCode(schema.E_SYNTAX))
+	assert.True(t, res.HasCode(schema.E_UNKNOWN_TYPE))
+	assert.False(t, res.HasCode(snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED))
+	assert.Equal(t, map[diag.Code]int{schema.E_SYNTAX: 1}, res.CodeCounts(diag.Error))
+	assert.Equal(t, map[diag.Code]int{}, res.CodeCounts(diag.Hint))
+
+	warnings := map[diag.Code]int{schema.E_SYNTAX: 2, schema.E_UNKNOWN_TYPE: 1, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED: 1}
+	counts := res.CodeCounts(diag.Warning)
+	assert.Equal(t, warnings, counts)
+	counts[schema.E_SYNTAX] = 99
+	assert.Equal(t, warnings, res.CodeCounts(diag.Warning), "a caller's write reached the result")
+}
+
+// The note names no limit, so it reads the same in a collector of another one.
+func TestResult_TruncationNote(t *testing.T) {
+	t.Parallel()
+	const want = "2 more issue(s) dropped at an issue limit; resolve issues and re-run to see the rest"
+	res := collected(1, named("e1 e2 e3")...)
+	assert.Equal(t, want, res.TruncationNote())
+	assert.Empty(t, collected(3, named("e1 e2 e3")...).TruncationNote())
+	for _, limit := range []int{diag.NoLimit, 50} {
+		c := diag.NewCollector(limit)
+		c.Merge(res)
+		assert.Equal(t, want, c.Result().TruncationNote())
+	}
+}
+
+func TestResult_String(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		limit  int
+		arrive string
+		want   string
+	}{
+		{diag.NoLimit, "", "OK"},
+		{diag.NoLimit, "e1", "1 error(s)\n  E_INTERNAL: e1"},
+		{diag.NoLimit, "f1", "1 error(s)\n  E_INTERNAL: f1"},
+		{diag.NoLimit, "w1 i1", "OK, 1 warning(s), 1 info\n  E_INTERNAL: w1\n  E_INTERNAL: i1"},
+		{
+			diag.NoLimit, "h2 h1 i1 w2 w1 e1 f1",
+			"2 error(s), 2 warning(s), 1 info, 2 hint(s)\n  E_INTERNAL: f1\n  E_INTERNAL: e1\n  E_INTERNAL: w1\n  E_INTERNAL: w2\n" +
+				"  E_INTERNAL: i1\n  E_INTERNAL: h1\n  E_INTERNAL: h2",
+		},
+		{1, "w1 w2", "OK, 2 warning(s) [limit reached, 1 dropped]\n  E_INTERNAL: w1"},
+		{1, "e1 e2 e3", "3 error(s) [limit reached, 2 dropped]\n  E_INTERNAL: e1"},
+	} {
+		res := collected(row.limit, named(row.arrive)...)
+		assert.Equal(t, row.want, res.String())
+		assert.Equal(t, row.want, (&diag.ResultError{Result: res}).Error())
+	}
+
+	// A merge can leave out the issue its source stored and count the one it dropped.
+	c := diag.NewCollector(diag.NoLimit)
+	c.MergeRetag(collected(1, build(diag.Fatal, diag.E_INTERNAL, "stored"), build(diag.Error, schema.E_SYNTAX, "dropped")),
+		func(sev diag.Severity, code diag.Code) (diag.Severity, bool) { return sev, code == schema.E_SYNTAX }, sameIssue)
+	assert.Equal(t, "1 error(s) [limit reached, 1 dropped]", c.Result().String())
+
+	assert.Equal(t, "1 error(s)\n  E_SYNTAX: a␊b␛[31m", collected(diag.NoLimit, build(diag.Error, schema.E_SYNTAX, "a\nb\x1b[31m")).String())
+}
+
+func TestResultError_IsReadsTheCodesOfTheFailuresSeen(t *testing.T) {
+	t.Parallel()
+	arrive := []diag.Issue{
+		build(diag.Error, schema.E_SYNTAX, "stored"),
+		build(diag.Fatal, schema.E_UNKNOWN_TYPE, "stored"),
+		build(diag.Error, schema.E_DUPLICATE_TYPE, "dropped"),
+		build(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "dropped"),
+	}
+	c := diag.NewCollector(2)
+	c.CollectAll(arrive)
+	for name, err := range map[string]error{
+		"Collector.Err":                     c.Err(),
+		"a tag":                             fmt.Errorf("schema_load: %w", c.Err()),
+		"a hand-built error":                &diag.ResultError{Result: c.Result()},
+		"one that stores a warning as well": &diag.ResultError{Result: collected(diag.NoLimit, arrive...)},
+	} {
+		require.ErrorIs(t, err, schema.E_SYNTAX, name)
+		require.ErrorIs(t, err, schema.E_UNKNOWN_TYPE, name)
+		require.ErrorIs(t, err, schema.E_DUPLICATE_TYPE, name)
+		require.NotErrorIs(t, err, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, name)
+		require.NotErrorIs(t, err, diag.E_INTERNAL, name)
+		require.NotErrorIs(t, err, diag.Code{}, name)
+		require.NotErrorIs(t, err, errors.New("E_SYNTAX"), name)
+	}
+}
+
+func TestResultError_IsFoundThroughAWrapAndAJoin(t *testing.T) {
+	t.Parallel()
+	c := diag.NewCollector(diag.NoLimit)
+	c.Collect(syntaxError().Build())
+	want, other := c.Err(), errors.New("another")
+	for name, err := range map[string]error{
+		"a tag":           fmt.Errorf("outer: %w", fmt.Errorf("inner: %w", want)),
+		"a join":          errors.Join(other, want),
+		"a tag on a join": fmt.Errorf("op: %w", errors.Join(want, other)),
+	} {
+		got, ok := errors.AsType[*diag.ResultError](err)
+		require.True(t, ok, name)
+		assert.Same(t, want, got, name)
+		require.ErrorIs(t, err, schema.E_SYNTAX, name)
+	}
+}
+
+// cancelled builds an issue whose cause is err.
+func cancelled(sev diag.Severity, err error) diag.Issue {
+	b := diag.NewIssue(sev, diag.E_CONTEXT_CANCELLED, "cancelled")
+	issuecause.Set(b, err)
+	return b.Build()
+}
+
+// errOf returns the error of a collector of the given limit that collected issues in order.
+func errOf(limit int, issues ...diag.Issue) error {
+	c := diag.NewCollector(limit)
+	c.CollectAll(issues)
+	return c.Err()
+}
+
+// errAfter returns the error of a collector merge filled.
+func errAfter(limit int, merge func(c *diag.Collector)) error {
+	c := diag.NewCollector(limit)
+	merge(c)
+	return c.Err()
+}
+
+func TestResultError_UnwrapsToTheCauseOfEachFailureSeen(t *testing.T) {
+	t.Parallel()
+	plain, cause := build(diag.Fatal, diag.E_INTERNAL, "m"), cancelled(diag.Fatal, context.Canceled)
+	wrapped, other := fmt.Errorf("read x: %w", context.Canceled), errors.New("other")
+	dropped := collected(1, plain, cause)
+	beside := diag.NewCollector(diag.NoLimit)
+	beside.CollectAll(named("w1"))
+	beside.Merge(collected(2, plain, plain, cause))
+	for _, row := range []struct {
+		name string
+		err  error
+		want []error
+	}{
+		{"stored", errOf(diag.NoLimit, plain, cause), []error{context.Canceled}},
+		{"dropped on arrival", errOf(1, plain, cause), []error{context.Canceled}},
+		{"evicted", errOf(1, cancelled(diag.Error, context.Canceled), plain), []error{context.Canceled}},
+		{"a cause that wraps the context's error", errOf(diag.NoLimit, cancelled(diag.Fatal, wrapped)), []error{wrapped}},
+		{"one stored and two dropped", errOf(1, cancelled(diag.Fatal, other), cause, plain, cancelled(diag.Fatal, wrapped)), []error{other, context.Canceled, wrapped}},
+		{"Merge", errAfter(diag.NoLimit, func(c *diag.Collector) { c.Merge(dropped) }), []error{context.Canceled}},
+		{"MergeFunc", errAfter(diag.NoLimit, func(c *diag.Collector) { c.MergeFunc(dropped, sameIssue) }), []error{context.Canceled}},
+		{"MergeRetag, twice", errAfter(diag.NoLimit, func(c *diag.Collector) {
+			relay := diag.NewCollector(diag.NoLimit)
+			relay.MergeRetag(dropped, sameSeverity, sameIssue)
+			c.MergeRetag(relay.Result(), sameSeverity, sameIssue)
+		}), []error{context.Canceled}},
+		{"Merge into a full collector", errAfter(1, func(c *diag.Collector) {
+			c.Collect(plain)
+			c.Merge(collected(diag.NoLimit, cause))
+		}), []error{context.Canceled}},
+		{"a drop, then a merge that drops another", errAfter(1, func(c *diag.Collector) {
+			c.CollectAll([]diag.Issue{plain, cause})
+			c.Merge(collected(1, plain, plain))
+		}), []error{context.Canceled}},
+		{"a routed merge", errAfter(diag.NoLimit, func(c *diag.Collector) {
+			c.RouteWarnings(nil)
+			c.Merge(beside.Result())
+		}), []error{context.Canceled}},
+	} {
+		var re *diag.ResultError
+		require.ErrorAs(t, row.err, &re, row.name)
+		assert.Equal(t, row.want, re.Unwrap(), row.name)
+		require.ErrorIs(t, row.err, diag.E_CONTEXT_CANCELLED, row.name)
+		require.NotErrorIs(t, row.err, context.DeadlineExceeded, row.name)
+	}
+}
+
+func TestResultError_UnwrapsToNoCauseOutsideTheFailures(t *testing.T) {
+	t.Parallel()
+	plain, warning := build(diag.Fatal, diag.E_INTERNAL, "m"), cancelled(diag.Warning, context.Canceled)
+	cause := cancelled(diag.Fatal, context.Canceled)
+	withoutCancelled := func(sev diag.Severity, code diag.Code) (diag.Severity, bool) {
+		return sev, code != diag.E_CONTEXT_CANCELLED
+	}
+	for name, err := range map[string]error{
+		"no cause":          errOf(diag.NoLimit, plain),
+		"a stored warning":  &diag.ResultError{Result: collected(diag.NoLimit, plain, warning)},
+		"a dropped warning": errOf(1, plain, warning),
+		"a dropped warning in a hand-built error": &diag.ResultError{Result: collected(1, plain, warning)},
+		"a dropped failure a retag leaves out": errAfter(diag.NoLimit, func(c *diag.Collector) {
+			c.MergeRetag(collected(1, plain, cause), withoutCancelled, sameIssue)
+		}),
+		"a dropped failure a retag leaves out beside one it keeps": errAfter(diag.NoLimit, func(c *diag.Collector) {
+			c.MergeRetag(collected(1, plain, plain, cause), withoutCancelled, sameIssue)
+		}),
+		"a dropped failure a retag makes a warning": errAfter(diag.NoLimit, func(c *diag.Collector) {
+			c.MergeRetag(collected(1, plain, cause), func(sev diag.Severity, code diag.Code) (diag.Severity, bool) {
+				if code == diag.E_CONTEXT_CANCELLED {
+					return diag.Warning, true
+				}
+				return sev, true
+			}, sameIssue)
+		}),
+	} {
+		var re *diag.ResultError
+		require.ErrorAs(t, err, &re, name)
+		assert.Empty(t, re.Unwrap(), name)
+		require.NotErrorIs(t, err, diag.E_CONTEXT_CANCELLED, name)
+	}
+}
+
+func TestResultError_LogValue(t *testing.T) {
+	t.Parallel()
+	counts := func(failures, warnings int) slog.Attr {
+		return slog.Group("counts", slog.Int("errors", failures), slog.Int("warnings", warnings))
+	}
+	code := slog.String("code", "E_SYNTAX")
+	warning, fatal := build(diag.Warning, diag.E_INTERNAL, "a warning"), build(diag.Fatal, schema.E_SYNTAX, "a failure")
+	type row struct {
+		res  diag.Result
+		want []slog.Attr // without the issues
+	}
+	rows := map[string]row{
+		"a warning before the failure": {collected(diag.NoLimit, warning, fatal), []slog.Attr{code, counts(1, 1)}},
+		"no failure":                   {collected(diag.NoLimit, warning), []slog.Attr{counts(0, 1)}},
+		"a truncated result": {
+			collected(2, warning, fatal, warning, warning),
+			[]slog.Attr{code, counts(1, 3), slog.Bool("limit_reached", true), slog.Int("dropped", 2)},
+		},
+	}
+	for name, c := range logCases() {
+		rows[name] = row{collected(diag.NoLimit, c.issue), []slog.Attr{code, counts(1, 0)}}
+	}
+	for name, row := range rows {
+		err := &diag.ResultError{Result: row.res}
+		attrs := err.LogValue().Group()
+		last := len(attrs) - 1
+		assertSameValue(t, slog.GroupValue(row.want...), slog.GroupValue(attrs[:last]...), name)
+		assert.Equal(t, "issues", attrs[last].Key, name)
+
+		// Each issue is logged as it is alone.
+		var want []any
+		for issue := range row.res.Issues() {
+			want = append(want, logged(t, issue))
 		}
+		assert.Equal(t, want, logged(t, err).(map[string]any)["issues"], name)
 	}
-}
+	assertSameValue(t, slog.GroupValue(), (*diag.ResultError)(nil).LogValue(), "a nil receiver")
 
-func TestResult_String_OK(t *testing.T) {
-	var r Result
-
-	if s := r.String(); s != "OK" {
-		t.Errorf("String() = %q; want %q", s, "OK")
-	}
-}
-
-// A caller on a HasWarnings branch that reaches for String must not log a bare "OK".
-func TestResult_String_WarningsOnlyRendersThem(t *testing.T) {
-	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Warning, warningA, "shadowed").Build())
-	c.Collect(NewIssue(Info, E_INTERNAL, "for the record").Build())
-	r := c.Result()
-	if sawFailure(r) {
-		t.Fatal("setup: result must hold no failure")
-	}
-
-	s := r.String()
-	for _, want := range []string{"OK, 1 warning(s), 1 info", "W_SAMPLE_A: shadowed", "E_INTERNAL: for the record"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("String() = %q; want it to contain %q", s, want)
-		}
-	}
-}
-
-func TestResult_String_ErrorsAndWarningsRenderBoth(t *testing.T) {
-	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Error, codeC, "syntax error").Build())
-	c.Collect(NewIssue(Warning, warningA, "first shadow").Build())
-	c.Collect(NewIssue(Warning, warningA, "second shadow").Build())
-	s := c.Result().String()
-
-	for _, want := range []string{"1 error(s), 2 warning(s)", "E_SAMPLE_C: syntax error", "first shadow", "second shadow"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("String() = %q; want it to contain %q", s, want)
-		}
-	}
-}
-
-func TestResult_String_WarningsOnlyKeepsTheLimitNote(t *testing.T) {
-	c := NewCollector(1)
-	c.Collect(NewIssue(Warning, warningA, "kept").Build())
-	c.Collect(NewIssue(Warning, warningA, "dropped").Build())
-	s := c.Result().String()
-
-	if want := "OK, 2 warning(s) [limit reached, 1 dropped]\n  W_SAMPLE_A: kept"; s != want {
-		t.Errorf("String() = %q; want %q", s, want)
-	}
-}
-
-func TestResult_String_WithErrors(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Error, codeC, "syntax error").Build(),
-		NewIssue(Error, codeA, "type collision").Build(),
-	}
-
-	r := collected(issues...)
-
-	s := r.String()
-	if !strings.Contains(s, "2 error(s)") {
-		t.Errorf("String() should contain error count: %q", s)
-	}
-	if !strings.Contains(s, "E_SAMPLE_C") {
-		t.Errorf("String() should contain error code: %q", s)
-	}
-}
-
-func TestResult_String_WithLimitReached(t *testing.T) {
-	r := collectedPastLimit(1, 6)
-
-	s := r.String()
-	if !strings.Contains(s, "limit reached") {
-		t.Errorf("String() should contain limit info: %q", s)
-	}
-	if !strings.Contains(s, "5 dropped") {
-		t.Errorf("String() should contain dropped count: %q", s)
-	}
-}
-
-func TestResult_Immutability(t *testing.T) {
-	issues := []Issue{
-		NewIssue(Error, codeC, "test").Build(),
-	}
-	r := collected(issues...)
-
-	slice1 := slices.Collect(r.Issues())
-	slice2 := slices.Collect(r.Issues())
-
-	if len(slice1) == 0 {
-		t.Fatal("Issues() yielded nothing")
-	}
-
-	if &slice1[0] == &slice2[0] {
-		t.Error("slices.Collect returned same backing array")
-	}
-}
-
-// An eviction reuses its slot in place, so a victim chosen by slot position is the wrong one from the second
-// eviction on.
-func TestCollector_LimitEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
-	c := NewCollector(2)
-	c.Collect(NewIssue(Warning, codeC, "W1").Build())
-	c.Collect(NewIssue(Warning, codeC, "W2").Build())
-	c.Collect(NewIssue(Error, E_INTERNAL, "E1").Build())
-	c.Collect(NewIssue(Error, E_INTERNAL, "E2").Build())
-	c.Collect(NewIssue(Fatal, E_INTERNAL, "F1").Build())
-
-	got := retainedMessages(c)
-	want := []string{"E1", "F1"}
-	if !slices.Equal(got, want) {
-		t.Errorf("retained messages = %v, want %v (earliest-arrived of each severity survives)", got, want)
-	}
-}
-
-func TestCollector_MergeEvictsLatestAcrossRepeatedEvictions(t *testing.T) {
-	c := NewCollector(2)
-	c.Collect(NewIssue(Warning, codeC, "W1").Build())
-	c.Collect(NewIssue(Warning, codeC, "W2").Build())
-
-	errs := NewCollector(NoLimit)
-	errs.Collect(NewIssue(Error, E_INTERNAL, "E1").Build())
-	errs.Collect(NewIssue(Error, E_INTERNAL, "E2").Build())
-	c.Merge(errs.Result())
-
-	fatal := NewCollector(NoLimit)
-	fatal.Collect(NewIssue(Fatal, E_INTERNAL, "F1").Build())
-	c.Merge(fatal.Result())
-
-	got := retainedMessages(c)
-	want := []string{"E1", "F1"}
-	if !slices.Equal(got, want) {
-		t.Errorf("retained messages = %v, want %v", got, want)
-	}
-}
-
-// retainedMessages returns the stored issues' messages, sorted.
-func retainedMessages(c *Collector) []string {
-	var got []string
-	for iss := range c.Result().Issues() {
-		got = append(got, iss.Message())
-	}
-	slices.Sort(got)
-	return got
+	// slog reads no LogValuer through a wrap, so a wrapped failure logs its text.
+	err := fmt.Errorf("schema_load: %w", errOf(diag.NoLimit, syntaxError().Build()))
+	assert.Equal(t, "schema_load: 1 error(s)\n  E_SYNTAX: m", logged(t, err))
 }

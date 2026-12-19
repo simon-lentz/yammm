@@ -1,818 +1,606 @@
-package diag
+package diag_test
 
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
 )
 
-func TestNewCollector(t *testing.T) {
-	c := NewCollector(100)
-
-	if len(c.issues) != 0 {
-		t.Errorf("len(c.issues) = %d; want 0", len(c.issues))
+// named builds one issue for each word of names. A word's first letter is its severity's.
+func named(names string) []diag.Issue {
+	letters := map[byte]diag.Severity{'f': diag.Fatal, 'e': diag.Error, 'w': diag.Warning, 'i': diag.Info, 'h': diag.Hint}
+	var out []diag.Issue
+	for name := range strings.FieldsSeq(names) {
+		out = append(out, build(letters[name[0]], diag.E_INTERNAL, name))
 	}
-	if err := c.Err(); err != nil {
-		t.Errorf("Err() = %v; want nil for empty collector", err)
-	}
-	if c.limitReached {
-		t.Error("LimitReached() = true; want false")
-	}
+	return out
 }
 
-func TestCollector_Collect(t *testing.T) {
-	c := NewCollector(0)
-
-	issue := NewIssue(Error, codeC, "test error").Build()
-	c.Collect(issue)
-
-	if len(c.issues) != 1 {
-		t.Errorf("len(c.issues) = %d; want 1", len(c.issues))
-	}
-	if c.Err() == nil {
-		t.Error("Err() = nil; want a failure after collecting error")
-	}
-	if !c.HasErrors() {
-		t.Error("HasErrors() = false; want true")
-	}
-}
-
-func TestCollector_Collect_PanicOnZeroValue(t *testing.T) {
-	c := NewCollector(0)
-
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Error("Collect(Issue{}) should panic")
-		}
-		if s, ok := r.(string); !ok || s != "diag.Collector.Collect: zero-value Issue" {
-			t.Errorf("panic message = %v; want 'zero-value Issue'", r)
-		}
-	}()
-
-	c.Collect(Issue{})
-}
-
-func TestCollector_Collect_PanicOnInvalidIssue(t *testing.T) {
-	c := NewCollector(0)
-
-	invalidIssue := Issue{code: codeC}
-
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Error("Collect(invalid issue) should panic")
-		}
-	}()
-
-	c.Collect(invalidIssue)
-}
-
-func TestCollector_Collect_PanicOnInvalidSeverity(t *testing.T) {
-	c := NewCollector(0)
-
-	invalidIssue := Issue{
-		severity: Severity(255),
-		code:     codeC,
-		message:  "test",
-	}
-
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Error("Collect(issue with invalid severity) should panic")
-		}
-	}()
-
-	c.Collect(invalidIssue)
-}
-
-func TestCollector_CollectAll(t *testing.T) {
-	c := NewCollector(0)
-
-	issues := []Issue{
-		NewIssue(Error, codeC, "error 1").Build(),
-		NewIssue(Warning, codeB, "warning").Build(),
-		NewIssue(Error, codeA, "error 2").Build(),
-	}
-
-	c.CollectAll(issues)
-
-	if len(c.issues) != 3 {
-		t.Errorf("len(c.issues) = %d; want 3", len(c.issues))
-	}
-}
-
-func TestCollector_CollectAll_PanicOnInvalid(t *testing.T) {
-	c := NewCollector(0)
-
-	issues := []Issue{
-		NewIssue(Error, codeC, "valid").Build(),
-		{},
-	}
-
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("CollectAll with invalid issue should panic")
-		}
-	}()
-
-	c.CollectAll(issues)
-}
-
-func TestCollector_Merge(t *testing.T) {
-	c1 := NewCollector(0)
-	c1.Collect(NewIssue(Error, codeC, "error 1").Build())
-	c1.Collect(NewIssue(Warning, codeB, "warning").Build())
-
-	result := c1.Result()
-
-	c2 := NewCollector(0)
-	c2.Collect(NewIssue(Error, codeA, "error 2").Build())
-	c2.Merge(result)
-
-	if len(c2.issues) != 3 {
-		t.Errorf("len(c2.issues) = %d; want 3 after merge", len(c2.issues))
-	}
-}
-
-func TestCollector_MergeTruncatedResult_PreservesCountsAndTruncation(t *testing.T) {
-	src := NewCollector(1)
-	src.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
-	src.Collect(NewIssue(Error, codeC, "dropped but real").Build())
-	srcRes := src.Result()
-	if !srcRes.LimitReached() || srcRes.Len() != 1 || srcRes.DroppedCount() != 1 || srcRes.SeverityCounts().Errors != 1 {
-		t.Fatalf("source setup: LimitReached=%v Len=%d Dropped=%d Errors=%d; want true/1/1/1",
-			srcRes.LimitReached(), srcRes.Len(), srcRes.DroppedCount(), srcRes.SeverityCounts().Errors)
-	}
-
-	dst := NewCollector(NoLimit)
-	dst.Merge(srcRes)
-	res := dst.Result()
-
-	if got := res.SeverityCounts().Errors; got != 1 {
-		t.Errorf("SeverityCounts().Errors = %d; want 1 — the dropped error must survive the merge", got)
-	}
-	if dst.Err() == nil {
-		t.Error("Err() = nil; want the dropped error's failure")
-	}
-	if !res.LimitReached() {
-		t.Error("LimitReached() = false; want true — truncation must propagate through Merge")
-	}
-	if res.DroppedCount() != 1 {
-		t.Errorf("DroppedCount() = %d; want 1", res.DroppedCount())
-	}
-	// The surviving warning is stored. The dropped error is counted, not listed.
-	if res.Len() != 1 {
-		t.Errorf("Result.Len() = %d; want 1 (the survivor; the dropped error is counted, not stored)", res.Len())
-	}
-}
-
-func TestCollector_Merge_AddsEachTruncatedResultsDrops(t *testing.T) {
-	// The receiver's dropped count is the sum of both, and each dropped error still counts.
-	src := NewCollector(1)
-	src.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
-	src.Collect(NewIssue(Error, codeC, "dropped but real").Build())
-	srcRes := src.Result()
-	if srcRes.DroppedCount() != 1 {
-		t.Fatalf("source setup: Dropped=%d; want 1", srcRes.DroppedCount())
-	}
-
-	dst := NewCollector(NoLimit)
-	dst.Merge(srcRes)
-	dst.Merge(srcRes)
-	res := dst.Result()
-
-	if !res.LimitReached() {
-		t.Error("LimitReached() = false; want true")
-	}
-	if res.DroppedCount() != 2 {
-		t.Errorf("DroppedCount() = %d; want 2 (one from each merged result)", res.DroppedCount())
-	}
-	if got := res.SeverityCounts(); got.Errors != 2 || got.Warnings != 2 {
-		t.Errorf("SeverityCounts() = %+v; want 2 errors and 2 warnings", got)
-	}
-	if res.Len() != 2 {
-		t.Errorf("Result.Len() = %d; want 2 (each merge stores one issue)", res.Len())
-	}
-}
-
-func TestCollector_Limit(t *testing.T) {
-	c := NewCollector(2)
-
-	c.Collect(NewIssue(Error, codeC, "first").Build())
-	c.Collect(NewIssue(Error, codeC, "second").Build())
-
-	if c.limitReached {
-		t.Error("LimitReached() = true; want false (at limit but not over)")
-	}
-
-	c.Collect(NewIssue(Error, codeC, "third").Build())
-
-	if !c.limitReached {
-		t.Error("LimitReached() = false; want true")
-	}
-	if len(c.issues) != 2 {
-		t.Errorf("len(c.issues) = %d; want 2 (limit)", len(c.issues))
-	}
-	if c.droppedCount != 1 {
-		t.Errorf("DroppedCount() = %d; want 1", c.droppedCount)
-	}
-}
-
-func TestCollector_DroppedErrorStillCounts(t *testing.T) {
-	c := NewCollector(1)
-	c.Collect(NewIssue(Warning, codeC, "fills the limit").Build())
-	c.Collect(NewIssue(Error, codeC, "dropped but real").Build())
-
-	if len(c.issues) != 1 {
-		t.Errorf("len(c.issues) = %d; want 1 (one stored, one dropped)", len(c.issues))
-	}
-	if !c.limitReached {
-		t.Error("LimitReached() = false; want true")
-	}
-	if got := c.ErrorCount(); got != 1 {
-		t.Errorf("ErrorCount() = %d; want 1 (the dropped error still counts)", got)
-	}
-	if !c.HasErrors() {
-		t.Error("HasErrors() = false; want true (a dropped error is still an error)")
-	}
-	if c.Err() == nil {
-		t.Error("Err() = nil; want a failure (a dropped error is still an error)")
-	}
-
-	res := c.Result()
-	if got := res.SeverityCounts().Errors; got != 1 {
-		t.Errorf("Result.SeverityCounts().Errors = %d; want 1", got)
-	}
-	if res.Len() != 1 {
-		t.Errorf("Result.Len() = %d; want 1 (stored count is unaffected)", res.Len())
-	}
-	if res.DroppedCount() != 1 {
-		t.Errorf("Result.DroppedCount() = %d; want 1", res.DroppedCount())
-	}
-}
-
-func TestCollector_Result_Sorted(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://b.yammm"))
-	sourceA := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	c := NewCollector(0)
-
-	c.Collect(NewIssue(Error, codeC, "b:10").WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, codeC, "a:5").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, codeC, "b:1").WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
-
-	result := c.Result()
-
-	var messages []string
-	for issue := range result.Issues() {
-		messages = append(messages, issue.Message())
-	}
-
-	expected := []string{"a:5", "b:1", "b:10"}
-	for i, msg := range messages {
-		if msg != expected[i] {
-			t.Errorf("Issue[%d].Message() = %q; want %q", i, msg, expected[i])
-		}
-	}
-}
-
-func TestCollector_Result_Cached(t *testing.T) {
-	c := NewCollector(0)
-	c.Collect(NewIssue(Error, codeC, "test").Build())
-
-	result1 := c.Result()
-	result2 := c.Result()
-
-	if result1.Len() != result2.Len() {
-		t.Error("cached results should be equal")
-	}
-
-	c.Collect(NewIssue(Warning, codeB, "another").Build())
-	result3 := c.Result()
-
-	if result3.Len() != 2 {
-		t.Errorf("Result.Len() = %d; want 2 after new collect", result3.Len())
-	}
-}
-
-func TestCollector_Result_Independent(t *testing.T) {
-	c := NewCollector(0)
-	c.Collect(NewIssue(Error, codeC, "first").Build())
-
-	result1 := c.Result()
-
-	c.Collect(NewIssue(Error, codeA, "second").Build())
-
-	if result1.Len() != 1 {
-		t.Errorf("result1.Len() = %d; want 1 (should be independent)", result1.Len())
-	}
-
-	result2 := c.Result()
-	if result2.Len() != 2 {
-		t.Errorf("result2.Len() = %d; want 2", result2.Len())
-	}
-}
-
-// A later Collect of the same code leaves an earlier Result's count where it was.
-func TestCollector_Result_CodeCountsIndependent(t *testing.T) {
-	c := NewCollector(NoLimit)
-	c.Collect(NewIssue(Warning, warningA, "first").Build())
-	earlier := c.Result()
-
-	c.Collect(NewIssue(Warning, warningA, "second").Build())
-
-	if got := earlier.CodeCounts(Warning)[warningA]; got != 1 {
-		t.Errorf("earlier Result's CodeCounts = %d after a later Collect; want 1", got)
-	}
-	if got := c.Result().CodeCounts(Warning)[warningA]; got != 2 {
-		t.Errorf("later Result's CodeCounts = %d; want 2", got)
-	}
-}
-
-func TestCollector_SeverityQueries(t *testing.T) {
-	c := NewCollector(0)
-
-	if c.Err() != nil {
-		t.Error("empty collector should hold no failure")
-	}
-	if c.HasErrors() {
-		t.Error("empty collector should not have errors")
-	}
-	if c.Result().HasFatal() {
-		t.Error("empty collector should not have fatal")
-	}
-
-	c.Collect(NewIssue(Warning, codeB, "warning").Build())
-	if c.Err() != nil {
-		t.Error("collector with only warnings should hold no failure")
-	}
-
-	c.Collect(NewIssue(Error, codeC, "error").Build())
-	if c.Err() == nil {
-		t.Error("collector with error should hold a failure")
-	}
-	if !c.HasErrors() {
-		t.Error("collector with error should have errors")
-	}
-
-	c.Collect(NewIssue(Fatal, E_INTERNAL, "fatal").Build())
-	if !c.Result().HasFatal() {
-		t.Error("collector with fatal should have fatal")
-	}
-}
-
-func TestCollector_ThreadSafety(t *testing.T) {
-	c := NewCollector(0)
-
-	var wg sync.WaitGroup
-	numGoroutines := 10
-	issuesPerGoroutine := 100
-
-	for i := range numGoroutines {
-		wg.Go(func() {
-			for j := range issuesPerGoroutine {
-				issue := NewIssue(Error, codeC, "test").
-					WithPath("data.json", "$.item").
-					WithDetails(Detail{Key: "id", Value: strconv.Itoa(i)}).
-					WithDetails(Detail{Key: "j", Value: strconv.Itoa(j % 10)}).
-					Build()
+func storedNames(res diag.Result) string { return strings.Join(messages(res.Issues()), " ") }
+
+// entries holds each way a collector takes in issues, in the order given.
+func entries() map[string]func(c *diag.Collector, issues []diag.Issue) {
+	whole := func(issues []diag.Issue) diag.Result { return collected(diag.NoLimit, issues...) }
+	return map[string]func(c *diag.Collector, issues []diag.Issue){
+		"Collect": func(c *diag.Collector, issues []diag.Issue) {
+			for _, issue := range issues {
 				c.Collect(issue)
 			}
-		})
-	}
-
-	for range numGoroutines / 2 {
-		wg.Go(func() {
-			for range issuesPerGoroutine {
-				_ = c.Err()
-				_ = c.HasErrors()
-				_ = c.ErrorCount()
+		},
+		"CollectAll": (*diag.Collector).CollectAll,
+		"Merge":      func(c *diag.Collector, issues []diag.Issue) { c.Merge(whole(issues)) },
+		"Merge of each issue alone": func(c *diag.Collector, issues []diag.Issue) {
+			for _, issue := range issues {
+				c.Merge(collected(diag.NoLimit, issue))
 			}
-		})
-	}
-
-	wg.Wait()
-
-	expected := numGoroutines * issuesPerGoroutine
-	if got := c.Result().Len(); got != expected {
-		t.Errorf("Result().Len() = %d; want %d", got, expected)
-	}
-}
-
-func TestCollector_ThreadSafety_Result(t *testing.T) {
-	c := NewCollector(0)
-
-	var wg sync.WaitGroup
-
-	for range 5 {
-		wg.Go(func() {
-			for range 50 {
-				c.Collect(NewIssue(Error, codeC, "test").Build())
-			}
-		})
-	}
-
-	for range 3 {
-		wg.Go(func() {
-			for range 20 {
-				result := c.Result()
-				_ = result.Len()
-				_ = result.SeverityCounts()
-			}
-		})
-	}
-
-	wg.Wait()
-}
-
-func TestCollector_ThreadSafety_Merge(t *testing.T) {
-	source := NewCollector(0)
-	for range 10 {
-		source.Collect(NewIssue(Error, codeC, "source").Build())
-	}
-	sourceResult := source.Result()
-
-	c := NewCollector(0)
-	var wg sync.WaitGroup
-
-	for range 5 {
-		wg.Go(func() {
-			c.Merge(sourceResult)
-		})
-	}
-
-	wg.Wait()
-
-	if len(c.issues) != 50 {
-		t.Errorf("len(c.issues) = %d; want 50", len(c.issues))
+		},
+		"Merge of a merged result": func(c *diag.Collector, issues []diag.Issue) {
+			relay := diag.NewCollector(diag.NoLimit)
+			relay.Merge(whole(issues))
+			c.Merge(relay.Result())
+		},
+		"MergeFunc":  func(c *diag.Collector, issues []diag.Issue) { c.MergeFunc(whole(issues), sameIssue) },
+		"MergeRetag": func(c *diag.Collector, issues []diag.Issue) { c.MergeRetag(whole(issues), sameSeverity, sameIssue) },
 	}
 }
 
-func TestCollector_NoLimit(t *testing.T) {
-	c := NewCollector(0)
-
-	for range 1000 {
-		c.Collect(NewIssue(Error, codeC, "test").Build())
-	}
-
-	if len(c.issues) != 1000 {
-		t.Errorf("len(c.issues) = %d; want 1000", len(c.issues))
-	}
-	if c.limitReached {
-		t.Error("LimitReached() = true; want false (no limit)")
-	}
-}
-
-func TestCompareIssues_SpanBackedBeforePathOnly(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	spanBacked := NewIssue(Error, codeC, "span-backed").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	pathOnly := NewIssue(Error, codeC, "path-only").
-		WithPath("data.json", "$.root").
-		Build()
-
-	if cmp := compareIssues(spanBacked, pathOnly); cmp >= 0 {
-		t.Errorf("compareIssues(spanBacked, pathOnly) = %d; want < 0", cmp)
-	}
-	if cmp := compareIssues(pathOnly, spanBacked); cmp <= 0 {
-		t.Errorf("compareIssues(pathOnly, spanBacked) = %d; want > 0", cmp)
-	}
-}
-
-func TestCompareIssues_PathOnlyOrdering(t *testing.T) {
-	issue1 := NewIssue(Error, codeC, "msg").
-		WithPath("a.json", "$.x").
-		Build()
-	issue2 := NewIssue(Error, codeC, "msg").
-		WithPath("a.json", "$.y").
-		Build()
-	issue3 := NewIssue(Error, codeC, "msg").
-		WithPath("b.json", "$.x").
-		Build()
-
-	if cmp := compareIssues(issue1, issue2); cmp >= 0 {
-		t.Errorf("compareIssues(a.json:$.x, a.json:$.y) = %d; want < 0", cmp)
-	}
-
-	if cmp := compareIssues(issue2, issue3); cmp >= 0 {
-		t.Errorf("compareIssues(a.json:$.y, b.json:$.x) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_SeverityTieBreaker(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	errorIssue := NewIssue(Error, codeC, "same message").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-	warningIssue := NewIssue(Warning, codeC, "same message").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	if cmp := compareIssues(errorIssue, warningIssue); cmp >= 0 {
-		t.Errorf("compareIssues(Error, Warning) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_MessageTieBreaker(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	issueA := NewIssue(Error, codeC, "aaa").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-	issueB := NewIssue(Error, codeC, "bbb").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	if cmp := compareIssues(issueA, issueB); cmp >= 0 {
-		t.Errorf("compareIssues(aaa, bbb) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_HintTieBreaker(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	issueA := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithHint("hint A").
-		Build()
-	issueB := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithHint("hint B").
-		Build()
-
-	if cmp := compareIssues(issueA, issueB); cmp >= 0 {
-		t.Errorf("compareIssues(hintA, hintB) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_DetailsTieBreaker(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	issueA := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithDetails(Detail{Key: "key", Value: "a"}).
-		Build()
-	issueB := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithDetails(Detail{Key: "key", Value: "b"}).
-		Build()
-
-	if cmp := compareIssues(issueA, issueB); cmp >= 0 {
-		t.Errorf("compareIssues(detailA, detailB) = %d; want < 0", cmp)
-	}
-
-	issueNoDetails := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-	issueWithDetails := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithDetails(Detail{Key: "key", Value: "val"}).
-		Build()
-
-	if cmp := compareIssues(issueNoDetails, issueWithDetails); cmp >= 0 {
-		t.Errorf("compareIssues(noDetails, withDetails) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_RelatedTieBreaker(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-	relSource := yammmtest.Must(location.NewSourceID("test://related.yammm"))
-
-	issueA := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithRelated(RelatedInfo{
-			Span:    location.Span{Source: relSource, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
-			Message: "related A",
-		}).
-		Build()
-	issueB := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithRelated(RelatedInfo{
-			Span:    location.Span{Source: relSource, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}},
-			Message: "related B",
-		}).
-		Build()
-
-	if cmp := compareIssues(issueA, issueB); cmp >= 0 {
-		t.Errorf("compareIssues(relatedA, relatedB) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_TotalOrder_IdenticalIssuesEqual(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	issue := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithHint("hint").
-		WithDetails(Detail{Key: "k", Value: "v"}).
-		Build()
-
-	if cmp := compareIssues(issue, issue); cmp != 0 {
-		t.Errorf("compareIssues(issue, issue) = %d; want 0", cmp)
-	}
-}
-
-func TestCompareIssues_HybridIssues_DifferentPaths(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	issue1 := NewIssue(Error, codeD, "expected integer").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
-		WithPath("data.json", "$.users[0].age").
-		Build()
-
-	issue2 := NewIssue(Error, codeD, "expected integer").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
-		WithPath("data.json", "$.users[1].age").
-		Build()
-
-	if cmp := compareIssues(issue1, issue2); cmp == 0 {
-		t.Error("compareIssues(issue1, issue2) = 0; want non-zero for distinct hybrid issues")
-	}
-
-	if cmp := compareIssues(issue1, issue2); cmp >= 0 {
-		t.Errorf("compareIssues($.users[0], $.users[1]) = %d; want < 0", cmp)
-	}
-	if cmp := compareIssues(issue2, issue1); cmp <= 0 {
-		t.Errorf("compareIssues($.users[1], $.users[0]) = %d; want > 0", cmp)
-	}
-}
-
-func TestCompareIssues_HybridIssues_DifferentSourceNames(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	issue1 := NewIssue(Error, codeD, "expected integer").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
-		WithPath("a.json", "$.value").
-		Build()
-
-	issue2 := NewIssue(Error, codeD, "expected integer").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
-		WithPath("b.json", "$.value").
-		Build()
-
-	if cmp := compareIssues(issue1, issue2); cmp >= 0 {
-		t.Errorf("compareIssues(a.json, b.json) = %d; want < 0", cmp)
-	}
-}
-
-func TestCompareIssues_SchemaOnlyBeforeHybrid(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	schemaOnly := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	hybrid := NewIssue(Error, codeC, "msg").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		WithPath("data.json", "$.x").
-		Build()
-
-	if cmp := compareIssues(schemaOnly, hybrid); cmp >= 0 {
-		t.Errorf("compareIssues(schemaOnly, hybrid) = %d; want < 0", cmp)
-	}
-}
-
-func TestCollector_DeterministicOrdering_Concurrent(t *testing.T) {
-	const (
-		numRuns       = 5
-		numGoroutines = 10
-		issuesPerG    = 20
-	)
-
-	source := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-
-	var referenceOrder []string
-
-	for run := range numRuns {
-		c := NewCollector(0)
-		var wg sync.WaitGroup
-
-		for g := range numGoroutines {
-			wg.Go(func() {
-				for i := range issuesPerG {
-					msg := fmt.Sprintf("%c%02d", 'A'+g, i)
-					issue := NewIssue(Error, codeC, msg).
-						WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-						Build()
-					c.Collect(issue)
-				}
-			})
-		}
-
-		wg.Wait()
-
-		result := c.Result()
-		var messages []string
-		for issue := range result.Issues() {
-			messages = append(messages, issue.Message())
-		}
-
-		if run == 0 {
-			referenceOrder = messages
-		} else {
-			if len(messages) != len(referenceOrder) {
-				t.Fatalf("run %d: got %d issues; want %d", run, len(messages), len(referenceOrder))
-			}
-			for i, msg := range messages {
-				if msg != referenceOrder[i] {
-					t.Errorf("run %d: Issue[%d] = %q; want %q (non-deterministic ordering)",
-						run, i, msg, referenceOrder[i])
-					break
-				}
-			}
+func codeCounts(res diag.Result) map[diag.Severity]map[diag.Code]int {
+	out := make(map[diag.Severity]map[diag.Code]int)
+	for _, sev := range severities() {
+		if counts := res.CodeCounts(sev); len(counts) > 0 {
+			out[sev] = counts
 		}
 	}
-}
-
-func TestCollector_DeterministicOrdering_MixedIssueTypes(t *testing.T) {
-	sourceA := yammmtest.Must(location.NewSourceID("test://a.yammm"))
-	sourceB := yammmtest.Must(location.NewSourceID("test://b.yammm"))
-
-	c := NewCollector(0)
-
-	c.Collect(NewIssue(Error, codeC, "path-only-2").WithPath("data.json", "$.b").Build())
-	c.Collect(NewIssue(Error, codeC, "span-b-10").WithSpan(location.Span{Source: sourceB, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, codeC, "path-only-1").WithPath("data.json", "$.a").Build())
-	c.Collect(NewIssue(Error, codeC, "span-a-1").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, codeC, "span-a-5").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}}).Build())
-	c.Collect(NewIssue(Warning, codeC, "span-a-1-warn").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).Build())
-	c.Collect(NewIssue(Error, codeC, "hybrid").WithSpan(location.Span{Source: sourceA, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).WithPath("data.json", "$.x").Build())
-
-	result := c.Result()
-	var messages []string
-	for issue := range result.Issues() {
-		messages = append(messages, issue.Message())
-	}
-
-	expected := []string{
-		"hybrid",
-		"span-a-1",
-		"span-a-1-warn",
-		"span-a-5",
-		"span-b-10",
-		"path-only-1",
-		"path-only-2",
-	}
-
-	if len(messages) != len(expected) {
-		t.Fatalf("got %d issues; want %d", len(messages), len(expected))
-	}
-	for i, msg := range messages {
-		if msg != expected[i] {
-			t.Errorf("Issue[%d] = %q; want %q", i, msg, expected[i])
-		}
-	}
+	return out
 }
 
 func TestNewCollector_PanicsOnANegativeLimit(t *testing.T) {
-	for limit, want := range map[int]string{
-		-1:          "diag.NewCollector: negative limit -1",
-		math.MinInt: fmt.Sprintf("diag.NewCollector: negative limit %d", math.MinInt),
-	} {
-		func() {
-			defer func() {
-				if got := recover(); got != want {
-					t.Errorf("NewCollector(%d) panicked with %v, want %q", limit, got, want)
-				}
-			}()
-			NewCollector(limit)
-		}()
+	t.Parallel()
+	for _, limit := range []int{-1, math.MinInt} {
+		assert.PanicsWithValue(t, fmt.Sprintf("diag.NewCollector: negative limit %d", limit), func() { diag.NewCollector(limit) })
 	}
 }
 
-func TestNewCollector_NoLimitStoresEverything(t *testing.T) {
-	tests := []struct {
-		input  int
-		stored int // of three issues collected
-	}{
-		{NoLimit, 3},
-		{1, 1},
-		{100, 3},
+// Among equals the earliest stays, and the arrival order of a merged result is the order its issues were collected in.
+func TestCollector_ALimitKeepsTheMostSevere(t *testing.T) {
+	t.Parallel()
+	type row struct {
+		limit        int
+		arrive, keep string
 	}
-
-	for _, tt := range tests {
-		t.Run(fmt.Sprintf("limit=%d", tt.input), func(t *testing.T) {
-			c := NewCollector(tt.input)
-			for i := range 3 {
-				c.Collect(NewIssue(Error, codeC, fmt.Sprintf("error %d", i)).Build())
+	rows := []row{
+		{diag.NoLimit, "w1 e1 w2", "e1 w1 w2"},
+		{3, "w1 e1 w2", "e1 w1 w2"},
+		{3, "w1 w2 w3 w4 w5 e1", "e1 w1 w2"},
+		{3, "w3 w2 w1 e1 e2", "e1 e2 w3"},
+		{2, "w1 w2 e1 e2 f1", "f1 e1"},
+		{2, "h1 i1 w1 e1 f1", "f1 e1"},
+		{2, "i1 w1 e1 e2 f1", "f1 e1"},
+		{2, "e1 w1 w2", "e1 w1"},
+		{2, "e2 e1 e3", "e1 e2"},
+	}
+	// Every pair of severities, where the issue held stays unless the second is more severe.
+	letters := "fewih"
+	for held := range letters {
+		for second := range letters {
+			first, next := string(letters[held])+"1", string(letters[second])+"2"
+			keep := first
+			if second < held {
+				keep = next
 			}
-			result := c.Result()
+			rows = append(rows, row{1, first + " " + next, keep})
+		}
+	}
+	for _, row := range rows {
+		arriving := named(row.arrive)
+		seen := collected(diag.NoLimit, arriving...)
+		for name, enter := range entries() {
+			c := diag.NewCollector(row.limit)
+			enter(c, arriving)
+			res, where := c.Result(), fmt.Sprintf("%s of %q under limit %d", name, row.arrive, row.limit)
+			assert.Equal(t, row.keep, storedNames(res), where)
+			assert.Equal(t, len(arriving)-res.Len(), res.DroppedCount(), where)
+			assert.Equal(t, res.DroppedCount() > 0, res.LimitReached(), where)
+			assert.Equal(t, seen.SeverityCounts(), res.SeverityCounts(), where)
+			assert.Equal(t, codeCounts(seen), codeCounts(res), where)
+		}
+	}
+}
 
-			if result.Len() != tt.stored || result.LimitReached() != (tt.stored < 3) {
-				t.Errorf("NewCollector(%d) over three issues: Len() = %d, LimitReached() = %v; want %d, %v",
-					tt.input, result.Len(), result.LimitReached(), tt.stored, tt.stored < 3)
+func TestCollector_PanicsOnTheZeroIssue(t *testing.T) {
+	t.Parallel()
+	toZero := func(diag.Issue) diag.Issue { return diag.Issue{} }
+	res := collected(diag.NoLimit, named("e1")...)
+	for entry, enter := range map[string]func(c *diag.Collector){
+		"Collect":    func(c *diag.Collector) { c.Collect(diag.Issue{}) },
+		"CollectAll": func(c *diag.Collector) { c.CollectAll(append(named("e1"), diag.Issue{})) },
+		"MergeFunc":  func(c *diag.Collector) { c.MergeFunc(res, toZero) },
+		"MergeRetag": func(c *diag.Collector) { c.MergeRetag(res, sameSeverity, toZero) },
+	} {
+		c := diag.NewCollector(diag.NoLimit)
+		assert.PanicsWithValue(t, "diag.Collector."+entry+": zero-value Issue", func() { enter(c) })
+		assert.Zero(t, c.Result().Len(), "%s stores nothing first", entry)
+	}
+}
+
+func TestCollector_CountsTheFailuresItSaw(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		arrive string
+		want   int
+	}{{"", 0}, {"w1 i1 h1", 0}, {"e1", 1}, {"f1", 1}, {"w1 e1 f1 e2", 3}} {
+		for _, limit := range []int{diag.NoLimit, 1} {
+			c := diag.NewCollector(limit)
+			c.CollectAll(named(row.arrive))
+			assert.Equal(t, row.want, c.ErrorCount(), "%q under limit %d", row.arrive, limit)
+			assert.Equal(t, row.want > 0, c.HasErrors(), "%q under limit %d", row.arrive, limit)
+			assert.Equal(t, row.want > 0, c.Err() != nil, "%q under limit %d", row.arrive, limit)
+		}
+	}
+}
+
+// What a merged result dropped is counted, is never stored, and marks the merge truncated.
+func TestCollector_MergeAddsTheDropsOfEachResult(t *testing.T) {
+	t.Parallel()
+	res := collected(1,
+		build(diag.Error, schema.E_SYNTAX, "kept"),
+		build(diag.Error, schema.E_UNKNOWN_TYPE, "dropped"),
+		build(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "dropped"))
+	for name, merge := range map[string]func(c *diag.Collector){
+		"Merge":      func(c *diag.Collector) { c.Merge(res) },
+		"MergeFunc":  func(c *diag.Collector) { c.MergeFunc(res, sameIssue) },
+		"MergeRetag": func(c *diag.Collector) { c.MergeRetag(res, sameSeverity, sameIssue) },
+	} {
+		c := diag.NewCollector(diag.NoLimit)
+		c.Collect(build(diag.Error, schema.E_SYNTAX, "own"))
+		merge(c)
+		merge(c)
+		c.Merge(diag.Result{}) // which dropped nothing
+		got := c.Result()
+		assert.Equal(t, "kept kept own", storedNames(got), name)
+		assert.True(t, got.LimitReached(), name)
+		assert.Equal(t, 4, got.DroppedCount(), name)
+		assert.Equal(t, diag.SeverityCounts{Errors: 5, Warnings: 2}, got.SeverityCounts(), name)
+		assert.Equal(t, map[diag.Severity]map[diag.Code]int{
+			diag.Error:   {schema.E_SYNTAX: 3, schema.E_UNKNOWN_TYPE: 2},
+			diag.Warning: {snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED: 2},
+		}, codeCounts(got), name)
+	}
+}
+
+// fn runs outside the collector's lock, so it may use the collector.
+func TestCollector_MergeFuncStoresWhatFnBuilds(t *testing.T) {
+	t.Parallel()
+	c := diag.NewCollector(diag.NoLimit)
+	c.MergeFunc(collected(2, named("e1 e2 e3")...), func(issue diag.Issue) diag.Issue {
+		return diag.FromIssue(issue).WithDetail(diag.DetailKeyInstanceIndex, strconv.Itoa(c.Result().Len())).Build()
+	})
+	res := c.Result()
+	assert.Equal(t, "e1 e2", storedNames(res))
+	assert.Equal(t, 1, res.DroppedCount())
+	assert.Equal(t, diag.SeverityCounts{Errors: 3}, res.SeverityCounts())
+	for issue := range res.Issues() {
+		assert.Equal(t, details(diag.DetailKeyInstanceIndex, "0"), issue.Details(), issue.Message())
+	}
+}
+
+func TestCollector_MergeFuncPanicsWhenFnChangesTheSeverityOrCode(t *testing.T) {
+	t.Parallel()
+	res := collected(diag.NoLimit, build(diag.Error, schema.E_SYNTAX, "m"))
+	for _, row := range []struct {
+		built diag.Issue
+		want  string
+	}{
+		{build(diag.Warning, schema.E_SYNTAX, "m"), "error E_SYNTAX -> warning E_SYNTAX"},
+		{build(diag.Error, instance.E_TYPE_MISMATCH, "m"), "error E_SYNTAX -> error E_TYPE_MISMATCH"},
+	} {
+		assert.PanicsWithValue(t,
+			"diag.Collector.MergeFunc: fn changed an issue's severity or code ("+row.want+"); rebuild with FromIssue",
+			func() {
+				diag.NewCollector(diag.NoLimit).MergeFunc(res, func(diag.Issue) diag.Issue { return row.built })
+			})
+	}
+}
+
+// retagTo rebuilds each issue at sev.
+func retagTo(sev diag.Severity) func(diag.Issue) diag.Issue {
+	return func(issue diag.Issue) diag.Issue { return build(sev, issue.Code(), issue.Message()) }
+}
+
+func TestCollector_MergeRetagStoresAndCountsAtTheDeclaredSeverity(t *testing.T) {
+	t.Parallel()
+	for sev, counts := range map[diag.Severity]diag.SeverityCounts{
+		diag.Fatal:   {Fatal: 3},
+		diag.Error:   {Errors: 3},
+		diag.Warning: {Warnings: 3},
+		diag.Info:    {Info: 3},
+		diag.Hint:    {Hints: 3},
+	} {
+		// The source holds two of the three errors it saw.
+		c := diag.NewCollector(diag.NoLimit)
+		c.MergeRetag(collected(2, named("e1 e2 e3")...),
+			func(diag.Severity, diag.Code) (diag.Severity, bool) { return sev, true }, retagTo(sev))
+		res := c.Result()
+		assert.Equal(t, []string{"e1", "e2"}, messages(res.BySeverity(sev)), "%s", sev)
+		assert.Equal(t, 2, res.Len(), "%s", sev)
+		assert.Equal(t, 1, res.DroppedCount(), "%s", sev)
+		assert.Equal(t, counts, res.SeverityCounts(), "%s", sev)
+		assert.Equal(t, map[diag.Severity]map[diag.Code]int{sev: {diag.E_INTERNAL: 3}}, codeCounts(res), "%s", sev)
+	}
+}
+
+// A merge that leaves out every issue its source dropped is not truncated.
+func TestCollector_MergeRetagJudgesEachSeverityAndCodeAlone(t *testing.T) {
+	t.Parallel()
+	type pair struct {
+		sev  diag.Severity
+		code diag.Code
+	}
+	res := collected(2,
+		build(diag.Fatal, diag.E_INTERNAL, "fatal"),
+		build(diag.Error, schema.E_SYNTAX, "kept"),
+		build(diag.Error, schema.E_SYNTAX, "dropped"),
+		build(diag.Warning, schema.E_SYNTAX, "dropped"),
+		build(diag.Error, instance.E_TYPE_MISMATCH, "dropped"),
+	)
+	for _, row := range []struct {
+		name    string
+		to      map[pair]diag.Severity
+		stored  string
+		dropped int
+		codes   map[diag.Severity]map[diag.Code]int
+	}{
+		{
+			"one code at two severities",
+			map[pair]diag.Severity{{diag.Error, schema.E_SYNTAX}: diag.Warning, {diag.Warning, schema.E_SYNTAX}: diag.Hint},
+			"kept", 2,
+			map[diag.Severity]map[diag.Code]int{diag.Warning: {schema.E_SYNTAX: 2}, diag.Hint: {schema.E_SYNTAX: 1}},
+		},
+		{
+			"two codes at one severity",
+			map[pair]diag.Severity{{diag.Fatal, diag.E_INTERNAL}: diag.Error, {diag.Error, instance.E_TYPE_MISMATCH}: diag.Error},
+			"fatal", 1,
+			map[diag.Severity]map[diag.Code]int{diag.Error: {diag.E_INTERNAL: 1, instance.E_TYPE_MISMATCH: 1}},
+		},
+		{
+			"no code the source dropped",
+			map[pair]diag.Severity{{diag.Fatal, diag.E_INTERNAL}: diag.Fatal},
+			"fatal", 0,
+			map[diag.Severity]map[diag.Code]int{diag.Fatal: {diag.E_INTERNAL: 1}},
+		},
+		{"nothing", nil, "", 0, map[diag.Severity]map[diag.Code]int{}},
+	} {
+		c := diag.NewCollector(diag.NoLimit)
+		// A pair left out needs no severity: retag answers 0 for it.
+		c.MergeRetag(res,
+			func(sev diag.Severity, code diag.Code) (diag.Severity, bool) {
+				to, keep := row.to[pair{sev, code}]
+				return to, keep
+			},
+			func(issue diag.Issue) diag.Issue {
+				_ = c.Result() // fn may use the collector
+				return retagTo(row.to[pair{issue.Severity(), issue.Code()}])(issue)
+			})
+		got := c.Result()
+		assert.Equal(t, row.stored, storedNames(got), row.name)
+		assert.Equal(t, row.dropped, got.DroppedCount(), row.name)
+		assert.Equal(t, row.dropped > 0, got.LimitReached(), row.name)
+		assert.Equal(t, row.codes, codeCounts(got), row.name)
+	}
+}
+
+func TestCollector_MergeRetagAsksOnceForEachSeverityAndCodeInOrder(t *testing.T) {
+	t.Parallel()
+	var mixed []diag.Issue
+	for _, code := range []diag.Code{schema.E_SYNTAX, instance.E_TYPE_MISMATCH, diag.E_INTERNAL, schema.E_UNKNOWN_TYPE} {
+		for _, sev := range []diag.Severity{diag.Warning, diag.Error, diag.Warning} {
+			mixed = append(mixed, build(sev, code, "m"))
+		}
+	}
+	var asked []string
+	diag.NewCollector(diag.NoLimit).MergeRetag(collected(1, mixed...),
+		func(sev diag.Severity, code diag.Code) (diag.Severity, bool) {
+			asked = append(asked, sev.String()+" "+code.String())
+			return sev, true
+		}, sameIssue)
+	assert.Equal(t, []string{
+		"error E_INTERNAL", "error E_SYNTAX", "error E_TYPE_MISMATCH", "error E_UNKNOWN_TYPE",
+		"warning E_INTERNAL", "warning E_SYNTAX", "warning E_TYPE_MISMATCH", "warning E_UNKNOWN_TYPE",
+	}, asked)
+}
+
+func TestCollector_MergeRetagPanics(t *testing.T) {
+	t.Parallel()
+	// The source stores its E_INTERNAL error and only counts the E_SYNTAX one.
+	res := collected(1, build(diag.Error, diag.E_INTERNAL, "m"), build(diag.Error, schema.E_SYNTAX, "m"))
+	to := func(sev diag.Severity) func(diag.Severity, diag.Code) (diag.Severity, bool) {
+		return func(diag.Severity, diag.Code) (diag.Severity, bool) { return sev, true }
+	}
+	for _, row := range []struct {
+		name  string
+		retag func(diag.Severity, diag.Code) (diag.Severity, bool)
+		fn    func(diag.Issue) diag.Issue
+		want  string
+	}{
+		{"the zero severity", to(0), sameIssue, "retag declared invalid severity 0 for error E_INTERNAL"},
+		{"a severity past Hint", to(diag.Hint + 1), sameIssue, "retag declared invalid severity 6 for error E_INTERNAL"},
+		{"an invalid severity for a code the source only counted", func(sev diag.Severity, code diag.Code) (diag.Severity, bool) {
+			if code == schema.E_SYNTAX {
+				return 0, true
+			}
+			return sev, true
+		}, sameIssue, "retag declared invalid severity 0 for error E_SYNTAX"},
+		{"fn keeps the old severity", to(diag.Warning), sameIssue, "fn built error E_INTERNAL where retag declared warning E_INTERNAL"},
+		{"fn changes the code", sameSeverity, func(diag.Issue) diag.Issue { return build(diag.Error, schema.E_SYNTAX, "m") }, "fn built error E_SYNTAX where retag declared error E_INTERNAL"},
+	} {
+		assert.PanicsWithValue(t, "diag.Collector.MergeRetag: "+row.want, func() {
+			diag.NewCollector(diag.NoLimit).MergeRetag(res, row.retag, row.fn)
+		}, row.name)
+	}
+}
+
+func TestCollector_AResultAndAnErrorAreSnapshots(t *testing.T) {
+	t.Parallel()
+	c := diag.NewCollector(diag.NoLimit)
+	c.Collect(build(diag.Error, schema.E_SYNTAX, "first"))
+	res, err := c.Result(), c.Err()
+	assert.Equal(t, res, c.Result())
+
+	c.Collect(build(diag.Error, schema.E_UNKNOWN_TYPE, "second"))
+	c.Collect(build(diag.Error, schema.E_SYNTAX, "third"))
+	for _, early := range []diag.Result{res, failure(t, err)} {
+		assert.Equal(t, "first", storedNames(early))
+		assert.Equal(t, map[diag.Severity]map[diag.Code]int{diag.Error: {schema.E_SYNTAX: 1}}, codeCounts(early))
+	}
+	assert.Equal(t, "first third second", storedNames(c.Result()))
+	assert.Equal(t, map[diag.Severity]map[diag.Code]int{diag.Error: {schema.E_SYNTAX: 2, schema.E_UNKNOWN_TYPE: 1}}, codeCounts(c.Result()))
+}
+
+// rankedIssue returns an issue whose every field holds its higher value, but for the one named lowered.
+func rankedIssue(hasSpan bool, lowered string) diag.Issue {
+	pick := func(field string) string {
+		if field == lowered {
+			return "a"
+		}
+		return "b"
+	}
+	line := func(field string) int {
+		if field == lowered {
+			return 1
+		}
+		return 2
+	}
+	severity, code := diag.Warning, schema.E_UNKNOWN_TYPE
+	if lowered == "severity" {
+		severity = diag.Error
+	}
+	if lowered == "code" {
+		code = schema.E_SYNTAX
+	}
+	b := diag.NewIssue(severity, code, pick("message")).
+		WithHint(pick("hint")).
+		WithPath(pick("source name"), pick("path")).
+		WithDetail(pick("detail key"), pick("detail value")).
+		WithRelated(diag.RelatedInfo{
+			Span:       spanAt(line("related span"), 1),
+			SourceName: pick("related source name"),
+			Path:       pick("related path"),
+			Message:    pick("related message"),
+		})
+	if hasSpan {
+		b.WithSpan(spanAt(line("span"), 1))
+	}
+	if lowered != "detail count" {
+		b.WithDetail("z", pick("second detail"))
+	}
+	if lowered != "related count" {
+		b.WithRelated(diag.RelatedInfo{Message: pick("second related")})
+	}
+	return b.Build()
+}
+
+// Each issue sorts before the next by one field, and after it by every field that ranks lower.
+func TestCollector_AResultRanksEveryFieldOfAnIssue(t *testing.T) {
+	t.Parallel()
+	last := []string{
+		"detail key", "detail value", "detail count", "second detail",
+		"related span", "related source name", "related path", "related message", "related count", "second related", "no field",
+	}
+	var ordered []diag.Issue
+	for _, field := range append([]string{"span", "code", "severity", "message", "hint", "source name", "path"}, last...) {
+		ordered = append(ordered, rankedIssue(true, field))
+	}
+	for _, field := range append([]string{"source name", "path", "code", "severity", "message", "hint"}, last...) {
+		ordered = append(ordered, rankedIssue(false, field))
+	}
+	for i, a := range ordered {
+		for j, b := range ordered[i+1:] {
+			want := []diag.Issue{a, b}
+			assert.Equal(t, want, slices.Collect(collected(diag.NoLimit, a, b).Issues()), "issues %d and %d", i, i+1+j)
+			assert.Equal(t, want, slices.Collect(collected(diag.NoLimit, b, a).Issues()), "issues %d and %d, reversed", i, i+1+j)
+		}
+	}
+}
+
+func TestCollector_ConcurrentUse(t *testing.T) {
+	t.Parallel()
+	c := diag.NewCollector(diag.NoLimit)
+	var all []diag.Issue
+	var wg sync.WaitGroup
+	for name, enter := range entries() {
+		var own []diag.Issue
+		for i := range 50 {
+			own = append(own, build(diag.Error, diag.E_INTERNAL, fmt.Sprintf("%s %d", name, i)))
+		}
+		all = append(all, own...)
+		wg.Go(func() {
+			for chunk := range slices.Chunk(own, 5) {
+				enter(c, chunk)
 			}
 		})
+		wg.Go(func() {
+			for range 20 {
+				_, _, _, _ = c.Result(), c.Err(), c.ErrorCount(), c.HasErrors()
+			}
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, messages(collected(diag.NoLimit, all...).Issues()), messages(c.Result().Issues()))
+}
+
+func TestCollector_ErrIsNilWithoutAFailure(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, diag.NewCollector(diag.NoLimit).Err())
+	c := diag.NewCollector(diag.NoLimit)
+	c.CollectAll(named("w1 i1 h1"))
+	require.NoError(t, c.Err())
+}
+
+func TestCollector_ErrHoldsTheFailuresAlone(t *testing.T) {
+	t.Parallel()
+	// The collector stores three of the four failures and neither warning.
+	c := diag.NewCollector(3)
+	c.Collect(build(diag.Warning, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED, "w1"))
+	c.Collect(build(diag.Warning, schema.E_SYNTAX, "w2"))
+	c.Collect(build(diag.Error, schema.E_SYNTAX, "e1"))
+	c.Collect(build(diag.Fatal, diag.E_INTERNAL, "f1"))
+	c.Collect(build(diag.Error, schema.E_SYNTAX, "e2"))
+	c.Collect(build(diag.Error, schema.E_UNKNOWN_TYPE, "e3"))
+	require.Equal(t, 3, c.Result().DroppedCount())
+
+	res := failure(t, c.Err())
+	assert.Equal(t, "f1 e1 e2", storedNames(res))
+	assert.True(t, res.LimitReached())
+	assert.Equal(t, 1, res.DroppedCount())
+	assert.Equal(t, diag.SeverityCounts{Fatal: 1, Errors: 3}, res.SeverityCounts())
+	assert.Equal(t, map[diag.Severity]map[diag.Code]int{
+		diag.Fatal: {diag.E_INTERNAL: 1},
+		diag.Error: {schema.E_SYNTAX: 2, schema.E_UNKNOWN_TYPE: 1},
+	}, codeCounts(res))
+
+	// A collector that dropped only warnings, and one that stores a warning beside the failure.
+	for _, limit := range []int{1, 2} {
+		c := diag.NewCollector(limit)
+		c.CollectAll(named("w1 e1 w2"))
+		res := failure(t, c.Err())
+		assert.Equal(t, "e1", storedNames(res), "limit %d", limit)
+		assert.False(t, res.LimitReached(), "limit %d", limit)
+		assert.Zero(t, res.DroppedCount(), "limit %d", limit)
+	}
+}
+
+func TestCollector_AnErrorMergesInArrivalOrder(t *testing.T) {
+	t.Parallel()
+	c := diag.NewCollector(diag.NoLimit)
+	c.CollectAll(named("e2 e1"))
+	into := diag.NewCollector(1)
+	into.Merge(failure(t, c.Err()))
+	assert.Equal(t, "e2", storedNames(into.Result()))
+}
+
+func TestRouteWarnings_SendsWhatIsBelowAFailureInArrivalOrder(t *testing.T) {
+	t.Parallel()
+	const arrive = "w3 e2 i1 w1 f1 h1 w2 e1"
+	for name, enter := range entries() {
+		c := diag.NewCollector(diag.NoLimit)
+		var got []string
+		c.RouteWarnings(func(issue diag.Issue) {
+			// The route runs outside the collector's lock, so it may read the collector.
+			got = append(got, fmt.Sprintf("%s after %d", issue.Message(), c.Result().Len()))
+		})
+		enter(c, named(arrive))
+		want := []string{"w3 after 0", "i1 after 1", "w1 after 1", "h1 after 2", "w2 after 2"}
+		if strings.HasPrefix(name, "Merge") && name != "Merge of each issue alone" {
+			// A merge stores its failures first.
+			want = []string{"w3 after 3", "i1 after 3", "w1 after 3", "h1 after 3", "w2 after 3"}
+		}
+		assert.Equal(t, want, got, name)
+
+		res := c.Result()
+		assert.Equal(t, "f1 e1 e2", storedNames(res), name)
+		assert.Zero(t, res.DroppedCount(), name)
+		assert.Equal(t, diag.SeverityCounts{Fatal: 1, Errors: 2}, res.SeverityCounts(), name)
+		assert.Equal(t, map[diag.Severity]map[diag.Code]int{
+			diag.Fatal: {diag.E_INTERNAL: 1}, diag.Error: {diag.E_INTERNAL: 2},
+		}, codeCounts(res), name)
+	}
+}
+
+func TestRouteWarnings_NilDiscards(t *testing.T) {
+	t.Parallel()
+	for name, enter := range entries() {
+		c := diag.NewCollector(diag.NoLimit)
+		c.RouteWarnings(nil)
+		enter(c, named("w1 i1 h1"))
+		assert.Equal(t, diag.SeverityCounts{}, c.Result().SeverityCounts(), name)
+		assert.Zero(t, c.Result().Len(), name)
+	}
+}
+
+func TestRouteWarnings_LeavesTheLimitToTheFailures(t *testing.T) {
+	t.Parallel()
+	c := diag.NewCollector(1)
+	routed := 0
+	c.RouteWarnings(func(diag.Issue) { routed++ })
+	c.CollectAll(named("w1 w2 w3 e1 e2"))
+	assert.Equal(t, 3, routed)
+	assert.Equal(t, "e1", storedNames(c.Result()))
+	assert.Equal(t, 1, c.Result().DroppedCount())
+}
+
+func TestRouteWarnings_AMergeOfADroppedWarningPanics(t *testing.T) {
+	t.Parallel()
+	toWarning := func(diag.Severity, diag.Code) (diag.Severity, bool) { return diag.Warning, true }
+	for _, row := range []struct {
+		entry string
+		merge func(c *diag.Collector)
+	}{
+		{"Merge", func(c *diag.Collector) { c.Merge(collected(2, named("w1 e1 w2")...)) }},
+		{"Merge", func(c *diag.Collector) { c.Merge(collected(1, named("i1 i2")...)) }},
+		{"Merge", func(c *diag.Collector) { c.Merge(collected(1, named("h1 h2")...)) }},
+		{"MergeFunc", func(c *diag.Collector) { c.MergeFunc(collected(2, named("w1 e1 w2")...), sameIssue) }},
+		{"MergeRetag", func(c *diag.Collector) {
+			c.MergeRetag(collected(1, named("e1 e2")...), toWarning, retagTo(diag.Warning))
+		}},
+	} {
+		c := diag.NewCollector(diag.NoLimit)
+		c.RouteWarnings(nil)
+		assert.PanicsWithValue(t, "diag.Collector."+row.entry+": a routed merge was given a result that saw 2 issues below "+
+			"failure severity and holds 1; only the collector a warning reaches last may cap it", func() { row.merge(c) })
+		assert.Zero(t, c.Result().Len(), "%s stores nothing first", row.entry)
+	}
+}
+
+func TestRouteWarnings_AMergeKeepsTheDropsOfTheFailures(t *testing.T) {
+	t.Parallel()
+	failures := collected(1, build(diag.Error, schema.E_SYNTAX, "e1"), build(diag.Error, schema.E_UNKNOWN_TYPE, "e2"))
+	withWarning := diag.NewCollector(diag.NoLimit)
+	withWarning.Merge(failures)
+	withWarning.CollectAll(named("w1"))
+	for name, row := range map[string]struct {
+		res    diag.Result
+		routed int
+	}{"failures alone": {failures, 0}, "a warning beside them": {withWarning.Result(), 1}} {
+		c := diag.NewCollector(diag.NoLimit)
+		routed := 0
+		c.RouteWarnings(func(diag.Issue) { routed++ })
+		c.Merge(row.res)
+		res := c.Result()
+		assert.Equal(t, row.routed, routed, name)
+		assert.Equal(t, "e1", storedNames(res), name)
+		assert.Equal(t, 1, res.DroppedCount(), name)
+		assert.Equal(t, map[diag.Severity]map[diag.Code]int{diag.Error: {schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 1}}, codeCounts(res), name)
 	}
 }

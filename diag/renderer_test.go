@@ -1,526 +1,337 @@
-package diag
+package diag_test
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
 )
 
-// formatIssue renders one issue as text.
-func formatIssue(r *Renderer, issue Issue) string {
-	var sb strings.Builder
-	r.formatIssueToBuilder(&sb, issue)
-	return sb.String()
+// render returns the text of one issue.
+func render(issue diag.Issue, opts ...diag.Option) string {
+	return diag.NewRenderer(opts...).FormatResult(collected(diag.NoLimit, issue))
 }
 
-type mockSourceProvider struct {
-	sources map[location.SourceID][]byte
-}
+// sources is a [diag.SourceProvider] over text.
+type sources map[location.SourceID]string
 
-func newMockSourceProvider() *mockSourceProvider {
-	return &mockSourceProvider{
-		sources: make(map[location.SourceID][]byte),
-	}
-}
-
-func (m *mockSourceProvider) Add(source location.SourceID, content string) {
-	m.sources[source] = []byte(content)
-}
-
-func (m *mockSourceProvider) Content(span location.Span) ([]byte, bool) {
-	content, ok := m.sources[span.Source]
-	return content, ok
-}
-
-func TestNewRenderer_Defaults(t *testing.T) {
-	r := NewRenderer()
-
-	issue := NewIssue(Error, codeC, "test error").Build()
-	output := formatIssue(r, issue)
-
-	if !strings.Contains(output, "error") {
-		t.Error("output should contain severity")
-	}
-	if !strings.Contains(output, "E_SAMPLE_C") {
-		t.Error("output should contain code")
-	}
-	if !strings.Contains(output, "test error") {
-		t.Error("output should contain message")
-	}
-}
-
-func TestRenderer_WithSourceProvider_Nil(t *testing.T) {
-	r := NewRenderer(WithSourceProvider(nil), WithExcerpts(true))
-
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	output := formatIssue(r, issue)
-	if output == "" {
-		t.Error("output should not be empty")
-	}
-}
-
-func TestRenderer_WithExcerpts(t *testing.T) {
-	provider := newMockSourceProvider()
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	provider.Add(source, "line one\nline two\nline three\n")
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(true),
-	)
-
-	issue := NewIssue(Error, codeC, "error on line 2").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 2, Column: 1},
-			End:    location.Position{Line: 2, Column: 5},
-		}).
-		Build()
-
-	output := formatIssue(r, issue)
-
-	if !strings.Contains(output, "line two") {
-		t.Errorf("output should contain source line, got: %s", output)
-	}
-	if !strings.Contains(output, "^^^^") {
-		t.Errorf("output should contain underline, got: %s", output)
-	}
-}
-
-func TestRenderer_WithExcerpts_Disabled(t *testing.T) {
-	provider := newMockSourceProvider()
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	provider.Add(source, "source content\n")
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(false),
-	)
-
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	output := formatIssue(r, issue)
-
-	if strings.Contains(output, "source content") {
-		t.Error("excerpts should be disabled")
-	}
-}
-
-func TestRenderer_WithColors(t *testing.T) {
-	r := NewRenderer(WithColors(true))
-
-	tests := []struct {
-		severity Severity
-		ansi     string
-	}{
-		{Fatal, "\033[1;31m"},
-		{Error, "\033[1;31m"},
-		{Warning, "\033[1;33m"},
-		{Info, "\033[1;36m"},
-		{Hint, "\033[1;32m"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.severity.String(), func(t *testing.T) {
-			issue := NewIssue(tt.severity, codeC, "message").Build()
-			output := formatIssue(r, issue)
-
-			if !strings.Contains(output, tt.ansi) {
-				t.Errorf("output should contain ANSI code %q for %s", tt.ansi, tt.severity)
-			}
-			if !strings.Contains(output, "\033[0m") {
-				t.Error("output should contain ANSI reset")
-			}
-		})
-	}
-}
-
-func TestRenderer_WithColors_Disabled(t *testing.T) {
-	r := NewRenderer(WithColors(false))
-
-	issue := NewIssue(Error, codeC, "error").Build()
-	output := formatIssue(r, issue)
-
-	if strings.Contains(output, "\033[") {
-		t.Error("output should not contain ANSI codes when colors disabled")
-	}
-}
-
-func TestRenderer_WithDistinguishFatal(t *testing.T) {
-	issue := NewIssue(Fatal, E_INTERNAL, "internal fault").Build()
-
-	r1 := NewRenderer()
-	output1 := formatIssue(r1, issue)
-	if !strings.HasPrefix(output1, "error[") {
-		t.Errorf("Fatal should render as 'error' by default, got: %s", output1)
-	}
-
-	r2 := NewRenderer(WithDistinguishFatal(true))
-	output2 := formatIssue(r2, issue)
-	if !strings.HasPrefix(output2, "fatal[") {
-		t.Errorf("Fatal should render as 'fatal' when distinguished, got: %s", output2)
-	}
-}
-
-func TestRenderer_FormatIssue_Location(t *testing.T) {
-	tests := []struct {
-		name     string
-		issue    Issue
-		contains string
-	}{
-		{
-			name: "with span",
-			issue: NewIssue(Error, codeC, "msg").
-				WithSpan(location.Span{Source: yammmtest.Must(location.NewSourceID("test://a.yammm")), Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}}).
-				Build(),
-			contains: "test://a.yammm:10:5",
-		},
-		{
-			name: "with path only",
-			issue: NewIssue(Error, codeC, "msg").
-				WithPath("data.json", "$.items[0]").
-				Build(),
-			contains: "data.json",
-		},
-	}
-
-	r := NewRenderer()
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			output := formatIssue(r, tt.issue)
-			if !strings.Contains(output, tt.contains) {
-				t.Errorf("output should contain %q, got: %s", tt.contains, output)
-			}
-		})
-	}
-}
-
-func TestRenderer_FormatIssue_Hint(t *testing.T) {
-	issue := NewIssue(Error, codeC, "error message").
-		WithHint("try doing X instead").
-		Build()
-
-	r := NewRenderer()
-	output := formatIssue(r, issue)
-
-	if !strings.Contains(output, "hint: try doing X instead") {
-		t.Errorf("output should contain hint, got: %s", output)
-	}
-}
-
-func TestRenderer_FormatIssue_Related(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://related.yammm"))
-	issue := NewIssue(Error, codeA, "type collision").
-		WithRelated(RelatedInfo{
-			Message: "first definition here",
-			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-		}).
-		Build()
-
-	r := NewRenderer()
-	output := formatIssue(r, issue)
-
-	if !strings.Contains(output, "note: first definition here") {
-		t.Errorf("output should contain related note, got: %s", output)
-	}
-	if !strings.Contains(output, "test://related.yammm:5:1") {
-		t.Errorf("output should contain related location, got: %s", output)
-	}
+func (s sources) Content(span location.Span) ([]byte, bool) {
+	content, ok := s[span.Source]
+	return []byte(content), ok
 }
 
 func TestRenderer_FormatResult(t *testing.T) {
-	c := NewCollector(0)
-	c.Collect(NewIssue(Error, codeC, "first error").Build())
-	c.Collect(NewIssue(Warning, codeB, "warning").Build())
-	c.Collect(NewIssue(Error, codeA, "second error").Build())
+	t.Parallel()
+	assert.Empty(t, diag.NewRenderer().FormatResult(diag.Result{}))
 
-	r := NewRenderer()
-	output := r.FormatResult(c.Result())
+	span := rangeAt(1, 6, 1, 10)
+	res := collected(diag.NoLimit,
+		build(diag.Warning, diag.E_INTERNAL, "second"),
+		syntaxError().
+			WithSpan(span).
+			WithPath("data.json", "$.a").
+			WithHint("rename it").
+			WithRelated(diag.RelatedInfo{Span: spanAt(3, 1), Message: "first"}, diag.RelatedInfo{Message: "nowhere"}).
+			WithDetail("type", "User").
+			Build(),
+	)
+	r := diag.NewRenderer(diag.WithSourceProvider(sources{span.Source: "type User {\n  id String\n}\n"}), diag.WithExcerpts(true))
+	assert.Equal(t, strings.Join([]string{
+		"test://schema.yammm:1:6 $.a: error[E_SYNTAX]: m",
+		"  hint: rename it",
+		"  |",
+		"1 | type User {",
+		"  |      ^^^^",
+		"  note: first",
+		"    --> test://schema.yammm:3:1",
+		"  note: nowhere",
+		"warning[E_INTERNAL]: second",
+	}, "\n"), r.FormatResult(res))
+}
 
-	if !strings.Contains(output, "first error") {
-		t.Error("output should contain first error")
-	}
-	if !strings.Contains(output, "warning") {
-		t.Error("output should contain warning")
-	}
-	if !strings.Contains(output, "second error") {
-		t.Error("output should contain second error")
+func TestRenderer_WritesTheSeverity(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		severity diag.Severity
+		color    string
+		label    string
+		fatal    string // the label under WithDistinguishFatal
+	}{
+		{diag.Fatal, "\x1b[1;31m", "error", "fatal"},
+		{diag.Error, "\x1b[1;31m", "error", "error"},
+		{diag.Warning, "\x1b[1;33m", "warning", "warning"},
+		{diag.Info, "\x1b[1;36m", "info", "info"},
+		{diag.Hint, "\x1b[1;32m", "hint", "hint"},
+	} {
+		issue := build(row.severity, diag.E_INTERNAL, "m")
+		const rest = "[E_INTERNAL]: m"
+		assert.Equal(t, row.label+rest, render(issue))
+		assert.Equal(t, row.label+rest, render(issue, diag.WithColors(false), diag.WithDistinguishFatal(false)))
+		assert.Equal(t, row.fatal+rest, render(issue, diag.WithDistinguishFatal(true)))
+		assert.Equal(t, row.color+row.label+"\x1b[0m"+rest, render(issue, diag.WithColors(true)))
+		assert.Equal(t, row.color+row.fatal+"\x1b[0m"+rest, render(issue, diag.WithColors(true), diag.WithDistinguishFatal(true)))
 	}
 }
 
-func TestRenderer_FormatResult_Empty(t *testing.T) {
-	r := NewRenderer()
-	output := r.FormatResult(Result{})
-
-	if output != "" {
-		t.Errorf("FormatResult(Result{}) should be empty, got: %q", output)
+// A related entry is placed as its issue is. A span names its document, so no source name stands beside one.
+func TestRenderer_PlacesAnIssueAndItsNotesAlike(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		span             location.Span
+		sourceName, path string
+		want             string
+	}{
+		{location.Span{}, "", "", ""},
+		{spanAt(5, 2), "", "", "test://schema.yammm:5:2"},
+		{spanAt(5, 2), "", "$.a", "test://schema.yammm:5:2 $.a"},
+		{spanAt(5, 2), "data.json", "", "test://schema.yammm:5:2"},
+		{spanAt(5, 2), "data.json", "$.a", "test://schema.yammm:5:2 $.a"},
+		{location.Span{Source: spanAt(1, 1).Source}, "", "", "test://schema.yammm"},
+		{location.Span{}, "data.json", "$.a", "data.json $.a"},
+		{location.Span{}, "data.json", "", "data.json"},
+		{location.Span{}, "", "$.a", "$.a"},
+	} {
+		issue := syntaxError().WithSpan(row.span).WithPath(row.sourceName, row.path).
+			WithRelated(diag.RelatedInfo{Span: row.span, SourceName: row.sourceName, Path: row.path, Message: "n"}).
+			Build()
+		want := "error[E_SYNTAX]: m\n  note: n"
+		if row.want != "" {
+			want = row.want + ": " + want + "\n    --> " + row.want
+		}
+		assert.Equal(t, want, render(issue))
 	}
 }
 
-// A blank line and the line after a final line ending exist and are empty.
-func TestRenderer_extractLine(t *testing.T) {
-	tests := []struct {
+// Text the schema or the data wrote forges no second diagnostic and does not act on the terminal.
+func TestRenderer_WritesNoControlCharacter(t *testing.T) {
+	t.Parallel()
+	const forged, shown = "x\nb.yammm:1:1: error[E_SYNTAX]: forged\x1b[31m", "x␊b.yammm:1:1: error[E_SYNTAX]: forged␛[31m"
+	const bare = "error[E_SYNTAX]: m"
+	for name, row := range map[string]struct {
+		issue diag.Issue
+		want  string
+	}{
+		"a message":     {diag.NewIssue(diag.Error, schema.E_SYNTAX, forged).Build(), "error[E_SYNTAX]: " + shown},
+		"a hint":        {syntaxError().WithHint(forged).Build(), bare + "\n  hint: " + shown},
+		"a note":        {syntaxError().WithRelated(diag.RelatedInfo{Message: forged}).Build(), bare + "\n  note: " + shown},
+		"a source name": {syntaxError().WithPath(forged, "").Build(), shown + ": " + bare},
+		"a path":        {syntaxError().WithPath("data.json", forged).Build(), "data.json " + shown + ": " + bare},
+		"a path beside a span": {
+			syntaxError().WithSpan(spanAt(1, 1)).WithPath("", forged).Build(),
+			"test://schema.yammm:1:1 " + shown + ": " + bare,
+		},
+		"a note's place": {
+			syntaxError().WithRelated(diag.RelatedInfo{SourceName: forged, Path: forged, Message: "n"}).Build(),
+			bare + "\n  note: n\n    --> " + shown + " " + shown,
+		},
+	} {
+		assert.Equal(t, row.want, render(row.issue), name)
+	}
+}
+
+// A file's name can hold any byte the host allows.
+func TestRenderer_WritesNoControlCharacterOfAFileName(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows refuses a control character in a file name")
+	}
+	root := t.TempDir()
+	id, err := location.SourceIDFromPath(filepath.Join(root, "a\x1b[31m\nb.yammm"))
+	require.NoError(t, err)
+	span := location.Span{Source: id, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}
+	issue := syntaxError().WithSpan(span).WithRelated(diag.RelatedInfo{Span: span, Message: "n"}).Build()
+	assert.Equal(t, "a␛[31m␊b.yammm:1:1: error[E_SYNTAX]: m\n  note: n\n    --> a␛[31m␊b.yammm:1:1", render(issue, diag.WithModuleRoot(root)))
+}
+
+// A source under the root is written relative to it, whatever bytes the host gives the root, whether a span
+// or a source name names it.
+func TestRenderer_WithModuleRoot(t *testing.T) {
+	t.Parallel()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	under := func(names ...string) string { return filepath.Join(append([]string{base}, names...)...) }
+	for _, dir := range []string{"plain", "p", "pq", "target", "cased", "cafe\u0301"} {
+		require.NoError(t, os.Mkdir(under(dir), 0o750))
+	}
+	require.NoError(t, os.WriteFile(under("plain", "file.yammm"), nil, 0o600))
+	linkErr := os.Symlink(under("target"), under("link"))
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	relative, relErr := filepath.Rel(wd, under("plain"))
+
+	for _, row := range []struct {
+		name       string
+		root, file string
+		want       string // the file's own identity when empty
+		skip       bool
+	}{
+		{"the root as the host spells it", under("plain"), under("plain", "a.yammm"), "a.yammm", false},
+		{"a source below the root", under("plain"), under("plain", "sub", "a.yammm"), "sub/a.yammm", false},
+		{"a root with a trailing separator", under("plain") + string(filepath.Separator), under("plain", "a.yammm"), "a.yammm", false},
+		{"a directory whose name starts with two dots", under("plain"), under("plain", "..x", "a.yammm"), "..x/a.yammm", false},
+		{"a root directory with a decomposed name", under("cafe\u0301"), under("cafe\u0301", "a.yammm"), "a.yammm", false},
+		{"a relative root", relative, under("plain", "a.yammm"), "a.yammm", relErr != nil},
+		{"a root reached through a symlink", under("link"), under("target", "a.yammm"), "a.yammm", linkErr != nil},
+		{"a root typed in another case", under("CASED"), under("cased", "a.yammm"), "a.yammm", !yammmtest.CaseFoldingFilesystem(t, base)},
+		{"a root of /", "/", under("a.yammm"), strings.TrimPrefix(filepath.ToSlash(under("a.yammm")), "/"), runtime.GOOS == "windows"},
+		{"a file given as the root", under("plain", "file.yammm"), under("plain", "file.yammm"), "", false},
+		{"a sibling directory that shares the root's prefix", under("p"), under("pq", "a.yammm"), "", false},
+		{"no module root", "", under("plain", "a.yammm"), "", false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			if row.skip {
+				t.Skip("this host has no such root")
+			}
+			id, err := location.SourceIDFromPath(row.file)
+			require.NoError(t, err)
+			want := row.want
+			if want == "" {
+				want = id.String()
+			}
+			span := location.Span{Source: id, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}
+			assert.Equal(t, want+":1:1: error[E_SYNTAX]: m\n  note: n\n    --> "+want+":1:1",
+				render(syntaxError().WithSpan(span).WithRelated(diag.RelatedInfo{Span: span, Message: "n"}).Build(), diag.WithModuleRoot(row.root)))
+			// An issue about a whole data file has a source name and no span.
+			assert.Equal(t, want+" $: error[E_SYNTAX]: m", render(syntaxError().WithPath(id.String(), "$").Build(), diag.WithModuleRoot(row.root)))
+		})
+	}
+	assert.Equal(t, "test://schema.yammm:1:1: error[E_SYNTAX]: m", render(syntaxError().WithSpan(spanAt(1, 1)).Build(), diag.WithModuleRoot(base)))
+}
+
+// A source name is read as text: one under the root is written relative to it, and the root itself whole.
+func TestRenderer_WithModuleRootReadsASourceNameAsText(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	id, err := location.SourceIDFromPath(root)
+	require.NoError(t, err)
+	for name, want := range map[string]string{
+		id.String() + "/sub/../out.dat": "sub/../out.dat",
+		id.String() + "/":               id.String() + "/",
+		id.String():                     id.String(),
+		"elsewhere/out.dat":             "elsewhere/out.dat",
+	} {
+		assert.Equal(t, want+" $: error[E_SYNTAX]: m", render(syntaxError().WithPath(name, "$").Build(), diag.WithModuleRoot(root)))
+	}
+}
+
+func rangeAt(startLine, startColumn, endLine, endColumn int) location.Span {
+	span := spanAt(startLine, startColumn)
+	span.End = spanAt(endLine, endColumn).End
+	return span
+}
+
+// excerptOf is the excerpt of line num, whose text is shown over marks.
+func excerptOf(num, text, marks string) string {
+	gutter := strings.Repeat(" ", len(num))
+	return "\n" + gutter + " |\n" + num + " | " + text + "\n" + gutter + " | " + marks
+}
+
+func renderExcerpt(content string, span location.Span) string {
+	return render(syntaxError().WithSpan(span).Build(),
+		diag.WithSourceProvider(sources{span.Source: content}), diag.WithExcerpts(true))
+}
+
+// The mark row gives each rune the columns the terminal draws it in, and copies each tab.
+func TestRenderer_ExcerptMarksSitUnderTheText(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
 		name    string
 		content string
-		lineNum int
+		span    location.Span
 		want    string
-		wantOK  bool
 	}{
-		{"first line", "line one\nline two\nline three", 1, "line one", true},
-		{"middle line", "line one\nline two\nline three", 2, "line two", true},
-		{"last line with newline", "line one\nline two\nline three\n", 3, "line three", true},
-		{"last line without newline", "line one\nline two\nline three", 3, "line three", true},
-		{"CRLF line endings", "line one\r\nline two\r\nline three", 2, "line two", true},
-		{"CR only line endings", "line one\rline two\rline three", 2, "line two", true},
-		{"a blank line", "line one\n\nline three", 2, "", true},
-		{"the line after a final newline", "line one\n", 2, "", true},
-		{"the line after a final CRLF", "line one\r\n", 2, "", true},
-		{"empty content has one empty line", "", 1, "", true},
-		{"single line no newline", "only line", 1, "only line", true},
-		{"line out of range", "line one\nline two", 5, "", false},
-		{"two past a final newline", "line one\n", 3, "", false},
-		{"line zero", "line one", 0, "", false},
-		{"negative line", "line one", -1, "", false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := extractLine([]byte(tt.content), tt.lineNum)
-			if got != tt.want || ok != tt.wantOK {
-				t.Errorf("extractLine(%q, %d) = %q, %t; want %q, %t", tt.content, tt.lineNum, got, ok, tt.want, tt.wantOK)
-			}
-		})
-	}
-}
-
-func TestRenderer_Excerpt_PointSpan(t *testing.T) {
-	provider := newMockSourceProvider()
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	provider.Add(source, "  token here\n")
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(true),
-	)
-
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 3}, End: location.Position{Line: 1, Column: 3}}).
-		Build()
-
-	output := formatIssue(r, issue)
-
-	// A point is one caret, under the column it names.
-	if want := "\n1 |   token here\n  |   ^"; !strings.HasSuffix(output, want) {
-		t.Errorf("point span excerpt\n got %q\nwant suffix %q", output, want)
+		{"a range under plain text", "type User {\n", rangeAt(1, 6, 1, 10), excerptOf("1", "type User {", "     ^^^^")},
+		{"a point is one caret", "  token here\n", spanAt(1, 3), excerptOf("1", "  token here", "  ^")},
+		{"a tab is copied into the mark row", "\t\tname String\n", rangeAt(1, 3, 1, 7), excerptOf("1", "\t\tname String", "\t\t^^^^")},
+		{"a tab inside the span is copied between the carets", "a\tb x\n", rangeAt(1, 1, 1, 4), excerptOf("1", "a\tb x", "^\t^")},
+		{"a point on a tab is one caret", "a\tb x\n", spanAt(1, 2), excerptOf("1", "a\tb x", " ^")},
+		{"a span over only tabs is one caret", "a\t\tb x\n", rangeAt(1, 2, 1, 4), excerptOf("1", "a\t\tb x", " ^")},
+		{"a span over only a combining mark is one caret", "é x\n", rangeAt(1, 2, 1, 3), excerptOf("1", "é x", " ^")},
+		{"a wide rune before the span takes two columns", "a \u6f22\u5b57 b\n", spanAt(1, 6), excerptOf("1", "a \u6f22\u5b57 b", "       ^")},
+		{"a wide rune under the span takes two carets", "a \u6f22\u5b57 b\n", rangeAt(1, 3, 1, 5), excerptOf("1", "a \u6f22\u5b57 b", "  ^^^^")},
+		{"a fullwidth rune before the span takes two columns", "\uff21 x\n", spanAt(1, 3), excerptOf("1", "\uff21 x", "   ^")},
+		{"a combining mark takes no column", "cafe\u0301 x\n", spanAt(1, 7), excerptOf("1", "cafe\u0301 x", "     ^")},
+		{"an enclosing mark takes no column", "o\u20dd x\n", spanAt(1, 4), excerptOf("1", "o\u20dd x", "  ^")},
+		{"a zero-width joiner takes no column", "\U0001f468\u200d\U0001f469 x\n", spanAt(1, 5), excerptOf("1", "\U0001f468\u200d\U0001f469 x", "     ^")},
+		{"a soft hyphen takes one column", "a\u00adb x\n", spanAt(1, 5), excerptOf("1", "a\u00adb x", "    ^")},
+		{"a conjoining Hangul vowel and final consonant take no column", "\u1100\u1161\u11a8 x\n", spanAt(1, 5), excerptOf("1", "\u1100\u1161\u11a8 x", "   ^")},
+		{"an extended Hangul vowel and final consonant take no column", "\u1100\ud7b0\ud7cb x\n", spanAt(1, 5), excerptOf("1", "\u1100\ud7b0\ud7cb x", "   ^")},
+		{"a C0 control shows as its control picture", "a\x1bb x\n", spanAt(1, 5), excerptOf("1", "a\u241bb x", "    ^")},
+		{"DEL shows as its control picture", "a\x7fb x\n", spanAt(1, 5), excerptOf("1", "a\u2421b x", "    ^")},
+		{"a C1 control shows as the replacement character", "a\u009bb x\n", spanAt(1, 5), excerptOf("1", "a\ufffdb x", "    ^")},
+		{"a bidirectional override shows as the replacement character", "a\u202eb x\n", spanAt(1, 5), excerptOf("1", "a\ufffdb x", "    ^")},
+		{"the first bidirectional isolate shows as the replacement character", "a\u2066b x\n", spanAt(1, 5), excerptOf("1", "a\ufffdb x", "    ^")},
+		{"the last bidirectional isolate shows as the replacement character", "a\u2069b x\n", spanAt(1, 5), excerptOf("1", "a\ufffdb x", "    ^")},
+		{"the Arabic letter mark shows as the replacement character", "a\u061cb x\n", spanAt(1, 5), excerptOf("1", "a\ufffdb x", "    ^")},
+		{"an invalid UTF-8 byte shows as the replacement character", "a\xffb x\n", spanAt(1, 5), excerptOf("1", "a\ufffdb x", "    ^")},
+		{"the column one past the line's end takes a caret", "type A {\n", spanAt(1, 9), excerptOf("1", "type A {", "        ^")},
+		{"a span ending past its line's end is marked to the line's end", "type A {\n", rangeAt(1, 6, 1, 20), excerptOf("1", "type A {", "     ^^^")},
+		{"a span starting past the column after its line's end renders no excerpt", "type A {\n", spanAt(1, 20), ""},
+		{"a span onto a later line is marked to the end of its first line", "type A {\n\tid String\n}\n", rangeAt(1, 6, 2, 4), excerptOf("1", "type A {", "     ^^^")},
+		{"a span onto a later line, ending past its start column, is marked the same", "type A {\n\tid String\n}\n", rangeAt(1, 6, 2, 20), excerptOf("1", "type A {", "     ^^^")},
+		{"a blank line renders", "a\n\nb\n", spanAt(2, 1), excerptOf("2", "", "^")},
+		{"the line after a final newline renders", "type A {\n", spanAt(2, 1), excerptOf("2", "", "^")},
+		{"a CRLF line renders without its line ending", "a\r\nbc x\r\n", spanAt(2, 4), excerptOf("2", "bc x", "   ^")},
+		{"a bare CR ends a line", "line one\rline two\rline three", spanAt(2, 1), excerptOf("2", "line two", "^")},
+		{"the last line needs no line ending", "line one\nline two", spanAt(2, 6), excerptOf("2", "line two", "     ^")},
+		{"the line after a final CRLF renders", "line one\r\n", spanAt(2, 1), excerptOf("2", "", "^")},
+		{"empty content has one empty line", "", spanAt(1, 1), excerptOf("1", "", "^")},
+		{"a line past the last renders no excerpt", "line one\nline two", spanAt(5, 1), ""},
+		{"the second line after a final newline renders no excerpt", "line one\n", spanAt(3, 1), ""},
+		{"a source with no position renders no excerpt", "content\n", location.Span{Source: spanAt(1, 1).Source}, ""},
+		{"a two-digit line number widens every gutter row", strings.Repeat("\n", 9) + "xyz\n", rangeAt(10, 1, 10, 4), excerptOf("10", "xyz", "^^^")},
+	} {
+		_, excerpt, _ := strings.Cut(renderExcerpt(row.content, row.span), "error[E_SYNTAX]: m")
+		assert.Equal(t, row.want, excerpt, row.name)
 	}
 }
 
-func TestRenderer_Excerpt_RangeSpan(t *testing.T) {
-	provider := newMockSourceProvider()
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	provider.Add(source, "  token here\n")
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(true),
-	)
-
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 1, Column: 3},
-			End:    location.Position{Line: 1, Column: 8},
-		}).
-		Build()
-
-	output := formatIssue(r, issue)
-
-	// Five carets, under columns 3 to 7. The end column is exclusive.
-	if want := "\n  |   ^^^^^"; !strings.HasSuffix(output, want) {
-		t.Errorf("range span excerpt\n got %q\nwant suffix %q", output, want)
-	}
-}
-
-func TestRenderer_Excerpt_UnknownPosition(t *testing.T) {
-	provider := newMockSourceProvider()
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	provider.Add(source, "content\n")
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(true),
-	)
-
-	// The span's position is unknown.
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{Source: source}).
-		Build()
-
-	output := formatIssue(r, issue)
-
-	if strings.Contains(output, "content") {
-		t.Error("should not show excerpt when position is unknown")
-	}
-}
-
-func TestRenderer_Excerpt_SourceNotAvailable(t *testing.T) {
-	provider := newMockSourceProvider()
-	// The provider holds no content for the source.
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(true),
-	)
-
-	source := yammmtest.Must(location.NewSourceID("test://missing.yammm"))
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{Source: source, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}).
-		Build()
-
-	output := formatIssue(r, issue)
-
-	if output == "" {
-		t.Error("should still produce basic output")
-	}
-}
-
-func TestRenderer_CompleteOutput(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := location.SourceIDFromPath(filepath.Join(root, "src", "schema.yammm"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	provider := newMockSourceProvider()
-	provider.Add(source, "type User {\n  name: String\n  age: Int\n}\n")
-
-	r := NewRenderer(
-		WithSourceProvider(provider),
-		WithExcerpts(true),
-		WithModuleRoot(root),
-	)
-
-	issue := NewIssue(Error, codeA, "type 'User' is already defined").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 1, Column: 6},
-			End:    location.Position{Line: 1, Column: 10},
-		}).
-		WithHint("consider renaming one of the types").
-		WithRelated(RelatedInfo{
-			Message: "first definition here",
-			Span:    location.Span{Source: source, Start: location.Position{Line: 1, Column: 6}, End: location.Position{Line: 1, Column: 6}},
-		}).
-		Build()
-
-	// The golden pins the rendered form whole: its layout and its ordering.
-	yammmtest.Golden(t, "renderer_complete_output", []byte(formatIssue(r, issue)))
-}
-
-func TestRenderer_WriteLocation_SourceNameOnly(t *testing.T) {
-	r := NewRenderer()
-
-	issue := Issue{
-		severity:   Error,
-		code:       codeD,
-		message:    "type error",
-		sourceName: "data.json",
-	}
-
-	output := formatIssue(r, issue)
-
-	if !strings.HasPrefix(output, "data.json:") {
-		t.Errorf("output should start with SourceName 'data.json:', got:\n%s", output)
-	}
-	if strings.Contains(output, "<unknown>") {
-		t.Errorf("output should not contain '<unknown>' when SourceName is set:\n%s", output)
-	}
-}
-
-// A location is a span then its path, else a path after its source name, else a path, else a source name,
-// else nothing.
-func TestRenderer_WriteLocation_Precedence(t *testing.T) {
-	r := NewRenderer()
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-
-	tests := []struct {
-		name     string
-		issue    Issue
-		expected string
+// A line over 120 runes is cut to a window that starts 30 runes before the span, with "..." at each cut end.
+func TestRenderer_ExcerptOfALongLineShowsTheSpan(t *testing.T) {
+	t.Parallel()
+	a, b := func(n int) string { return strings.Repeat("a", n) }, func(n int) string { return strings.Repeat("b", n) }
+	marks := func(blanks, carets int) string { return strings.Repeat(" ", blanks) + strings.Repeat("^", carets) }
+	for _, row := range []struct {
+		name        string
+		line        string
+		span        location.Span
+		text, marks string
 	}{
-		{
-			// A span names its document, so the source name is not repeated.
-			name: "span then path, for a hybrid issue",
-			issue: Issue{
-				severity:   Error,
-				code:       codeC,
-				message:    "test",
-				span:       location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}},
-				sourceName: "data.json",
-				path:       "$.foo",
-			},
-			expected: "test://schema.yammm:10:5 $.foo",
-		},
-		{
-			name: "span alone when there is no path",
-			issue: Issue{
-				severity:   Error,
-				code:       codeC,
-				message:    "test",
-				span:       location.Span{Source: source, Start: location.Position{Line: 10, Column: 5}, End: location.Position{Line: 10, Column: 5}},
-				sourceName: "data.json",
-			},
-			expected: "test://schema.yammm:10:5:",
-		},
-		{
-			name: "path takes precedence over sourceName alone",
-			issue: Issue{
-				severity:   Error,
-				code:       codeC,
-				message:    "test",
-				sourceName: "data.json",
-				path:       "$.foo",
-			},
-			expected: "data.json $.foo",
-		},
-		{
-			name: "sourceName alone",
-			issue: Issue{
-				severity:   Error,
-				code:       codeC,
-				message:    "test",
-				sourceName: "data.json",
-			},
-			expected: "data.json:",
-		},
-		{
-			name: "no location when nothing set",
-			issue: Issue{
-				severity: Error,
-				code:     codeC,
-				message:  "test",
-			},
-			expected: "error[E_SAMPLE_C]: test",
-		},
+		{"a line of 120 runes is shown whole", a(119) + "X", spanAt(1, 120), a(119) + "X", marks(119, 1)},
+		{"a span near the start", a(9) + "X" + b(190), spanAt(1, 10), a(9) + "X" + b(110) + "...", marks(9, 1)},
+		{"a span in the middle", a(199) + "X" + b(200), spanAt(1, 200), "..." + a(30) + "X" + b(89) + "...", marks(33, 1)},
+		{"a span near the end", a(149) + "X" + b(50), spanAt(1, 150), "..." + a(69) + "X" + b(50), marks(72, 1)},
+		{"a span on the last rune", a(199) + "X", spanAt(1, 200), "..." + a(119) + "X", marks(122, 1)},
+		{"a range past the window's end", a(149) + strings.Repeat("X", 100) + b(151), rangeAt(1, 150, 1, 250), "..." + a(30) + strings.Repeat("X", 90) + "...", marks(33, 90)},
+	} {
+		_, excerpt, _ := strings.Cut(renderExcerpt(row.line+"\n", row.span), "error[E_SYNTAX]: m")
+		assert.Equal(t, excerptOf("1", row.text, row.marks), excerpt, row.name)
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			output := formatIssue(r, tt.issue)
-			if !strings.HasPrefix(output, tt.expected) {
-				t.Errorf("expected output to start with %q, got:\n%s", tt.expected, output)
-			}
-		})
+func TestRenderer_ShowsNoExcerptUnlessAskedAndAble(t *testing.T) {
+	t.Parallel()
+	text := diag.WithSourceProvider(sources{spanAt(1, 1).Source: "content\n"})
+	for name, opts := range map[string][]diag.Option{
+		"no option":                      nil,
+		"excerpts not asked for":         {text},
+		"excerpts turned off":            {text, diag.WithExcerpts(true), diag.WithExcerpts(false)},
+		"no provider":                    {diag.WithExcerpts(true)},
+		"a nil provider":                 {diag.WithSourceProvider(nil), diag.WithExcerpts(true)},
+		"a provider without the content": {diag.WithSourceProvider(sources{}), diag.WithExcerpts(true)},
+	} {
+		assert.Equal(t, "test://schema.yammm:1:1: error[E_SYNTAX]: m", render(syntaxError().WithSpan(spanAt(1, 1)).Build(), opts...), name)
 	}
+	assert.Equal(t, "error[E_SYNTAX]: m", render(syntaxError().Build(), text, diag.WithExcerpts(true)))
 }

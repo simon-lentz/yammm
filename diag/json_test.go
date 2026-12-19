@@ -1,463 +1,125 @@
-package diag
+package diag_test
 
 import (
-	"encoding/json"
-	"maps"
-	"strings"
+	"path/filepath"
+	"strconv"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
 )
 
-// marshalIssueWire renders one issue's wire object.
-func marshalIssueWire(issue Issue) json.RawMessage {
-	data, err := json.Marshal(toIssueWire(issue))
-	if err != nil {
-		panic("diag: unexpected JSON marshal error: " + err.Error())
-	}
-	return data
+func resultJSON(res diag.Result, opts ...diag.Option) string {
+	return string(diag.NewRenderer(opts...).FormatResultJSON(res))
 }
 
-func TestFormatIssueJSON_Basic(t *testing.T) {
-	issue := NewIssue(Error, codeC, "syntax error").Build()
-
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
+func TestFormatResultJSON_WritesEachFieldAnIssueHas(t *testing.T) {
+	t.Parallel()
+	span := location.Span{
+		Source: spanAt(1, 1).Source,
+		Start:  location.Position{Line: 10, Column: 5, Offset: 150},
+		End:    location.Position{Line: 10, Column: 15, Offset: 160},
 	}
-
-	if parsed["severity"] != "error" {
-		t.Errorf("severity = %v; want 'error'", parsed["severity"])
-	}
-	if parsed["code"] != "E_SAMPLE_C" {
-		t.Errorf("code = %v; want 'E_SAMPLE_C'", parsed["code"])
-	}
-	if parsed["message"] != "syntax error" {
-		t.Errorf("message = %v; want 'syntax error'", parsed["message"])
-	}
-
-	if _, exists := parsed["span"]; exists {
-		t.Error("span should be omitted when not set")
-	}
-	if _, exists := parsed["hint"]; exists {
-		t.Error("hint should be omitted when not set")
-	}
-	if _, exists := parsed["related"]; exists {
-		t.Error("related should be omitted when not set")
-	}
-	if _, exists := parsed["details"]; exists {
-		t.Error("details should be omitted when not set")
-	}
-}
-
-func TestFormatIssueJSON_AllSeverities(t *testing.T) {
-	tests := []struct {
-		severity Severity
-		want     string
+	const spanJSON = `{"source": "test://schema.yammm", "start": {"line": 10, "column": 5, "offset": 150}, "end": {"line": 10, "column": 15, "offset": 160}}`
+	for _, row := range []struct {
+		name  string
+		issue diag.Issue
+		want  string
 	}{
-		{Fatal, "fatal"},
-		{Error, "error"},
-		{Warning, "warning"},
-		{Info, "info"},
-		{Hint, "hint"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
-			issue := NewIssue(tt.severity, codeC, "msg").Build()
-			data := marshalIssueWire(issue)
-
-			var parsed map[string]any
-			if err := json.Unmarshal(data, &parsed); err != nil {
-				t.Fatalf("invalid JSON: %v", err)
-			}
-
-			if parsed["severity"] != tt.want {
-				t.Errorf("severity = %v; want %q", parsed["severity"], tt.want)
-			}
-		})
+		{"a bare issue", syntaxError().Build(), `{"severity": "error", "code": "E_SYNTAX", "message": "m"}`},
+		{"everything", syntaxError().
+			WithSpan(span).
+			WithPath("data.json", "$.a").
+			WithHint("h").
+			WithRelated(
+				diag.RelatedInfo{Span: span, Message: "in the schema"},
+				diag.RelatedInfo{SourceName: "other.json", Path: "$.b", Message: "in the data"},
+				diag.RelatedInfo{Span: span, SourceName: "other.json", Path: "$.b", Message: "in both"},
+				diag.RelatedInfo{Message: "nowhere"},
+			).
+			WithDetails(details("expected", "String", "got", "Int")...).
+			Build(), `{
+			"severity": "error", "code": "E_SYNTAX", "message": "m", "hint": "h", "sourceName": "data.json", "path": "$.a",
+			"span": ` + spanJSON + `,
+			"related": [
+				{"message": "in the schema", "span": ` + spanJSON + `},
+				{"message": "in the data", "sourceName": "other.json", "path": "$.b"},
+				{"message": "in both", "sourceName": "other.json", "path": "$.b", "span": ` + spanJSON + `},
+				{"message": "nowhere"}
+			],
+			"details": [{"key": "expected", "value": "String"}, {"key": "got", "value": "Int"}]
+		}`},
+		{
+			"a message with control characters",
+			build(diag.Error, schema.E_SYNTAX, "a\nb\x1b[31m"),
+			`{"severity": "error", "code": "E_SYNTAX", "message": "a\nb\u001b[31m"}`,
+		},
+	} {
+		assert.JSONEq(t, `{"issues": [`+row.want+`]}`, resultJSON(collected(diag.NoLimit, row.issue)), row.name)
 	}
 }
 
-func TestFormatIssueJSON_WithSpan(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://schema.yammm"))
-	issue := NewIssue(Error, codeC, "error").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 10, Column: 5, Offset: 150},
-			End:    location.Position{Line: 10, Column: 15, Offset: 160},
-		}).
-		Build()
-
-	data := marshalIssueWire(issue)
-
-	// The golden pins the JSON wire format whole.
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	yammmtest.GoldenJSON(t, "format_issue_json_with_span", parsed)
+func TestFormatResultJSON_WritesTheIssuesInTheirOrder(t *testing.T) {
+	t.Parallel()
+	assert.JSONEq(t, `{"issues": [
+		{"severity": "error", "code": "E_INTERNAL", "message": "e1"},
+		{"severity": "error", "code": "E_INTERNAL", "message": "e2"},
+		{"severity": "warning", "code": "E_INTERNAL", "message": "w1"}
+	]}`, resultJSON(collected(diag.NoLimit, named("w1 e2 e1")...)))
 }
 
-func TestFormatIssueJSON_WritesTheOffsetOfAValidPosition(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
+func TestFormatResultJSON_WritesEachSeverityByItsName(t *testing.T) {
+	t.Parallel()
+	for _, sev := range severities() {
+		assert.JSONEq(t, `{"issues": [{"severity": "`+sev.String()+`", "code": "E_SYNTAX", "message": "m"}]}`,
+			resultJSON(collected(diag.NoLimit, build(sev, schema.E_SYNTAX, "m"))))
+	}
+}
 
-	tests := []struct {
-		name string
+// A position has an offset when its line is known, and 0 is one.
+func TestFormatResultJSON_WritesTheOffsetOfAValidPosition(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
 		pos  location.Position
-		want map[string]any
+		want string
 	}{
-		{
-			name: "the first byte",
-			pos:  location.Position{Line: 1, Column: 1, Offset: 0},
-			want: map[string]any{"line": float64(1), "column": float64(1), "offset": float64(0)},
-		},
-		{
-			name: "a later byte",
-			pos:  location.Position{Line: 3, Column: 5, Offset: 100},
-			want: map[string]any{"line": float64(3), "column": float64(5), "offset": float64(100)},
-		},
-		{
-			name: "the zero position",
-			pos:  location.Position{},
-			want: map[string]any{"line": float64(0), "column": float64(0)},
-		},
-		{
-			name: "a valid line with no column",
-			pos:  location.Position{Line: 2, Column: 0, Offset: 5},
-			want: map[string]any{"line": float64(2), "column": float64(0), "offset": float64(5)},
-		},
-		{
-			name: "an offset with no line",
-			pos:  location.Position{Offset: 7},
-			want: map[string]any{"line": float64(0), "column": float64(0)},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			issue := NewIssue(Error, codeC, "msg").
-				WithSpan(location.Span{Source: source, Start: tt.pos, End: tt.pos}).
-				Build()
-
-			var parsed struct {
-				Span struct {
-					Source     string
-					Start, End map[string]any
-				}
-			}
-			if err := json.Unmarshal(marshalIssueWire(issue), &parsed); err != nil {
-				t.Fatalf("invalid JSON: %v", err)
-			}
-			if parsed.Span.Source != "test://file.yammm" {
-				t.Errorf("source = %q; want test://file.yammm", parsed.Span.Source)
-			}
-			if !maps.Equal(parsed.Span.Start, tt.want) {
-				t.Errorf("start = %v; want %v", parsed.Span.Start, tt.want)
-			}
-			if !maps.Equal(parsed.Span.End, tt.want) {
-				t.Errorf("end = %v; want %v", parsed.Span.End, tt.want)
-			}
-		})
+		{location.Position{Line: 1, Column: 1, Offset: 0}, `{"line": 1, "column": 1, "offset": 0}`},
+		{location.Position{Line: 3, Column: 5, Offset: 100}, `{"line": 3, "column": 5, "offset": 100}`},
+		{location.Position{Line: 2, Offset: 5}, `{"line": 2, "column": 0, "offset": 5}`},
+		{location.Position{}, `{"line": 0, "column": 0}`},
+		{location.Position{Offset: 7}, `{"line": 0, "column": 0}`},
+	} {
+		span := location.Span{Source: spanAt(1, 1).Source, Start: row.pos, End: row.pos}
+		assert.JSONEq(t, `{"issues": [{"severity": "error", "code": "E_SYNTAX", "message": "m",
+			"span": {"source": "test://schema.yammm", "start": `+row.want+`, "end": `+row.want+`}}]}`,
+			resultJSON(collected(diag.NoLimit, syntaxError().WithSpan(span).Build())))
 	}
 }
 
-func TestFormatIssueJSON_WithHint(t *testing.T) {
-	issue := NewIssue(Error, codeC, "error").
-		WithHint("try this instead").
-		Build()
+func TestFormatResultJSON_WritesTheDropsOfATruncatedResult(t *testing.T) {
+	t.Parallel()
+	assert.JSONEq(t, `{"issues": []}`, resultJSON(diag.Result{}))
 
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	if parsed["hint"] != "try this instead" {
-		t.Errorf("hint = %v; want 'try this instead'", parsed["hint"])
-	}
+	kept, dropped := build(diag.Error, schema.E_SYNTAX, "kept"), build(diag.Error, schema.E_SYNTAX, "dropped")
+	assert.JSONEq(t, `{"issues": [{"severity": "error", "code": "E_SYNTAX", "message": "kept"}], "limitReached": true, "droppedCount": 2}`,
+		resultJSON(collected(1, kept, dropped, dropped)))
 }
 
-func TestFormatIssueJSON_WithRelated(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://file.yammm"))
-	issue := NewIssue(Error, codeA, "collision").
-		WithRelated(
-			RelatedInfo{
-				Message: "first definition here",
-				Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-			},
-			RelatedInfo{
-				Message: "second definition here",
-				Span:    location.Span{Source: source, Start: location.Position{Line: 10, Column: 1}, End: location.Position{Line: 10, Column: 1}},
-			},
-		).
-		Build()
-
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	related, ok := parsed["related"].([]any)
-	if !ok {
-		t.Fatal("related should be an array")
-	}
-	if len(related) != 2 {
-		t.Fatalf("len(related) = %d; want 2", len(related))
-	}
-
-	first := related[0].(map[string]any)
-	if first["message"] != "first definition here" {
-		t.Errorf("related[0].message = %v", first["message"])
-	}
-	if _, exists := first["span"]; !exists {
-		t.Error("related[0].span should be present")
-	}
-}
-
-func TestFormatIssueJSON_WithDetails(t *testing.T) {
-	issue := NewIssue(Error, codeC, "error").
-		WithDetails(
-			Detail{Key: DetailKeyExpected, Value: "String"},
-			Detail{Key: DetailKeyGot, Value: "Int"},
-		).
-		Build()
-
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	details, ok := parsed["details"].([]any)
-	if !ok {
-		t.Fatal("details should be an array")
-	}
-	if len(details) != 2 {
-		t.Fatalf("len(details) = %d; want 2", len(details))
-	}
-
-	first := details[0].(map[string]any)
-	if first["key"] != DetailKeyExpected {
-		t.Errorf("details[0].key = %v; want %q", first["key"], DetailKeyExpected)
-	}
-	if first["value"] != "String" {
-		t.Errorf("details[0].value = %v; want 'String'", first["value"])
-	}
-}
-
-func TestFormatIssueJSON_WithPath(t *testing.T) {
-	issue := NewIssue(Error, codeC, "error").
-		WithPath("data.json", "$.items[0]").
-		Build()
-
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	if parsed["sourceName"] != "data.json" {
-		t.Errorf("sourceName = %v; want 'data.json'", parsed["sourceName"])
-	}
-	if parsed["path"] != "$.items[0]" {
-		t.Errorf("path = %v; want '$.items[0]'", parsed["path"])
-	}
-}
-
-func TestFormatResultJSON_Empty(t *testing.T) {
-	r := NewRenderer()
-	data := r.FormatResultJSON(Result{})
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	issues, ok := parsed["issues"].([]any)
-	if !ok {
-		t.Fatal("issues should be an array")
-	}
-	if len(issues) != 0 {
-		t.Errorf("len(issues) = %d; want 0", len(issues))
-	}
-
-	if _, exists := parsed["limitReached"]; exists {
-		t.Error("limitReached should be omitted for empty result")
-	}
-	if _, exists := parsed["droppedCount"]; exists {
-		t.Error("droppedCount should be omitted for empty result")
-	}
-}
-
-func TestFormatResultJSON_WithIssues(t *testing.T) {
-	r := NewRenderer()
-	c := NewCollector(0)
-	c.Collect(NewIssue(Error, codeC, "first error").Build())
-	c.Collect(NewIssue(Warning, codeB, "second warning").Build())
-
-	data := r.FormatResultJSON(c.Result())
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	issues, ok := parsed["issues"].([]any)
-	if !ok {
-		t.Fatal("issues should be an array")
-	}
-	if len(issues) != 2 {
-		t.Fatalf("len(issues) = %d; want 2", len(issues))
-	}
-
-	messages := make(map[string]bool)
-	for _, issue := range issues {
-		m := issue.(map[string]any)["message"].(string)
-		messages[m] = true
-	}
-	if !messages["first error"] {
-		t.Error("'first error' message not found in issues")
-	}
-	if !messages["second warning"] {
-		t.Error("'second warning' message not found in issues")
-	}
-}
-
-func TestFormatResultJSON_WithLimit(t *testing.T) {
-	r := NewRenderer()
-	c := NewCollector(2)
-	c.Collect(NewIssue(Error, codeC, "first").Build())
-	c.Collect(NewIssue(Error, codeC, "second").Build())
-	c.Collect(NewIssue(Error, codeC, "third").Build())  // Dropped
-	c.Collect(NewIssue(Error, codeC, "fourth").Build()) // Dropped
-
-	data := r.FormatResultJSON(c.Result())
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	issues := parsed["issues"].([]any)
-	if len(issues) != 2 {
-		t.Fatalf("len(issues) = %d; want 2", len(issues))
-	}
-
-	if parsed["limitReached"] != true {
-		t.Errorf("limitReached = %v; want true", parsed["limitReached"])
-	}
-	if parsed["droppedCount"] != float64(2) {
-		t.Errorf("droppedCount = %v; want 2", parsed["droppedCount"])
-	}
-	// A cap is the collector's setting, not a fact the result carries.
-	if limit, exists := parsed["limit"]; exists {
-		t.Errorf("the wire carries limit = %v; want no limit key", limit)
-	}
-}
-
-func TestFormatIssueJSON_CompleteIssue(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://complete.yammm"))
-	issue := NewIssue(Error, codeA, "complete test").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 10, Column: 5, Offset: 100},
-			End:    location.Position{Line: 10, Column: 15, Offset: 110},
-		}).
-		WithHint("try this").
-		WithRelated(RelatedInfo{
-			Message: "related note",
-			Span:    location.Span{Source: source, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 5, Column: 1}},
-		}).
-		WithDetails(Detail{Key: "key", Value: "value"}).
-		Build()
-
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	expected := []string{"span", "severity", "code", "message", "hint", "related", "details"}
-	for _, field := range expected {
-		if _, exists := parsed[field]; !exists {
-			t.Errorf("field %q should be present", field)
-		}
-	}
-}
-
-func TestFormatIssueJSON_RelatedWithoutSpan(t *testing.T) {
-	issue := NewIssue(Error, codeC, "error").
-		WithRelated(RelatedInfo{
-			Message: "note without location",
-		}).
-		Build()
-
-	data := marshalIssueWire(issue)
-
-	var parsed map[string]any
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-
-	related := parsed["related"].([]any)
-	first := related[0].(map[string]any)
-
-	if first["message"] != "note without location" {
-		t.Errorf("related message wrong")
-	}
-	if _, exists := first["span"]; exists {
-		t.Error("related span should be omitted when zero")
-	}
-}
-
-func TestJSON_RoundTrip(t *testing.T) {
-	source := yammmtest.Must(location.NewSourceID("test://roundtrip.yammm"))
-	original := NewIssue(Error, codeC, "test message").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 1, Column: 1, Offset: 0},
-			End:    location.Position{Line: 1, Column: 10, Offset: 9},
-		}).
-		Build()
-
-	data := marshalIssueWire(original)
-
-	var parsed issueWire
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("unmarshal failed: %v", err)
-	}
-	// A wire that lost the span would still re-marshal to itself.
-	if s := parsed.Span; s == nil || s.Source != source.String() || s.Start.Line != 1 || s.Start.Column != 1 ||
-		s.End.Column != 10 || s.End.Offset == nil || *s.End.Offset != 9 {
-		t.Errorf("the wire does not carry the issue's span: %s", data)
-	}
-
-	data2, err := json.Marshal(parsed)
-	if err != nil {
-		t.Fatalf("re-marshal failed: %v", err)
-	}
-
-	if string(data) != string(data2) {
-		t.Errorf("round-trip changed output:\n  original: %s\n  roundtrip: %s", data, data2)
-	}
-}
-
-func TestJSON_EmptyArrayNotNull(t *testing.T) {
-	r := NewRenderer()
-	data := r.FormatResultJSON(Result{})
-
-	expected := `"issues":[]`
-	if !strings.Contains(string(data), expected) {
-		t.Errorf("empty result should have issues:[], got: %s", data)
-	}
+func TestFormatResultJSON_KeepsEachSourceWholeUnderAModuleRoot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	id, err := location.SourceIDFromPath(filepath.Join(root, "a.yammm"))
+	require.NoError(t, err)
+	span := location.Span{Source: id, Start: location.Position{Line: 1, Column: 1}, End: location.Position{Line: 1, Column: 1}}
+	res := collected(diag.NoLimit, syntaxError().
+		WithSpan(span).
+		WithPath(id.String(), "$").
+		WithRelated(diag.RelatedInfo{Span: span, SourceName: id.String(), Message: "here"}).
+		Build())
+	assert.Contains(t, resultJSON(res), strconv.Quote(id.String()))
+	assert.Equal(t, resultJSON(res), resultJSON(res, diag.WithModuleRoot(root)))
 }
