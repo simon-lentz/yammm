@@ -44,8 +44,8 @@ func literalWireKey(key []any) string {
 	return string(literal)
 }
 
-// checkReferenceKey refuses a key a record states for a root of the type at row when a component does not
-// read back or is respelled, and reports whether it stands. A row of -1 names no type.
+// checkReferenceKey refuses a key a record states for an instance of the type at row when a component does not
+// read back or is not in the form its kind stores, and reports whether it stands. A row of -1 names no type.
 func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool {
 	if i := unreadableWireComponent(key); i >= 0 {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -54,12 +54,19 @@ func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool
 			Build())
 		return false
 	}
-	pos, text, ok := sd.respelledAt(row, key)
+	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
+		return true
+	}
+	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	if !ok {
+		return true
+	}
+	reason, ok := keyFault(t, key)
 	if !ok {
 		return true
 	}
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
-		fmt.Sprintf("%s %s, which %s", what, diag.CutValue(literalWireKey(key)), respelledReason(pos, text))).
+		fmt.Sprintf("%s %s, which %s", what, diag.CutValue(literalWireKey(key)), reason)).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
 		WithDetail(diag.DetailKeyPK, literalWireKey(key)).
 		Build())
@@ -86,25 +93,6 @@ func respelled(component any, c schema.Constraint) (string, bool) {
 	return text, isText && text != written
 }
 
-func respelledReason(pos wireKeyPosition, text string) string {
-	return fmt.Sprintf("spells component %d in a form its %s key property %q does not store; it stores %s",
-		pos.index, schema.ResolveAlias(pos.constraint).Kind(), pos.name, diag.QuoteValue(text))
-}
-
-// respelledAt returns the first key position of the type at row whose component in key is respelled, and its
-// stored text.
-func (sd *streamDecoder) respelledAt(row int, key []any) (wireKeyPosition, string, bool) {
-	for _, pos := range sd.rowKeyPositions(row) {
-		if pos.index >= len(key) {
-			break
-		}
-		if text, ok := respelled(key[pos.index], pos.constraint); ok {
-			return pos, text, true
-		}
-	}
-	return wireKeyPosition{}, "", false
-}
-
 // untextReason states why key component i is refused when it is not a JSON string. Every primary-key kind
 // stores text.
 func untextReason(i int, component any, name string) (string, bool) {
@@ -128,7 +116,24 @@ func keyFormFault(i int, component any, name string, c schema.Constraint) (strin
 		return text, true
 	}
 	if text, ok := respelled(component, c); ok {
-		return respelledReason(wireKeyPosition{index: i, constraint: c, name: name}, text), true
+		return fmt.Sprintf("spells component %d in a form its %s key property %q does not store; it stores %s",
+			i, schema.ResolveAlias(c).Kind(), name, diag.QuoteValue(text)), true
+	}
+	return "", false
+}
+
+// keyFault is [keyFormFault] for the first component of key, stated for an instance of t, that has a fault. It
+// judges no component past the shorter of key and t's key.
+func keyFault(t schema.Type, key []any) (string, bool) {
+	i := 0
+	for pk := range t.PrimaryKeys() {
+		if i == len(key) {
+			break
+		}
+		if reason, ok := keyFormFault(i, key[i], pk.Name(), pk.Constraint()); ok {
+			return reason, true
+		}
+		i++
 	}
 	return "", false
 }
@@ -226,7 +231,6 @@ func (sd *streamDecoder) canonicalWireKey(row int, key []any) string {
 type wireKeyPosition struct {
 	index      int
 	constraint schema.Constraint
-	name       string
 }
 
 // rowKeyPositions returns the canonicalizing key positions of a table row, building the whole table on first
@@ -245,7 +249,7 @@ func (sd *streamDecoder) rowKeyPositions(row int) []wireKeyPosition {
 			i := 0
 			for pk := range t.PrimaryKeys() {
 				if value.Canonicalizes(pk.Constraint()) {
-					sd.keyPositions[r] = append(sd.keyPositions[r], wireKeyPosition{index: i, constraint: pk.Constraint(), name: pk.Name()})
+					sd.keyPositions[r] = append(sd.keyPositions[r], wireKeyPosition{index: i, constraint: pk.Constraint()})
 				}
 				i++
 			}

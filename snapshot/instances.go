@@ -61,7 +61,7 @@ type docIndex struct {
 	// root, so it counts toward no (one) association.
 	shared map[slotCoord]bool
 	// stated holds each address a refused unit states: by its stored key, or by its key properties. A
-	// reference there that no root resolves draws no issue, since the refusal is the break's one issue.
+	// reference there that no root resolves is not dangling, since the refusal is the break's one issue.
 	stated map[slotCoord]bool
 	// unrowed holds each root of a group whose types row was refused, so it states its addresses at every
 	// row. unrowedAt memoizes them per row.

@@ -305,7 +305,7 @@ type T {
 `
 
 // Every primary-key kind stores text, so a root's key property agreeing with the number does not excuse it. A
-// target key is judged one component at a time, in key order.
+// reference's key is judged one component at a time, in key order.
 func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 	t.Parallel()
 	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
@@ -359,6 +359,31 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[null]"}},
 		},
 		{
+			"a record's source key, a number", recorded, `"source_key":["t1"]`, `"source_key":[5]`,
+			`unresolved record 0 states source key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[5]"}},
+		},
+		{
+			"a record's source key, a boolean", recorded, `"source_key":["t1"]`, `"source_key":[true]`,
+			`unresolved record 0 states source key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[true]"}},
+		},
+		{
+			"a record's source key, a null", recorded, `"source_key":["t1"]`, `"source_key":[null]`,
+			`unresolved record 0 states source key [null], which holds component 0 as a JSON null; its key property "id" stores text`,
+			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[null]"}},
+		},
+		{
+			"a duplicate record's key, a number", edged, `"duplicates":[`, `"duplicates":[{"type":1,"key":[5],"instance":{"key":["u1"],"properties":{"id":"u1"},"provenance":null},"conflict":{"type":1,"key":["u1"]}}`,
+			`duplicate record 0 states key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
+			[]diag.Detail{{Key: diag.DetailKeyType, Value: "kk#U"}, {Key: diag.DetailKeyPK, Value: "[5]"}},
+		},
+		{
+			"a duplicate record's conflict key, a number", edged, `"duplicates":[`, `"duplicates":[{"type":1,"key":["u1"],"instance":{"key":["u1"],"properties":{"id":"u1"},"provenance":null},"conflict":{"type":1,"key":[5]}}`,
+			`duplicate record 0 states conflict key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
+			[]diag.Detail{{Key: diag.DetailKeyType, Value: "kk#U"}, {Key: diag.DetailKeyPK, Value: "[5]"}},
+		},
+		{
 			"a composite target key, a number after a respelled UUID", composite, `"target_key":["` + uuid + `","n1"]`, `"target_key":["` + strings.ToUpper(uuid) + `",5]`,
 			`edge 0 of kk#T[["t1"]] under "TO_R" carries target key ["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD… (42 bytes), which spells component 0 in a form its UUID key property "id" does not store; it stores "a0eebc99-9c0b-4ef8-bb6d-6bb9bd38"… (36 bytes)`,
 			[]diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: "TO_R"}, {Key: diag.DetailKeyTargetPK, Value: `["` + strings.ToUpper(uuid) + `",5]`}},
@@ -367,6 +392,11 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 			"a composite target key, a number after a UUID", composite, `"target_key":["` + uuid + `","n1"]`, `"target_key":["` + uuid + `",5]`,
 			`edge 0 of kk#T[["t1"]] under "TO_R" carries target key ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd… (42 bytes), which holds component 1 as a JSON number; its key property "n" stores text`,
 			[]diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: "TO_R"}, {Key: diag.DetailKeyTargetPK, Value: `["` + uuid + `",5]`}},
+		},
+		{
+			"a duplicate record's conflict key, judged by the conflict's own type", composite, `"duplicates":[`, `"duplicates":[{"type":1,"key":["t1"],"instance":{"key":["t1"],"properties":{"id":"t1"},"provenance":null},"conflict":{"type":0,"key":["` + strings.ToUpper(uuid) + `","n1"]}}`,
+			`duplicate record 0 states conflict key ["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD… (45 bytes), which spells component 0 in a form its UUID key property "id" does not store; it stores "a0eebc99-9c0b-4ef8-bb6d-6bb9bd38"… (36 bytes)`,
+			[]diag.Detail{{Key: diag.DetailKeyType, Value: "kk#R"}, {Key: diag.DetailKeyPK, Value: `["` + strings.ToUpper(uuid) + `","n1"]`}},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -382,6 +412,64 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 				assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), surface)
 			}
 		})
+	}
+}
+
+// A refused root excuses a reference to the address its key property states. A reference states text, so a key
+// property that holds none excuses no reference.
+func TestRead_AnUntextKeyPropertyExcusesNoReference(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
+	require.NoError(t, err)
+	doc := readerDoc(t, s,
+		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
+	)
+	doc = editOnce(t, doc, `"properties":{"id":"t1"}`, `"properties":{"id":5}`)
+	for source, want := range map[string]map[diag.Code]int{
+		`""`: {diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_DANGLING_REFERENCE: 1},
+		`5`:  {diag.E_SNAPSHOT_MALFORMED: 2},
+	} {
+		for surface, res := range readBoth(t, s, editOnce(t, doc, `"source_key":["t1"]`, `"source_key":[`+source+`]`)) {
+			assert.Equal(t, want, errorCodes(res), "source key [%s], %s: %s", source, surface, res)
+		}
+	}
+}
+
+func TestRead_ADuplicatesConflictIsJudgedBesideItsRefusedKey(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
+	require.NoError(t, err)
+	doc := readerDoc(t, s,
+		map[string]any{"$type": "U", "id": "u1"},
+		map[string]any{"$type": "U", "id": "u2"},
+	)
+	for conflict, want := range map[string]map[diag.Code]int{
+		"u1": {diag.E_SNAPSHOT_MALFORMED: 1},
+		"u2": {diag.E_SNAPSHOT_MALFORMED: 2},
+		"u9": {diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_DANGLING_REFERENCE: 1},
+	} {
+		edited := editOnce(t, doc, `"duplicates":[`, `"duplicates":[{"type":0,"key":[5],"instance":{"key":["u1"],"properties":{"id":"u1"},"provenance":null},"conflict":{"type":0,"key":["`+conflict+`"]}}`)
+		for surface, res := range readBoth(t, s, edited) {
+			assert.Equal(t, want, errorCodes(res), "conflict %s, %s: %s", conflict, surface, res)
+		}
+	}
+}
+
+// Stat reads no schema, so it holds no key to text and matches a reference to its root by number.
+func TestInfo_MatchesAKeyNumberInAnySpelling(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
+	require.NoError(t, err)
+	doc := readerDoc(t, s,
+		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
+	)
+	doc = editOnce(t, doc, `"source_key":["t1"]`, `"source_key":[1]`)
+	for _, spelled := range []string{"1.0", "1e0"} {
+		data := rehashDocument(t, []byte(editOnce(t, doc, `"key":["t1"]`, `"key":[`+spelled+`]`)))
+		_, res := diagtest.Issues(t, func() (*snapshot.Info, error) {
+			return snapshot.Stat(t.Context(), data)
+		})
+		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "a root stored at [%s]: %s", spelled, res)
 	}
 }
 
@@ -861,7 +949,7 @@ func assertLoadAndVerifyDraw(t *testing.T, s schema.Schema, data []byte, want ma
 }
 
 // The integer 1 and the float 1.0 render alike and differ.
-func TestRead_AKeyHoldsOnlyNumbersThatReadBack(t *testing.T) {
+func TestRead_ANumberInAKeyIsRefused(t *testing.T) {
 	t.Parallel()
 	s, gauge := loadNumberRuleSchema(t)
 	root := func(key, id any) snapparts.Instance {

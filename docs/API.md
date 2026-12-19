@@ -80,7 +80,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 - A list is a slice of any element type or an `immutable.Slice`. A Go array is not a list.
 - The validator refuses a pointer, nil or not, so pass the value itself. It also refuses a struct other than `time.Time`, a map at a property, and a string that is not valid UTF-8.
 - **Absent is not empty.** nil, a nil slice, a nil map and a nil `immutable` container are read as a member left out. `[]any{}` is an empty list.
-- Every primary-key kind stores text, so each component of a root's stored key and of a target key is a string.
+- Every primary-key kind stores text, so each component of a key in a `.ys` document is a string.
 - A `List` whose element is a `List` or a `Vector` passes the validator and the `.ys` format. `schema/cypher` and `neo4j` refuse it, since Neo4j has no nested collection type.
 - `neo4j` refuses a `Timestamp` at a UTC offset past 18 hours, which the validator accepts.
 

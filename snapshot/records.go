@@ -52,10 +52,7 @@ func (sd *streamDecoder) validateDiagnostics(diags diagWire, idx *docIndex) {
 				eligible = sd.checkRootTypeEligible(row, fmt.Sprintf("duplicate record %d", di))
 			}
 		}
-		if keyed {
-			keyed = sd.checkReferenceKey(fmt.Sprintf("duplicate record %d states key", di), rowOr(row, rowOK), dup.Key)
-		}
-		if keyed && stated != carried {
+		if keyed && sd.checkReferenceKey(fmt.Sprintf("duplicate record %d states key", di), rowOr(row, rowOK), dup.Key) && stated != carried {
 			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("duplicate record %d states key %s but its instance carries %s",
 					di, diag.CutValue(literalWireKey(dup.Key)), diag.CutValue(literalWireKey(dup.Instance.Key)))).Build())
@@ -491,18 +488,13 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	if !scalarKey() {
 		return rel
 	}
-	i := 0
-	for pk := range target.PrimaryKeys() {
-		if reason, ok := keyFormFault(i, targetKey[i], pk.Name(), pk.Constraint()); ok {
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
-				fmt.Sprintf("%s carries target key %s, which %s", at, diag.CutValue(literalWireKey(targetKey)), reason)).
-				WithDetail(diag.DetailKeyType, source).
-				WithDetail(diag.DetailKeyRelation, relation).
-				WithDetail(diag.DetailKeyTargetPK, literalWireKey(targetKey)).
-				Build())
-			return rel
-		}
-		i++
+	if reason, ok := keyFault(target, targetKey); ok {
+		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+			fmt.Sprintf("%s carries target key %s, which %s", at, diag.CutValue(literalWireKey(targetKey)), reason)).
+			WithDetail(diag.DetailKeyType, source).
+			WithDetail(diag.DetailKeyRelation, relation).
+			WithDetail(diag.DetailKeyTargetPK, literalWireKey(targetKey)).
+			Build())
 	}
 	return rel
 }
