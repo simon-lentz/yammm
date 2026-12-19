@@ -1,0 +1,35 @@
+schema "copies"
+
+part type Bolt {
+	code String primary
+}
+
+part type Line {
+	sku String primary
+	qty Integer required
+	*-> BOLTS (_:many) Bolt
+}
+
+part type Cfg {
+	ver String primary
+}
+
+type Company {
+	id String primary
+}
+
+type Order {
+	id String primary
+	note String
+	--> PLACED_BY (_:one) Company {
+		role String
+	}
+	--> ALSO (many) Company
+	--> AUDITED_BY (one) Company
+	*-> LINES (many) Line
+	*-> CFG (_:one) Cfg
+}
+
+type Zone {
+	id String primary
+}

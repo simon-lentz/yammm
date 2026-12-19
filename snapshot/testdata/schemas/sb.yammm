@@ -1,0 +1,43 @@
+schema "sb"
+
+type Company {
+	id String primary
+}
+
+type Person {
+	id String primary
+	age Integer[0, 150]
+	--> EMPLOYER (one) Company {
+		since Integer[0, 3000]
+	}
+	--> MENTOR (_:one) Person
+	--> CLIENTS (one:many) Company
+	--> KNOWS (_:many) Person {
+		note String
+	}
+}
+
+type Order {
+	id String primary
+	*-> TAGS (_:many) Tag
+	*-> LINES (_:many) Line
+	*-> SEAL (_:one) Seal
+	*-> BOX (_:one) Box
+}
+
+part type Tag {
+	code String primary
+}
+
+part type Line {
+	note String
+}
+
+part type Seal {
+	code String primary
+}
+
+part type Box {
+	n Integer
+	*-> BOX (_:one) Box
+}

@@ -1,0 +1,186 @@
+{
+  "name": "\"deep\"",
+  "span": {
+    "s": 86,
+    "e": 99
+  },
+  "types": [
+    {
+      "name": "Part",
+      "name_span": {
+        "s": 111,
+        "e": 115
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 124,
+              "e": 130
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 119,
+            "e": 138
+          }
+        },
+        {
+          "name": "density",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 148,
+              "e": 153
+            }
+          },
+          "span": {
+            "s": 140,
+            "e": 153
+          }
+        }
+      ],
+      "span": {
+        "s": 101,
+        "e": 155
+      }
+    },
+    {
+      "name": "Probe",
+      "name_span": {
+        "s": 162,
+        "e": 167
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 174,
+              "e": 180
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 171,
+            "e": 188
+          }
+        },
+        {
+          "name": "reading",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 198,
+              "e": 203
+            }
+          },
+          "span": {
+            "s": 190,
+            "e": 203
+          }
+        }
+      ],
+      "span": {
+        "s": 157,
+        "e": 205
+      }
+    },
+    {
+      "name": "Marker",
+      "name_span": {
+        "s": 212,
+        "e": 218
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 225,
+              "e": 231
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 222,
+            "e": 239
+          }
+        }
+      ],
+      "span": {
+        "s": 207,
+        "e": 241
+      }
+    },
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 248,
+        "e": 254
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 261,
+              "e": 267
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 258,
+            "e": 275
+          }
+        },
+        {
+          "name": "power",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 283,
+              "e": 288
+            }
+          },
+          "span": {
+            "s": 277,
+            "e": 288
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "LINK",
+          "name_span": {
+            "s": 294,
+            "e": 298
+          },
+          "target": {
+            "name": "Beacon",
+            "span": {
+              "s": 303,
+              "e": 309
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 290,
+            "e": 309
+          }
+        }
+      ],
+      "span": {
+        "s": 243,
+        "e": 311
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+schema "gr"
+
+type B {
+	id String primary
+}
+
+type A {
+	id String primary
+	--> KNOWS (one:many) B {
+		since Integer[0, 100]
+	}
+	--> BEST (_:one) B {
+		since Integer[0, 100]
+	}
+	! "knows nonempty" KNOWS -> Len > 0
+}

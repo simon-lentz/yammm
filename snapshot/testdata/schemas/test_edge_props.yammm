@@ -1,0 +1,20 @@
+schema "test"
+
+type Person {
+	id String primary
+	name String
+	--> EMPLOYER (one) Company {
+		role String
+		since Integer
+		kind String
+		source String
+		weight Float
+		locale String
+		tag String
+	}
+}
+
+type Company {
+	id String primary
+	title String
+}

@@ -48,13 +48,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestNew_PanicOnZeroSchema(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("graph.New(nil) should panic")
-		}
-	}()
-
-	graph.New(schema.Schema{})
+	assert.PanicsWithValue(t, "graph.New: zero Schema", func() { graph.New(schema.Schema{}) })
 }
 
 func TestGraph_Add_NilReceiver(t *testing.T) {

@@ -48,10 +48,10 @@ func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool
 			Build())
 		return false
 	}
-	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
+	if row < 0 {
 		return true
 	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok {
 		return true
 	}

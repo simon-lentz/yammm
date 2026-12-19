@@ -1,0 +1,72 @@
+{
+  "name": "\"text\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 20,
+        "e": 24
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 31,
+              "e": 37
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 28,
+            "e": 45
+          }
+        },
+        {
+          "name": "body",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 52,
+              "e": 58
+            }
+          },
+          "span": {
+            "s": 47,
+            "e": 58
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 70,
+                "e": 76
+              }
+            },
+            "span": {
+              "s": 65,
+              "e": 77
+            }
+          },
+          "span": {
+            "s": 60,
+            "e": 77
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 79
+      }
+    }
+  ]
+}

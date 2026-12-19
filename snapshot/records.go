@@ -285,7 +285,7 @@ func (sd *streamDecoder) checkRecordFacts(diags diagWire, idx *docIndex) {
 	}
 	names := recordNames{sd: sd, records: unrowed}
 	for _, row := range slices.Sorted(maps.Keys(idx.exists)) {
-		t, _ := sd.schema.TypeByID(sd.tableIDs[row])
+		t, _ := sd.typeAt(row)
 		var required []string
 		for rel := range t.AllAssociations() {
 			if !rel.IsOptional() {
@@ -414,11 +414,11 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 		}
 		return true
 	}
-	if sd.schema.IsZero() {
+	t, ok := sd.typeAt(sourceRow)
+	if !ok {
 		scalarKey()
 		return schema.Relation{}
 	}
-	t, _ := sd.schema.TypeByID(sd.tableIDs[sourceRow])
 	source := sd.refAt(sourceRow)
 	at := fmt.Sprintf("%s of %s[%s] under ", what, sd.refText(sourceRow), diag.CutValue(formatWireKey(sourceKey)))
 	rel, ok := t.Relation(relation)
@@ -435,11 +435,11 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	if !sd.wireTypeMatches(targetRow, rel.TargetID()) {
 		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_TYPE_MISMATCH,
 			fmt.Sprintf("%s targets %s, which the association declares as %s",
-				at, sd.wireTypeText(targetRow), sd.identRef(rel.TargetID()))).
+				at, sd.refText(*targetRow), sd.identRef(rel.TargetID()))).
 			WithDetail(diag.DetailKeyType, source).
 			WithDetail(diag.DetailKeyRelation, relation).
 			WithDetail(diag.DetailKeyExpected, sd.identRef(rel.TargetID())).
-			WithDetail(diag.DetailKeyGot, sd.wireTypeRef(targetRow)).
+			WithDetail(diag.DetailKeyGot, sd.refAt(*targetRow)).
 			Build())
 		return rel
 	}

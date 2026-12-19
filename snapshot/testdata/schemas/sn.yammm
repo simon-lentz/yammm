@@ -1,0 +1,12 @@
+schema "sn"
+
+type U {
+	id String primary
+}
+
+type T {
+	id String primary
+	s String
+	n Integer
+	--> TO_U (_:one) U { w String }
+}

@@ -6,9 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -26,11 +30,12 @@ type Company {
 type Person {
 	id String primary
 	--> EMPLOYER (_:many) Company
+	--> BOSS (_:one) Company
 	*-> LINES (_:many) Line
 }
 `
 
-func recordIteratorsSnapshot(t *testing.T, s schema.Schema) graph.Snapshot {
+func recordIteratorsGraph(t *testing.T, s schema.Schema) *graph.Graph {
 	t.Helper()
 	ctx := t.Context()
 	v := instance.NewValidator(s)
@@ -55,7 +60,7 @@ func recordIteratorsSnapshot(t *testing.T, s schema.Schema) graph.Snapshot {
 		return out
 	}
 	lines := []any{map[string]any{"sku": "a"}, map[string]any{"sku": "b"}}
-	add("Person", map[string]any{"id": "p1", "employer": edges("c1", "c2", "gone1", "gone2"), "lines": lines})
+	add("Person", map[string]any{"id": "p1", "employer": edges("c1", "c2", "gone1", "gone2"), "boss": edges("c1")[0], "lines": lines})
 	add("Person", map[string]any{"id": "p2"})
 	repeated, err := v.ValidateOne(ctx, "Person", instance.RawInstance{Properties: map[string]any{"id": "p2"}})
 	if err != nil {
@@ -66,7 +71,7 @@ func recordIteratorsSnapshot(t *testing.T, s schema.Schema) graph.Snapshot {
 			t.Fatal("a repeated key was accepted")
 		}
 	}
-	return g.Snapshot()
+	return g
 }
 
 // wantAscending checks that seq restarts, stops at a break and yields want records whose keys ascend.
@@ -97,21 +102,64 @@ func TestRecordIterators_RestartStopAtABreakAndYieldInKeyOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := recordIteratorsSnapshot(t, s)
+	snap := recordIteratorsGraph(t, s).Snapshot()
 	instanceKey := func(i graph.Instance) immutable.Key { return i.PrimaryKey() }
 	edgeKey := func(e graph.Edge) immutable.Key { return e.Target().PrimaryKey() }
 
 	persons := mustTypeID(t, s, "Person")
 	wantAscending(t, "InstancesOf", snap.InstancesOf(persons), instanceKey, 2)
 	wantAscending(t, "Instances", snap.Instances(), instanceKey, 4)
-	wantAscending(t, "Edges", snap.Edges(), edgeKey, 2)
+	// BOSS sorts before EMPLOYER, which the schema declares first.
+	wantAscending(t, "Edges", snap.Edges(), edgeKey, 3)
 	p1 := slices.Collect(snap.InstancesOf(persons))[0]
-	wantAscending(t, "EdgesFrom", snap.EdgesFrom(p1), edgeKey, 2)
+	wantAscending(t, "EdgesFrom", snap.EdgesFrom(p1), edgeKey, 3)
 	wantAscending(t, "Composed", p1.Composed("LINES"), instanceKey, 2)
 	wantAscending(t, "Duplicates", snap.Duplicates(), func(d graph.Duplicate) immutable.Key { return d.Instance().PrimaryKey() }, 2)
 	wantAscending(t, "Unresolved", snap.Unresolved(), func(u graph.UnresolvedEdge) immutable.Key {
 		return immutable.WrapKey([]any{u.TargetKey()})
 	}, 2)
+
+	var byType []graph.Instance
+	for _, id := range snap.Types() {
+		byType = slices.AppendSeq(byType, snap.InstancesOf(id))
+	}
+	assert.True(t, slices.Equal(byType, slices.Collect(snap.Instances())), "Instances holds another order than Types and InstancesOf")
+}
+
+func TestSnapshot_SharesNoDuplicateRecordWithAnother(t *testing.T) {
+	s, err := schema.LoadString(t.Context(), recordIteratorsSource, "iterators.yammm")
+	require.NoError(t, err)
+	g := recordIteratorsGraph(t, s)
+	first := g.Snapshot()
+	for name, other := range map[string]graph.Snapshot{
+		"a second snapshot of the graph": g.Snapshot(),
+		"a snapshot of an import":        graph.NewFromSnapshot(first).Snapshot(),
+	} {
+		held := map[graph.Instance]bool{}
+		for d := range other.Duplicates() {
+			held[d.Instance()], held[d.Conflict()] = true, true
+		}
+		require.NotEmpty(t, held, name)
+		for d := range first.Duplicates() {
+			assert.False(t, held[d.Instance()] || held[d.Conflict()], "%s holds the record at %s", name, d.Instance().PrimaryKey())
+		}
+	}
+}
+
+func TestAdd_AnEdgeWithNoPropertyHoldsTheZeroProperties(t *testing.T) {
+	for name, s := range map[string]schema.Schema{
+		"an association that declares none": testSchemaWithAssociation(t),
+		"an edge that states none":          testSchemaWithEdgeProperties(t),
+	} {
+		g := graph.New(s)
+		require.NoError(t, g.Add(t.Context(), schematest.Valid(t, s, "Company", map[string]any{"id": "c1", "name": "n"})))
+		require.NoError(t, g.Add(t.Context(), schematest.Valid(t, s, "Person", map[string]any{
+			"id": "p1", "name": "n", "employer": map[string]any{"_target_id": "c1"},
+		})))
+		edges := slices.Collect(g.Snapshot().Edges())
+		require.Len(t, edges, 1, name)
+		assert.True(t, immutable.IsNilContainer(edges[0].Properties()), name)
+	}
 }
 
 func TestRebuild_AnUnresolvedEdgeWithNoPropertyHoldsTheZeroProperties(t *testing.T) {

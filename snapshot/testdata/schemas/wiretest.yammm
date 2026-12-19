@@ -1,0 +1,25 @@
+// A float stands in every wire position.
+schema "wiretest"
+
+type Scale = Float[0.0, 100.0]
+
+type Station {
+	id String primary
+}
+
+part type Part {
+	name String primary
+	weight Float
+}
+
+type Sensor {
+	id String primary
+	reading Float
+	scale Scale
+	samples List<Float>
+	embedding Vector[3]
+	--> FEED (_) Station {
+		gain Float
+	}
+	*-> PARTS (many) Part
+}

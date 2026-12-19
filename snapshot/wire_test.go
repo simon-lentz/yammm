@@ -2,10 +2,7 @@ package snapshot_test
 
 import (
 	"bytes"
-	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,12 +13,9 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/snapparts"
-	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -83,35 +77,6 @@ type Sensor {
 	yammmtest.Golden(t, "marshal_every_member.ys", data)
 }
 
-// sectionRange returns the bytes of one top-level section, from the comma before its key through the end of
-// its value. It relies on the fixed key order and fails when that moves.
-func sectionRange(t *testing.T, data []byte, key string) (int, int) {
-	t.Helper()
-	start := bytes.Index(data, []byte(fmt.Sprintf(`,%q:`, key)))
-	require.GreaterOrEqual(t, start, 0, "no %s section in %s", key, data)
-	if key == "instances" {
-		end := bytes.Index(data, []byte(`,"diagnostics":`))
-		require.Greater(t, end, start, "diagnostics does not follow instances in %s", data)
-		return start, end
-	}
-	require.Equal(t, "diagnostics", key)
-	require.True(t, bytes.HasSuffix(data, []byte("}")))
-	return start, len(data) - 1
-}
-
-// dropSection splices out one top-level section, since a map round trip loses the key order.
-func dropSection(t *testing.T, data []byte, key string) []byte {
-	t.Helper()
-	start, end := sectionRange(t, data, key)
-	return slices.Concat(data[:start], data[end:])
-}
-
-func nullSection(t *testing.T, data []byte, key string) []byte {
-	t.Helper()
-	start, end := sectionRange(t, data, key)
-	return slices.Concat(data[:start], []byte(fmt.Sprintf(`,%q:null`, key)), data[end:])
-}
-
 // assertOneMalformed holds res to exactly one E_SNAPSHOT_MALFORMED whose message names want.
 func assertOneMalformed(t *testing.T, res diag.Result, want, where string) {
 	t.Helper()
@@ -125,10 +90,9 @@ func assertOneMalformed(t *testing.T, res diag.Result, want, where string) {
 
 func TestReaders_HoldTheDocumentToFourTopLevelKeys(t *testing.T) {
 	t.Parallel()
-	s := testSchemaWithComposition(t)
+	s := loadSchema(t, "test_comp")
 	data := v3Doc(t)
-	empty, err := snapshot.Marshal(t.Context(), buildSnapshot(t, s))
-	require.NoError(t, err)
+	empty := mustMarshal(t, buildSnapshot(t, s))
 	require.Contains(t, string(empty), `"instances":[]`)
 	for _, r := range wholeDocumentReaders {
 		require.NoError(t, diagtest.Err(r.read(t, empty, s)), "control, %s: sections present and empty", r.name)
@@ -163,30 +127,6 @@ func TestReaders_HoldTheDocumentToFourTopLevelKeys(t *testing.T) {
 	}
 }
 
-const textSchema = `schema "text"
-
-type Note {
-	id String primary
-	body String
-	tags List<String>
-}
-`
-
-// textDocument is one Note whose metadata value, key, id, body and list element are placeholders an edit
-// replaces.
-func textDocument(t *testing.T) (string, schema.Schema) {
-	t.Helper()
-	s, err := schema.LoadString(t.Context(), textSchema, "text.yammm")
-	require.NoError(t, err)
-	note, ok := s.Type("Note")
-	require.True(t, ok)
-	doc := string(snappartstest.Document(t, s, snapparts.Parts{Instances: []snapparts.Instance{{
-		TypeID: note.ID(), PrimaryKey: immutable.WrapKey([]any{"KEY"}),
-		Properties: immutable.WrapProperties(map[string]any{"id": "KEY", "body": "BODY", "tags": []any{"ELEMENT"}}),
-	}}}))
-	return string(rehashDocument(t, []byte(editOnce(t, doc, `"features":[]`, `"features":[],"metadata":{"run":"META"}`)))), s
-}
-
 // textPosition is a place a document spells a string, as the edit that puts text there.
 type textPosition struct {
 	name string
@@ -212,39 +152,6 @@ var (
 func (p textPosition) edit(t *testing.T, doc, text string) []byte {
 	t.Helper()
 	return rehashDocument(t, []byte(editOnce(t, doc, p.from, p.to(text))))
-}
-
-var wholeDocumentReaders = []struct {
-	name string
-	read func(t *testing.T, doc []byte, s schema.Schema) diag.Result
-}{
-	{"Load", func(t *testing.T, doc []byte, s schema.Schema) diag.Result {
-		t.Helper()
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(t.Context(), doc, s, snapshot.WithWarnings(warn))
-		})
-		return res
-	}},
-	{"Verify", func(t *testing.T, doc []byte, s schema.Schema) diag.Result {
-		t.Helper()
-		return diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-			return snapshot.Verify(t.Context(), doc, s, snapshot.WithWarnings(warn))
-		})
-	}},
-	{"Info", func(t *testing.T, doc []byte, _ schema.Schema) diag.Result {
-		t.Helper()
-		_, res := diagtest.Issues(t, func() (*snapshot.Info, error) {
-			return snapshot.Stat(t.Context(), doc)
-		})
-		return res
-	}},
-	{"UpdateMetadata", func(t *testing.T, doc []byte, _ schema.Schema) diag.Result {
-		t.Helper()
-		_, res := diagtest.Issues(t, func() ([]byte, error) {
-			return snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
-		})
-		return res
-	}},
 }
 
 // uEscape returns the six bytes of a JSON unicode escape.
@@ -332,8 +239,7 @@ func TestReaders_ReadValidTextBackUnchanged(t *testing.T) {
 				require.NoError(t, diagtest.Err(r.read(t, data, s)), r.name)
 			}
 
-			written, err := snapshot.Marshal(ctx, loadTextNote(t, data, s, note.ID(), c.want))
-			require.NoError(t, err)
+			written := mustMarshal(t, loadTextNote(t, data, s, note.ID(), c.want))
 			loadTextNote(t, written, s, note.ID(), c.want)
 
 			info, err := snapshot.Stat(ctx, data)
@@ -366,27 +272,6 @@ func loadTextNote(t *testing.T, doc []byte, s schema.Schema, id schema.TypeID, w
 	assert.Equal(t, want, props["body"])
 	assert.Equal(t, []any{want}, props["tags"])
 	return snap
-}
-
-var headerReaders = []struct {
-	name string
-	read func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result)
-}{
-	{"ReadHeader", func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result) {
-		t.Helper()
-		return diagtest.Issues(t, func() (*snapshot.Header, error) {
-			return snapshot.ReadHeader(t.Context(), strings.NewReader(string(doc)))
-		})
-	}},
-	{"ScanDir", func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result) {
-		t.Helper()
-		dir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "doc.ys"), doc, 0o600))
-		entries, err := collectScanDir(t, t.Context(), dir)
-		require.NoError(t, err)
-		require.Len(t, entries, 1)
-		return entries[0].Header, diagtest.Failures(t, entries[0].Err)
-	}},
 }
 
 func TestHeaderReaders_RefuseBadTextUpToTheEndOfTheTypes(t *testing.T) {
@@ -452,9 +337,7 @@ func TestReaders_JudgeTextBeforeVersionOverTheWholeDocument(t *testing.T) {
 		res := r.read(t, onlyVersion, s)
 		assert.True(t, res.HasCode(diag.E_SNAPSHOT_UNSUPPORTED_VERSION), "%s, an unsupported version alone: %s", r.name, res)
 	}
-	_, res := diagtest.Issues(t, func() (*snapshot.Header, error) {
-		return snapshot.ReadHeader(t.Context(), bytes.NewReader(badText))
-	})
+	_, res := headerIssues(t, bytes.NewReader(badText))
 	assert.Equal(t, 1, res.Len(), "%s", res)
 	assert.True(t, res.HasCode(diag.E_SNAPSHOT_UNSUPPORTED_VERSION), "%s", res)
 }
@@ -463,7 +346,7 @@ func TestReaders_JudgeTextBeforeVersionOverTheWholeDocument(t *testing.T) {
 // signed again, so the hash check passes.
 func TestReaders_RefuseAnObjectThatRepeatsAMember(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "Company", "id": "c1"},
 		map[string]any{"$type": "Person", "id": "p0"},
@@ -505,11 +388,10 @@ func TestReaders_RefuseAnObjectThatRepeatsAMember(t *testing.T) {
 // Metadata keys that differ only in case are three keys.
 func TestReaders_KeepMapKeysThatDifferOnlyInCase(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	meta := map[string]string{"key": "a", "Key": "b", "KEY": "c"}
-	data, err := snapshot.Marshal(t.Context(), graph.New(s).Snapshot(), snapshot.WithMetadata(meta))
-	require.NoError(t, err)
-	_, err = snapshot.Unmarshal(t.Context(), data, s)
+	data := mustMarshal(t, graph.New(s).Snapshot(), snapshot.WithMetadata(meta))
+	_, err := snapshot.Unmarshal(t.Context(), data, s)
 	require.NoError(t, err)
 	info, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(data))
 	require.NoError(t, err)
@@ -520,7 +402,7 @@ func TestReaders_KeepMapKeysThatDifferOnlyInCase(t *testing.T) {
 func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	g := graph.New(s)
 	doc := readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})
 	for name, c := range map[string]struct {
@@ -536,9 +418,7 @@ func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 			data, err := snapshot.Marshal(ctx, g.Snapshot(), snapshot.WithMetadata(c.meta))
 			assert.Nil(t, data)
 			require.EqualError(t, err, "snapshot.Marshal: WithMetadata: "+c.want)
-			out, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, []byte(doc), yammmtest.ReplaceMetadata(c.meta))
-			})
+			out, res := updateIssues(t, doc, yammmtest.ReplaceMetadata(c.meta))
 			assert.Nil(t, out)
 			assertOneMalformed(t, res, c.want, "UpdateMetadata")
 		})
@@ -548,10 +428,9 @@ func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 func TestMetadata_ValidTextReadsBackAsWritten(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	meta := map[string]string{"run": "a�b", "étape": "日本", "": "empty key"}
-	data, err := snapshot.Marshal(ctx, graph.New(s).Snapshot(), snapshot.WithMetadata(meta))
-	require.NoError(t, err)
+	data := mustMarshal(t, graph.New(s).Snapshot(), snapshot.WithMetadata(meta))
 	updated, err := snapshot.UpdateMetadata(ctx, []byte(readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})), yammmtest.ReplaceMetadata(meta))
 	require.NoError(t, err)
 	for surface, doc := range map[string][]byte{"Marshal": data, "UpdateMetadata": updated} {

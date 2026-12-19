@@ -1,0 +1,24 @@
+// Each constraint class holds one position.
+schema "reval"
+
+type Target {
+	id String primary
+}
+
+part type Item {
+	sku Pattern["^sku-"] required
+}
+
+type Thing {
+	id String primary
+	count Integer[1, 10]
+	state Enum["on", "off"]
+	code Pattern["^c-"]
+
+	--> LINKS (_:many) Target { note String }
+	--> OWNER (one) Target
+
+	*-> ITEMS (one:many) Item
+
+	! "id must not be banned" id != "banned"
+}

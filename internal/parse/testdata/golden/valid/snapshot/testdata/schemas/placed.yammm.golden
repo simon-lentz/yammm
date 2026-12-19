@@ -1,0 +1,138 @@
+{
+  "name": "\"placed\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "types": [
+    {
+      "name": "Team",
+      "name_span": {
+        "s": 22,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 33,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 47
+          }
+        }
+      ],
+      "span": {
+        "s": 17,
+        "e": 49
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 56,
+        "e": 62
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 69,
+              "e": 75
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 66,
+            "e": 83
+          }
+        },
+        {
+          "name": "age",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "0",
+              "150"
+            ],
+            "span": {
+              "s": 89,
+              "e": 104
+            }
+          },
+          "span": {
+            "s": 85,
+            "e": 104
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FANS",
+          "name_span": {
+            "s": 110,
+            "e": 114
+          },
+          "target": {
+            "name": "Team",
+            "span": {
+              "s": 124,
+              "e": 128
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "w",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 133,
+                  "e": 140
+                }
+              },
+              "span": {
+                "s": 131,
+                "e": 140
+              }
+            }
+          ],
+          "span": {
+            "s": 106,
+            "e": 142
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"few_fans\"",
+          "expr": "(\u003c= (Len (p \"FANS\") (args ) (params ) \u003cnil\u003e) 3)",
+          "span": {
+            "s": 144,
+            "e": 173
+          }
+        }
+      ],
+      "span": {
+        "s": 51,
+        "e": 175
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 157,
+      "e": 173
+    }
+  ]
+}

@@ -1,0 +1,504 @@
+{
+  "name": "\"dk\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "U",
+      "name_span": {
+        "s": 18,
+        "e": 19
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "args": [
+              "2",
+              "2"
+            ],
+            "span": {
+              "s": 26,
+              "e": 38
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 23,
+            "e": 46
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 48
+      }
+    },
+    {
+      "name": "V",
+      "name_span": {
+        "s": 55,
+        "e": 56
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "args": [
+              "2",
+              "2"
+            ],
+            "span": {
+              "s": 63,
+              "e": 75
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 60,
+            "e": 83
+          }
+        },
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 89,
+              "e": 93
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 85,
+            "e": 101
+          }
+        }
+      ],
+      "span": {
+        "s": 50,
+        "e": 103
+      }
+    },
+    {
+      "name": "W",
+      "name_span": {
+        "s": 110,
+        "e": 111
+      },
+      "props": [
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 119,
+              "e": 123
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 115,
+            "e": 131
+          }
+        }
+      ],
+      "span": {
+        "s": 105,
+        "e": 133
+      }
+    },
+    {
+      "name": "X",
+      "name_span": {
+        "s": 140,
+        "e": 141
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "args": [
+              "3",
+              "3"
+            ],
+            "span": {
+              "s": 150,
+              "e": 162
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 145,
+            "e": 170
+          }
+        }
+      ],
+      "span": {
+        "s": 135,
+        "e": 172
+      }
+    },
+    {
+      "name": "S",
+      "name_span": {
+        "s": 179,
+        "e": 180
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 187,
+              "e": 191
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 184,
+            "e": 199
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TO_U",
+          "name_span": {
+            "s": 205,
+            "e": 209
+          },
+          "target": {
+            "name": "U",
+            "span": {
+              "s": 219,
+              "e": 220
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 201,
+            "e": 220
+          }
+        }
+      ],
+      "span": {
+        "s": 174,
+        "e": 222
+      }
+    },
+    {
+      "name": "Y",
+      "name_span": {
+        "s": 229,
+        "e": 230
+      },
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 237,
+              "e": 246
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 234,
+            "e": 254
+          }
+        }
+      ],
+      "span": {
+        "s": 224,
+        "e": 256
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 268,
+        "e": 272
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "0",
+              "5"
+            ],
+            "span": {
+              "s": 278,
+              "e": 291
+            }
+          },
+          "span": {
+            "s": 276,
+            "e": 291
+          }
+        }
+      ],
+      "span": {
+        "s": 258,
+        "e": 293
+      }
+    },
+    {
+      "name": "T",
+      "name_span": {
+        "s": 300,
+        "e": 301
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 308,
+              "e": 314
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 305,
+            "e": 322
+          }
+        },
+        {
+          "name": "age",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "0",
+              "150"
+            ],
+            "span": {
+              "s": 328,
+              "e": 343
+            }
+          },
+          "span": {
+            "s": 324,
+            "e": 343
+          }
+        },
+        {
+          "name": "score",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 351,
+              "e": 358
+            }
+          },
+          "span": {
+            "s": 345,
+            "e": 358
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 364,
+            "e": 369
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 379,
+              "e": 383
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 360,
+            "e": 383
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "TO_U",
+          "name_span": {
+            "s": 389,
+            "e": 393
+          },
+          "target": {
+            "name": "U",
+            "span": {
+              "s": 403,
+              "e": 404
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "w",
+              "constraint": {
+                "kind": "Integer",
+                "args": [
+                  "0",
+                  "5"
+                ],
+                "span": {
+                  "s": 411,
+                  "e": 424
+                }
+              },
+              "span": {
+                "s": 409,
+                "e": 424
+              }
+            }
+          ],
+          "span": {
+            "s": 385,
+            "e": 427
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "TO_V",
+          "name_span": {
+            "s": 433,
+            "e": 437
+          },
+          "target": {
+            "name": "V",
+            "span": {
+              "s": 447,
+              "e": 448
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 429,
+            "e": 448
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "TO_W",
+          "name_span": {
+            "s": 454,
+            "e": 458
+          },
+          "target": {
+            "name": "W",
+            "span": {
+              "s": 468,
+              "e": 469
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 450,
+            "e": 469
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "TO_X",
+          "name_span": {
+            "s": 475,
+            "e": 479
+          },
+          "target": {
+            "name": "X",
+            "span": {
+              "s": 489,
+              "e": 490
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 471,
+            "e": 490
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "TO_S",
+          "name_span": {
+            "s": 496,
+            "e": 500
+          },
+          "target": {
+            "name": "S",
+            "span": {
+              "s": 510,
+              "e": 511
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 492,
+            "e": 511
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "TO_Y",
+          "name_span": {
+            "s": 517,
+            "e": 521
+          },
+          "target": {
+            "name": "Y",
+            "span": {
+              "s": 531,
+              "e": 532
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 513,
+            "e": 532
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"score low\"",
+          "expr": "(\u003c (p \"score\") 10)",
+          "span": {
+            "s": 534,
+            "e": 558
+          }
+        }
+      ],
+      "span": {
+        "s": 295,
+        "e": 560
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 548,
+      "e": 558
+    }
+  ]
+}

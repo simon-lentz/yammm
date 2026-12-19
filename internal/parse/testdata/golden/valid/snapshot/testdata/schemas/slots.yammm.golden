@@ -1,0 +1,237 @@
+{
+  "name": "\"slots\"",
+  "span": {
+    "s": 95,
+    "e": 109
+  },
+  "types": [
+    {
+      "name": "Badge",
+      "name_span": {
+        "s": 121,
+        "e": 126
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 135,
+              "e": 141
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 130,
+            "e": 149
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "STAMPS",
+          "name_span": {
+            "s": 155,
+            "e": 161
+          },
+          "target": {
+            "name": "Stamp",
+            "span": {
+              "s": 169,
+              "e": 174
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 151,
+            "e": 174
+          }
+        }
+      ],
+      "span": {
+        "s": 111,
+        "e": 176
+      }
+    },
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 188,
+        "e": 192
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 201,
+              "e": 207
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 196,
+            "e": 215
+          }
+        }
+      ],
+      "span": {
+        "s": 178,
+        "e": 217
+      }
+    },
+    {
+      "name": "Stamp",
+      "name_span": {
+        "s": 229,
+        "e": 234
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 243,
+              "e": 249
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 238,
+            "e": 257
+          }
+        }
+      ],
+      "span": {
+        "s": 219,
+        "e": 259
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 266,
+        "e": 273
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 280,
+              "e": 286
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 277,
+            "e": 294
+          }
+        }
+      ],
+      "span": {
+        "s": 261,
+        "e": 296
+      }
+    },
+    {
+      "name": "Employee",
+      "name_span": {
+        "s": 303,
+        "e": 311
+      },
+      "props": [
+        {
+          "name": "staff_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 324,
+              "e": 330
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 315,
+            "e": 338
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "BADGES",
+          "name_span": {
+            "s": 344,
+            "e": 350
+          },
+          "target": {
+            "name": "Badge",
+            "span": {
+              "s": 358,
+              "e": 363
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 340,
+            "e": 363
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "NOTE",
+          "name_span": {
+            "s": 369,
+            "e": 373
+          },
+          "target": {
+            "name": "Note",
+            "span": {
+              "s": 380,
+              "e": 384
+            }
+          },
+          "span": {
+            "s": 365,
+            "e": 384
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "WORKS_AT",
+          "name_span": {
+            "s": 390,
+            "e": 398
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 407,
+              "e": 414
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 386,
+            "e": 414
+          }
+        }
+      ],
+      "span": {
+        "s": 298,
+        "e": 416
+      }
+    }
+  ]
+}

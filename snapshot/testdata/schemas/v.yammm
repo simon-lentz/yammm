@@ -1,0 +1,14 @@
+schema "v"
+
+part type Card {
+	last4 String primary
+}
+
+abstract type Base {
+	id String primary
+}
+
+type Holder {
+	id String primary
+	*-> CARDS (many) Card
+}

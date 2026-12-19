@@ -1,0 +1,449 @@
+{
+  "name": "\"sb\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 18,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 32,
+              "e": 38
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 29,
+            "e": 46
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 48
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 55,
+        "e": 61
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 68,
+              "e": 74
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 65,
+            "e": 82
+          }
+        },
+        {
+          "name": "age",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "0",
+              "150"
+            ],
+            "span": {
+              "s": 88,
+              "e": 103
+            }
+          },
+          "span": {
+            "s": 84,
+            "e": 103
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 109,
+            "e": 117
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 124,
+              "e": 131
+            }
+          },
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Integer",
+                "args": [
+                  "0",
+                  "3000"
+                ],
+                "span": {
+                  "s": 142,
+                  "e": 158
+                }
+              },
+              "span": {
+                "s": 136,
+                "e": 158
+              }
+            }
+          ],
+          "span": {
+            "s": 105,
+            "e": 161
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "MENTOR",
+          "name_span": {
+            "s": 167,
+            "e": 173
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 182,
+              "e": 188
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 163,
+            "e": 188
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CLIENTS",
+          "name_span": {
+            "s": 194,
+            "e": 201
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 213,
+              "e": 220
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 190,
+            "e": 220
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 226,
+            "e": 231
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 241,
+              "e": 247
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 257,
+                  "e": 263
+                }
+              },
+              "span": {
+                "s": 252,
+                "e": 263
+              }
+            }
+          ],
+          "span": {
+            "s": 222,
+            "e": 266
+          }
+        }
+      ],
+      "span": {
+        "s": 50,
+        "e": 268
+      }
+    },
+    {
+      "name": "Order",
+      "name_span": {
+        "s": 275,
+        "e": 280
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 287,
+              "e": 293
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 284,
+            "e": 301
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "TAGS",
+          "name_span": {
+            "s": 307,
+            "e": 311
+          },
+          "target": {
+            "name": "Tag",
+            "span": {
+              "s": 321,
+              "e": 324
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 303,
+            "e": 324
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 330,
+            "e": 335
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 345,
+              "e": 349
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 326,
+            "e": 349
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "SEAL",
+          "name_span": {
+            "s": 355,
+            "e": 359
+          },
+          "target": {
+            "name": "Seal",
+            "span": {
+              "s": 368,
+              "e": 372
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 351,
+            "e": 372
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "BOX",
+          "name_span": {
+            "s": 378,
+            "e": 381
+          },
+          "target": {
+            "name": "Box",
+            "span": {
+              "s": 390,
+              "e": 393
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 374,
+            "e": 393
+          }
+        }
+      ],
+      "span": {
+        "s": 270,
+        "e": 395
+      }
+    },
+    {
+      "name": "Tag",
+      "name_span": {
+        "s": 407,
+        "e": 410
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 419,
+              "e": 425
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 414,
+            "e": 433
+          }
+        }
+      ],
+      "span": {
+        "s": 397,
+        "e": 435
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 447,
+        "e": 451
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 460,
+              "e": 466
+            }
+          },
+          "span": {
+            "s": 455,
+            "e": 466
+          }
+        }
+      ],
+      "span": {
+        "s": 437,
+        "e": 468
+      }
+    },
+    {
+      "name": "Seal",
+      "name_span": {
+        "s": 480,
+        "e": 484
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 493,
+              "e": 499
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 488,
+            "e": 507
+          }
+        }
+      ],
+      "span": {
+        "s": 470,
+        "e": 509
+      }
+    },
+    {
+      "name": "Box",
+      "name_span": {
+        "s": 521,
+        "e": 524
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 530,
+              "e": 537
+            }
+          },
+          "span": {
+            "s": 528,
+            "e": 537
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "BOX",
+          "name_span": {
+            "s": 543,
+            "e": 546
+          },
+          "target": {
+            "name": "Box",
+            "span": {
+              "s": 555,
+              "e": 558
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 539,
+            "e": 558
+          }
+        }
+      ],
+      "span": {
+        "s": 511,
+        "e": 560
+      }
+    }
+  ]
+}

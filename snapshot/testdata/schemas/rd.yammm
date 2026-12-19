@@ -1,0 +1,31 @@
+schema "rd"
+
+type Company {
+	id String primary
+}
+
+type Office {
+	id String primary
+}
+
+type Event {
+	at Timestamp primary
+	--> HOST (_:one) Company
+}
+
+abstract type Base {
+	id String primary
+}
+
+part type Tag {
+	label String
+}
+
+type Person {
+	id String primary
+	--> WORKS_AT (_:one) Company
+	--> BOSS (one:one) Person
+	--> KNOWS (_:many) Person
+	--> FRIENDS (one:many) Person
+	*-> TAGS (many) Tag
+}

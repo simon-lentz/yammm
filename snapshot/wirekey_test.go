@@ -2,7 +2,6 @@ package snapshot_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -10,18 +9,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const storedKeySchema = `schema "keys"
@@ -70,13 +69,6 @@ func propsOf(names []string, vals []any) map[string]any {
 	}
 	return m
 }
-
-const (
-	lowerUUID      = "123e4567-e89b-12d3-a456-426614174000"
-	upperUUID      = "123E4567-E89B-12D3-A456-426614174000"
-	canonicalStamp = "2020-01-02T03:04:05Z"
-	rawStamp       = "2020-01-02T03:04:05+00:00"
-)
 
 // differ returns vals with its last component replaced by another valid value of the same kind.
 func differ(vals []any) []any {
@@ -158,11 +150,16 @@ type storedKeyCase struct {
 	shape keyShape
 }
 
-func (c storedKeyCase) key() []any            { return c.shape.key(c.typ.vals) }
+func (c storedKeyCase) key() []any { return c.shape.key(c.typ.vals) }
+
 func (c storedKeyCase) props() map[string]any { return c.shape.props(c.typ.names, c.typ.vals) }
-func (c storedKeyCase) String() string        { return c.typ.name + "/" + c.shape.name }
-func holderProps() map[string]any             { return map[string]any{"id": "h1"} }
-func holderKey() immutable.Key                { return immutable.WrapKey([]any{"h1"}) }
+
+func (c storedKeyCase) String() string { return c.typ.name + "/" + c.shape.name }
+
+func holderProps() map[string]any { return map[string]any{"id": "h1"} }
+
+func holderKey() immutable.Key { return immutable.WrapKey([]any{"h1"}) }
+
 func loadStoredKeySchema(t *testing.T) schema.Schema {
 	t.Helper()
 	s, err := schema.LoadString(t.Context(), storedKeySchema, "keys.yammm")
@@ -194,7 +191,7 @@ func (c storedKeyCase) add(t *testing.T, s schema.Schema) bool {
 	} else {
 		inst = schematest.Valid(t, s, c.typ.name, props)
 	}
-	return graph.New(s).Add(context.Background(), inst) == nil
+	return graph.New(s).Add(t.Context(), inst) == nil
 }
 
 type keyWireItem struct {
@@ -222,8 +219,7 @@ func keyWireFrame(t *testing.T, s schema.Schema) (head, tail string, rows map[st
 		insts = append(insts, p.Instances...)
 	}
 	built := snappartstest.Loaded(t, s, snapparts.Parts{Types: ids, Instances: insts})
-	data, readErr := snapshot.Marshal(context.Background(), built)
-	require.NoError(t, readErr)
+	data := mustMarshal(t, built)
 	var doc struct {
 		Types []struct{ Name string } `json:"types"`
 	}
@@ -276,9 +272,9 @@ func TestStoredKey_TheReadersAcceptExactlyTheLegalShapes(t *testing.T) {
 					assert.True(t, c.add(t, s), "Graph.Add refused a legal shape")
 				}
 				data := c.wire(t, head, tail, rows)
-				_, err := snapshot.Unmarshal(context.Background(), data, s, snapshot.WithIntegrityCheck(false))
+				_, err := snapshot.Unmarshal(t.Context(), data, s, snapshot.WithIntegrityCheck(false))
 				assert.Equal(t, legal, err == nil, "Load: %v", err)
-				readErr := snapshot.Verify(context.Background(), data, s, snapshot.WithIntegrityCheck(false))
+				readErr := snapshot.Verify(t.Context(), data, s, snapshot.WithIntegrityCheck(false))
 				assert.Equal(t, legal, readErr == nil, "Verify: %v", readErr)
 			})
 		}
@@ -286,30 +282,11 @@ func TestStoredKey_TheReadersAcceptExactlyTheLegalShapes(t *testing.T) {
 	require.Equal(t, 45, n, "the cases in the class")
 }
 
-const keyKindSchema = `schema "kk"
-
-type U {
-	id String primary
-}
-
-type R {
-	id UUID primary
-	n String primary
-}
-
-type T {
-	id String primary
-	--> TO_U (_:one) U
-	--> TO_R (_:one) R
-}
-`
-
 // Every primary-key kind stores text, so a root's key property agreeing with the number does not excuse it. A
 // reference's key is judged one component at a time, in key order.
 func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 	t.Parallel()
-	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "kk")
 	edged := readerDoc(t, s,
 		map[string]any{"$type": "U", "id": "u1"},
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u1"}},
@@ -419,8 +396,7 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 // property that holds none excuses no reference.
 func TestRead_AnUntextKeyPropertyExcusesNoReference(t *testing.T) {
 	t.Parallel()
-	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "kk")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
 	)
@@ -437,8 +413,7 @@ func TestRead_AnUntextKeyPropertyExcusesNoReference(t *testing.T) {
 
 func TestRead_ADuplicatesConflictIsJudgedBesideItsRefusedKey(t *testing.T) {
 	t.Parallel()
-	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "kk")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "U", "id": "u1"},
 		map[string]any{"$type": "U", "id": "u2"},
@@ -456,27 +431,23 @@ func TestRead_ADuplicatesConflictIsJudgedBesideItsRefusedKey(t *testing.T) {
 }
 
 // Stat reads no schema, so it holds no key to text and matches a reference to its root by number.
-func TestInfo_MatchesAKeyNumberInAnySpelling(t *testing.T) {
+func TestStat_MatchesAKeyNumberInAnySpelling(t *testing.T) {
 	t.Parallel()
-	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "kk")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
 	)
 	doc = editOnce(t, doc, `"source_key":["t1"]`, `"source_key":[1]`)
 	for _, spelled := range []string{"1.0", "1e0"} {
 		data := rehashDocument(t, []byte(editOnce(t, doc, `"key":["t1"]`, `"key":[`+spelled+`]`)))
-		_, res := diagtest.Issues(t, func() (*snapshot.Info, error) {
-			return snapshot.Stat(t.Context(), data)
-		})
+		_, res := statIssues(t, data)
 		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "a root stored at [%s]: %s", spelled, res)
 	}
 }
 
 func TestRead_ARecordWhoseSourceKeyHoldsAListIsRefused(t *testing.T) {
 	t.Parallel()
-	s, err := schema.LoadString(t.Context(), keyKindSchema, "kk.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "kk")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
 	)
@@ -510,31 +481,6 @@ type C {
 		requireReaderRule(t, c.name, readBoth(t, s, editOnce(t, doc, c.from, c.to)), diag.E_SNAPSHOT_MALFORMED, c.phrase)
 	}
 }
-
-const keyTextSchema = `schema "key_text"
-
-type K {
-	id UUID primary
-	at Timestamp primary
-	--> TO_M (_) M
-}
-
-type M {
-	id UUID primary
-	at Timestamp primary
-}
-
-type T {
-	id String primary
-	--> TO_K (_) K
-	*-> PARTS (_:many) P
-}
-
-part type P {
-	id UUID primary
-	at Timestamp primary
-}
-`
 
 // Each key below is a UUID and a Timestamp, in the text each kind stores.
 const (
@@ -571,15 +517,13 @@ func keyTextInputs(uuid, at func(string) string) []struct {
 // keyTextDocument marshals the graph of keyTextInputs, every key spelled by uuid or at, and signs it again.
 func keyTextDocument(t *testing.T, uuid, at func(string) string) (schema.Schema, []byte) {
 	t.Helper()
-	s, err := schema.LoadString(t.Context(), keyTextSchema, "key_text.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "key_text")
 	g := graph.New(s)
 	for _, in := range keyTextInputs(uuid, at) {
 		err := g.Add(t.Context(), schematest.Valid(t, s, in.typ, in.props))
 		require.Equal(t, in.ok, err == nil, "add %s: %v", in.typ, err)
 	}
-	data, readErr := snapshot.Marshal(t.Context(), g.Snapshot())
-	require.NoError(t, readErr)
+	data := mustMarshal(t, g.Snapshot())
 	return s, data
 }
 
@@ -636,8 +580,8 @@ func respellAt(t *testing.T, doc []byte, p keyPosition, sp keySpelling) []byte {
 		component = p.uuid
 	}
 	spelled := sp.respel(component)
-	holder := strings.Replace(p.holder, `"`+component+`"`, `"`+spelled+`"`, 1)
-	return rehashDocument(t, bytes.Replace(doc, []byte(p.holder), []byte(holder), 1))
+	holder := editOnce(t, p.holder, `"`+component+`"`, `"`+spelled+`"`)
+	return rehashDocument(t, editOnce(t, doc, p.holder, holder))
 }
 
 // respelledDetails are the details of the refusal of p's key respelled by sp.
@@ -674,27 +618,21 @@ func TestRead_AKeyComponentSpelledOtherwiseThanItsKindStoresIsMalformed(t *testi
 			data := respellAt(t, doc, p, sp)
 			t.Run(p.name+"/"+sp.name, func(t *testing.T) {
 				t.Parallel()
-				snap, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-					return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithWarnings(warn))
-				})
+				snap, res := loadIssues(t, data, s)
 				assert.True(t, snap.IsZero(), "Load returned a snapshot")
 				want := map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}
 				assert.Equal(t, want, errorCodes(res), "Load: %s", res)
 				for _, says := range respelledText(p, sp) {
 					assert.Contains(t, res.String(), says, "Load")
 				}
-				vres := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-					return snapshot.Verify(t.Context(), data, s, snapshot.WithWarnings(warn))
-				})
+				vres := verifyIssues(t, data, s)
 				assert.Equal(t, want, errorCodes(vres), "Verify")
 				for surface, r := range map[string]diag.Result{"Load": res, "Verify": vres} {
 					for issue := range r.Errors() {
 						assert.Equal(t, respelledDetails(p, sp), issue.Details(), surface)
 					}
 				}
-				_, ires := diagtest.Issues(t, func() (*snapshot.Info, error) {
-					return snapshot.Stat(t.Context(), data)
-				})
+				_, ires := statIssues(t, data)
 				assert.Equal(t, p.info, errorCodes(ires), "Info: %s", ires)
 			})
 		}
@@ -727,22 +665,18 @@ func TestRead_AKeyItsKindStoresAsWrittenIsNotRespelled(t *testing.T) {
 		data := doc
 		if c.from != "" {
 			require.Equal(t, 1, bytes.Count(doc, []byte(c.from)), "%s: the document holds %q other than once", c.name, c.from)
-			data = rehashDocument(t, bytes.Replace(doc, []byte(c.from), []byte(c.to), 1))
+			data = rehashDocument(t, editOnce(t, doc, c.from, c.to))
 		}
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-				return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithWarnings(warn))
-			})
+			_, res := loadIssues(t, data, s)
 			assert.Equal(t, c.want, errorCodes(res), "Load: %s", res)
-			assert.Equal(t, c.want, errorCodes(diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-				return snapshot.Verify(t.Context(), data, s, snapshot.WithWarnings(warn))
-			})), "Verify")
+			assert.Equal(t, c.want, errorCodes(verifyIssues(t, data, s)), "Verify")
 		})
 	}
 }
 
-func TestInfo_ReportsNoDanglingReferenceLoadResolves(t *testing.T) {
+func TestStat_ReportsNoDanglingReferenceLoadResolves(t *testing.T) {
 	t.Parallel()
 	s, doc := keyTextDocument(t, asWritten, asWritten)
 	accepted := 0
@@ -791,8 +725,7 @@ func TestLoad_AnAcceptedDocumentKeepsEveryKeyOnReMarshal(t *testing.T) {
 		} {
 			snap, err := snapshot.Unmarshal(t.Context(), data, s, opts...)
 			require.NoError(t, err, "%s, %s", name, mode)
-			out, readErr := snapshot.Marshal(t.Context(), snap)
-			require.NoError(t, readErr, "%s, %s: marshal", name, mode)
+			out := mustMarshal(t, snap)
 			assert.Equal(t, keysOf(data), keysOf(out), "%s, %s: keys after a reload", name, mode)
 		}
 	}
@@ -838,7 +771,7 @@ func TestRead_ADuplicatesConflictKeyIsJudgedBesideTheRecordsOtherBreaks(t *testi
 		data := doc
 		for _, e := range c.edits {
 			require.Equal(t, 1, bytes.Count(data, []byte(e[0])), "%s: the document holds %q other than once:\n%s", c.name, e[0], data)
-			data = bytes.Replace(data, []byte(e[0]), []byte(e[1]), 1)
+			data = editOnce(t, data, e[0], e[1])
 		}
 		data = rehashDocument(t, data)
 		t.Run(c.name, func(t *testing.T) {
@@ -867,7 +800,7 @@ func TestRead_TwoChildrenOfOneSlotCompareTheirKeysAsWritten(t *testing.T) {
 	} {
 		from := `"PARTS":[` + child(partAt) + `]`
 		require.Equal(t, 1, bytes.Count(doc, []byte(from)), "the document holds %q other than once:\n%s", from, doc)
-		data := rehashDocument(t, bytes.Replace(doc, []byte(from), []byte(`"PARTS":[`+child(c.first)+`,`+child(c.second)+`]`), 1))
+		data := rehashDocument(t, editOnce(t, doc, from, `"PARTS":[`+child(c.first)+`,`+child(c.second)+`]`))
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			assertLoadAndVerifyDraw(t, s, data, c.want)
@@ -928,7 +861,7 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 		},
 	} {
 		require.Equal(t, 1, bytes.Count(doc, []byte(c.edit[0])), "%s: the document holds %q other than once:\n%s", c.name, c.edit[0], doc)
-		data := rehashDocument(t, bytes.Replace(doc, []byte(c.edit[0]), []byte(c.edit[1]), 1))
+		data := rehashDocument(t, editOnce(t, doc, c.edit[0], c.edit[1]))
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			assertLoadAndVerifyDraw(t, s, data, c.want)
@@ -938,13 +871,9 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 
 func assertLoadAndVerifyDraw(t *testing.T, s schema.Schema, data []byte, want map[diag.Code]int) {
 	t.Helper()
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-		return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithWarnings(warn))
-	})
+	_, res := loadIssues(t, data, s)
 	assert.Equal(t, want, errorCodes(res), "Load: %s", res)
-	res = diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(t.Context(), data, s, snapshot.WithWarnings(warn))
-	})
+	res = verifyIssues(t, data, s)
 	assert.Equal(t, want, errorCodes(res), "Verify: %s", res)
 }
 
@@ -1010,14 +939,8 @@ func TestRead_ANumberInAKeyIsRefused(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			c.parts.Types = []schema.TypeID{gauge}
-			res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-				return snapshot.Verify(t.Context(), rehashDocument(t, snappartstest.Document(t, s, c.parts)), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-			})
-			found := false
-			for issue := range res.Errors() {
-				found = found || issue.Code() == diag.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), c.phrase)
-			}
-			assert.True(t, found, "want %s naming %q: %s", diag.E_SNAPSHOT_MALFORMED, c.phrase, res)
+			res := verifyIssues(t, rehashDocument(t, snappartstest.Document(t, s, c.parts)), s, snapshot.WithIssueLimit(0))
+			assert.True(t, drew(res, diag.E_SNAPSHOT_MALFORMED, c.phrase), "want %s naming %q: %s", diag.E_SNAPSHOT_MALFORMED, c.phrase, res)
 		})
 	}
 
@@ -1029,10 +952,8 @@ func TestRead_ANumberInAKeyIsRefused(t *testing.T) {
 		"a duplicate record's key 1.0": {`"duplicates":[{"type":0,"key":["g1"],`, `"duplicates":[{"type":0,"key":[1.0],`},
 		"a conflict key 1.0":           {`"conflict":{"type":0,"key":["g1"]}`, `"conflict":{"type":0,"key":[1.0]}`},
 	} {
-		res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-			return snapshot.Verify(t.Context(), rehashDocument(t, []byte(editOnce(t, withDup, edit[0], edit[1]))), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-		})
-		assert.Equal(t, 1, sbFailures(res), "%s: %s", name, res)
+		res := verifyIssues(t, rehashDocument(t, editOnce(t, withDup, edit[0], edit[1])), s, snapshot.WithIssueLimit(0))
+		assert.Equal(t, 1, failureCount(res), "%s: %s", name, res)
 		assert.Contains(t, res.String(), `states`, name)
 		assert.Contains(t, res.String(), `[1.0], whose component 0 is not a scalar graph.ParseKey reads back`, name)
 	}
@@ -1045,10 +966,8 @@ func TestRead_ANumberInAKeyIsRefused(t *testing.T) {
 		"a duplicate record's key 1.0 beside its instance's key g2": {`"duplicates":[{"type":0,"key":["g2"],`, `"duplicates":[{"type":0,"key":[1.0],`},
 		"a conflict key 1.0 naming no root":                         {`"conflict":{"type":0,"key":["g2"]}`, `"conflict":{"type":0,"key":[1.0]}`},
 	} {
-		res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-			return snapshot.Verify(t.Context(), rehashDocument(t, []byte(editOnce(t, withDupOfTwo, edit[0], edit[1]))), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-		})
-		assert.Equal(t, 1, sbFailures(res), "%s: %s", name, res)
+		res := verifyIssues(t, rehashDocument(t, editOnce(t, withDupOfTwo, edit[0], edit[1])), s, snapshot.WithIssueLimit(0))
+		assert.Equal(t, 1, failureCount(res), "%s: %s", name, res)
 		assert.Contains(t, res.String(), `[1.0], whose component 0 is not a scalar graph.ParseKey reads back`, name)
 	}
 
@@ -1059,19 +978,115 @@ func TestRead_ANumberInAKeyIsRefused(t *testing.T) {
 			TargetKey: immutable.WrapKey([]any{"ghost"}), Reason: "target_missing",
 		}},
 	}))
-	res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(t.Context(), rehashDocument(t, []byte(editOnce(t, withRecord, `"source_type":0`, `"source_type":9`))), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-	})
-	assert.Equal(t, 2, sbFailures(res), "a record of an unresolved row with source key 1.0: %s", res)
+	res := verifyIssues(t, rehashDocument(t, editOnce(t, withRecord, `"source_type":0`, `"source_type":9`)), s, snapshot.WithIssueLimit(0))
+	assert.Equal(t, 2, failureCount(res), "a record of an unresolved row with source key 1.0: %s", res)
 	assert.Contains(t, res.String(), `source references types table row 9`)
 	assert.Contains(t, res.String(), `unresolved record 0 states source key [1.0], whose component 0`)
 
 	for _, kp := range [][2]json.Number{{"1", "1"}, {"1.5", "1.50"}, {"0", "-0"}, {"100", "100"}} {
 		doc := snappartstest.Document(t, s, snapparts.Parts{Types: []schema.TypeID{gauge}, Instances: []snapparts.Instance{root(kp[0], kp[1])}})
-		res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-			return snapshot.Verify(t.Context(), rehashDocument(t, doc), s, snapshot.WithIssueLimit(0), snapshot.WithWarnings(warn))
-		})
-		assert.Equal(t, 1, sbFailures(res), "key [%s] with property %s: %s", kp[0], kp[1], res)
+		res := verifyIssues(t, rehashDocument(t, doc), s, snapshot.WithIssueLimit(0))
+		assert.Equal(t, 1, failureCount(res), "key [%s] with property %s: %s", kp[0], kp[1], res)
 		assert.Contains(t, res.String(), `holds component 0 as a JSON number; its key property "id" stores text`, "key [%s] with property %s", kp[0], kp[1])
+	}
+}
+
+func TestReader_RefusesAKeyComponentParseKeyCannotRead(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "rd")
+	doc := personDoc(t, s)
+	for _, c := range []struct{ name, from, to, phrase string }{
+		{"an instance key", `"key":["c1"]`, `"key":[["c1"]]`, "whose component 0 is not a scalar"},
+		{"a record's target key", `"target_key":["c9"]`, `"target_key":[{"id":"c9"}]`, "whose component 0 is not a scalar"},
+		{"a number no float64 holds", `"key":["c1"]`, `"key":[1e400]`, "whose component 0 is not a scalar"},
+		{"a number past int64", `"key":["c1"]`, `"key":[18446744073709551615]`, "whose component 0 is not a scalar"},
+		{"a whole number spelled 1.0", `"key":["c1"]`, `"key":[1.0]`, "whose component 0 is not a scalar"},
+		{"a target key number past int64", `"target_key":["c9"]`, `"target_key":[18446744073709551615]`, "whose component 0 is not a scalar"},
+	} {
+		edited := editOnce(t, doc, c.from, c.to)
+		requireReaderRule(t, c.name, readBoth(t, s, edited), diag.E_SNAPSHOT_MALFORMED, c.phrase)
+		_, info := statIssues(t, edited)
+		assert.True(t, info.HasCode(diag.E_SNAPSHOT_MALFORMED), "%s, Info: %s, want the component refused", c.name, info)
+		assert.Contains(t, info.String(), c.phrase, c.name)
+	}
+}
+
+// The component agrees with its property, and is refused because the property stores text.
+func TestRead_RefusesABoolKey(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "attwire")
+	parts := func(k, prop bool) snapparts.Parts {
+		return snapparts.Parts{Instances: []snapparts.Instance{{
+			TypeID:     mustTypeID(t, s, "Thing"),
+			PrimaryKey: immutable.WrapKey([]any{k}),
+			Properties: immutable.WrapProperties(map[string]any{"id": prop}),
+		}}}
+	}
+	requireReadersRefuse(t, snappartstest.Document(t, s, parts(true, false)), s, diag.E_SNAPSHOT_MALFORMED)
+	_, res := loadIssues(t, snappartstest.Document(t, s, parts(true, true)), s)
+	assert.Contains(t, res.String(), `holds component 0 as a JSON boolean; its key property "id" stores text`)
+}
+
+// The number it reads as can read back where the literal does not.
+func TestRead_ARefusedKeyIsNamedAsSpelled(t *testing.T) {
+	t.Parallel()
+	s, doc := singleBreakDoc(t)
+	root := func(key string) [][2]string {
+		return [][2]string{{sbC2, `{"key":` + key + `,"properties":{"id":"c2"},"provenance":null}`}}
+	}
+	employer := [2]string{sbEmployer, `"EMPLOYER":[{"target_type":1,"target_key":[[2.0]],"properties":{"since":1999}}]`}
+	for _, c := range []struct {
+		name  string
+		edits [][2]string
+		want  string
+		pk    string
+	}{
+		{"a negative zero", root(`[-0]`), `stores key [-0], whose component 0`, `[-0]`},
+		{"a number another rendering reads back", root(`[1.0]`), `stores key [1.0], whose component 0`, `[1.0]`},
+		{"a nested number", root(`[[1.0]]`), `stores key [[1.0]], whose component 0`, `[[1.0]]`},
+		{
+			"a nested number of a duplicate's instance",
+			[][2]string{{sbDups, sbDups + `{"type":1,"key":[[1.0]],"instance":{"key":[[1.0]],"properties":{"id":"c1"},"provenance":null},"conflict":{"type":1,"key":["c1"]}},`}},
+			`stores key [[1.0]], whose component 0`, `[[1.0]]`,
+		},
+		{
+			"a duplicate record's own key",
+			[][2]string{{sbDups, sbDups + `{"type":1,"key":[1.0],` + sbDupInstance + `,"conflict":{"type":1,"key":["c1"]}},`}},
+			`duplicate record 0 states key [1.0], whose component 0 is not a scalar graph.ParseKey reads back`, `[1.0]`,
+		},
+		{
+			"a duplicate record with no key of its own",
+			[][2]string{{sbDups, sbDups + `{"type":1,` + sbDupInstance + `,"conflict":{"type":1,"key":["c1"]}},`}},
+			`states key [] but its instance carries ["c1"]`, "",
+		},
+		{"an edge's target", [][2]string{employer}, `carries target key [[2.0]], whose component 0`, ""},
+		{
+			"an edge's target and its refused source",
+			[][2]string{employer, {sbP1, `{"key":[1.0],"properties":{"age":30,"id":"p1"},"edges":{`}},
+			`edge 0 of [1.0] under "EMPLOYER" carries target key [[2.0]]`, "",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			edited := doc
+			for _, e := range c.edits {
+				edited = editOnce(t, edited, e[0], e[1])
+			}
+			res := verifyIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0))
+			require.Contains(t, res.String(), c.want)
+			if c.pk == "" {
+				return
+			}
+			for issue := range res.Issues() {
+				if !strings.Contains(issue.Message(), c.want) {
+					continue
+				}
+				for _, d := range issue.Details() {
+					if d.Key == diag.DetailKeyPK && d.Value != c.pk {
+						t.Errorf("the detail names %s, want %s", d.Value, c.pk)
+					}
+				}
+			}
+		})
 	}
 }

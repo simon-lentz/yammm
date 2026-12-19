@@ -1,0 +1,256 @@
+{
+  "name": "\"facts\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 21,
+        "e": 28
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 35,
+              "e": 41
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 32,
+            "e": 49
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 51
+      }
+    },
+    {
+      "name": "Employee",
+      "name_span": {
+        "s": 58,
+        "e": 66
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 73,
+              "e": 79
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 70,
+            "e": 87
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "WORKS_AT",
+          "name_span": {
+            "s": 93,
+            "e": 101
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 108,
+              "e": 115
+            }
+          },
+          "span": {
+            "s": 89,
+            "e": 115
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 121,
+            "e": 126
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 136,
+              "e": 143
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 117,
+            "e": 143
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "AUDITS",
+          "name_span": {
+            "s": 149,
+            "e": 155
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 167,
+              "e": 174
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 145,
+            "e": 174
+          }
+        }
+      ],
+      "span": {
+        "s": 53,
+        "e": 176
+      }
+    },
+    {
+      "name": "Order",
+      "name_span": {
+        "s": 183,
+        "e": 188
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 195,
+              "e": 201
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 192,
+            "e": 209
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 215,
+            "e": 220
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 228,
+              "e": 232
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 211,
+            "e": 232
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "TAGS",
+          "name_span": {
+            "s": 238,
+            "e": 242
+          },
+          "target": {
+            "name": "Tag",
+            "span": {
+              "s": 250,
+              "e": 253
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 234,
+            "e": 253
+          }
+        }
+      ],
+      "span": {
+        "s": 178,
+        "e": 255
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 267,
+        "e": 271
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 280,
+              "e": 286
+            }
+          },
+          "span": {
+            "s": 275,
+            "e": 286
+          }
+        }
+      ],
+      "span": {
+        "s": 257,
+        "e": 288
+      }
+    },
+    {
+      "name": "Tag",
+      "name_span": {
+        "s": 300,
+        "e": 303
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 312,
+              "e": 318
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 307,
+            "e": 326
+          }
+        }
+      ],
+      "span": {
+        "s": 290,
+        "e": 328
+      }
+    }
+  ]
+}

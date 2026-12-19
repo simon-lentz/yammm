@@ -1,0 +1,34 @@
+schema "base"
+
+import "deep.yammm" as deep
+
+part type Part {
+	name String primary
+	mass Float
+	*-> DEEP (many) deep.Part
+}
+
+type Basin {
+	id String primary
+	area Float
+	--> NEAR (_) Basin {
+		strength Float
+	}
+}
+
+// Marker is declared here and in deep, and nowhere in the entry schema. That
+// is the only shape a bare tag can be ambiguous in: a name the entry schema
+// cannot resolve locally and more than one closure schema declares.
+type Marker {
+	id String primary
+}
+
+// Beacon is declared here and in the entry schema. Both are addressable — the
+// entry schema names this one "base.Beacon" and its own one "Beacon" — so the
+// two tags differ while the bare NAME does not. That is identity keying without
+// a collision: a position keyed by TypeID separates them and one keyed by the
+// bare name merges them.
+type Beacon {
+	id String primary
+	power Float
+}

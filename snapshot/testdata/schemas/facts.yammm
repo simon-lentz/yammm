@@ -1,0 +1,26 @@
+schema "facts"
+
+type Company {
+	id String primary
+}
+
+type Employee {
+	id String primary
+	--> WORKS_AT (one) Company
+	--> KNOWS (_:many) Company
+	--> AUDITS (one:many) Company
+}
+
+type Order {
+	id String primary
+	*-> LINES (many) Line
+	*-> TAGS (many) Tag
+}
+
+part type Line {
+	note String
+}
+
+part type Tag {
+	code String primary
+}

@@ -1,0 +1,301 @@
+{
+  "name": "\"rev\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Audit",
+      "name_span": {
+        "s": 19,
+        "e": 24
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 31,
+              "e": 37
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 28,
+            "e": 45
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 47
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 54,
+        "e": 61
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 68,
+              "e": 74
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 65,
+            "e": 82
+          }
+        },
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 89,
+              "e": 95
+            }
+          },
+          "span": {
+            "s": 84,
+            "e": 95
+          }
+        },
+        {
+          "name": "region",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 104,
+              "e": 110
+            }
+          },
+          "span": {
+            "s": 97,
+            "e": 110
+          }
+        }
+      ],
+      "span": {
+        "s": 49,
+        "e": 112
+      }
+    },
+    {
+      "name": "Badge",
+      "name_span": {
+        "s": 124,
+        "e": 129
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 138,
+              "e": 144
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 133,
+            "e": 152
+          }
+        }
+      ],
+      "span": {
+        "s": 114,
+        "e": 154
+      }
+    },
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 166,
+        "e": 170
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 179,
+              "e": 185
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 174,
+            "e": 193
+          }
+        }
+      ],
+      "span": {
+        "s": 156,
+        "e": 195
+      }
+    },
+    {
+      "name": "Office",
+      "name_span": {
+        "s": 202,
+        "e": 208
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 215,
+              "e": 221
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 212,
+            "e": 229
+          }
+        }
+      ],
+      "span": {
+        "s": 197,
+        "e": 231
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 238,
+        "e": 244
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 251,
+              "e": 257
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 248,
+            "e": 265
+          }
+        },
+        {
+          "name": "nickname",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 276,
+              "e": 282
+            }
+          },
+          "span": {
+            "s": 267,
+            "e": 282
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "WORKS_AT",
+          "name_span": {
+            "s": 288,
+            "e": 296
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 305,
+              "e": 312
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 323,
+                  "e": 330
+                }
+              },
+              "span": {
+                "s": 317,
+                "e": 330
+              }
+            }
+          ],
+          "span": {
+            "s": 284,
+            "e": 333
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "MENTORS",
+          "name_span": {
+            "s": 339,
+            "e": 346
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 356,
+              "e": 362
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 335,
+            "e": 362
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "BADGES",
+          "name_span": {
+            "s": 368,
+            "e": 374
+          },
+          "target": {
+            "name": "Badge",
+            "span": {
+              "s": 382,
+              "e": 387
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 364,
+            "e": 387
+          }
+        }
+      ],
+      "span": {
+        "s": 233,
+        "e": 389
+      }
+    }
+  ]
+}

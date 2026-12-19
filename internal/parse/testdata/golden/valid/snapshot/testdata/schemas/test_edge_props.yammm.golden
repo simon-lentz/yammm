@@ -1,0 +1,214 @@
+{
+  "name": "\"test\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 20,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 33,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 47
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 54,
+              "e": 60
+            }
+          },
+          "span": {
+            "s": 49,
+            "e": 60
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 66,
+            "e": 74
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 81,
+              "e": 88
+            }
+          },
+          "props": [
+            {
+              "name": "role",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 98,
+                  "e": 104
+                }
+              },
+              "span": {
+                "s": 93,
+                "e": 104
+              }
+            },
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 113,
+                  "e": 120
+                }
+              },
+              "span": {
+                "s": 107,
+                "e": 120
+              }
+            },
+            {
+              "name": "kind",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 128,
+                  "e": 134
+                }
+              },
+              "span": {
+                "s": 123,
+                "e": 134
+              }
+            },
+            {
+              "name": "source",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 144,
+                  "e": 150
+                }
+              },
+              "span": {
+                "s": 137,
+                "e": 150
+              }
+            },
+            {
+              "name": "weight",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 160,
+                  "e": 165
+                }
+              },
+              "span": {
+                "s": 153,
+                "e": 165
+              }
+            },
+            {
+              "name": "locale",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 175,
+                  "e": 181
+                }
+              },
+              "span": {
+                "s": 168,
+                "e": 181
+              }
+            },
+            {
+              "name": "tag",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 188,
+                  "e": 194
+                }
+              },
+              "span": {
+                "s": 184,
+                "e": 194
+              }
+            }
+          ],
+          "span": {
+            "s": 62,
+            "e": 197
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 199
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 206,
+        "e": 213
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 220,
+              "e": 226
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 217,
+            "e": 234
+          }
+        },
+        {
+          "name": "title",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 242,
+              "e": 248
+            }
+          },
+          "span": {
+            "s": 236,
+            "e": 248
+          }
+        }
+      ],
+      "span": {
+        "s": 201,
+        "e": 250
+      }
+    }
+  ]
+}

@@ -20,42 +20,11 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-const readerFactsSchema = `schema "facts"
-
-type Company {
-	id String primary
-}
-
-type Employee {
-	id String primary
-	--> WORKS_AT (one) Company
-	--> KNOWS (_:many) Company
-	--> AUDITS (one:many) Company
-}
-
-type Order {
-	id String primary
-	*-> LINES (many) Line
-	*-> TAGS (many) Tag
-}
-
-part type Line {
-	note String
-}
-
-part type Tag {
-	code String primary
-}
-`
-
 // readerFactsDoc marshals Companies c1 and o1, the second sharing Order o1's key, Employee e1 with an edge to
 // c1 under WORKS_AT and AUDITS, and Order o1 with one keyless Line and the Tags t1 and t2.
 func readerFactsDoc(t *testing.T) (schema.Schema, string) {
 	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), readerFactsSchema, "facts.yammm", schema.WithWarnings(warn))
-	})
-	require.NoError(t, diagtest.Err(res))
+	s := loadSchema(t, "facts")
 	to := map[string]any{"_target_id": "c1"}
 	g := graph.New(s)
 	for _, r := range []diag.Result{
@@ -70,10 +39,7 @@ func readerFactsDoc(t *testing.T) (schema.Schema, string) {
 	} {
 		require.NoError(t, diagtest.Err(r))
 	}
-	data, res := diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.Marshal(t.Context(), g.Snapshot())
-	})
-	require.NoError(t, diagtest.Err(res))
+	data := mustMarshal(t, g.Snapshot())
 	return s, string(data)
 }
 
@@ -171,9 +137,7 @@ func TestLoad_HoldsRecordsToTheFactsAddDerivesThemBy(t *testing.T) {
 			t.Parallel()
 			s, doc := readerFactsDoc(t)
 			edited := applyReaderEdits(t, doc, c.edits)
-			g, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-				return snapshot.Unmarshal(t.Context(), []byte(edited), s, snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
-			})
+			g, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
 			assert.True(t, g.IsZero(), "Load returned a graph Add could not build")
 			assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s", res)
 			assert.Contains(t, res.String(), c.want)
@@ -256,10 +220,7 @@ func TestVerify_RecordFactsCompareKeysAsWrittenAndReadInheritedAssociations(t *t
 	} {
 		require.NoError(t, diagtest.Err(r))
 	}
-	data, res := diagtest.Issues(t, func() ([]byte, error) {
-		return snapshot.Marshal(t.Context(), g.Snapshot())
-	})
-	require.NoError(t, diagtest.Err(res))
+	data := mustMarshal(t, g.Snapshot())
 	doc := string(data)
 	clerk, slot := tableRow(t, doc, "Clerk"), tableRow(t, doc, "Slot")
 	const canonical, foreign = `"2024-01-01T00:00:00Z"`, `"2024-01-01T00:00:00+00:00"`
@@ -303,10 +264,10 @@ func TestVerify_RecordFactsCompareKeysAsWrittenAndReadInheritedAssociations(t *t
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			edited := editEach(t, doc, c.edits)
+			edited := edited(t, doc, c.edits...)
 			res := verifyEvery(t, s, edited)
 			assert.Equal(t, len(c.want), errorCodes(res)[diag.E_SNAPSHOT_MALFORMED], "%s", res)
-			assert.Equal(t, len(c.want), sbFailures(res), "%s", res)
+			assert.Equal(t, len(c.want), failureCount(res), "%s", res)
 			for _, phrase := range c.want {
 				assert.Contains(t, res.String(), phrase)
 			}
@@ -322,25 +283,9 @@ func TestRead_ARecordOfAnotherTargetTypeDrawsTheMismatchAlone(t *testing.T) {
 	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_TYPE_MISMATCH: 1}, errorCodes(res), "%s", res)
 }
 
-// personDoc gives p1 a record under WORKS_AT and KNOWS and an edge to p0 under BOSS, so each can be edited
-// alone.
-func personDoc(t *testing.T, s schema.Schema) string {
-	t.Helper()
-	return readerDoc(t, s,
-		map[string]any{"$type": "Company", "id": "c1"},
-		map[string]any{"$type": "Office", "id": "o1"},
-		map[string]any{"$type": "Person", "id": "p0", "boss": map[string]any{"_target_id": "p0"}, "friends": []any{map[string]any{"_target_id": "p0"}}},
-		map[string]any{
-			"$type": "Person", "id": "p1", "boss": map[string]any{"_target_id": "p0"},
-			"friends":  []any{map[string]any{"_target_id": "p0"}},
-			"works_at": map[string]any{"_target_id": "c9"}, "knows": []any{map[string]any{"_target_id": "p8"}},
-		},
-	)
-}
-
 func TestReader_RefusesAnUnresolvedRecordTheGraphCannotStage(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := personDoc(t, s)
 	for name, res := range readBoth(t, s, doc) {
 		require.NoError(t, diagtest.Err(res), name)
@@ -364,7 +309,7 @@ func TestReader_RefusesAnUnresolvedRecordTheGraphCannotStage(t *testing.T) {
 
 func TestReader_CountsAOneOnceAtItsSource(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "Company", "id": "c1"},
 		map[string]any{"$type": "Event", "at": canonicalStamp, "host": map[string]any{"_target_id": "c1"}},
@@ -379,7 +324,7 @@ func TestReader_CountsAOneOnceAtItsSource(t *testing.T) {
 // An "empty" record names no target, so it has no target key to judge.
 func TestReader_AcceptsAnEmptyRecord(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "Person", "id": "p0", "boss": map[string]any{"_target_id": "p0"}, "friends": []any{}},
 	)
@@ -398,18 +343,12 @@ func TestReader_AcceptsAnEmptyRecord(t *testing.T) {
 
 func TestReader_TakesRequiredFromTheSchema(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := personDoc(t, s)
-	read := func(d string) diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(t.Context(), []byte(d), s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Warning), snapshot.WithWarnings(warn))
-		})
-		return res
-	}
 	flipped := strings.ReplaceAll(doc, `"required":false`, `"required":true`)
 	require.NotEqual(t, doc, flipped, "fixture is vacuous: no optional record to flip")
 	for _, d := range []string{doc, flipped} {
-		res := read(d)
+		_, res := loadIssues(t, d, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Warning))
 		assert.False(t, res.HasCode(diag.W_SNAPSHOT_UNRESOLVED_REQUIRED), "%s", res)
 	}
 }
@@ -449,8 +388,8 @@ func TestRead_ARefusedRecordNamesNoSource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			res := verifyEvery(t, s, editOnce(t, doc, sbUnresolved, sbUnresolved+record+","))
-			assert.Equal(t, 1, sbFailures(res), "%s", res)
-			assert.False(t, hasCode(res, diag.E_SNAPSHOT_DANGLING_REFERENCE), "%s", res)
+			assert.Equal(t, 1, failureCount(res), "%s", res)
+			assert.False(t, res.HasCode(diag.E_SNAPSHOT_DANGLING_REFERENCE), "%s", res)
 		})
 	}
 }
@@ -521,8 +460,8 @@ func TestRead_AReferenceARefusedUnitStatesIsJudgedNoFurther(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			res := verifyEvery(t, s, editEach(t, doc, c.edits))
-			assert.Equal(t, c.want, sbFailures(res), "%s", res)
+			res := verifyEvery(t, s, edited(t, doc, c.edits...))
+			assert.Equal(t, c.want, failureCount(res), "%s", res)
 		})
 	}
 }
@@ -534,7 +473,7 @@ func TestRead_ARefusedSlotLeavesTheAssociationOfItsNameCounted(t *testing.T) {
 	edited := editOnce(t, doc, sbEmployer, sbEmployerTwice)
 	edited = editOnce(t, edited, sbP1, `{"key":["p1"],"properties":{"age":30,"id":"p1"},"composed":{"EMPLOYER":[`+sbInnerBox+`]},"edges":{`)
 	res := verifyEvery(t, s, edited)
-	assert.Equal(t, 2, sbFailures(res), "%s", res)
+	assert.Equal(t, 2, failureCount(res), "%s", res)
 	assert.True(t, res.HasCode(diag.E_GRAPH_CARDINALITY), "%s", res)
 }
 
@@ -554,7 +493,7 @@ func TestRead_ADuplicateWhoseKeyIsRefusedResolvesNoConflict(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			res := verifyEvery(t, s, editOnce(t, doc, c.from, c.to))
-			assert.Equal(t, 1, sbFailures(res), "%s", res)
+			assert.Equal(t, 1, failureCount(res), "%s", res)
 			assert.Contains(t, res.String(), "stores key")
 		})
 	}
@@ -564,12 +503,12 @@ func TestRead_RecordsUnderAManyAssociationAreNoOverflow(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
 	res := verifyEvery(t, s, editOnce(t, doc, sbKnowsLost, sbKnowsLost+`,`+sbLost("p2", "KNOWS", 4, `["p7"]`, `{"note":"z"}`)))
-	assert.Zero(t, sbFailures(res), "%s", res)
+	assert.Zero(t, failureCount(res), "%s", res)
 }
 
 func TestRead_AnEdgeWithNoTargetRowDrawsEachOfItsBreaks(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := readerDoc(t, s,
 		map[string]any{"$type": "Person", "id": "p0"},
 		map[string]any{"$type": "Person", "id": "p1", "knows": []any{map[string]any{"_target_id": "p0"}}},
@@ -647,7 +586,7 @@ func TestRead_AnAddressNoSoundRootHoldsAloneJudgesNoRecord(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			res := verifyEvery(t, s, editEach(t, doc, c.edits))
+			res := verifyEvery(t, s, edited(t, doc, c.edits...))
 			assert.Equal(t, map[diag.Code]int{c.want: 1}, errorCodes(res), "%s", res)
 		})
 	}
@@ -691,7 +630,7 @@ func TestRead_AnElementOfOneFieldStatesSomething(t *testing.T) {
 			t.Run(element, func(t *testing.T) {
 				t.Parallel()
 				res := verifyEvery(t, s, editOnce(t, doc, anchor, anchor+element+`,`))
-				assert.NotZero(t, sbFailures(res), "%s", res)
+				assert.NotZero(t, failureCount(res), "%s", res)
 				assert.NotContains(t, res.String(), "states nothing")
 			})
 		}
@@ -709,7 +648,7 @@ func TestRead_AnElementOfEmptyValuesStatesNothing(t *testing.T) {
 			t.Run(element, func(t *testing.T) {
 				t.Parallel()
 				res := verifyEvery(t, s, editOnce(t, doc, anchor, anchor+element+`,`))
-				assert.Equal(t, 1, sbFailures(res), "%s", res)
+				assert.Equal(t, 1, failureCount(res), "%s", res)
 				assert.Contains(t, res.String(), "states nothing")
 			})
 		}
@@ -718,7 +657,7 @@ func TestRead_AnElementOfEmptyValuesStatesNothing(t *testing.T) {
 
 func TestRead_ARecordThatStatesNothingBesideNoTypesIsOneBreak(t *testing.T) {
 	t.Parallel()
-	s := loadReaderSchema(t)
+	s := loadSchema(t, "rd")
 	doc := editOnce(t, readerDoc(t, s), `"unresolved":[]`, `"unresolved":[{}]`)
 	require.Contains(t, doc, `"types":[]`)
 	err := snapshot.Verify(t.Context(), []byte(doc), s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))
@@ -732,9 +671,7 @@ func TestRead_ACapKeepsARecordsIssueOverAnEdges(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
 	edited := editOnce(t, editOnce(t, doc, sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p7"],"properties":{}}]`), sbRootDup, `{"type":1,"key":["c1"],`+sbDupInstance+`,"conflict":{"type":1,"key":["c9"]}}`)
-	res := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-		return snapshot.Verify(t.Context(), rehashDocument(t, []byte(edited)), s, snapshot.WithIssueLimit(1), snapshot.WithWarnings(warn))
-	})
+	res := verifyIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(1))
 	assert.Contains(t, res.String(), "duplicate conflict")
 }
 
@@ -796,8 +733,8 @@ func TestRead_EachBreakOfARecordDrawsItsOwnIssue(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s, doc := singleBreakDoc(t)
-			read := verifyEvery(t, s, editEach(t, doc, c.edits))
-			assert.Equal(t, c.read, sbFailures(read), "%s", read)
+			read := verifyEvery(t, s, edited(t, doc, c.edits...))
+			assert.Equal(t, c.read, failureCount(read), "%s", read)
 		})
 	}
 }
@@ -809,7 +746,7 @@ func TestRead_ARecordOfARefusedRowNamesNoReference(t *testing.T) {
 	for _, targetRow := range []string{`null`, `99`} {
 		edited := editOnce(t, doc, sbUnresolved, sbUnresolved+`{"source_type":4,"source_key":["p7"],"relation":"KNOWS","target_type":`+targetRow+`,"target_key":["p8"],"required":false,"reason":"target_missing"},`)
 		res := verifyEvery(t, s, edited)
-		assert.False(t, hasCode(res, diag.E_SNAPSHOT_DANGLING_REFERENCE), "target row %s: %s", targetRow, res)
+		assert.False(t, res.HasCode(diag.E_SNAPSHOT_DANGLING_REFERENCE), "target row %s: %s", targetRow, res)
 		assert.Contains(t, res.String(), "target", targetRow)
 	}
 }
@@ -820,7 +757,7 @@ func TestRead_ARecordOfTwoRefusedRowsDrawsTheIssueOfEach(t *testing.T) {
 	s, doc := singleBreakDoc(t)
 	edited := editOnce(t, doc, sbUnresolved, sbUnresolved+`{"source_type":99,"source_key":["p7"],"relation":"KNOWS","target_type":99,"target_key":["p8"],"required":false,"reason":"target_missing"},`)
 	res := verifyEvery(t, s, edited)
-	assert.Equal(t, 2, sbFailures(res), "%s", res)
+	assert.Equal(t, 2, failureCount(res), "%s", res)
 	assert.Contains(t, res.String(), "source")
 	assert.Contains(t, res.String(), "target")
 }
@@ -847,68 +784,6 @@ func TestRead_AReferenceCheckRunsBeforeTheOneCount(t *testing.T) {
 	s, doc := singleBreakDoc(t)
 	read := verifyEvery(t, s, editOnce(t, doc, sbMentor, `"MENTOR":[{"target_type":4,"target_key":["p2"],"properties":{}},{"target_type":4,"target_key":["p7"],"properties":{}}]`))
 	assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_DANGLING_REFERENCE: 1}, errorCodes(read), "%s", read)
-}
-
-const duplicateEdgeSchema = `schema "de"
-
-type U {
-	id String primary
-}
-
-type K {
-	id UUID primary
-}
-
-type T {
-	id String primary
-	--> TO_U (_:many) U { w Integer }
-	--> TO_K (_:many) K
-	--> ONE_U (_:one) U
-}
-`
-
-const (
-	keyA      = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
-	keyAUpper = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
-	keyB      = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
-)
-
-// duplicateEdgeDoc marshals a root t1 with edges to u1 and u3 and target_missing records naming u8 and u9
-// under TO_U, edges to keyA and keyB under TO_K, and an edge to u1 under ONE_U.
-func duplicateEdgeDoc(t *testing.T) (schema.Schema, []byte) {
-	t.Helper()
-	ctx := t.Context()
-	s, err := schema.LoadString(ctx, duplicateEdgeSchema, "de.yammm")
-	require.NoError(t, err)
-	v := instance.NewValidator(s)
-	g := graph.New(s)
-	for _, raw := range []struct {
-		typ   string
-		props map[string]any
-	}{
-		{"U", map[string]any{"id": "u1"}},
-		{"U", map[string]any{"id": "u3"}},
-		{"K", map[string]any{"id": keyA}},
-		{"K", map[string]any{"id": keyB}},
-		{"T", map[string]any{
-			"id": "t1",
-			"to_u": []any{
-				map[string]any{"_target_id": "u1", "w": int64(1)},
-				map[string]any{"_target_id": "u3", "w": int64(3)},
-				map[string]any{"_target_id": "u8"},
-				map[string]any{"_target_id": "u9"},
-			},
-			"to_k":  []any{map[string]any{"_target_id": keyA}, map[string]any{"_target_id": keyB}},
-			"one_u": map[string]any{"_target_id": "u1"},
-		}},
-	} {
-		vi, err := v.ValidateOne(ctx, raw.typ, instance.RawInstance{Properties: raw.props})
-		require.NoError(t, err, raw.typ)
-		require.NoError(t, g.Add(ctx, vi), raw.typ)
-	}
-	doc, readErr := snapshot.Marshal(ctx, g.Snapshot())
-	require.NoError(t, readErr)
-	return s, doc
 }
 
 // Each repeat draws one issue, an edge's or a record's. A repeat whose target or source no sound root holds
@@ -994,18 +869,14 @@ func TestRead_ATargetNamedTwiceUnderOneAssociationIsRefused(t *testing.T) {
 			opts := append([]snapshot.Option{snapshot.WithIntegrityCheck(false)}, mode.opts...)
 			t.Run(c.name+"/Load/"+mode.name, func(t *testing.T) {
 				t.Parallel()
-				snap, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-					return snapshot.Unmarshal(t.Context(), data, s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
-				})
+				snap, res := loadIssues(t, data, s, opts...)
 				matchIssues(t, readIssues(res), c.want)
 				assert.Equal(t, len(c.want) > 0, snap.IsZero(), "%s", res)
 				assert.Equal(t, len(c.want) > 0, diagtest.Err(res) != nil, "%s", res)
 			})
 			t.Run(c.name+"/Verify/"+mode.name, func(t *testing.T) {
 				t.Parallel()
-				matchIssues(t, readIssues(diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-					return snapshot.Verify(t.Context(), data, s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
-				})), c.want)
+				matchIssues(t, readIssues(verifyIssues(t, data, s, opts...)), c.want)
 			})
 		}
 	}
@@ -1070,9 +941,7 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 			},
 		},
 	} {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(t.Context(), edited(t, doc, c.edit), s, snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
-		})
+		_, res := loadIssues(t, edited(t, doc, c.edit), s, snapshot.WithIntegrityCheck(false))
 		var got [][]diag.Detail
 		for issue := range res.Issues() {
 			if issue.Code() == c.code {
@@ -1085,55 +954,6 @@ func TestRead_EachRefusalOfARootsRecordsNamesItsKey(t *testing.T) {
 	}
 }
 
-const danglingKeySchema = `schema "dk"
-
-type U {
-	id String[2, 2] primary
-}
-
-type V {
-	id String[2, 2] primary
-	day Date primary
-}
-
-type W {
-	day Date primary
-}
-
-type X {
-	code String[3, 3] primary
-}
-
-type S {
-	id UUID primary
-	--> TO_U (_:many) U
-}
-
-type Y {
-	at Timestamp primary
-}
-
-part type Line {
-	n Integer[0, 5]
-}
-
-type T {
-	id String primary
-	age Integer[0, 150]
-	score Integer
-	*-> LINES (_:many) Line
-	--> TO_U (_:many) U {
-		w Integer[0, 5]
-	}
-	--> TO_V (_:many) V
-	--> TO_W (_:many) W
-	--> TO_X (_:many) X
-	--> TO_S (_:many) S
-	--> TO_Y (_:many) Y
-	! "score low" score < 10
-}
-`
-
 const sourceUUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
 
 // danglingKeyDoc marshals a root t1 with a resolved edge under each association, a composed Line and a
@@ -1141,8 +961,7 @@ const sourceUUID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
 func danglingKeyDoc(t *testing.T) (schema.Schema, string) {
 	t.Helper()
 	ctx := t.Context()
-	s, err := schema.LoadString(ctx, danglingKeySchema, "dk.yammm")
-	require.NoError(t, err)
+	s := loadSchema(t, "dk")
 	v := instance.NewValidator(s)
 	g := graph.New(s)
 	for _, raw := range []struct {
@@ -1171,14 +990,12 @@ func danglingKeyDoc(t *testing.T) (schema.Schema, string) {
 		require.NoError(t, err, raw.typ)
 		require.NoError(t, g.Add(ctx, vi), raw.typ)
 	}
-	doc, err := snapshot.Marshal(ctx, g.Snapshot())
-	require.NoError(t, err)
+	doc := mustMarshal(t, g.Snapshot())
 	return s, string(doc)
 }
 
-// A key component that is not the text its kind stores is malformed wherever the key points. Otherwise the
-// edge's key is judged at its address, so revalidation judges no component of it, and a target_missing
-// record's key is judged unless a refused unit stands at its target.
+// An edge's key is judged at its address alone, so revalidation adds nothing. A target_missing record's key is
+// judged by revalidation too, unless a refused unit stands at its target.
 func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 	t.Parallel()
 	s, doc := danglingKeyDoc(t)
@@ -1424,7 +1241,7 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 			plain: []string{diag.E_SNAPSHOT_MALFORMED.String() + `: edge 0 of ["t1"] under "TO_U" carries target key [["u1"]], whose component 0 is not a scalar`},
 		},
 	} {
-		data := []byte(editEach(t, doc, c.edits))
+		data := []byte(edited(t, doc, c.edits...))
 		for _, mode := range []struct {
 			name string
 			opts []snapshot.Option
@@ -1436,16 +1253,12 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 			opts := append([]snapshot.Option{snapshot.WithIntegrityCheck(false)}, mode.opts...)
 			t.Run(c.name+"/Load/"+mode.name, func(t *testing.T) {
 				t.Parallel()
-				_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-					return snapshot.Unmarshal(t.Context(), data, s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
-				})
+				_, res := loadIssues(t, data, s, opts...)
 				matchIssues(t, readIssues(res), mode.want)
 			})
 			t.Run(c.name+"/Verify/"+mode.name, func(t *testing.T) {
 				t.Parallel()
-				matchIssues(t, readIssues(diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-					return snapshot.Verify(t.Context(), data, s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
-				})), mode.want)
+				matchIssues(t, readIssues(verifyIssues(t, data, s, opts...)), mode.want)
 			})
 		}
 	}
@@ -1455,18 +1268,48 @@ func TestRead_AnEdgeThatNamesNoRootDrawsOneIssueForItsKey(t *testing.T) {
 func TestRead_EachRelationsDanglingEdgesAreJudged(t *testing.T) {
 	t.Parallel()
 	s, doc := danglingKeyDoc(t)
-	data := []byte(editEach(t, doc, [][2]string{
+	data := []byte(edited(t, doc, [][2]string{
 		{`"target_key":["u1"]`, `"target_key":["u7"]`},
 		{`"target_key":["abc"]`, `"target_key":["abcd"]`},
-	}))
+	}...))
 	want := []string{
 		diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target dk#U[["u7"]]`,
 		diag.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target dk#X[["abcd"]]`,
 	}
 	for range 20 {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error), snapshot.WithWarnings(warn))
-		})
+		_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))
 		matchIssues(t, readIssues(res), want)
+	}
+}
+
+// verifyEvery returns every issue Verify draws from a hand-edited document, with no issue limit.
+func verifyEvery(t *testing.T, s schema.Schema, doc string) diag.Result {
+	t.Helper()
+	return verifyIssues(t, rehashDocument(t, doc), s, snapshot.WithIssueLimit(0))
+}
+
+// rootDuplicateDoc marshals a snapshot holding a root primary-key collision.
+func rootDuplicateDoc(t *testing.T) ([]byte, schema.Schema) {
+	t.Helper()
+	s := loadSchema(t, "test")
+	snap := buildSnapshot(t, s,
+		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}),
+		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Bob"}))
+	data := mustMarshal(t, snap)
+	require.Contains(t, string(data), `"duplicates":[{`)
+	return data, s
+}
+
+// The record is a root's, it loads, and the next Marshal drops the member.
+func TestLoad_AnEmptyParentCoordinateStatesNone(t *testing.T) {
+	data, s := rootDuplicateDoc(t)
+	for _, field := range []string{`"parent_type":null,`, `"parent_key":null,`, `"parent_key":[],`, `"relation":"",`} {
+		t.Run(field, func(t *testing.T) {
+			edited := editOnce(t, data, `"duplicates":[{`, `"duplicates":[{`+field)
+			snap, err := snapshot.Unmarshal(t.Context(), edited, s, snapshot.WithIntegrityCheck(false))
+			require.NoError(t, err)
+			again := mustMarshal(t, snap)
+			assert.Equal(t, data, again)
+		})
 	}
 }

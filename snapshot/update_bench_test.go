@@ -6,10 +6,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -29,18 +28,7 @@ var (
 func loadBenchInputs(tb testing.TB) benchInputs {
 	tb.Helper()
 	benchInputsOnce.Do(func() {
-		s, err := schema.LoadString(tb.Context(), `schema "test"
-
-type Person {
-	id String primary
-	name String required
-	email String required
-	role String required
-}
-`, "bench.yammm")
-		if err != nil {
-			tb.Fatalf("bench schema: %v", err)
-		}
+		s := loadSchema(tb, "bench")
 
 		v := instance.NewValidator(s)
 		g := graph.New(s)

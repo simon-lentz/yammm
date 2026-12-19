@@ -129,16 +129,7 @@ func resolvedKey(key []any) []any {
 func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row int, inst instWire,
 	unresolved []unresolvedWire, lost []int,
 ) {
-	if sd.revalidator == nil {
-		return
-	}
-	if row < 0 || row >= len(sd.tableIDs) {
-		return
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
-	if !ok {
-		return
-	}
+	t, _ := sd.typeAt(row)
 	keyStr := formatWireKey(inst.Key)
 	edges := make(map[string][]edgeWire, len(inst.Edges)+len(lost))
 	for relName, list := range inst.Edges {

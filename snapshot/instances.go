@@ -236,21 +236,12 @@ func (sd *streamDecoder) walkInstances(ctx context.Context, groups []instanceGro
 // checkRootTypeEligible refuses a type that cannot hold a root, once, at the first position that names it,
 // and reports whether it can. An empty group is held to it too.
 func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
-	if sd.schema.IsZero() || row >= len(sd.tableIDs) {
-		return true
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok {
-		return true // resolveTypeTable reported the row
+		return true
 	}
 	if sd.rootlessRows[row] {
 		return false
-	}
-	refuse := func() {
-		if sd.rootlessRows == nil {
-			sd.rootlessRows = make(map[int]bool)
-		}
-		sd.rootlessRows[row] = true
 	}
 	// In the order of the graph package's "Root type eligibility" rules.
 	var rule string
@@ -264,7 +255,10 @@ func (sd *streamDecoder) checkRootTypeEligible(row int, position string) bool {
 	default:
 		return true
 	}
-	refuse()
+	if sd.rootlessRows == nil {
+		sd.rootlessRows = make(map[int]bool)
+	}
+	sd.rootlessRows[row] = true
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_INVALID_ROOT,
 		fmt.Sprintf("%s denotes %s, which %s", position, sd.refText(row), rule)).
 		WithDetail(diag.DetailKeyType, sd.refAt(row)).
@@ -415,10 +409,7 @@ func (sd *streamDecoder) walkEdges(row int, inst instWire, keyStr string, own in
 // checkEdgeListName refuses an empty edge list under a name the root's type does not declare as an
 // association. No edge in it reaches [streamDecoder.checkAssociation].
 func (sd *streamDecoder) checkEdgeListName(row int, key []any, relation string) {
-	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
-		return
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok {
 		return
 	}
@@ -436,10 +427,7 @@ func (sd *streamDecoder) checkEdgeListName(row int, key []any, relation string) 
 // checkComposedSlot refuses a slot the parent's type does not declare as a composition, and a (one) slot that
 // holds several children. It returns the declared target, or false when there is none to judge a child by.
 func (sd *streamDecoder) checkComposedSlot(row int, relation string, occupants int) (schema.TypeID, bool) {
-	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
-		return schema.TypeID{}, false
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok {
 		return schema.TypeID{}, false
 	}
@@ -470,14 +458,12 @@ func (sd *streamDecoder) checkSiblingKeys(row int, parentKey, relation string, t
 	if len(children) < 2 {
 		return
 	}
-	t, ok := sd.schema.TypeByID(target)
-	if !ok || !t.HasPrimaryKey() {
+	if t, _ := sd.schema.TypeByID(target); !t.HasPrimaryKey() {
 		return
 	}
 	seen := make(map[string]int, len(children))
 	for i, child := range children {
-		childRow, ok := sd.rowAt(child.Type)
-		if !ok || !keyOK[i] || childRow >= len(sd.tableIDs) || sd.tableIDs[childRow] != target {
+		if !keyOK[i] || sd.tableIDs[*child.Type] != target {
 			continue
 		}
 		key := formatWireKey(child.Key)
@@ -498,11 +484,7 @@ func (sd *streamDecoder) checkSiblingKeys(row int, parentKey, relation string, t
 // checkComposedChildType refuses a child whose type is not the composition's declared target, since a writer
 // would retype it silently.
 func (sd *streamDecoder) checkComposedChildType(parentRow int, relation string, childRow int, key []any, want schema.TypeID) {
-	if childRow >= len(sd.tableIDs) {
-		return
-	}
-	got := sd.tableIDs[childRow]
-	if got.IsZero() || got == want {
+	if sd.tableIDs[childRow] == want {
 		return
 	}
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_TYPE_MISMATCH,
@@ -527,10 +509,7 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 			Build())
 		return false
 	}
-	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
-		return true
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok || !t.HasPrimaryKey() {
 		return true
 	}
@@ -575,11 +554,8 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 // checkKeylessPartKey refuses a key on a composed child whose type declares none. checkRootTypeEligible
 // refuses a root of such a type.
 func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
-	if len(inst.Key) == 0 || sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
-		return
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
-	if !ok || t.HasPrimaryKey() {
+	t, ok := sd.typeAt(row)
+	if !ok || len(inst.Key) == 0 || t.HasPrimaryKey() {
 		return
 	}
 	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
@@ -592,10 +568,7 @@ func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
 // statedKey returns the address inst's key properties name, or false where the type declares no key or a key
 // property holds no text. A reference whose key is not text is refused before it is compared.
 func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
-	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
-		return "", false
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok || !t.HasPrimaryKey() {
 		return "", false
 	}
@@ -614,10 +587,7 @@ func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
 // checkDeclaredProperties refuses a stored property name the row's type does not declare, since every writer
 // would drop the name or write it as another field.
 func (sd *streamDecoder) checkDeclaredProperties(row int, key []any, props map[string]any) {
-	if sd.schema.IsZero() || len(props) == 0 || row < 0 || row >= len(sd.tableIDs) {
-		return
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok {
 		return
 	}
@@ -634,10 +604,7 @@ func (sd *streamDecoder) checkDeclaredProperties(row int, key []any, props map[s
 // checkDeclaredEdgeProperties is checkDeclaredProperties for an edge's or an unresolved record's properties.
 // [streamDecoder.checkAssociation] refuses a relation that is no association.
 func (sd *streamDecoder) checkDeclaredEdgeProperties(row int, key []any, relation string, props map[string]any) {
-	if sd.schema.IsZero() || len(props) == 0 || row < 0 || row >= len(sd.tableIDs) {
-		return
-	}
-	t, ok := sd.schema.TypeByID(sd.tableIDs[row])
+	t, ok := sd.typeAt(row)
 	if !ok {
 		return
 	}

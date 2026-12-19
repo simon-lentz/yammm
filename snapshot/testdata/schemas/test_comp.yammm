@@ -1,0 +1,12 @@
+schema "test_comp"
+
+type Parent {
+	id String primary
+	name String required
+	*-> CHILDREN (many) Child
+}
+
+part type Child {
+	id String primary
+	value String required
+}

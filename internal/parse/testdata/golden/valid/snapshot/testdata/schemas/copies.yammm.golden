@@ -1,0 +1,351 @@
+{
+  "name": "\"copies\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "types": [
+    {
+      "name": "Bolt",
+      "name_span": {
+        "s": 27,
+        "e": 31
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 40,
+              "e": 46
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 35,
+            "e": 54
+          }
+        }
+      ],
+      "span": {
+        "s": 17,
+        "e": 56
+      }
+    },
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 68,
+        "e": 72
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "sku",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 80,
+              "e": 86
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 76,
+            "e": 94
+          }
+        },
+        {
+          "name": "qty",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 100,
+              "e": 107
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 96,
+            "e": 116
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "BOLTS",
+          "name_span": {
+            "s": 122,
+            "e": 127
+          },
+          "target": {
+            "name": "Bolt",
+            "span": {
+              "s": 137,
+              "e": 141
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 118,
+            "e": 141
+          }
+        }
+      ],
+      "span": {
+        "s": 58,
+        "e": 143
+      }
+    },
+    {
+      "name": "Cfg",
+      "name_span": {
+        "s": 155,
+        "e": 158
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "ver",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 166,
+              "e": 172
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 162,
+            "e": 180
+          }
+        }
+      ],
+      "span": {
+        "s": 145,
+        "e": 182
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 189,
+        "e": 196
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 203,
+              "e": 209
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 200,
+            "e": 217
+          }
+        }
+      ],
+      "span": {
+        "s": 184,
+        "e": 219
+      }
+    },
+    {
+      "name": "Order",
+      "name_span": {
+        "s": 226,
+        "e": 231
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 238,
+              "e": 244
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 235,
+            "e": 252
+          }
+        },
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 259,
+              "e": 265
+            }
+          },
+          "span": {
+            "s": 254,
+            "e": 265
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "PLACED_BY",
+          "name_span": {
+            "s": 271,
+            "e": 280
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 289,
+              "e": 296
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "role",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 306,
+                  "e": 312
+                }
+              },
+              "span": {
+                "s": 301,
+                "e": 312
+              }
+            }
+          ],
+          "span": {
+            "s": 267,
+            "e": 315
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "ALSO",
+          "name_span": {
+            "s": 321,
+            "e": 325
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 333,
+              "e": 340
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 317,
+            "e": 340
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "AUDITED_BY",
+          "name_span": {
+            "s": 346,
+            "e": 356
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 363,
+              "e": 370
+            }
+          },
+          "span": {
+            "s": 342,
+            "e": 370
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 376,
+            "e": 381
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 389,
+              "e": 393
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 372,
+            "e": 393
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "CFG",
+          "name_span": {
+            "s": 399,
+            "e": 402
+          },
+          "target": {
+            "name": "Cfg",
+            "span": {
+              "s": 411,
+              "e": 414
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 395,
+            "e": 414
+          }
+        }
+      ],
+      "span": {
+        "s": 221,
+        "e": 416
+      }
+    },
+    {
+      "name": "Zone",
+      "name_span": {
+        "s": 423,
+        "e": 427
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 434,
+              "e": 440
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 431,
+            "e": 448
+          }
+        }
+      ],
+      "span": {
+        "s": 418,
+        "e": 450
+      }
+    }
+  ]
+}

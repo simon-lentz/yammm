@@ -4,7 +4,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -159,6 +164,43 @@ func TestGraph_Edge_CrossSchema(t *testing.T) {
 	}
 }
 
+func TestCheck_NamesTheFieldOfAnImportedSourcesAssociation(t *testing.T) {
+	entry := loadClosure(t, "entry.yammm", map[string]string{
+		"base.yammm": `schema "base"
+
+type Basin {
+	id String primary
+	--> NEAR (one) Basin
+}
+`,
+		"entry.yammm": `schema "entry"
+
+import "base" as base
+
+type Anchor {
+	id String primary
+}
+`,
+	})["entry"]
+	g := graph.New(entry)
+	require.NoError(t, g.Add(t.Context(), schematest.Valid(t, entry, "base.Basin", map[string]any{
+		"id": "b1", "near": map[string]any{"_target_id": "gone"},
+	})))
+	for name, checked := range map[string]*graph.Graph{"the graph": g, "its import": graph.NewFromSnapshot(g.Snapshot())} {
+		res := diagtest.Failures(t, checked.Check(t.Context()))
+		var fields []string
+		for issue := range res.Issues() {
+			require.Equal(t, diag.E_UNRESOLVED_REQUIRED, issue.Code(), "%s: %s", name, res)
+			for _, d := range issue.Details() {
+				if d.Key == diag.DetailKeyJSONField {
+					fields = append(fields, d.Value)
+				}
+			}
+		}
+		assert.Equal(t, []string{"near"}, fields, "%s: %s", name, res)
+	}
+}
+
 func TestGraph_MultiImport_Disambiguation(t *testing.T) {
 	members := loadClosure(t, "a.yammm", map[string]string{
 		"b.yammm": `schema "schema_b"
@@ -214,8 +256,6 @@ type Container {
 		t.Errorf("Expected 1 c.Resource, got %d", len(cInstances))
 	}
 
-	types := snap.Types()
-	if len(types) != 2 {
-		t.Errorf("Expected 2 types, got %d: %v", len(types), types)
-	}
+	assert.Len(t, snap.Types(), 2)
+	assert.Len(t, slices.Collect(graph.NewFromSnapshot(snap).Snapshot().Instances()), 2, "after an import")
 }

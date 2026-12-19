@@ -13,7 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/internal/snapparts"
+	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -36,8 +39,8 @@ func everyRead(t *testing.T, doc []byte, s schema.Schema) map[string]diag.Result
 // alone meets the fault in the header's own decode.
 func TestReaders_RefuseADocumentThatIsNoSnapshot(t *testing.T) {
 	t.Parallel()
-	s := testSchema(t)
-	data := makeSnapshotBytes(t.Context(), t)
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
 	cut := bytes.Index(data, []byte(`,"types"`))
 	require.Positive(t, cut, "the fixture holds no types member")
 	head := data[:cut]
@@ -73,9 +76,8 @@ func TestReaders_RefuseADocumentThatIsNoSnapshot(t *testing.T) {
 func TestReaders_RefuseADocumentOfAnotherSchema(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	data := makeSnapshotBytes(ctx, t)
-	other, err := schema.LoadString(ctx, "schema \"other\"\n\ntype Widget {\n\tid String primary\n}\n", "other.yammm")
-	require.NoError(t, err)
+	data := makeSnapshotBytes(t)
+	other := loadSchema(t, "attwire")
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
 	require.NoError(t, err)
 	wantDetails := []diag.Detail{
@@ -100,10 +102,8 @@ func TestReaders_RefuseADocumentOfAnotherSchema(t *testing.T) {
 func TestReaders_RefuseAnOldHashAlgorithm(t *testing.T) {
 	t.Parallel()
 	s, data := attWireFixture(t)
-	current := fmt.Appendf(nil, `"schema_hash_algorithm":%d`, schema.StructuralHashVersion)
-	previous := fmt.Appendf(nil, `"schema_hash_algorithm":%d`, schema.StructuralHashVersion-1)
-	relabelled := bytes.Replace(data, current, previous, 1)
-	require.NotEqual(t, data, relabelled, "the fixture does not carry algorithm %d", schema.StructuralHashVersion)
+	relabelled := editOnce(t, data, fmt.Sprintf(`"schema_hash_algorithm":%d`, schema.StructuralHashVersion),
+		fmt.Sprintf(`"schema_hash_algorithm":%d`, schema.StructuralHashVersion-1))
 	// The old algorithm hashed the schema to other bytes.
 	stored := regexp.MustCompile(`"schema_hash":"sha256:[0-9a-f]{64}"`)
 	require.Len(t, stored.FindAll(relabelled, -1), 1, "the fixture holds no one schema_hash")
@@ -124,8 +124,7 @@ func TestReaders_RefuseAnOldHashAlgorithm(t *testing.T) {
 // time.Parse accepts the one-digit hour, the comma and the offsets of 24 hours and of 60 minutes.
 func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s := testSchema(t)
+	s := loadSchema(t, "test")
 	for name, member := range map[string]string{
 		"words":                  `"yesterday"`,
 		"empty text":             `""`,
@@ -149,11 +148,11 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			doc := stampedDoc(ctx, t, member)
+			doc := stampedDoc(t, member)
 			for surface, res := range everyRead(t, doc, s) {
 				assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s: %s", surface, res)
 			}
-			out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+			out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			require.Error(t, err)
 			assert.Nil(t, out, "UpdateMetadata returned bytes beside its refusal")
 		})
@@ -165,9 +164,7 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 		`"2017-01-01T00:59:60+01:00"`: true,
 		`"2016-12-31T12:34:60Z"`:      false,
 	} {
-		_, res := diagtest.Issues(t, func() (*snapshot.Header, error) {
-			return snapshot.ReadHeader(ctx, bytes.NewReader(stampedDoc(ctx, t, member)))
-		})
+		_, res := headerIssues(t, bytes.NewReader(stampedDoc(t, member)))
 		want := "created_at " + member + " is not an RFC 3339 time"
 		if leap {
 			want = "created_at " + member + " states a leap second, which a time.Time cannot hold"
@@ -176,17 +173,15 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 	}
 
 	for _, member := range []string{`20260101`, `{}`} {
-		_, res := diagtest.Issues(t, func() (*snapshot.Header, error) {
-			return snapshot.ReadHeader(ctx, bytes.NewReader(stampedDoc(ctx, t, member)))
-		})
+		_, res := headerIssues(t, bytes.NewReader(stampedDoc(t, member)))
 		assert.Equal(t, []string{"created_at " + member + " is not a string"}, malformedMessages(res))
 	}
 
-	doc := stampedDoc(ctx, t, `null`)
-	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(doc))
+	doc := stampedDoc(t, `null`)
+	header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(doc))
 	require.NoError(t, err)
 	assert.True(t, header.CreatedAt.IsZero(), "a null created_at reads as %v, want none", header.CreatedAt)
-	out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(nil))
+	out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(nil))
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `"created_at":null`, "UpdateMetadata keeps a null created_at as written")
 }
@@ -195,7 +190,7 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 func TestReaders_AcceptEveryRFC3339FormOfATime(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := testSchema(t)
+	s := loadSchema(t, "test")
 	for member, want := range map[string]time.Time{
 		`"2024-01-02t03:04:05z"`:               time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
 		`"2024-01-02T03:04:05.1234567891234Z"`: time.Date(2024, 1, 2, 3, 4, 5, 123456789, time.UTC),
@@ -203,7 +198,7 @@ func TestReaders_AcceptEveryRFC3339FormOfATime(t *testing.T) {
 		`"2024-01-02T03:04:05+00:00"`:          time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
 		`"0000-01-01T00:00:00Z"`:               time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
 	} {
-		doc := stampedDoc(ctx, t, member)
+		doc := stampedDoc(t, member)
 		_, err := snapshot.Unmarshal(ctx, doc, s)
 		require.NoError(t, err, "Unmarshal of %s", member)
 		info, err := snapshot.Stat(ctx, doc)
@@ -218,10 +213,9 @@ func TestReaders_AcceptEveryRFC3339FormOfATime(t *testing.T) {
 
 func TestReaders_RefuseAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s := testSchema(t)
-	doc := stampedDoc(ctx, t, `"yesterday"`)
-	doc = rehashDocument(t, bytes.Replace(doc, []byte(`"version":4`), []byte(`"version":5`), 1))
+	s := loadSchema(t, "test")
+	doc := stampedDoc(t, `"yesterday"`)
+	doc = rehashDocument(t, editOnce(t, doc, `"version":4`, `"version":5`))
 	for surface, res := range everyRead(t, doc, s) {
 		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_UNSUPPORTED_VERSION: 1}, errorCodes(res), "%s: %s", surface, res)
 	}
@@ -229,11 +223,91 @@ func TestReaders_RefuseAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 
 func TestReaders_ReportACreatedAtFaultBesideTheHeadersOthers(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s := testSchema(t)
-	doc := stampedDoc(ctx, t, `"nope"`)
-	doc = rehashDocument(t, bytes.Replace(doc, []byte(`"features":[]`), []byte(`"features":["x"]`), 1))
+	s := loadSchema(t, "test")
+	doc := stampedDoc(t, `"nope"`)
+	doc = rehashDocument(t, editOnce(t, doc, `"features":[]`, `"features":["x"]`))
 	for surface, res := range everyRead(t, doc, s) {
 		assert.Equal(t, map[diag.Code]int{diag.E_SNAPSHOT_MALFORMED: 1, diag.E_SNAPSHOT_UNSUPPORTED_FEATURE: 1}, errorCodes(res), "%s: %s", surface, res)
 	}
+}
+
+func TestAttestation_ValidatorBuiltRoundTripsTrue(t *testing.T) {
+	t.Parallel()
+	s, data := attWireFixture(t)
+	require.Contains(t, string(data), attTrueSegment)
+
+	want := &graph.Attestation{Values: true, Associations: true}
+	snap, err := snapshot.Unmarshal(t.Context(), data, s)
+	require.NoError(t, err)
+	assert.Equal(t, want, snap.Attestation())
+	header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(data))
+	require.NoError(t, err)
+	assert.EqualExportedValues(t, *want, *header.Attestation)
+
+	insts := slices.Collect(snap.Instances())
+	require.Len(t, insts, 1)
+	assert.False(t, insts[0].Validated(), "the wire carries a claim, not a proof")
+}
+
+func TestAttestation_AFalseClaimRoundTrips(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "attwire")
+	thing, _ := s.Type("Thing")
+
+	built := snappartstest.Loaded(t, s, snapparts.Parts{
+		Instances: []snapparts.Instance{{
+			TypeID: thing.ID(), PrimaryKey: immutable.WrapKey([]any{"t1"}),
+			Properties: immutable.WrapProperties(map[string]any{"id": "t1"}),
+		}},
+		Attestation: &snapparts.Attestation{Associations: true},
+	})
+	data := mustMarshal(t, built)
+	require.Contains(t, string(data), `"attestation":{"values":false`)
+
+	snap, readErr2 := snapshot.Unmarshal(t.Context(), data, s)
+	require.NoError(t, readErr2)
+	require.False(t, snap.Attestation().Values, "a false Values claim loaded with Values true")
+}
+
+// No claim is a weaker statement than a claim that both dimensions are false.
+func TestLoad_AbsentAttestationSurvivesTheRoundTrip(t *testing.T) {
+	t.Parallel()
+	s, data := attWireFixture(t)
+
+	stripped := editOnce(t, data, attTrueSegment, "")
+	snap, err := snapshot.Unmarshal(t.Context(), stripped, s, snapshot.WithIntegrityCheck(false))
+	require.NoError(t, err)
+	require.Nil(t, snap.Attestation())
+
+	again := mustMarshal(t, snap)
+	require.False(t, bytes.Contains(again, []byte(`"attestation"`)), "Marshal fabricated an attestation on a document that carried none: %s", again)
+}
+
+func TestMarshal_WritesNoSchemaSource(t *testing.T) {
+	t.Parallel()
+	for _, opts := range [][]snapshot.Option{nil, {snapshot.WithIndent("  ")}} {
+		data := makeSnapshotBytes(t, opts...)
+		assert.False(t, bytes.Contains(data, []byte("schema_source")), "Marshal wrote a schema_source:\n%s", data)
+	}
+}
+
+// A document an earlier writer wrote carries the member at the same version.
+func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
+	legacy := editOnce(t, data, `"schema_name":"test",`, `"schema_name":"test","schema_source":"string://test.yammm",`)
+	legacy = rehashDocument(t, legacy)
+
+	_, err := snapshot.Unmarshal(ctx, legacy, s)
+	assert.NoError(t, err)
+	assert.NoError(t, snapshot.Verify(ctx, legacy, s))
+	_, err = snapshot.Stat(ctx, legacy)
+	require.NoError(t, err)
+	_, err = snapshot.ReadHeader(ctx, bytes.NewReader(legacy))
+	require.NoError(t, err)
+	out, err := snapshot.UpdateMetadata(ctx, legacy, yammmtest.ReplaceMetadata(nil))
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `,"schema_source":"string://test.yammm"},"types":`)
 }

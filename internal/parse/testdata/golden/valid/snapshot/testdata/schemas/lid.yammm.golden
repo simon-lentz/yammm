@@ -1,0 +1,86 @@
+{
+  "name": "\"lid\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 19,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 33,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 47
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 49
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 56,
+        "e": 62
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 69,
+              "e": 75
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 66,
+            "e": 83
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 89,
+            "e": 97
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 104,
+              "e": 111
+            }
+          },
+          "span": {
+            "s": 85,
+            "e": 111
+          }
+        }
+      ],
+      "span": {
+        "s": 51,
+        "e": 113
+      }
+    }
+  ]
+}

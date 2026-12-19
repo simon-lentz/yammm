@@ -161,6 +161,15 @@ func (sd *streamDecoder) resolveTypeTable() {
 	}
 }
 
+// typeAt returns the type at a row of the types table, or false on a read without a schema. A read with one
+// stops before the body when a row resolves to no type.
+func (sd *streamDecoder) typeAt(row int) (schema.Type, bool) {
+	if sd.schema.IsZero() {
+		return schema.Type{}, false
+	}
+	return sd.schema.TypeByID(sd.tableIDs[row])
+}
+
 // rowAt resolves a nullable row reference without reporting it.
 func (sd *streamDecoder) rowAt(row *int) (int, bool) {
 	if row == nil || *row < 0 || *row >= len(sd.typeTable) {
@@ -220,7 +229,7 @@ func (sd *streamDecoder) rowWritten(row int) bool {
 	if row < 0 || row >= len(sd.typeTable) {
 		return false
 	}
-	return row >= len(sd.tableIDs) || sd.tableIDs[row].IsZero()
+	return sd.tableIDs[row].IsZero()
 }
 
 // entryText renders a row the schema does not resolve: the schema name whole when the import closure holds

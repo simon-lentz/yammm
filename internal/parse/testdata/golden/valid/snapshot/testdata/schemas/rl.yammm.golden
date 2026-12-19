@@ -1,0 +1,107 @@
+{
+  "name": "\"rl\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "Base",
+      "name_span": {
+        "s": 27,
+        "e": 31
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 38,
+              "e": 44
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 35,
+            "e": 52
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "OWNER",
+          "name_span": {
+            "s": 58,
+            "e": 63
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 70,
+              "e": 77
+            }
+          },
+          "span": {
+            "s": 54,
+            "e": 77
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "PATRON",
+          "name_span": {
+            "s": 83,
+            "e": 89
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 98,
+              "e": 105
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 79,
+            "e": 105
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 107
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 114,
+        "e": 121
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 128,
+              "e": 134
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 125,
+            "e": 142
+          }
+        }
+      ],
+      "span": {
+        "s": 109,
+        "e": 144
+      }
+    }
+  ]
+}

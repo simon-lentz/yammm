@@ -1,0 +1,119 @@
+{
+  "name": "\"test_comp\"",
+  "span": {
+    "s": 0,
+    "e": 18
+  },
+  "types": [
+    {
+      "name": "Parent",
+      "name_span": {
+        "s": 25,
+        "e": 31
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 38,
+              "e": 44
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 35,
+            "e": 52
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 59,
+              "e": 65
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 54,
+            "e": 74
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "CHILDREN",
+          "name_span": {
+            "s": 80,
+            "e": 88
+          },
+          "target": {
+            "name": "Child",
+            "span": {
+              "s": 96,
+              "e": 101
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 76,
+            "e": 101
+          }
+        }
+      ],
+      "span": {
+        "s": 20,
+        "e": 103
+      }
+    },
+    {
+      "name": "Child",
+      "name_span": {
+        "s": 115,
+        "e": 120
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 127,
+              "e": 133
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 124,
+            "e": 141
+          }
+        },
+        {
+          "name": "value",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 149,
+              "e": 155
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 143,
+            "e": 164
+          }
+        }
+      ],
+      "span": {
+        "s": 105,
+        "e": 166
+      }
+    }
+  ]
+}

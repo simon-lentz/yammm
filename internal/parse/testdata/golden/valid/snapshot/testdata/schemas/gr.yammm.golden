@@ -1,0 +1,163 @@
+{
+  "name": "\"gr\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "B",
+      "name_span": {
+        "s": 18,
+        "e": 19
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 26,
+              "e": 32
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 23,
+            "e": 40
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 42
+      }
+    },
+    {
+      "name": "A",
+      "name_span": {
+        "s": 49,
+        "e": 50
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 57,
+              "e": 63
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 54,
+            "e": 71
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 77,
+            "e": 82
+          },
+          "target": {
+            "name": "B",
+            "span": {
+              "s": 94,
+              "e": 95
+            }
+          },
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Integer",
+                "args": [
+                  "0",
+                  "100"
+                ],
+                "span": {
+                  "s": 106,
+                  "e": 121
+                }
+              },
+              "span": {
+                "s": 100,
+                "e": 121
+              }
+            }
+          ],
+          "span": {
+            "s": 73,
+            "e": 124
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "BEST",
+          "name_span": {
+            "s": 130,
+            "e": 134
+          },
+          "target": {
+            "name": "B",
+            "span": {
+              "s": 143,
+              "e": 144
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Integer",
+                "args": [
+                  "0",
+                  "100"
+                ],
+                "span": {
+                  "s": 155,
+                  "e": 170
+                }
+              },
+              "span": {
+                "s": 149,
+                "e": 170
+              }
+            }
+          ],
+          "span": {
+            "s": 126,
+            "e": 173
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"knows nonempty\"",
+          "expr": "(\u003e (Len (p \"KNOWS\") (args ) (params ) \u003cnil\u003e) 0)",
+          "span": {
+            "s": 175,
+            "e": 210
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 212
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 194,
+      "e": 210
+    }
+  ]
+}

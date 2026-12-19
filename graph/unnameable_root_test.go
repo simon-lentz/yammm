@@ -5,6 +5,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
@@ -121,16 +124,12 @@ func TestRebuild_KeepsAnUnnameableComposedChild(t *testing.T) {
 			},
 		},
 	})
-	roots := slices.Collect(built.InstancesOf(basin))
-	if len(roots) != 1 {
-		t.Fatalf("got %d roots, want 1", len(roots))
-	}
-	children := slices.Collect(roots[0].Composed("PIECES"))
-	if len(children) != 1 {
-		t.Fatalf("got %d composed children, want 1", len(children))
-	}
-	if got := children[0].TypeID(); got != shard.ID() {
-		t.Errorf("composed child carries type %s, want %s", got, shard.ID())
+	for name, snap := range map[string]graph.Snapshot{"rebuilt": built, "imported": graph.NewFromSnapshot(built).Snapshot()} {
+		roots := slices.Collect(snap.InstancesOf(basin))
+		require.Len(t, roots, 1, name)
+		children := slices.Collect(roots[0].Composed("PIECES"))
+		require.Len(t, children, 1, name)
+		assert.Equal(t, shard.ID(), children[0].TypeID(), name)
 	}
 }
 

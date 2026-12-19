@@ -1,0 +1,5 @@
+schema "attwire"
+
+type Thing {
+	id String primary
+}

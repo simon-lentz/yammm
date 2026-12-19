@@ -2,9 +2,9 @@ package snapshot_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -25,6 +25,8 @@ import (
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/schematest"
+	"github.com/simon-lentz/yammm/internal/snapparts"
+	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -35,7 +37,7 @@ import (
 
 func TestMarshal_ReadsBackAsTheSnapshotItWrote(t *testing.T) {
 	t.Parallel()
-	s, es, cs := testSchema(t), testSchemaWithEdgeProps(t), testSchemaWithComposition(t)
+	s, es, cs := loadSchema(t, "test"), loadSchema(t, "test_edge_props"), loadSchema(t, "test_comp")
 	acme := mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"title": "Acme"})
 	edgeProps := map[string]any{"role": "Engineer", "since": int64(2020)}
 	for name, c := range map[string]struct {
@@ -64,10 +66,8 @@ func TestMarshal_ReadsBackAsTheSnapshotItWrote(t *testing.T) {
 		for indentName, indent := range map[string]string{"compact": "", "a tab": "\t", "a carriage return and a line feed": "\r\n"} {
 			t.Run(name+" "+indentName, func(t *testing.T) {
 				t.Parallel()
-				data, err := snapshot.Marshal(t.Context(), c.snap, snapshot.WithIndent(indent))
-				require.NoError(t, err)
-				again, err := snapshot.Marshal(t.Context(), c.snap, snapshot.WithIndent(indent))
-				require.NoError(t, err)
+				data := mustMarshal(t, c.snap, snapshot.WithIndent(indent))
+				again := mustMarshal(t, c.snap, snapshot.WithIndent(indent))
 				assert.Equal(t, string(data), string(again), "two marshals differ")
 				loaded, err := snapshot.Unmarshal(t.Context(), data, c.snap.Schema())
 				require.NoError(t, err)
@@ -106,8 +106,7 @@ func TestMarshal_ReadsBackEachPropertyKind(t *testing.T) {
 			s, err := schema.LoadString(t.Context(), "schema \"PropTest\"\ntype Item {\n\tid String primary\n\tval "+c.decl+"\n}\n", "proptest.yammm")
 			require.NoError(t, err)
 			snap := buildSnapshot(t, s, schematest.Valid(t, s, "Item", map[string]any{"id": "x", "val": c.in}))
-			data, err := snapshot.Marshal(t.Context(), snap)
-			require.NoError(t, err)
+			data := mustMarshal(t, snap)
 			loaded, err := snapshot.Unmarshal(t.Context(), data, s)
 			require.NoError(t, err)
 			item, _ := s.Type("Item")
@@ -119,7 +118,7 @@ func TestMarshal_ReadsBackEachPropertyKind(t *testing.T) {
 }
 
 func TestMarshal_GoldenBytes(t *testing.T) {
-	s := testSchema(t)
+	s := loadSchema(t, "test")
 	snap := buildSnapshot(
 		t, s,
 		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}),
@@ -136,8 +135,7 @@ func TestMarshal_GoldenBytes(t *testing.T) {
 		"marshal_representative_compact.ys":    {snapshot.WithMetadata(map[string]string{"run": "r1", "phase": "link"})},
 	} {
 		t.Run(golden, func(t *testing.T) {
-			data, err := snapshot.Marshal(t.Context(), snap, opts...)
-			require.NoError(t, err)
+			data := mustMarshal(t, snap, opts...)
 			yammmtest.Golden(t, golden, data)
 		})
 	}
@@ -172,8 +170,7 @@ func loadFixture(t *testing.T) fixtureFile {
 // One edge marshals to the same property bytes resolved and unresolved. The fixture holds two classes of
 // encoder drift: several scalar keys, and HTML escapes beside UTF-8.
 func TestMarshal_WritesAnEdgesPropertiesAlikeResolvedOrNot(t *testing.T) {
-	s := testSchemaWithEdgeProps(t)
-	ctx := context.Background()
+	s := loadSchema(t, "test_edge_props")
 	fixture := loadFixture(t)
 
 	for _, edge := range fixture.Edges {
@@ -185,22 +182,18 @@ func TestMarshal_WritesAnEdgesPropertiesAlikeResolvedOrNot(t *testing.T) {
 			targetCompany := mustValidInstance(t, s, "Company",
 				[]any{edge.TargetKey}, map[string]any{"id": edge.TargetKey, "title": "t"})
 			personA := buildPersonWithEdgeProps(t, s, "pA", edge.TargetKey, propsForTarget)
-			//nolint:contextcheck // buildSnapshot uses context.Background() internally; shared helper across the snapshot test suite
 			snapResolved := buildSnapshot(t, s, targetCompany, personA)
 			require.Len(t, slices.Collect(snapResolved.Edges()), 1, "expected resolved edge")
 			require.Empty(t, slices.Collect(snapResolved.Unresolved()), "snapshot A: no unresolved edge expected")
 
 			// Snapshot B: the target is absent.
 			personB := buildPersonWithEdgeProps(t, s, "pB", edge.TargetKey, propsForTarget)
-			//nolint:contextcheck // buildSnapshot uses context.Background() internally; shared helper across the snapshot test suite
 			snapUnresolved := buildSnapshot(t, s, personB)
 			require.Empty(t, slices.Collect(snapUnresolved.Edges()), "snapshot B: no resolved edge expected")
 			require.Len(t, slices.Collect(snapUnresolved.Unresolved()), 1, "expected unresolved edge")
 
-			dataR, err := snapshot.Marshal(ctx, snapResolved)
-			require.NoError(t, err)
-			dataU, readErr := snapshot.Marshal(ctx, snapUnresolved)
-			require.NoError(t, readErr)
+			dataR := mustMarshal(t, snapResolved)
+			dataU := mustMarshal(t, snapUnresolved)
 
 			resolvedProps := extractResolvedEdgeProperties(t, dataR, "EMPLOYER")
 			unresolvedProps := extractUnresolvedEdgeProperties(t, dataU)
@@ -251,7 +244,7 @@ func extractResolvedEdgeProperties(t *testing.T, data []byte, relation string) [
 			}
 		}
 	}
-	t.Fatalf("no resolved edge for relation %q in marshaled data", relation)
+	require.Fail(t, "no resolved edge", "relation %q", relation)
 	return nil
 }
 
@@ -276,7 +269,7 @@ func marshalDuplicates(t *testing.T, s schema.Schema, provs []instance.Provenanc
 	v := instance.NewValidator(s)
 	add := func(prov instance.Provenance) {
 		t.Helper()
-		valid, err := v.ValidateOne(t.Context(), "T", instance.RawInstance{Properties: map[string]any{"id": "k"}, Provenance: prov})
+		valid, err := v.ValidateOne(t.Context(), "Thing", instance.RawInstance{Properties: map[string]any{"id": "k"}, Provenance: prov})
 		require.False(t, valid.IsZero(), "validate: %v", err)
 		if err := g.Add(t.Context(), valid); !errors.Is(err, diag.E_DUPLICATE_PK) {
 			require.NoError(t, err)
@@ -286,22 +279,14 @@ func marshalDuplicates(t *testing.T, s schema.Schema, provs []instance.Provenanc
 	for _, prov := range provs {
 		add(prov)
 	}
-	data, err := snapshot.Marshal(t.Context(), g.Snapshot())
-	require.NoError(t, err)
+	data := mustMarshal(t, g.Snapshot())
 	return data
-}
-
-func duplicateOrderSchema(t *testing.T) schema.Schema {
-	t.Helper()
-	s, err := schema.LoadString(t.Context(), "schema \"dup\"\n\ntype T {\n\tid String primary\n}\n", "dup.yammm")
-	require.NoError(t, err)
-	return s
 }
 
 // A document writes a duplicate's source name and path and no span, so those two decide its place.
 func TestMarshal_DuplicateOrderIgnoresAddOrder(t *testing.T) {
 	t.Parallel()
-	s := duplicateOrderSchema(t)
+	s := loadSchema(t, "attwire")
 	for name, span := range map[string]location.Span{
 		"no span":  {},
 		"one span": {Start: location.Position{Line: 1, Column: 1}},
@@ -322,7 +307,7 @@ func TestMarshal_DuplicateOrderIgnoresAddOrder(t *testing.T) {
 // A load holds no span, so a document's order must be one a load derives again.
 func TestMarshal_ALoadKeepsTheBytesOfManyDuplicates(t *testing.T) {
 	t.Parallel()
-	s := duplicateOrderSchema(t)
+	s := loadSchema(t, "attwire")
 	var provs []instance.Provenance
 	for i := range 30 {
 		provs = append(provs, instance.NewProvenance("rows.json", path.Root.Index(i),
@@ -331,8 +316,7 @@ func TestMarshal_ALoadKeepsTheBytesOfManyDuplicates(t *testing.T) {
 	want := marshalDuplicates(t, s, provs)
 	loaded, err := snapshot.Unmarshal(t.Context(), want, s)
 	require.NoError(t, err)
-	got, err := snapshot.Marshal(t.Context(), loaded)
-	require.NoError(t, err)
+	got := mustMarshal(t, loaded)
 	assert.Equal(t, string(want), string(got), "a load moved the duplicates")
 }
 
@@ -374,10 +358,9 @@ type Holder {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			snap := buildSnapshot(t, s, c.roots...)
-			data, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.Marshal(t.Context(), snap)
-			})
+			data, err := snapshot.Marshal(t.Context(), snap)
 			assert.Nil(t, data)
+			res := diagtest.Failures(t, err)
 			assert.Equal(t, 1, res.Len(), "%s", res)
 			assert.True(t, res.HasCode(diag.E_SNAPSHOT_MALFORMED), "%s", res)
 			assert.Contains(t, res.String(), " of "+c.of+"[")
@@ -400,8 +383,7 @@ type Doc {
 	const lower = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 
 	snap := buildSnapshot(t, s, schematest.Valid(t, s, "Doc", map[string]any{"uid": upper, "other": upper}))
-	data, err := snapshot.Marshal(t.Context(), snap)
-	require.NoError(t, err)
+	data := mustMarshal(t, snap)
 	doc := string(data)
 	assert.NotContains(t, doc, upper)
 	assert.Contains(t, doc, `"key":["`+lower+`"]`)
@@ -411,20 +393,17 @@ type Doc {
 // A path is held as text, so one the path methods would never write reads clean, the empty one included.
 func TestMarshal_WritesAProvenancePathAsRead(t *testing.T) {
 	t.Parallel()
-	s, data := attWireFixture(t)
-	for _, written := range []string{"", "not a path [", `$["Item"]`, "$[ 0 ]"} {
-		quoted := strconv.Quote(written)
-		edited := strings.Replace(string(data), `"provenance":null`,
-			`"provenance":{"source_name":"s","path":`+quoted+`}`, 1)
-		require.NotEqual(t, string(data), edited, "the fixture carries no null provenance")
-
-		snap, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(t.Context(), []byte(edited), s, snapshot.WithIntegrityCheck(false), snapshot.WithWarnings(warn))
-		})
-		assert.Equal(t, 0, res.Len(), "path %s: %s", quoted, res)
-		again, err := snapshot.Marshal(t.Context(), snap)
-		require.NoError(t, err)
-		assert.Contains(t, string(again), `"path":`+quoted)
+	s := loadSchema(t, "attwire")
+	doc := readerDoc(t, s, map[string]any{"$type": "Thing", "id": "t1"}, map[string]any{"$type": "Thing", "id": "t1"})
+	const none = `"provenance":null`
+	require.Equal(t, 2, strings.Count(doc, none), "the root and its duplicate")
+	for _, written := range []string{"", "not a path [", `$["Item"]`, "$[ 0 ]", "$.a[007]"} {
+		member := `"provenance":{"source_name":"s","path":` + strconv.Quote(written) + `}`
+		edited := strings.ReplaceAll(doc, none, member)
+		snap, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
+		require.Zero(t, res.Len(), "%s: %s", member, res)
+		require.NoError(t, snapshot.Verify(t.Context(), rehashDocument(t, edited), s))
+		assert.Equal(t, 2, strings.Count(string(mustMarshal(t, snap)), member), member)
 	}
 }
 
@@ -437,7 +416,7 @@ func TestMarshal_WritesCreatedAtAsGiven(t *testing.T) {
 		"2026-01-01T12:00:00.12+02:00":        time.Date(2026, 1, 1, 12, 0, 0, 120000000, east),
 		"2026-01-01T10:00:00Z":                time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC),
 	} {
-		data := makeSnapshotBytes(ctx, t, snapshot.WithCreatedAt(at))
+		data := makeSnapshotBytes(t, snapshot.WithCreatedAt(at))
 		assert.Contains(t, string(data), `"created_at":"`+want+`"`, "Marshal(%s)", at)
 		header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
 		require.NoError(t, err)
@@ -449,7 +428,7 @@ func TestMarshal_WritesCreatedAtAsGiven(t *testing.T) {
 func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := testSchema(t)
+	s := loadSchema(t, "test")
 	snap := buildSnapshot(t, s)
 	for fault, at := range map[string]time.Time{
 		"year outside of range":                                  time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -470,12 +449,113 @@ func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
 	// The last time given is the one judged and written.
 	bad := snapshot.WithCreatedAt(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
 	worse := snapshot.WithCreatedAt(time.Date(-5, 1, 1, 0, 0, 0, 0, time.UTC))
-	_, err := snapshot.Marshal(ctx, snap, bad, snapshot.WithCreatedAt(time.Time{}))
-	require.NoError(t, err, "a zero time after a refused one")
-	_, err = snapshot.Marshal(ctx, snap, bad, worse)
+	_ = mustMarshal(t, snap, bad, snapshot.WithCreatedAt(time.Time{}))
+	_, err := snapshot.Marshal(ctx, snap, bad, worse)
 	require.ErrorContains(t, err, `WithCreatedAt("-0005`, "two refused times name the last")
 	good := snapshot.WithCreatedAt(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	data, err := snapshot.Marshal(ctx, snap, good, snapshot.WithCreatedAt(time.Time{}))
-	require.NoError(t, err, "a zero time after a good one")
+	data := mustMarshal(t, snap, good, snapshot.WithCreatedAt(time.Time{}))
 	assert.NotContains(t, string(data), `"created_at"`, "a zero time after a good one writes none")
+}
+
+// unresolvedSchema declares a (many) association, so each source can name several missing targets.
+const unresolvedSchema = `schema "tied"
+
+type Person {
+	id String primary
+	--> EMPLOYERS (many) Company { since Timestamp }
+}
+
+type Company {
+	id String primary
+}
+`
+
+// Graph.pending is a map, so each Snapshot call collects the records in a fresh order.
+func TestMarshal_IsDeterministicOverUnresolvedRecords(t *testing.T) {
+	ctx := t.Context()
+	s, err := schema.LoadString(t.Context(), unresolvedSchema, "tied.yammm")
+	require.NoError(t, err)
+	v := instance.NewValidator(s)
+
+	g := graph.New(s)
+	for i := range 40 {
+		raw := instance.RawInstance{Properties: map[string]any{
+			"id": fmt.Sprintf("p%02d", i),
+			"employers": []any{
+				map[string]any{"_target_id": fmt.Sprintf("c%02d", i), "since": "2020-01-01T00:00:00Z"},
+				map[string]any{"_target_id": fmt.Sprintf("c%02d", i+1), "since": "2021-01-01T00:00:00Z"},
+			},
+		}}
+		valid, err := v.ValidateOne(ctx, "Person", raw)
+		require.NoError(t, err, "%02d", i)
+		require.NoError(t, g.Add(ctx, valid), "%02d", i)
+	}
+
+	require.Len(t, slices.Collect(g.Snapshot().Unresolved()), 80)
+
+	var first []byte
+	for round := range 12 {
+		data := mustMarshal(t, g.Snapshot())
+		if round == 0 {
+			first = data
+			continue
+		}
+		require.Equal(t, first, data, "round %d", round)
+	}
+}
+
+func mustValidInstanceWithEdgeProps(t *testing.T, s schema.Schema, typeName string, pk []any, props map[string]any, relName string, targetKey []any, edgeProps map[string]any) instance.ValidInstance {
+	t.Helper()
+	data := keyedProps(t, s, typeName, pk, props)
+	field, obj := edgeInput(t, s, typeName, relName, targetKey, edgeProps)
+	data[field] = obj
+	return schematest.Valid(t, s, typeName, data)
+}
+
+// A document is the only entry point that sets each position's provenance directly.
+func TestMarshal_ProvenanceSurvivesTheRoundTrip(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "test_comp")
+	parentID := mustTypeID(t, s, "Parent")
+	childID := mustTypeID(t, s, "Child")
+
+	parts := snapparts.Parts{
+		Types: []schema.TypeID{parentID},
+		Instances: []snapparts.Instance{
+			{
+				TypeID:     parentID,
+				PrimaryKey: immutable.WrapKey([]any{"p1"}),
+				Properties: immutable.WrapProperties(map[string]any{"id": "p1", "name": "root"}),
+				Provenance: instance.NewProvenance("parents.json", "$.rows[0]", location.Span{}),
+				Composed: map[string][]snapparts.Instance{
+					"CHILDREN": {{
+						TypeID:     childID,
+						PrimaryKey: immutable.WrapKey([]any{"c1"}),
+						Properties: immutable.WrapProperties(map[string]any{"id": "c1", "value": "v"}),
+						Provenance: instance.NewProvenance("children.json", "$.rows[1]", location.Span{}),
+					}},
+				},
+			},
+		},
+	}
+
+	built := snappartstest.Loaded(t, s, parts)
+	data := mustMarshal(t, built)
+	require.Contains(t, string(data), "parents.json")
+	require.Contains(t, string(data), "children.json")
+
+	loaded, readErr := snapshot.Unmarshal(ctx, data, s)
+	require.NoError(t, readErr)
+	root, ok := loaded.InstanceByKey(parentID, graph.FormatKey("p1"))
+	require.True(t, ok, "parent missing after round trip")
+	rp := root.Provenance()
+	require.False(t, rp.IsZero(), "root provenance is nil after the round trip")
+	assert.Equal(t, "parents.json", rp.SourceName())
+
+	children := slices.Collect(root.Composed("CHILDREN"))
+	require.Len(t, children, 1)
+	cp := children[0].Provenance()
+	require.False(t, cp.IsZero(), "composed-child provenance is nil after the round trip")
+	assert.Equal(t, "children.json", cp.SourceName())
 }

@@ -1,0 +1,16 @@
+schema "de"
+
+type U {
+	id String primary
+}
+
+type K {
+	id UUID primary
+}
+
+type T {
+	id String primary
+	--> TO_U (_:many) U { w Integer }
+	--> TO_K (_:many) K
+	--> ONE_U (_:one) U
+}

@@ -1,0 +1,196 @@
+{
+  "name": "\"numbers\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "datatypes": [
+    {
+      "name": "Ratio",
+      "constraint": {
+        "kind": "Float",
+        "span": {
+          "s": 31,
+          "e": 36
+        }
+      },
+      "span": {
+        "s": 18,
+        "e": 36
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Gauge",
+      "name_span": {
+        "s": 43,
+        "e": 48
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 55,
+              "e": 61
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 52,
+            "e": 69
+          }
+        },
+        {
+          "name": "count",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 77,
+              "e": 84
+            }
+          },
+          "span": {
+            "s": 71,
+            "e": 84
+          }
+        },
+        {
+          "name": "level",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 92,
+              "e": 97
+            }
+          },
+          "span": {
+            "s": 86,
+            "e": 97
+          }
+        },
+        {
+          "name": "ratio",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Ratio"
+            ],
+            "span": {
+              "s": 105,
+              "e": 110
+            }
+          },
+          "span": {
+            "s": 99,
+            "e": 110
+          }
+        },
+        {
+          "name": "levels",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Float",
+              "span": {
+                "s": 124,
+                "e": 129
+              }
+            },
+            "span": {
+              "s": 119,
+              "e": 130
+            }
+          },
+          "span": {
+            "s": 112,
+            "e": 130
+          }
+        },
+        {
+          "name": "counts",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Integer",
+              "span": {
+                "s": 144,
+                "e": 151
+              }
+            },
+            "span": {
+              "s": 139,
+              "e": 152
+            }
+          },
+          "span": {
+            "s": 132,
+            "e": 152
+          }
+        },
+        {
+          "name": "points",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "2"
+            ],
+            "span": {
+              "s": 161,
+              "e": 170
+            }
+          },
+          "span": {
+            "s": 154,
+            "e": 170
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "LINK",
+          "name_span": {
+            "s": 176,
+            "e": 180
+          },
+          "target": {
+            "name": "Gauge",
+            "span": {
+              "s": 190,
+              "e": 195
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "weight",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 207,
+                  "e": 212
+                }
+              },
+              "span": {
+                "s": 200,
+                "e": 212
+              }
+            }
+          ],
+          "span": {
+            "s": 172,
+            "e": 215
+          }
+        }
+      ],
+      "span": {
+        "s": 38,
+        "e": 217
+      }
+    }
+  ]
+}

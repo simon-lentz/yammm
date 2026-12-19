@@ -1,0 +1,30 @@
+schema "people"
+
+type Person {
+	id String primary
+	name String required
+	--> EMPLOYER (one) Company
+}
+
+type Company {
+	id String primary
+}
+
+type Agency {
+	id String primary
+	--> CLIENTS (one:many) Company
+}
+
+part type Card {
+	last4 String primary
+}
+
+part type Account {
+	number String primary
+	*-> CARDS (_:many) Card
+}
+
+type Holder {
+	id String primary
+	*-> ACCOUNTS (_:many) Account
+}

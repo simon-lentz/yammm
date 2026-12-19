@@ -1,0 +1,118 @@
+{
+  "name": "\"v\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "Card",
+      "name_span": {
+        "s": 22,
+        "e": 26
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "last4",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 36,
+              "e": 42
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 50
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 52
+      }
+    },
+    {
+      "name": "Base",
+      "name_span": {
+        "s": 68,
+        "e": 72
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 79,
+              "e": 85
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 76,
+            "e": 93
+          }
+        }
+      ],
+      "span": {
+        "s": 54,
+        "e": 95
+      }
+    },
+    {
+      "name": "Holder",
+      "name_span": {
+        "s": 102,
+        "e": 108
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 115,
+              "e": 121
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 112,
+            "e": 129
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "CARDS",
+          "name_span": {
+            "s": 135,
+            "e": 140
+          },
+          "target": {
+            "name": "Card",
+            "span": {
+              "s": 148,
+              "e": 152
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 131,
+            "e": 152
+          }
+        }
+      ],
+      "span": {
+        "s": 97,
+        "e": 154
+      }
+    }
+  ]
+}

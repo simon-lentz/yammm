@@ -1,0 +1,283 @@
+{
+  "name": "\"people\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 22,
+        "e": 28
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 35,
+              "e": 41
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 32,
+            "e": 49
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 56,
+              "e": 62
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 51,
+            "e": 71
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 77,
+            "e": 85
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 92,
+              "e": 99
+            }
+          },
+          "span": {
+            "s": 73,
+            "e": 99
+          }
+        }
+      ],
+      "span": {
+        "s": 17,
+        "e": 101
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 108,
+        "e": 115
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 122,
+              "e": 128
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 119,
+            "e": 136
+          }
+        }
+      ],
+      "span": {
+        "s": 103,
+        "e": 138
+      }
+    },
+    {
+      "name": "Agency",
+      "name_span": {
+        "s": 145,
+        "e": 151
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 158,
+              "e": 164
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 155,
+            "e": 172
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "CLIENTS",
+          "name_span": {
+            "s": 178,
+            "e": 185
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 197,
+              "e": 204
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 174,
+            "e": 204
+          }
+        }
+      ],
+      "span": {
+        "s": 140,
+        "e": 206
+      }
+    },
+    {
+      "name": "Card",
+      "name_span": {
+        "s": 218,
+        "e": 222
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "last4",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 232,
+              "e": 238
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 226,
+            "e": 246
+          }
+        }
+      ],
+      "span": {
+        "s": 208,
+        "e": 248
+      }
+    },
+    {
+      "name": "Account",
+      "name_span": {
+        "s": 260,
+        "e": 267
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "number",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 278,
+              "e": 284
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 271,
+            "e": 292
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "CARDS",
+          "name_span": {
+            "s": 298,
+            "e": 303
+          },
+          "target": {
+            "name": "Card",
+            "span": {
+              "s": 313,
+              "e": 317
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 294,
+            "e": 317
+          }
+        }
+      ],
+      "span": {
+        "s": 250,
+        "e": 319
+      }
+    },
+    {
+      "name": "Holder",
+      "name_span": {
+        "s": 326,
+        "e": 332
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 339,
+              "e": 345
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 336,
+            "e": 353
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "ACCOUNTS",
+          "name_span": {
+            "s": 359,
+            "e": 367
+          },
+          "target": {
+            "name": "Account",
+            "span": {
+              "s": 377,
+              "e": 384
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 355,
+            "e": 384
+          }
+        }
+      ],
+      "span": {
+        "s": 321,
+        "e": 386
+      }
+    }
+  ]
+}

@@ -1,7 +1,6 @@
 package snapshot_test
 
 import (
-	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,10 +21,9 @@ import (
 func TestReaders_RefuseABodyEditedAfterItWasSealed(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := testSchema(t)
-	data := makeSnapshotBytes(ctx, t)
-	edited := bytes.Replace(data, []byte(`"Acme"`), []byte(`"Xcme"`), 1)
-	require.NotEqual(t, data, edited, "the edit changed nothing")
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
+	edited := editOnce(t, data, `"Acme"`, `"Xcme"`)
 	wantDetails := []diag.Detail{
 		{Key: diag.DetailKeyExpectedHash, Value: string(integrityHashValue.FindSubmatch(data)[1])},
 		{Key: diag.DetailKeyGotHash, Value: string(integrityHashValue.FindSubmatch(rehashDocument(t, edited))[1])},
@@ -43,15 +41,11 @@ func TestReaders_RefuseABodyEditedAfterItWasSealed(t *testing.T) {
 
 	reads := map[string]func(opts ...snapshot.Option) diag.Result{
 		"Unmarshal": func(opts ...snapshot.Option) diag.Result {
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-				return snapshot.Unmarshal(ctx, edited, s, append(opts, snapshot.WithWarnings(warn))...)
-			})
+			_, res := loadIssues(t, edited, s, opts...)
 			return res
 		},
 		"Verify": func(opts ...snapshot.Option) diag.Result {
-			return diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-				return snapshot.Verify(ctx, edited, s, append(opts, snapshot.WithWarnings(warn))...)
-			})
+			return verifyIssues(t, edited, s, opts...)
 		},
 	}
 	for name, read := range reads {
@@ -67,18 +61,14 @@ func TestReaders_RefuseABodyEditedAfterItWasSealed(t *testing.T) {
 
 func TestReaders_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s, err := schema.LoadString(ctx, "schema \"unsigned\"\n\ntype T {\n\tid String primary\n}\n", "unsigned.yammm")
-	require.NoError(t, err)
-	g := graph.New(s)
-	require.NoError(t, g.Add(ctx, schematest.Valid(t, s, "T", map[string]any{"id": "t1"})))
+	s := loadSchema(t, "attwire")
+	snap := buildSnapshot(t, s, schematest.Valid(t, s, "Thing", map[string]any{"id": "t1"}))
 	signed := regexp.MustCompile(`(,\s*)"integrity_hash":( ?)"(sha256:[0-9a-f]{64})"`)
 	for layout, opts := range map[string][]snapshot.Option{
 		"compact":  nil,
 		"indented": {snapshot.WithIndent("  ")},
 	} {
-		data, err := snapshot.Marshal(ctx, g.Snapshot(), opts...)
-		require.NoError(t, err)
+		data := mustMarshal(t, snap, opts...)
 		require.Len(t, signed.FindAll(data, -1), 1, "%s: want exactly one signed integrity_hash member:\n%s", layout, data)
 		hash := string(signed.FindSubmatch(data)[3])
 		for form, member := range map[string]string{
@@ -90,9 +80,7 @@ func TestReaders_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 			t.Run(layout+"/"+form, func(t *testing.T) {
 				t.Parallel()
 				want := map[diag.Code]int{diag.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
-				_, lres := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-					return snapshot.Unmarshal(ctx, unsigned, s, snapshot.WithWarnings(warn))
-				})
+				_, lres := loadIssues(t, unsigned, s)
 				assert.Equal(t, want, errorCodes(lres), "Unmarshal: %s", lres)
 				// An empty or a null hash leaves the document Marshal hashed, so the actual hash is the one
 				// Marshal wrote; an absent one has none.
@@ -105,22 +93,18 @@ func TestReaders_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 					assert.Contains(t, issue.Hint(), "skip the check")
 					assert.Equal(t, wantDetails, issue.Details())
 				}
-				vres := diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
-					return snapshot.Verify(ctx, unsigned, s, snapshot.WithWarnings(warn))
-				})
+				vres := verifyIssues(t, unsigned, s)
 				assert.Equal(t, want, errorCodes(vres), "Verify: %s", vres)
-				info, ires := diagtest.Issues(t, func() (*snapshot.Info, error) {
-					return snapshot.Stat(ctx, unsigned)
-				})
+				info, ires := statIssues(t, unsigned)
 				assert.Equal(t, want, errorCodes(ires), "Stat: %s", ires)
 				if assert.NotNil(t, info, "Stat") {
 					assert.Equal(t, snapshot.IntegrityMismatch, info.IntegrityStatus)
 				}
 
 				skip := snapshot.WithIntegrityCheck(false)
-				_, err := snapshot.Unmarshal(ctx, unsigned, s, skip)
+				_, err := snapshot.Unmarshal(t.Context(), unsigned, s, skip)
 				require.NoError(t, err, "Unmarshal skipping the check")
-				require.NoError(t, snapshot.Verify(ctx, unsigned, s, skip), "Verify skipping the check")
+				require.NoError(t, snapshot.Verify(t.Context(), unsigned, s, skip), "Verify skipping the check")
 			})
 		}
 	}
@@ -129,7 +113,6 @@ func TestReaders_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 // A schema name and a metadata key here spell "integrity_hash".
 func TestReaders_HashTheHeadersOwnIntegrityHashMember(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
 	for name, c := range map[string]struct {
 		schemaName string
 		opts       []snapshot.Option
@@ -142,7 +125,7 @@ func TestReaders_HashTheHeadersOwnIntegrityHashMember(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-				return schema.LoadString(ctx, `schema "`+c.schemaName+`"
+				return schema.LoadString(t.Context(), `schema "`+c.schemaName+`"
 
 type T {
 	id String primary
@@ -151,23 +134,18 @@ type T {
 			})
 			require.NoError(t, diagtest.Err(res), "schema")
 			g := graph.New(s)
-			require.NoError(t, g.Add(ctx, schematest.Valid(t, s, "T", map[string]any{"id": "written"})))
-			data, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.Marshal(ctx, g.Snapshot(), c.opts...)
-			})
-			require.NoError(t, diagtest.Err(res), "Marshal")
-			_, err := snapshot.Unmarshal(ctx, data, s)
+			require.NoError(t, g.Add(t.Context(), schematest.Valid(t, s, "T", map[string]any{"id": "written"})))
+			data := mustMarshal(t, g.Snapshot(), c.opts...)
+			_, err := snapshot.Unmarshal(t.Context(), data, s)
 			require.NoError(t, err, "Unmarshal")
-			require.NoError(t, snapshot.Verify(ctx, data, s), "Verify")
-			_, err = snapshot.Stat(ctx, data)
+			require.NoError(t, snapshot.Verify(t.Context(), data, s), "Verify")
+			_, err = snapshot.Stat(t.Context(), data)
 			require.NoError(t, err, "Stat")
 			edited := []byte(strings.ReplaceAll(string(data), `"written"`, `"changed"`))
-			require.ErrorIs(t, snapshot.Verify(ctx, edited, s), diag.E_SNAPSHOT_INTEGRITY_MISMATCH, "Verify of an edited document")
-			updated, res := diagtest.Issues(t, func() ([]byte, error) {
-				return snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
-			})
+			require.ErrorIs(t, snapshot.Verify(t.Context(), edited, s), diag.E_SNAPSHOT_INTEGRITY_MISMATCH, "Verify of an edited document")
+			updated, res := updateIssues(t, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
 			require.NoError(t, diagtest.Err(res), "UpdateMetadata")
-			require.NoError(t, snapshot.Verify(ctx, updated, s), "Verify after UpdateMetadata")
+			require.NoError(t, snapshot.Verify(t.Context(), updated, s), "Verify after UpdateMetadata")
 		})
 	}
 }

@@ -1,0 +1,112 @@
+{
+  "name": "\"depth\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Root",
+      "name_span": {
+        "s": 21,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 32,
+              "e": 38
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 29,
+            "e": 46
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "NEXT",
+          "name_span": {
+            "s": 52,
+            "e": 56
+          },
+          "target": {
+            "name": "Link",
+            "span": {
+              "s": 66,
+              "e": 70
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 48,
+            "e": 70
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 72
+      }
+    },
+    {
+      "name": "Link",
+      "name_span": {
+        "s": 84,
+        "e": 88
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 97,
+              "e": 103
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 92,
+            "e": 111
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "NEXT",
+          "name_span": {
+            "s": 117,
+            "e": 121
+          },
+          "target": {
+            "name": "Link",
+            "span": {
+              "s": 131,
+              "e": 135
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 113,
+            "e": 135
+          }
+        }
+      ],
+      "span": {
+        "s": 74,
+        "e": 137
+      }
+    }
+  ]
+}

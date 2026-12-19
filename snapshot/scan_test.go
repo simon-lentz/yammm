@@ -21,37 +21,9 @@ import (
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-// seedValidYS writes a document [snapshot.Marshal] made at path.
-func seedValidYS(t *testing.T, path string) {
-	t.Helper()
-	s := testSchema(t)
-	company := mustValidInstance(t, s, "Company", []any{"c1"},
-		map[string]any{"id": "c1", "title": "Acme"})
-	snap := buildSnapshot(t, s, company)
-
-	data, err := snapshot.Marshal(t.Context(), snap)
-	require.NoError(t, err, "seed: Marshal should not error")
-	require.NoError(t, snapshot.WriteFile(path, data), "seed: WriteFile should not error")
-}
-
 func seedCorruptYS(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, os.WriteFile(path, []byte("not valid json at all"), 0o600))
-}
-
-// detailOf returns the named detail of the first issue carrying code.
-func detailOf(res diag.Result, code diag.Code, key string) (string, bool) {
-	for issue := range res.Issues() {
-		if issue.Code() != code {
-			continue
-		}
-		for _, d := range issue.Details() {
-			if d.Key == key {
-				return d.Value, true
-			}
-		}
-	}
-	return "", false
 }
 
 // Each read sits between two checks, the last check follows the last file's read, and a name the scan skips

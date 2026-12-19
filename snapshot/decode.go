@@ -155,35 +155,11 @@ func sortedNames[V any](m map[string]V, buf []string) []string {
 	return buf
 }
 
-// wireTypeMatches reports whether a row denotes want, by identity: the graph layer knows no subtype here. An
-// unresolvable row matches, since it is reported where it stands.
+// wireTypeMatches reports whether a row denotes want, by identity: the graph layer knows no subtype here. A
+// reference to no row matches, since it is reported where it stands.
 func (sd *streamDecoder) wireTypeMatches(row *int, want schema.TypeID) bool {
 	r, ok := sd.rowAt(row)
-	if !ok || r >= len(sd.tableIDs) {
-		return true
-	}
-	got := sd.tableIDs[r]
-	if got.IsZero() {
-		return true
-	}
-	return got == want
-}
-
-func (sd *streamDecoder) wireTypeRef(row *int) string {
-	r, ok := sd.rowAt(row)
-	if !ok {
-		return "no types-table row"
-	}
-	return sd.refAt(r)
-}
-
-// wireTypeText is wireTypeRef rendered as [streamDecoder.refText] renders a row.
-func (sd *streamDecoder) wireTypeText(row *int) string {
-	r, ok := sd.rowAt(row)
-	if !ok {
-		return "no types-table row"
-	}
-	return sd.refText(r)
+	return !ok || sd.tableIDs[r] == want
 }
 
 // identRef renders a schema identity as the document does. An identity the table does not hold is rendered
@@ -301,10 +277,9 @@ func (sd *streamDecoder) loadDocument(groups []instanceGroupWire, diags diagWire
 }
 
 func (sd *streamDecoder) instanceParts(row int, inst instWire) snapparts.Instance {
-	id := sd.tableIDs[row]
-	t, _ := sd.schema.TypeByID(id)
+	t, _ := sd.typeAt(row)
 	ip := snapparts.Instance{
-		TypeID:     id,
+		TypeID:     t.ID(),
 		PrimaryKey: immutable.WrapKey(readWireKey(inst.Key)),
 		Properties: immutable.WrapProperties(readProperties(inst.Properties, t)),
 	}
@@ -407,10 +382,9 @@ func readEdgeProperties(m map[string]any, rel schema.Relation) map[string]any {
 	return result
 }
 
-// relation returns the named relation of the type at row, or the zero Relation. Its callers run only on a read
-// with a schema, which stops before the body when a types row resolves to no type.
+// relation returns the named relation of the type at row, or the zero Relation.
 func (sd *streamDecoder) relation(row int, name string) schema.Relation {
-	t, _ := sd.schema.TypeByID(sd.tableIDs[row])
+	t, _ := sd.typeAt(row)
 	rel, _ := t.Relation(name)
 	return rel
 }

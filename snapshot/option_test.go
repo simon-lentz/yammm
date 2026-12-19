@@ -28,8 +28,8 @@ func assertPlainRefusal(t *testing.T, err error, want, where string) {
 func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := testSchema(t)
-	data := makeSnapshotBytes(ctx, t)
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
 	snap := buildSnapshot(t, s, mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
 	warnings := snapshot.WithWarnings(func(diag.Issue) {})
 
@@ -115,8 +115,8 @@ func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	s := testSchema(t)
-	data := makeSnapshotBytes(t.Context(), t)
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
 	snap := buildSnapshot(t, s, mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
 	refused := snapshot.WithIssueLimit(1)
 	indent := snapshot.WithIndent("")
@@ -143,8 +143,8 @@ func TestReads_RefuseAnOptionValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	s := testSchema(t)
-	doc := makeSnapshotBytes(t.Context(), t)
+	s := loadSchema(t, "test")
+	doc := makeSnapshotBytes(t)
 
 	for _, row := range []struct {
 		name string
@@ -174,7 +174,7 @@ func TestMarshal_RefusesAnOptionValueOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	snap := buildSnapshot(t, testSchema(t))
+	snap := buildSnapshot(t, loadSchema(t, "test"))
 	badIndent, badMetadata := snapshot.WithIndent("x"), snapshot.WithMetadata(map[string]string{"k": "\xff"})
 	for _, row := range []struct {
 		name string
@@ -200,7 +200,7 @@ func TestMarshal_RefusesAnOptionValueOutsideItsDomain(t *testing.T) {
 // vertical tab, a form feed and a no-break space are whitespace to Go and not to JSON.
 func TestMarshal_TakesAnIndentOfJSONWhiteSpaceAlone(t *testing.T) {
 	t.Parallel()
-	s := testSchema(t)
+	s := loadSchema(t, "test")
 	snap := buildSnapshot(t, s, mustValidInstanceWithEdge(t, s, "Person", []any{"p1"}, map[string]any{"name": "A"}, "EMPLOYER", [][]any{{"c9"}}))
 	for _, bad := range []string{"xx", "\v", "\f", "\u00a0", " x", "\tx\t"} {
 		out, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(bad))
@@ -208,15 +208,14 @@ func TestMarshal_TakesAnIndentOfJSONWhiteSpaceAlone(t *testing.T) {
 		assertPlainRefusal(t, err, fmt.Sprintf("snapshot.Marshal: WithIndent(%q): want JSON white space: spaces, tabs, line feeds and carriage returns", bad), fmt.Sprintf("%q", bad))
 	}
 	for _, ok := range []string{"", "  ", "\t", "\n", "\r\n"} {
-		got, err := snapshot.Marshal(t.Context(), snap, snapshot.WithIndent(ok))
-		require.NoError(t, err, "%q", ok)
+		got := mustMarshal(t, snap, snapshot.WithIndent(ok))
 		assert.True(t, json.Valid(got), "indent %q produced invalid JSON", ok)
 	}
 }
 
 func TestReads_TakeEverySeverityAndTheLastValue(t *testing.T) {
 	t.Parallel()
-	s := revalLoadSchema(t)
+	s := loadSchema(t, "reval")
 	doc := revalCleanDocument(t, s)
 	for sev := diag.Fatal; sev <= diag.Hint; sev++ {
 		require.NoError(t, snapshot.Verify(t.Context(), doc, s, snapshot.WithRevalidation(sev)), "WithRevalidation(%v)", sev)
@@ -226,13 +225,12 @@ func TestReads_TakeEverySeverityAndTheLastValue(t *testing.T) {
 
 func TestWithMetadata_CopiesItsMapAtConstruction(t *testing.T) {
 	t.Parallel()
-	s := testSchema(t)
+	s := loadSchema(t, "test")
 	snap := buildSnapshot(t, s, mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
 	m := map[string]string{"k": "before"}
 	opt := snapshot.WithMetadata(m)
 	m["k"], m["late"] = "after", "x"
-	data, err := snapshot.Marshal(t.Context(), snap, opt)
-	require.NoError(t, err)
+	data := mustMarshal(t, snap, opt)
 	info, err := snapshot.Stat(t.Context(), data)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"k": "before"}, info.Metadata)

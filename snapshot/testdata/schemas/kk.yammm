@@ -1,0 +1,16 @@
+schema "kk"
+
+type U {
+	id String primary
+}
+
+type R {
+	id UUID primary
+	n String primary
+}
+
+type T {
+	id String primary
+	--> TO_U (_:one) U
+	--> TO_R (_:one) R
+}

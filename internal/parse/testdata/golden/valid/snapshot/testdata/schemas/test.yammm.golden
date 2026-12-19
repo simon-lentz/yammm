@@ -1,0 +1,116 @@
+{
+  "name": "\"test\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 20,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 33,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 47
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 54,
+              "e": 60
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 49,
+            "e": 69
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 75,
+            "e": 83
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 90,
+              "e": 97
+            }
+          },
+          "span": {
+            "s": 71,
+            "e": 97
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 99
+      }
+    },
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 106,
+        "e": 113
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 120,
+              "e": 126
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 117,
+            "e": 134
+          }
+        },
+        {
+          "name": "title",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 142,
+              "e": 148
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 136,
+            "e": 157
+          }
+        }
+      ],
+      "span": {
+        "s": 101,
+        "e": 159
+      }
+    }
+  ]
+}

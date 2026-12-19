@@ -1,0 +1,61 @@
+{
+  "name": "\"base\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"deep.yammm\"",
+      "alias": "deep",
+      "span": {
+        "s": 15,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Basin",
+      "name_span": {
+        "s": 49,
+        "e": 54
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 61,
+              "e": 67
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 58,
+            "e": 75
+          }
+        },
+        {
+          "name": "area",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 82,
+              "e": 87
+            }
+          },
+          "span": {
+            "s": 77,
+            "e": 87
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 89
+      }
+    }
+  ]
+}
