@@ -7,7 +7,9 @@ import (
 	"strconv"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -540,7 +542,6 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 	case len(inst.Key) != declared:
 		reason = fmt.Sprintf("has %d components; the type declares %d", len(inst.Key), declared)
 	default:
-		positions := sd.rowKeyPositions(row)
 		i := 0
 		for pk := range t.PrimaryKeys() {
 			prop := inst.Properties[pk.Name()]
@@ -548,13 +549,12 @@ func (sd *streamDecoder) checkStoredKey(row int, inst instWire) bool {
 				reason = fmt.Sprintf("cannot agree with key property %q: it is absent or null", pk.Name())
 				break
 			}
-			c := canonicalizingConstraint(positions, i)
-			if !wireComponentAgrees(inst.Key[i], prop, c) {
+			if !wireComponentAgrees(inst.Key[i], prop, pk.Constraint()) {
 				reason = fmt.Sprintf("component %d disagrees with property %q, which holds %s",
 					i, pk.Name(), diag.CutValue(literalWireKey([]any{prop})))
 				break
 			}
-			if text, ok := keyFormFault(i, inst.Key[i], pk.Name(), c); ok {
+			if text, ok := keyFormFault(i, inst.Key[i], pk.Name(), pk.Constraint()); ok {
 				reason = text
 				break
 			}
@@ -590,7 +590,7 @@ func (sd *streamDecoder) checkKeylessPartKey(row int, inst instWire) {
 }
 
 // statedKey returns the address inst's key properties name, or false where the type declares no key or a key
-// property is absent or unreadable.
+// property holds no text. A reference whose key is not text is refused before it is compared.
 func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
 	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
 		return "", false
@@ -601,16 +601,14 @@ func (sd *streamDecoder) statedKey(row int, inst instWire) (string, bool) {
 	}
 	var key []any
 	for pk := range t.PrimaryKeys() {
-		prop := inst.Properties[pk.Name()]
-		if prop == nil {
+		text, ok := inst.Properties[pk.Name()].(string)
+		if !ok {
 			return "", false
 		}
-		key = append(key, readScalar(prop))
+		stored, _ := value.Canonical(text, pk.Constraint()) //nolint:errcheck // on error it returns text unchanged
+		key = append(key, stored)
 	}
-	if unreadableWireComponent(key) >= 0 {
-		return "", false
-	}
-	return sd.canonicalWireKey(row, key), true
+	return immutable.WrapKey(key).String(), true
 }
 
 // checkDeclaredProperties refuses a stored property name the row's type does not declare, since every writer

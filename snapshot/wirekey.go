@@ -24,12 +24,6 @@ func unreadableWireComponent(key []any) int {
 			if !readsBack("[" + v.String() + "]") {
 				return i
 			}
-		case float64:
-			// A negative zero renders otherwise.
-			written, err := json.Marshal([]any{v})
-			if err != nil || !readsBack(string(written)) {
-				return i
-			}
 		}
 	}
 	return -1
@@ -81,18 +75,6 @@ func rowOr(row int, ok bool) int {
 	return -1
 }
 
-// respelled returns the text c stores for a string component and whether the component is spelled otherwise.
-// One c cannot render is not respelled, and revalidation judges its value.
-func respelled(component any, c schema.Constraint) (string, bool) {
-	written, ok := component.(string)
-	if !ok {
-		return "", false
-	}
-	stored, _ := value.Canonical(written, c) //nolint:errcheck // on error it returns written unchanged, which is no respelling
-	text, isText := stored.(string)
-	return text, isText && text != written
-}
-
 // untextReason states why key component i is refused when it is not a JSON string. Every primary-key kind
 // stores text.
 func untextReason(i int, component any, name string) (string, bool) {
@@ -110,16 +92,17 @@ func untextReason(i int, component any, name string) (string, bool) {
 }
 
 // keyFormFault states why key component i is not the text, spelled as c renders it, that its key property name
-// stores. c is the property's constraint, or nil.
+// stores. Text c cannot render is no fault, and revalidation judges its value.
 func keyFormFault(i int, component any, name string, c schema.Constraint) (string, bool) {
 	if text, ok := untextReason(i, component, name); ok {
 		return text, true
 	}
-	if text, ok := respelled(component, c); ok {
-		return fmt.Sprintf("spells component %d in a form its %s key property %q does not store; it stores %s",
-			i, schema.ResolveAlias(c).Kind(), name, diag.QuoteValue(text)), true
+	stored, _ := value.Canonical(component, c) //nolint:errcheck // on error it returns component unchanged
+	if stored == component {
+		return "", false
 	}
-	return "", false
+	return fmt.Sprintf("spells component %d in a form its %s key property %q does not store; it stores %s",
+		i, schema.ResolveAlias(c).Kind(), name, diag.QuoteValue(fmt.Sprint(stored))), true
 }
 
 // keyFault is [keyFormFault] for the first component of key, stated for an instance of t, that has a fault. It
@@ -151,15 +134,6 @@ func keyArity(t schema.Type) int {
 	return n
 }
 
-func canonicalizingConstraint(positions []wireKeyPosition, i int) schema.Constraint {
-	for _, pos := range positions {
-		if pos.index == i {
-			return pos.constraint
-		}
-	}
-	return nil
-}
-
 // wireComponentAgrees reports whether a stored key component and its property hold one value in the form c
 // stores, as graph's keyComponentAgrees decides it. An integer and a float never agree, though 1 and 1.0
 // render alike.
@@ -170,13 +144,11 @@ func wireComponentAgrees(component, property any, c schema.Constraint) bool {
 			return true
 		}
 	}
-	if c != nil {
-		if cx, err := value.Canonical(x, c); err == nil {
-			x = cx
-		}
-		if cy, err := value.Canonical(y, c); err == nil {
-			y = cy
-		}
+	if cx, err := value.Canonical(x, c); err == nil {
+		x = cx
+	}
+	if cy, err := value.Canonical(y, c); err == nil {
+		y = cy
 	}
 	switch xv := x.(type) {
 	case string:
@@ -213,49 +185,6 @@ func formatWireKey(key []any) string {
 	}
 	k := immutable.WrapKey(readWireKey(key))
 	return k.String()
-}
-
-// canonicalWireKey renders key, one value per key property of the row's type, as the address it names, each value
-// in the text its kind stores. A component the constraint cannot render stays as written.
-func (sd *streamDecoder) canonicalWireKey(row int, key []any) string {
-	components := readWireKey(key)
-	for _, pos := range sd.rowKeyPositions(row) {
-		if canonical, err := value.Canonical(components[pos.index], pos.constraint); err == nil {
-			components[pos.index] = canonical
-		}
-	}
-	return immutable.WrapKey(components).String()
-}
-
-// wireKeyPosition is one key component whose kind has a canonical form.
-type wireKeyPosition struct {
-	index      int
-	constraint schema.Constraint
-}
-
-// rowKeyPositions returns the canonicalizing key positions of a table row, building the whole table on first
-// use.
-func (sd *streamDecoder) rowKeyPositions(row int) []wireKeyPosition {
-	if sd.schema.IsZero() || row < 0 || row >= len(sd.tableIDs) {
-		return nil
-	}
-	if sd.keyPositions == nil {
-		sd.keyPositions = make([][]wireKeyPosition, len(sd.tableIDs))
-		for r, id := range sd.tableIDs {
-			t, ok := sd.schema.TypeByID(id)
-			if !ok {
-				continue
-			}
-			i := 0
-			for pk := range t.PrimaryKeys() {
-				if value.Canonicalizes(pk.Constraint()) {
-					sd.keyPositions[r] = append(sd.keyPositions[r], wireKeyPosition{index: i, constraint: pk.Constraint()})
-				}
-				i++
-			}
-		}
-	}
-	return sd.keyPositions[row]
 }
 
 // readWireKey reads a copy of key by the value rule, so a later refusal can still quote the document's own

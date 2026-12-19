@@ -34,10 +34,6 @@ type streamDecoder struct {
 	rootlessRows map[int]bool
 	collector    *diag.Collector
 
-	// keyPositions is the canonicalizing key positions per table row, built on first use
-	// ([streamDecoder.rowKeyPositions]).
-	keyPositions [][]wireKeyPosition
-
 	// closureNames is built on first use ([streamDecoder.closureHolds]).
 	closureNames map[string]struct{}
 
