@@ -289,6 +289,7 @@ func TestRenderer_ExcerptMarksSitUnderTheText(t *testing.T) {
 		{"empty content has one empty line", "", spanAt(1, 1), excerptOf("1", "", "^")},
 		{"a line past the last renders no excerpt", "line one\nline two", spanAt(5, 1), ""},
 		{"the second line after a final newline renders no excerpt", "line one\n", spanAt(3, 1), ""},
+		{"a position with no column renders no excerpt", "content\n", spanAt(1, 0), ""},
 		{"a source with no position renders no excerpt", "content\n", location.Span{Source: spanAt(1, 1).Source}, ""},
 		{"a two-digit line number widens every gutter row", strings.Repeat("\n", 9) + "xyz\n", rangeAt(10, 1, 10, 4), excerptOf("10", "xyz", "^^^")},
 	} {

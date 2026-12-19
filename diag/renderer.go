@@ -240,7 +240,7 @@ func (r *Renderer) writeExcerpt(sb *strings.Builder, issue Issue) {
 
 	// start may equal len(line): an end-of-line diagnostic points one past the last rune.
 	start := span.Start.Column - 1
-	if start > len(line) {
+	if start < 0 || start > len(line) {
 		return
 	}
 	end := start + 1
