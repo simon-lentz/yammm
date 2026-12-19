@@ -46,13 +46,10 @@ func NewIssue(severity Severity, code Code, message string) *IssueBuilder {
 	}
 }
 
-// FromIssue starts a builder from a copy of issue. It panics on a zero or invalid issue.
+// FromIssue starts a builder from a copy of issue. It panics on a zero issue.
 func FromIssue(issue Issue) *IssueBuilder {
 	if issue.IsZero() {
 		panic("diag.FromIssue: zero-value Issue")
-	}
-	if !issue.IsValid() {
-		panic(fmt.Sprintf("diag.FromIssue: invalid Issue (code=%s)", issue.Code()))
 	}
 	b := &IssueBuilder{
 		issue: Issue{

@@ -84,10 +84,10 @@ func NewCollector(limit int) *Collector {
 	}
 }
 
-// Collect adds issue. It panics on a zero or invalid one. At the limit it drops the least severe issue, the
-// latest to arrive among equals, which can be issue itself.
+// Collect adds issue. It panics on a zero issue. At the limit it drops the least severe issue, the latest to
+// arrive among equals, which can be issue itself.
 func (c *Collector) Collect(issue Issue) {
-	c.validateIssue("Collect", issue)
+	requireIssue("Collect", issue)
 	c.mu.Lock()
 	if warn := c.warn; warn != nil && !issue.Severity().isFailure() {
 		c.mu.Unlock()
@@ -100,10 +100,10 @@ func (c *Collector) Collect(issue Issue) {
 }
 
 // CollectAll collects each of issues in order, as [Collector.Collect] does. It panics before it collects any
-// when one is invalid.
+// when one is zero.
 func (c *Collector) CollectAll(issues []Issue) {
 	for _, issue := range issues {
-		c.validateIssue("CollectAll", issue)
+		requireIssue("CollectAll", issue)
 	}
 	if warn := c.route(); warn != nil {
 		// A failure is stored before the warning after it is delivered.
@@ -128,7 +128,7 @@ func (c *Collector) Merge(res Result) {
 }
 
 // MergeFunc is [Collector.Merge] with fn applied to each issue before it is stored. It panics when fn returns
-// an invalid issue or changes an issue's severity or code, which [FromIssue] keeps. fn runs outside c's lock,
+// a zero issue or changes an issue's severity or code, which [FromIssue] keeps. fn runs outside c's lock,
 // so it may use c.
 func (c *Collector) MergeFunc(res Result, fn func(Issue) Issue) {
 	// fold takes res's counts whole, so a changed severity or code would leave them describing no stored
@@ -137,7 +137,7 @@ func (c *Collector) MergeFunc(res Result, fn func(Issue) Issue) {
 	transformed := make([]Issue, len(ordered))
 	for i, issue := range ordered {
 		out := fn(issue)
-		c.validateIssue("MergeFunc", out)
+		requireIssue("MergeFunc", out)
 		if out.Severity() != issue.Severity() || out.Code() != issue.Code() {
 			panic(fmt.Sprintf("diag.Collector.MergeFunc: fn changed an issue's severity or code (%s %s -> %s %s); rebuild with FromIssue",
 				issue.Severity(), issue.Code(), out.Severity(), out.Code()))
@@ -151,7 +151,7 @@ func (c *Collector) MergeFunc(res Result, fn func(Issue) Issue) {
 // returns, for a severity and code res counted, the severity to store at and whether to keep the issue, and
 // fn builds each kept issue at that severity. retag runs once per pair, in (severity, code) order, so the
 // counts stay exact when res was truncated. It panics when a kept code's severity is outside Fatal to Hint,
-// or when fn's issue is invalid or differs from retag's answer.
+// or when fn's issue is zero or differs from retag's answer.
 func (c *Collector) MergeRetag(res Result, retag func(Severity, Code) (Severity, bool), fn func(Issue) Issue) {
 	type key struct {
 		sev  Severity
@@ -197,7 +197,7 @@ func (c *Collector) MergeRetag(res Result, retag func(Severity, Code) (Severity,
 			continue
 		}
 		out := fn(issue)
-		c.validateIssue("MergeRetag", out)
+		requireIssue("MergeRetag", out)
 		if out.Severity() != d.to || out.Code() != issue.Code() {
 			panic(fmt.Sprintf("diag.Collector.MergeRetag: fn built %s %s where retag declared %s %s",
 				out.Severity(), out.Code(), d.to, issue.Code()))
@@ -260,14 +260,11 @@ func (c *Collector) foldLocked(counts SeverityCounts, codes codeCounts, dropped 
 	}
 }
 
-// validateIssue panics on an invalid issue, naming the entry point that received it.
-func (c *Collector) validateIssue(entry string, issue Issue) {
+// requireIssue panics on a zero issue, the one invalid issue there can be, naming the entry point that
+// received it.
+func requireIssue(entry string, issue Issue) {
 	if issue.IsZero() {
 		panic("diag.Collector." + entry + ": zero-value Issue")
-	}
-	if !issue.IsValid() {
-		panic(fmt.Sprintf("diag.Collector.%s: invalid Issue (code=%s, message=%q)",
-			entry, issue.Code().String(), issue.Message()))
 	}
 }
 
@@ -292,7 +289,7 @@ func (c *Collector) storeLocked(issue Issue) {
 			return
 		}
 		c.dropLocked(c.issues[idx].issue)
-		c.storedCounts.sub(c.issues[idx].issue.Severity())
+		c.storedCounts.addN(c.issues[idx].issue.Severity(), -1)
 		c.storedCounts.add(issue.Severity())
 		// Result sorts, so slice position carries no meaning.
 		c.issues[idx] = storedIssue{issue: issue, arrival: c.nextArrival}
@@ -315,19 +312,19 @@ func (c *Collector) dropLocked(issue Issue) {
 }
 
 // evictionSlotLocked returns the index of the stored issue that yields to one of severity sev: the latest to
-// arrive of the least severe ones. The caller holds c.mu.
+// arrive of the least severe ones. The caller holds c.mu, and c stores an issue.
 func (c *Collector) evictionSlotLocked(sev Severity) (int, bool) {
-	victim, ok := c.storedCounts.leastSevere()
-	if !ok || !sev.isMoreSevereThan(victim) {
+	victim := c.storedCounts.leastSevere()
+	if !sev.isMoreSevereThan(victim) {
 		return 0, false
 	}
-	idx, found := 0, false
+	idx := -1
 	for i, st := range c.issues {
-		if st.issue.Severity() == victim && (!found || st.arrival > c.issues[idx].arrival) {
-			idx, found = i, true
+		if st.issue.Severity() == victim && (idx < 0 || st.arrival > c.issues[idx].arrival) {
+			idx = i
 		}
 	}
-	return idx, found // found is always true: storedCounts said one exists.
+	return idx, true
 }
 
 // Result returns a snapshot that later calls on c do not change. Its issues are sorted by location, then by

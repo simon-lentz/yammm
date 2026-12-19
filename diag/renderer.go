@@ -191,31 +191,24 @@ func (r *Renderer) writeSeverity(sb *strings.Builder, sev Severity) {
 		label = "error"
 	}
 
-	if r.cfg.colorize {
-		//exhaustive:enforce
-		switch sev {
-		case Fatal, Error:
-			sb.WriteString("\033[1;31m")
-			sb.WriteString(label)
-			sb.WriteString("\033[0m")
-		case Warning:
-			sb.WriteString("\033[1;33m")
-			sb.WriteString(label)
-			sb.WriteString("\033[0m")
-		case Info:
-			sb.WriteString("\033[1;36m")
-			sb.WriteString(label)
-			sb.WriteString("\033[0m")
-		case Hint:
-			sb.WriteString("\033[1;32m")
-			sb.WriteString(label)
-			sb.WriteString("\033[0m")
-		default:
-			sb.WriteString(label)
-		}
-	} else {
+	if !r.cfg.colorize {
 		sb.WriteString(label)
+		return
 	}
+
+	var color string
+	//exhaustive:enforce
+	switch sev {
+	case Fatal, Error:
+		color = "\033[1;31m"
+	case Warning:
+		color = "\033[1;33m"
+	case Info:
+		color = "\033[1;36m"
+	case Hint:
+		color = "\033[1;32m"
+	}
+	sb.WriteString(color + label + "\033[0m")
 }
 
 // writeExcerpt writes the span's first line under a gutter and marks the span under it, in terminal columns.
@@ -323,9 +316,6 @@ func isConjoiningJamo(c rune) bool {
 // extractLine returns the nth line (1-based) of content without its line ending, and whether content has it.
 // The empty line after a final line ending exists, so a position at the end of input has a line to show.
 func extractLine(content []byte, n int) (string, bool) {
-	if n < 1 {
-		return "", false
-	}
 	line, start := 1, 0
 	for i := 0; i < len(content); i++ {
 		c := content[i]

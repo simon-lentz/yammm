@@ -90,10 +90,7 @@ func toIssueWire(issue Issue) issueWire {
 		Severity: issue.Severity().String(),
 		Code:     issue.Code().String(),
 		Message:  issue.Message(),
-	}
-
-	if issue.HasSpan() {
-		wire.Span = toSpanWire(issue.Span())
+		Span:     toSpanWire(issue.Span()),
 	}
 
 	if name := issue.SourceName(); name != "" {
@@ -127,6 +124,7 @@ func toIssueWire(issue Issue) issueWire {
 	return wire
 }
 
+// toSpanWire returns nil for the zero span, which the wire leaves out.
 func toSpanWire(span location.Span) *spanWire {
 	if span.IsZero() {
 		return nil
@@ -151,13 +149,10 @@ func toPositionWire(pos location.Position) positionWire {
 }
 
 func toRelatedInfoWire(rel RelatedInfo) relatedInfoWire {
-	wire := relatedInfoWire{
+	return relatedInfoWire{
 		Message:    rel.Message,
+		Span:       toSpanWire(rel.Span),
 		SourceName: rel.SourceName,
 		Path:       rel.Path,
 	}
-	if !rel.Span.IsZero() {
-		wire.Span = toSpanWire(rel.Span)
-	}
-	return wire
 }
