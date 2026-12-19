@@ -13,14 +13,6 @@ var (
 	// E_NEO4J_UNSUPPORTED_TYPE indicates a List property whose element is a List or a Vector, which Neo4j
 	// cannot store in a list.
 	E_NEO4J_UNSUPPORTED_TYPE = diag.NewCode("E_NEO4J_UNSUPPORTED_TYPE")
-
-	// E_NEO4J_UNKNOWN_PROPERTY indicates an index annotation names a property the type does not have. A load
-	// refuses such a schema, so no loaded schema draws it.
-	E_NEO4J_UNKNOWN_PROPERTY = diag.NewCode("E_NEO4J_UNKNOWN_PROPERTY")
-
-	// E_NEO4J_INVALID_INDEX_TARGET indicates an index annotation names a property whose type cannot carry
-	// that index. A load refuses such a schema, so no loaded schema draws it.
-	E_NEO4J_INVALID_INDEX_TARGET = diag.NewCode("E_NEO4J_INVALID_INDEX_TARGET")
 )
 
 var (

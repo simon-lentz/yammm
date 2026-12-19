@@ -2006,8 +2006,6 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
 
 - `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name composes no label, or a label, relationship type or property key holds more than 16,383 characters
 - `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector
-- `E_NEO4J_UNKNOWN_PROPERTY` — an annotation names a property the type does not declare
-- `E_NEO4J_INVALID_INDEX_TARGET` — an index annotation targets an ineligible property
 - `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
 - `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
 - `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted
