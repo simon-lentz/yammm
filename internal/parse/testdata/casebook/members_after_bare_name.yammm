@@ -1,8 +1,0 @@
-schema "seeded"
-
-type Alpha {
-	id String primary
-	bad
-	color String
-	size Integer
-}

@@ -996,7 +996,7 @@ func (b *builder) scanSkip(s *skipScan, from, to int) bool {
 			if s.depth == 0 {
 				return true
 			}
-			if s.insideAt == 0 || s.depth < s.insideAt {
+			if s.insideAt == 0 {
 				s.insideAt = s.depth
 			}
 		}

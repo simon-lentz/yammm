@@ -1,17 +1,166 @@
-package parse
+package parse_test
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/gittree"
+	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
+
+// parseString parses src as the source "s.yammm".
+func parseString(src string) (*parse.File, []diag.Issue) {
+	return parse.Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
+}
+
+// parseClean parses src, which must draw no issue.
+func parseClean(t *testing.T, src string) *parse.File {
+	t.Helper()
+	file, issues := parseString(src)
+	require.Empty(t, lines(src, issues), src)
+	return file
+}
+
+// inType returns a schema whose type T holds an id on line 3 and members from line 4 on.
+func inType(members string) string {
+	return "schema \"s\"\ntype T {\n\tid String primary\n\t" + members + "\n}\n"
+}
+
+// invariant returns a schema whose type T holds an Integer n and, on line 5, one invariant of expression.
+func invariant(expression string) string {
+	return inType("n Integer\n\t! \"m\" " + expression)
+}
+
+// sites writes each issue as its code and the line and column it starts at.
+func sites(issues []diag.Issue) []string {
+	var out []string
+	for _, iss := range issues {
+		out = append(out, fmt.Sprintf("%s@%d:%d", iss.Code(), iss.Span().Start.Line, iss.Span().Start.Column))
+	}
+	return out
+}
+
+// lines writes each issue as its site, the text it covers in brackets, and its message. The severity comes
+// first when it is not error.
+func lines(src string, issues []diag.Issue) []string {
+	out := sites(issues)
+	for i, iss := range issues {
+		out[i] += fmt.Sprintf(" [%s] %s", textAt(src, iss.Span()), iss.Message())
+		if iss.Severity() != diag.Error {
+			out[i] = iss.Severity().String() + " " + out[i]
+		}
+	}
+	return out
+}
+
+// valuelessLiterals returns the kind of each literal with no value in the one invariant of file's first type. Each
+// must be a nil literal of the expression.
+func valuelessLiterals(t *testing.T, file *parse.File) []parse.LiteralKind {
+	t.Helper()
+	require.Len(t, file.Types[0].Invariants, 1)
+	inv := file.Types[0].Invariants[0]
+	var kinds []parse.LiteralKind
+	for _, nv := range inv.NoValue {
+		assert.Nil(t, nv.Literal.Val)
+		assert.True(t, slices.Contains(literalsOf(inv.Expr), nv.Literal), "the tree holds another literal")
+		kinds = append(kinds, nv.Kind)
+	}
+	return kinds
+}
+
+func literalsOf(e expr.Expression) []*expr.Literal {
+	switch ex := e.(type) {
+	case *expr.Literal:
+		return []*expr.Literal{ex}
+	case expr.SExpr:
+		var out []*expr.Literal
+		for _, child := range ex.Children() {
+			out = append(out, literalsOf(child)...)
+		}
+		return out
+	}
+	return nil
+}
+
+func messages(issues []diag.Issue) []string {
+	var out []string
+	for _, iss := range issues {
+		out = append(out, iss.Message())
+	}
+	return out
+}
+
+func textAt(src string, s location.Span) string {
+	return src[s.Start.Offset:s.End.Offset]
+}
+
+// outline lists what the tree kept: each import, each datatype, each type with its extent and whether it lost a
+// member, each member's name with its annotations', and each declaration recorded as lost.
+func outline(file *parse.File) []string {
+	var out []string
+	for _, imp := range file.Imports {
+		out = append(out, "import "+imp.Path)
+	}
+	for _, d := range file.DataTypes {
+		out = append(out, "datatype "+d.Name)
+	}
+	for _, typ := range file.Types {
+		s := fmt.Sprintf("type %s %d:%d-%d:%d", typ.Name,
+			typ.Span.Start.Line, typ.Span.Start.Column, typ.Span.End.Line, typ.Span.End.Column)
+		if typ.LostMember {
+			s += " lost a member"
+		}
+		out = append(out, s)
+		for _, a := range typ.Annotations {
+			out = append(out, "@@"+a.Name)
+		}
+		for _, p := range typ.Properties {
+			words := []string{p.Name}
+			for _, a := range p.Annotations {
+				words = append(words, "@"+a.Name)
+			}
+			out = append(out, strings.Join(words, " "))
+		}
+		for _, r := range typ.Relations {
+			out = append(out, r.Name)
+		}
+		for _, inv := range typ.Invariants {
+			out = append(out, "! "+inv.Message)
+		}
+	}
+	for _, l := range file.Lost {
+		kind := "type"
+		if l.DataType {
+			kind = "datatype"
+		}
+		out = append(out, "lost "+kind+" "+l.Name)
+	}
+	return out
+}
+
+// trackedFiles lists the module's files: git's index in a work tree, so an untracked fixture stays out.
+func trackedFiles(t *testing.T) []string {
+	t.Helper()
+	files, err := gittree.Files(moduleRoot)
+	require.NoError(t, err)
+	return files
+}
+
+// moduleRoot is the module's root from this package's directory.
+const moduleRoot = "../.."
 
 // The projection is syntax-level, with no semantic resolution and no unquoting, so a golden diff is a fact
 // about this parser and never about a later phase.
@@ -127,14 +276,13 @@ type projDiag struct {
 	Severity string   `json:"severity,omitempty"`
 	Msg      string   `json:"msg"`
 	Span     projSpan `json:"span"`
-	Spanless bool     `json:"spanless,omitempty"`
-	Line     int      `json:"line,omitempty"` // 1-based start line, for casebook anchoring
+	Line     int      `json:"line,omitempty"` // 1-based start line
 	EndLine  int      `json:"end_line,omitempty"`
 }
 
 // project parses one source and projects the result, adding no diagnostic of its own.
 func project(name, src string) (*projSchema, []diag.Issue) {
-	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID(name)))
+	file, issues := parse.Parse([]byte(src), yammmtest.Must(location.NewSourceID(name)))
 
 	p := projector{src: src}
 	out := &projSchema{
@@ -172,7 +320,7 @@ func project(name, src string) (*projSchema, []diag.Issue) {
 
 type projector struct{ src string }
 
-func (p projector) typeDecl(ty *TypeDecl) projType {
+func (p projector) typeDecl(ty *parse.TypeDecl) projType {
 	nt := projType{
 		Name:     ty.Name,
 		NameSpan: p.span(ty.NameSpan),
@@ -204,9 +352,9 @@ func (p projector) typeDecl(ty *TypeDecl) projType {
 	return nt
 }
 
-func (p projector) rel(r *Relation) projRel {
+func (p projector) rel(r *parse.Relation) projRel {
 	kind := "assoc"
-	if r.Kind == RelationComposition {
+	if r.Kind == parse.RelationComposition {
 		kind = "comp"
 	}
 	nr := projRel{
@@ -216,10 +364,8 @@ func (p projector) rel(r *Relation) projRel {
 		Doc:      r.Doc,
 		Optional: r.Optional,
 		Many:     r.Many,
+		Target:   p.typeRef(r.Target),
 		Span:     p.span(r.Span),
-	}
-	if r.Target != nil {
-		nr.Target = p.typeRef(r.Target)
 	}
 	for _, ep := range r.Properties {
 		nr.Props = append(nr.Props, p.prop(ep))
@@ -227,7 +373,7 @@ func (p projector) rel(r *Relation) projRel {
 	return nr
 }
 
-func (p projector) prop(pr *Property) projProp {
+func (p projector) prop(pr *parse.Property) projProp {
 	np := projProp{
 		Name:       pr.Name,
 		Doc:        pr.Doc,
@@ -242,7 +388,7 @@ func (p projector) prop(pr *Property) projProp {
 	return np
 }
 
-func (p projector) ann(a *Annotation) projAnn {
+func (p projector) ann(a *parse.Annotation) projAnn {
 	na := projAnn{
 		Name:             a.Name,
 		HasParens:        a.HasParens,
@@ -260,22 +406,22 @@ func (p projector) ann(a *Annotation) projAnn {
 	return na
 }
 
-func argKind(k ArgKind) string {
-	if k == ArgIdentifier {
+func argKind(k parse.ArgKind) string {
+	if k == parse.ArgIdentifier {
 		return "ident"
 	}
 	return "literal"
 }
 
 // argText returns the source spelling, which only a quoted string that unquoted cleanly keeps in Raw.
-func argText(a Arg) string {
-	if a.Kind == ArgString {
+func argText(a parse.Arg) string {
+	if a.Kind == parse.ArgString {
 		return a.Raw
 	}
 	return a.Text
 }
 
-func (p projector) typeRef(r *TypeRef) projTypeRef {
+func (p projector) typeRef(r *parse.TypeRef) projTypeRef {
 	return projTypeRef{
 		Qualifier: r.Qualifier,
 		Name:      r.Name,
@@ -285,80 +431,66 @@ func (p projector) typeRef(r *TypeRef) projTypeRef {
 
 // constraint projects the written arguments, never the computed values, so a golden cannot turn on how a
 // number is parsed.
-func (p projector) constraint(c *Constraint) projConstraint {
-	if c == nil {
-		return projConstraint{Kind: "?"}
-	}
+func (p projector) constraint(c *parse.Constraint) projConstraint {
 	n := projConstraint{Kind: projConstraintKinds[c.Kind], Span: p.span(c.Span)}
 	switch c.Kind {
-	case ConstraintInteger, ConstraintFloat:
+	case parse.ConstraintInteger, parse.ConstraintFloat:
 		if c.Bounds != nil {
 			n.Args = []string{boundText(c.Bounds.Min), boundText(c.Bounds.Max)}
 		}
-	case ConstraintString:
+	case parse.ConstraintString:
 		if c.Bounds != nil {
 			n.Args = []string{c.Bounds.Min.Text, c.Bounds.Max.Text}
 		}
-	case ConstraintList:
-		if c.Elem != nil {
-			elem := p.constraint(c.Elem)
-			n.Elem = &elem
-		}
+	case parse.ConstraintList:
+		elem := p.constraint(c.Elem)
+		n.Elem = &elem
 		if c.Bounds != nil {
 			n.Args = []string{c.Bounds.Min.Text, c.Bounds.Max.Text}
 		}
-	case ConstraintEnum:
+	case parse.ConstraintEnum:
 		n.Args = rawLits(c.EnumLits)
-	case ConstraintPattern:
-		if c.PatternLit != nil {
-			n.Args = []string{c.PatternLit.Raw}
+	case parse.ConstraintPattern:
+		n.Args = []string{c.PatternLit.Raw}
+	case parse.ConstraintVector:
+		n.Args = []string{c.DimsLit.Text}
+	case parse.ConstraintAlias:
+		name := c.Alias.Name
+		if c.Alias.Qualifier != "" {
+			name = c.Alias.Qualifier + "." + name
 		}
-	case ConstraintVector:
-		if c.DimsLit != nil {
-			n.Args = []string{c.DimsLit.Text}
-		}
-	case ConstraintAlias:
-		if c.Alias != nil {
-			name := c.Alias.Name
-			if c.Alias.Qualifier != "" {
-				name = c.Alias.Qualifier + "." + name
-			}
-			n.Args = []string{name}
-		}
-	case ConstraintBoolean, ConstraintDate, ConstraintUUID:
+		n.Args = []string{name}
+	case parse.ConstraintBoolean, parse.ConstraintTimestamp, parse.ConstraintDate, parse.ConstraintUUID:
 	}
 	return n
 }
 
-var projConstraintKinds = map[ConstraintKind]string{
-	ConstraintInteger:   "Integer",
-	ConstraintFloat:     "Float",
-	ConstraintBoolean:   "Boolean",
-	ConstraintString:    "String",
-	ConstraintEnum:      "Enum",
-	ConstraintPattern:   "Pattern",
-	ConstraintTimestamp: "Timestamp",
-	ConstraintDate:      "Date",
-	ConstraintUUID:      "UUID",
-	ConstraintVector:    "Vector",
-	ConstraintList:      "List",
-	ConstraintAlias:     "Alias",
+var projConstraintKinds = map[parse.ConstraintKind]string{
+	parse.ConstraintInteger:   "Integer",
+	parse.ConstraintFloat:     "Float",
+	parse.ConstraintBoolean:   "Boolean",
+	parse.ConstraintString:    "String",
+	parse.ConstraintEnum:      "Enum",
+	parse.ConstraintPattern:   "Pattern",
+	parse.ConstraintTimestamp: "Timestamp",
+	parse.ConstraintDate:      "Date",
+	parse.ConstraintUUID:      "UUID",
+	parse.ConstraintVector:    "Vector",
+	parse.ConstraintList:      "List",
+	parse.ConstraintAlias:     "Alias",
 }
 
-func boundText(b Bound) string {
+func boundText(b parse.Bound) string {
 	if b.Neg {
 		return "-" + b.Text
 	}
 	return b.Text
 }
 
-func rawLits(lits []Literal) []string {
-	if len(lits) == 0 {
-		return nil
-	}
-	out := make([]string, len(lits))
-	for i, lit := range lits {
-		out[i] = lit.Raw
+func rawLits(lits []parse.Literal) []string {
+	var out []string
+	for _, lit := range lits {
+		out = append(out, lit.Raw)
 	}
 	return out
 }
@@ -380,39 +512,24 @@ func (p projector) span(s location.Span) projSpan {
 }
 
 func lineOf(src string, offset int) int {
-	if offset > len(src) {
-		offset = len(src)
-	}
 	return 1 + strings.Count(src[:offset], "\n")
 }
 
 // sortDiags orders diagnostics by position and code, so a golden records a set rather than an emission order.
 func sortDiags(ds []projDiag) {
-	sort.SliceStable(ds, func(i, j int) bool {
-		if ds[i].Span.Start != ds[j].Span.Start {
-			return ds[i].Span.Start < ds[j].Span.Start
-		}
-		if ds[i].Span.End != ds[j].Span.End {
-			return ds[i].Span.End < ds[j].Span.End
-		}
-		return ds[i].Code < ds[j].Code
+	slices.SortStableFunc(ds, func(a, b projDiag) int {
+		return cmp.Or(cmp.Compare(a.Span.Start, b.Span.Start), cmp.Compare(a.Span.End, b.Span.End), cmp.Compare(a.Code, b.Code))
 	})
 }
 
+// renderExpr writes an expression's tree: an operator and its operands in parentheses, a call's arguments and
+// parameters as (args …) and (params …), and <nil> for a call with no body.
 func renderExpr(e expr.Expression) string {
-	if e == nil {
-		return "<nil>"
-	}
 	switch v := e.(type) {
+	case nil:
+		return "<nil>"
 	case expr.SExpr:
-		parts := make([]string, 0, len(v))
-		parts = append(parts, v.Op())
-		for _, c := range v.Children() {
-			parts = append(parts, renderExpr(c))
-		}
-		return "(" + strings.Join(parts, " ") + ")"
-	case expr.Op:
-		return string(v)
+		return "(" + strings.Join(append([]string{v.Op()}, renderAll(v.Children())...), " ") + ")"
 	case *expr.Literal:
 		return renderLiteral(v.Val)
 	default:
@@ -420,6 +537,15 @@ func renderExpr(e expr.Expression) string {
 	}
 }
 
+func renderAll(list []expr.Expression) []string {
+	out := make([]string, len(list))
+	for i, e := range list {
+		out[i] = renderExpr(e)
+	}
+	return out
+}
+
+// renderLiteral writes a float with a point or an exponent, so 5.0 is not the integer 5.
 func renderLiteral(val any) string {
 	switch v := val.(type) {
 	case nil:
@@ -429,17 +555,13 @@ func renderLiteral(val any) string {
 	case int64:
 		return strconv.FormatInt(v, 10)
 	case float64:
-		return strconv.FormatFloat(v, 'g', -1, 64)
+		return string(value.AppendWrittenFloat(nil, v))
 	case bool:
 		return strconv.FormatBool(v)
 	case *regexp.Regexp:
 		return "/" + v.String() + "/"
 	case []expr.Expression:
-		parts := make([]string, len(v))
-		for i, e := range v {
-			parts[i] = renderExpr(e)
-		}
-		return "(args " + strings.Join(parts, " ") + ")"
+		return "(args " + strings.Join(renderAll(v), " ") + ")"
 	case []string:
 		return "(params " + strings.Join(v, " ") + ")"
 	default:

@@ -398,7 +398,7 @@
         {
           "msg": "\"positive\"",
           "doc": "An order costs something.",
-          "expr": "(\u003e (p \"total\") 0)",
+          "expr": "(\u003e (p \"total\") 0.0)",
           "span": {
             "s": 749,
             "e": 773

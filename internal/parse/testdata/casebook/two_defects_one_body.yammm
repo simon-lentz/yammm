@@ -1,7 +1,0 @@
-schema "seeded"
-
-type Alpha {
-	id primary
-	name String
-	state String @index()
-}

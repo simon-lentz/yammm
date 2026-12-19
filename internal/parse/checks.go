@@ -190,10 +190,7 @@ func (b *builder) stringConstraint(c *strC, span location.Span) *Constraint {
 }
 
 func (b *builder) listConstraint(c *lstC, span location.Span) *Constraint {
-	out := &Constraint{Kind: ConstraintList, Span: span}
-	if c.Elem != nil {
-		out.Elem = b.constraint(c.Elem)
-	}
+	out := &Constraint{Kind: ConstraintList, Span: span, Elem: b.constraint(c.Elem)}
 	bounds := c.Bounds
 	if bounds == nil {
 		return out
