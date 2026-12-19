@@ -1,507 +1,231 @@
-package cli
+package cli_test
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
-
-	"github.com/simon-lentz/yammm/internal/clicode"
-	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
+	"github.com/simon-lentz/yammm/internal/cli/root"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-func warningResult(message string) diag.Result {
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, message).Build())
-	return c.Result()
+// hashAlgoSnapshot has an unrecognized hash algorithm alone: a header-only read draws a Warning, and any other
+// read an Error.
+const hashAlgoSnapshot = "testdata/hash_algo_unsupported.ys"
+
+func warning(message string) diag.Result {
+	return oneIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, message)
 }
 
-func fatalIOResult() diag.Result {
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Fatal, snapshot.E_SNAPSHOT_IO, "read failed").Build())
-	return c.Result()
+func refusal(message string) diag.Result {
+	return oneIssue(diag.Error, instance.E_CONSTRAINT_FAIL, message)
 }
 
-func errorResult(message string) diag.Result {
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, instance.E_CONSTRAINT_FAIL, message).Build())
-	return c.Result()
-}
-
-func TestDiagnosticSink_RendersEveryAddedResult(t *testing.T) {
+func TestDiagnosticSink_TextIsWrittenOnceAsItArrives(t *testing.T) {
 	t.Parallel()
-
 	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatText, true, false)
-	sink.Add(warningResult("first"))
-	sink.Add(errorResult("second"), warningResult("third"))
-	_ = sink.Close(nil)
-
-	for _, want := range []string{"first", "second", "third"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("rendered output is missing %q; got:\n%s", want, out.String())
-		}
-	}
+	sink := cli.NewDiagnosticSink(&out, cli.FormatText, true, false)
+	sink.Add(warning("first"))
+	sink.Flush()
+	const flushed = "warning[W_ANNOTATION_SHADOWED]: first\n"
+	require.Equal(t, flushed, out.String())
+	sink.Flush()
+	sink.Add(refusal("second"), warning("third"))
+	const all = flushed + "error[E_CONSTRAINT_FAIL]: second\nwarning[W_ANNOTATION_SHADOWED]: third\n"
+	require.NoError(t, sink.Close(nil))
+	assert.Equal(t, all, out.String())
+	require.NoError(t, sink.Close(nil))
+	assert.Equal(t, all, out.String())
 }
 
-func TestDiagnosticSink_CloseIsIdempotent(t *testing.T) {
+func TestDiagnosticSink_JSONIsOneDocumentWrittenAtClose(t *testing.T) {
 	t.Parallel()
-
 	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatJSON, true, false)
-	sink.Add(errorResult("only once"))
-
-	_ = sink.Close(nil)
-	first := out.String()
-	_ = sink.Close(nil)
-	_ = sink.Close(nil)
-
-	if out.String() != first {
-		t.Errorf("a second Close wrote more:\nfirst:\n%s\nafter:\n%s", first, out.String())
-	}
-	assertOneJSONDocument(t, first)
+	sink := cli.NewDiagnosticSink(&out, cli.FormatJSON, true, false)
+	sink.Add(warning("early"))
+	sink.Flush()
+	require.Empty(t, out.String())
+	sink.Add(refusal("late"))
+	require.NoError(t, sink.Close(nil))
+	document := out.String()
+	assert.Equal(t, []clitest.Issue{
+		{Severity: "error", Code: "E_CONSTRAINT_FAIL", Message: "late"},
+		{Severity: "warning", Code: "W_ANNOTATION_SHADOWED", Message: "early"},
+	}, clitest.Issues(t, document))
+	require.NoError(t, sink.Close(nil))
+	assert.Equal(t, document, out.String())
 }
 
-// One document per phase would be several, and a JSON reader accepts none of them.
-func TestDiagnosticSink_RendersOneJSONDocument(t *testing.T) {
+func TestDiagnosticSink_EmptyIsNoTextAndOneJSONDocument(t *testing.T) {
 	t.Parallel()
-
-	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatJSON, true, false)
-	sink.Add(warningResult("load phase"))
-	sink.Add(errorResult("data phase"))
-	_ = sink.Close(nil)
-
-	doc := assertOneJSONDocument(t, out.String())
-	for _, want := range []string{"load phase", "data phase"} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("the one document is missing %q; got:\n%s", want, doc)
-		}
-	}
-}
-
-func TestDiagnosticSink_EmptyRendersNothingAsTextAndOneDocumentAsJSON(t *testing.T) {
-	t.Parallel()
-
-	for _, c := range []struct {
-		format OutputFormat
-		want   string
-	}{
-		{FormatText, ""},
-		{FormatJSON, "{\"issues\":[]}\n"},
-	} {
-		t.Run(string(c.format), func(t *testing.T) {
-			t.Parallel()
-			var out strings.Builder
-			sink := NewDiagnosticSink(&out, c.format, true, false)
-			sink.Add(diag.Result{})
-			_ = sink.Close(nil)
-			if out.String() != c.want {
-				t.Errorf("an empty sink wrote %q, want %q", out.String(), c.want)
-			}
-		})
+	for format, want := range map[cli.OutputFormat]string{cli.FormatText: "", cli.FormatJSON: "{\"issues\":[]}\n"} {
+		var out strings.Builder
+		sink := cli.NewDiagnosticSink(&out, format, true, false)
+		sink.Add(diag.Result{})
+		require.NoError(t, sink.Close(nil))
+		assert.Equal(t, want, out.String())
 	}
 }
 
 func TestDiagnosticSink_ResultMergesEveryPhase(t *testing.T) {
 	t.Parallel()
-
-	sink := NewDiagnosticSink(io.Discard, FormatText, true, false)
-	if got := sink.Result().Len(); got != 0 {
-		t.Errorf("a fresh sink merges %d issues, want 0", got)
-	}
-
-	sink.Add(errorResult("early phase"))
-	sink.Add(warningResult("late phase"))
-
-	result := sink.Result()
-	if result.Len() != 2 {
-		t.Errorf("merged result holds %d issues, want 2", result.Len())
-	}
-	if diagtest.Err(result) == nil {
-		t.Error("an error added by an early phase must survive the merge")
-	}
-	if ExitForResult(result) != ExitValidation {
-		t.Errorf("exit code = %d, want %d", ExitForResult(result), ExitValidation)
-	}
+	sink := cli.NewDiagnosticSink(io.Discard, cli.FormatText, true, false)
+	assert.Zero(t, sink.Result().Len())
+	sink.Add(refusal("early phase"))
+	sink.Add(warning("late phase"))
+	assert.Equal(t, 2, sink.Result().Len())
+	assert.Equal(t, cli.ExitValidation, cli.ExitForResult(sink.Result()))
 }
 
-func TestDiagnosticSink_TextFlushWritesEachResultOnce(t *testing.T) {
+// A failure, or a bare signal whose code the added issues do not earn, joins the document as one
+// E_COMMAND_FAILED. The returned error prints nothing beside the document.
+func TestDiagnosticSink_TheDocumentStatesTheExitCode(t *testing.T) {
 	t.Parallel()
-
-	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatText, true, false)
-	sink.Add(warningResult("before the payload"))
-	sink.Flush()
-	if !strings.Contains(out.String(), "before the payload") {
-		t.Fatalf("Flush wrote nothing under text; got %q", out.String())
+	warned := clitest.Issue{Severity: "warning", Code: "W_ANNOTATION_SHADOWED", Message: "a warning"}
+	refused := clitest.Issue{Severity: "error", Code: "E_CONSTRAINT_FAIL", Message: "bad value"}
+	unread := clitest.Issue{Severity: "fatal", Code: "E_SNAPSHOT_IO", Message: "read failed"}
+	failed := func(message string, code int) clitest.Issue {
+		return clitest.Issue{Severity: "error", Code: "E_COMMAND_FAILED", Message: message, Details: []clitest.Detail{
+			{Key: "exit_code", Value: strconv.Itoa(code)},
+		}}
 	}
-	sink.Flush()
-	sink.Add(warningResult("after the payload"))
-	_ = sink.Close(nil)
-
-	got := out.String()
-	for _, want := range []string{"before the payload", "after the payload"} {
-		if n := strings.Count(got, want); n != 1 {
-			t.Errorf("%q written %d times, want once; got:\n%s", want, n, got)
-		}
-	}
-	if strings.Index(got, "before the payload") > strings.Index(got, "after the payload") {
-		t.Errorf("results written out of order:\n%s", got)
-	}
-}
-
-// Under JSON the one document holds every result, however the command flushed.
-func TestDiagnosticSink_LateResultReachesTheStream(t *testing.T) {
-	t.Parallel()
-
-	for _, format := range []OutputFormat{FormatText, FormatJSON} {
-		t.Run(string(format), func(t *testing.T) {
-			t.Parallel()
-			var out strings.Builder
-			sink := NewDiagnosticSink(&out, format, true, false)
-			sink.Add(warningResult("early"))
-			sink.Flush()
-			sink.Add(warningResult("late"))
-			_ = sink.Close(nil)
-			for _, want := range []string{"early", "late"} {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("%q reached no stream; got:\n%s", want, out.String())
-				}
-			}
-			if format == FormatJSON {
-				assertOneJSONDocument(t, out.String())
-			}
-		})
-	}
-}
-
-func TestDiagnosticSink_JSONFlushWritesNothing(t *testing.T) {
-	t.Parallel()
-
-	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatJSON, true, false)
-	sink.Add(warningResult("held for Close"))
-	sink.Flush()
-	if out.Len() != 0 {
-		t.Errorf("Flush wrote under JSON: %q", out.String())
-	}
-}
-
-// The failure is an E_COMMAND_FAILED issue beside every added result, and the bare exit signal prints
-// nothing.
-func TestDiagnosticSink_CloseFoldsAFailureIntoTheDocument(t *testing.T) {
-	t.Parallel()
-
-	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatJSON, true, false)
-	sink.Add(warningResult("a load warning"))
-	err := sink.Close(Usagef("--to xml is not a target"))
-
-	if got := ExitForError(err); got != ExitUsage {
-		t.Errorf("exit code = %d, want %d", got, ExitUsage)
-	}
-	var reported strings.Builder
-	ReportError(&reported, err)
-	if reported.Len() != 0 {
-		t.Errorf("Close returned a failure that still prints beside the document: %q", reported.String())
-	}
-	var doc struct {
-		Issues []struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-			Details []struct {
-				Key   string `json:"key"`
-				Value string `json:"value"`
-			} `json:"details"`
-		} `json:"issues"`
-	}
-	if err := json.Unmarshal([]byte(assertOneJSONDocument(t, out.String())), &doc); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	var sawWarning, sawFailure bool
-	for _, iss := range doc.Issues {
-		switch iss.Code {
-		case schema.W_ANNOTATION_SHADOWED.String():
-			sawWarning = true
-		case clicode.CommandFailed.String():
-			sawFailure = strings.Contains(iss.Message, "--to xml") &&
-				len(iss.Details) == 1 && iss.Details[0].Key == "exit_code" && iss.Details[0].Value == "2"
-		}
-	}
-	if !sawWarning || !sawFailure {
-		t.Errorf("the document lacks the warning (%v) or the failure with its exit code (%v):\n%s", sawWarning, sawFailure, out.String())
-	}
-}
-
-// A bare signal whose code the added issues do not earn joins the document as one E_COMMAND_FAILED Error. A
-// signal they earn adds nothing.
-func TestDiagnosticSink_CloseAccountsForTheExitCode(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
+	for _, c := range []struct {
 		name    string
 		results []diag.Result
 		err     error
-		want    string // the E_COMMAND_FAILED message, "" for none
 		code    int
+		want    []clitest.Issue
 	}{
-		{"a reason beside a warning", []diag.Result{warningResult("a warning")}, ExitBecause(ExitValidation, "2 of 3 entries failed"), "2 of 3 entries failed", ExitValidation},
-		{"no reason", nil, Exit(ExitRuntime), "runtime error", ExitRuntime},
-		{"an Error earns it", []diag.Result{errorResult("bad value")}, ExitBecause(ExitValidation, "unstated"), "", ExitValidation},
-		{"a Fatal earns it", []diag.Result{fatalIOResult()}, Exit(ExitRuntime), "", ExitRuntime},
-		{"an Error before a warning earns it", []diag.Result{errorResult("bad value"), warningResult("a warning")}, Exit(ExitValidation), "", ExitValidation},
-		{"an Error earns another code", []diag.Result{errorResult("bad value")}, ExitBecause(ExitRuntime, "2 index(es) could not be verified"), "2 index(es) could not be verified", ExitRuntime},
-		{"a success", nil, ExitBecause(ExitOK, "unstated"), "", ExitOK},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var out strings.Builder
-			sink := NewDiagnosticSink(&out, FormatJSON, true, false)
-			sink.Add(tt.results...)
-			err := sink.Close(tt.err)
-
-			if got := ExitForError(err); got != tt.code {
-				t.Errorf("exit code = %d, want %d", got, tt.code)
-			}
-			var reported strings.Builder
-			ReportError(&reported, err)
-			if reported.Len() != 0 {
-				t.Errorf("Close returned a failure that prints beside the document: %q", reported.String())
-			}
-			var doc struct {
-				Issues []struct {
-					Severity string `json:"severity"`
-					Code     string `json:"code"`
-					Message  string `json:"message"`
-					Details  []struct {
-						Key   string `json:"key"`
-						Value string `json:"value"`
-					} `json:"details"`
-				} `json:"issues"`
-			}
-			if err := json.Unmarshal([]byte(assertOneJSONDocument(t, out.String())), &doc); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			var messages []string
-			for _, iss := range doc.Issues {
-				if iss.Code != clicode.CommandFailed.String() {
-					continue
-				}
-				messages = append(messages, iss.Message)
-				if iss.Severity != "error" {
-					t.Errorf("E_COMMAND_FAILED severity = %q, want error", iss.Severity)
-				}
-				if len(iss.Details) != 1 || iss.Details[0].Key != clicode.DetailKeyExitCode || iss.Details[0].Value != strconv.Itoa(tt.code) {
-					t.Errorf("E_COMMAND_FAILED details = %+v, want exit_code %d alone", iss.Details, tt.code)
-				}
-			}
-			switch {
-			case tt.want == "" && len(messages) != 0:
-				t.Errorf("document holds E_COMMAND_FAILED %q, want none:\n%s", messages, out.String())
-			case tt.want != "" && (len(messages) != 1 || messages[0] != tt.want):
-				t.Errorf("document holds E_COMMAND_FAILED %q, want one stating %q:\n%s", messages, tt.want, out.String())
-			}
-		})
-	}
-}
-
-func TestDiagnosticSink_TextCloseLeavesAReasonUnprinted(t *testing.T) {
-	t.Parallel()
-
-	var out, reported strings.Builder
-	sink := NewDiagnosticSink(&out, FormatText, true, false)
-	err := sink.Close(ExitBecause(ExitValidation, "2 of 3 entries failed"))
-	ReportError(&reported, err)
-	if out.Len() != 0 || reported.Len() != 0 {
-		t.Errorf("text output printed the reason: sink %q, report %q", out.String(), reported.String())
-	}
-	if got := ExitForError(err); got != ExitValidation {
-		t.Errorf("exit code = %d, want %d", got, ExitValidation)
-	}
-}
-
-// run prints the returned failure, so Close must not render it too.
-func TestDiagnosticSink_TextCloseLeavesTheFailureToRun(t *testing.T) {
-	t.Parallel()
-
-	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatText, true, false)
-	failure := Runtimef("open data.json: no such file")
-	if err := sink.Close(failure); !errors.Is(err, failure) {
-		t.Errorf("Close changed the failure under text: %v", err)
-	}
-	if strings.Contains(out.String(), "data.json") {
-		t.Errorf("Close rendered the failure under text: %q", out.String())
-	}
-}
-
-func TestDiagnosticSink_AddAfterCloseIsAProgrammerError(t *testing.T) {
-	t.Parallel()
-
-	sink := NewDiagnosticSink(io.Discard, FormatJSON, true, false)
-	_ = sink.Close(nil)
-	defer func() {
-		if recover() == nil {
-			t.Error("Add after Close did not panic")
-		}
-	}()
-	sink.Add(warningResult("too late"))
-}
-
-// fixedSource answers every span with one file's content.
-type fixedSource struct{ content []byte }
-
-func (f fixedSource) Content(location.Span) ([]byte, bool) { return f.content, true }
-
-// Excerpts render only as text on a terminal, which no captured stream is, so no other test sees the
-// provider.
-func TestDiagnosticSink_SourceReachesTheRenderer(t *testing.T) {
-	t.Parallel()
-
-	source := yammmtest.Must(location.NewSourceID("thing.yammm"))
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "unexpected token").
-		WithSpan(location.Span{
-			Source: source,
-			Start:  location.Position{Line: 2, Column: 1},
-			End:    location.Position{Line: 2, Column: 5},
-		}).Build())
-
-	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatText, true, true)
-	sink.SetSource(fixedSource{content: []byte("schema \"a\"\ntype Thing {\n")}, "")
-	sink.Add(c.Result())
-	_ = sink.Close(nil)
-
-	if !strings.Contains(out.String(), "type Thing {") {
-		t.Errorf("the excerpt the provider supplies is missing; got:\n%s", out.String())
-	}
-}
-
-// Colour is emitted only on a terminal, so the sink is told it has one.
-func TestDiagnosticSink_NoColorReachesTheRenderer(t *testing.T) {
-	t.Parallel()
-
-	const escape = "\x1b["
-	for _, tc := range []struct {
-		name    string
-		noColor bool
-		want    bool
-	}{
-		{"colour on a terminal", false, true},
-		{"--no-color on a terminal", true, false},
+		{
+			"a failure beside a warning",
+			[]diag.Result{warning("a warning")},
+			cli.Usagef("--to xml is not a target"),
+			cli.ExitUsage,
+			[]clitest.Issue{failed("--to xml is not a target", cli.ExitUsage), warned},
+		},
+		{
+			"a reason beside a warning",
+			[]diag.Result{warning("a warning")},
+			cli.ExitBecause(cli.ExitValidation, "2 of 3 entries failed"),
+			cli.ExitValidation,
+			[]clitest.Issue{failed("2 of 3 entries failed", cli.ExitValidation), warned},
+		},
+		{"no reason", nil, cli.Exit(cli.ExitRuntime), cli.ExitRuntime, []clitest.Issue{failed("runtime error", cli.ExitRuntime)}},
+		{
+			"an Error earns it",
+			[]diag.Result{refusal("bad value")},
+			cli.ExitBecause(cli.ExitValidation, "unstated"),
+			cli.ExitValidation,
+			[]clitest.Issue{refused},
+		},
+		{
+			"a Fatal earns it",
+			[]diag.Result{oneIssue(diag.Fatal, snapshot.E_SNAPSHOT_IO, "read failed")},
+			cli.Exit(cli.ExitRuntime),
+			cli.ExitRuntime,
+			[]clitest.Issue{unread},
+		},
+		{
+			"an Error before a warning earns it",
+			[]diag.Result{refusal("bad value"), warning("a warning")},
+			cli.Exit(cli.ExitValidation),
+			cli.ExitValidation,
+			[]clitest.Issue{refused, warned},
+		},
+		{
+			"an Error earns another code",
+			[]diag.Result{refusal("bad value")},
+			cli.ExitBecause(cli.ExitRuntime, "2 index(es) could not be verified"),
+			cli.ExitRuntime,
+			[]clitest.Issue{failed("2 index(es) could not be verified", cli.ExitRuntime), refused},
+		},
+		{"a success", nil, cli.ExitBecause(cli.ExitOK, "unstated"), cli.ExitOK, []clitest.Issue{}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			var out strings.Builder
-			sink := NewDiagnosticSink(&out, FormatText, tc.noColor, true)
-			sink.Add(errorResult("coloured"))
-			_ = sink.Close(nil)
-			if got := strings.Contains(out.String(), escape); got != tc.want {
-				t.Errorf("ANSI escapes present = %v, want %v; got:\n%q", got, tc.want, out.String())
-			}
+			var out, reported strings.Builder
+			sink := cli.NewDiagnosticSink(&out, cli.FormatJSON, true, false)
+			sink.Add(c.results...)
+			err := sink.Close(c.err)
+			assert.Equal(t, c.code, cli.ExitForError(err))
+			cli.ReportError(&reported, err)
+			assert.Empty(t, reported.String())
+			assert.Equal(t, c.want, clitest.Issues(t, out.String()))
 		})
 	}
 }
 
-func assertOneJSONDocument(t *testing.T, out string) string {
-	t.Helper()
-	dec := json.NewDecoder(strings.NewReader(out))
-	var doc json.RawMessage
-	if err := dec.Decode(&doc); err != nil {
-		t.Fatalf("output is not a JSON document: %v\ngot:\n%s", err, out)
-	}
-	if err := dec.Decode(&doc); !errors.Is(err, io.EOF) {
-		t.Fatalf("output carries more than one JSON document (second decode: %v); got:\n%s", err, out)
-	}
-	return out
-}
-
-// jsonCommand returns a command run under --json whose standard error is stderr.
-func jsonCommand(stderr io.Writer) *cobra.Command {
-	cmd := &cobra.Command{Use: "c"}
-	cmd.Flags().Bool("json", true, "")
-	cmd.Flags().Bool("no-color", true, "")
-	cmd.SetErr(stderr)
-	cmd.SetContext(context.Background())
-	return cmd
-}
-
-type panickingWriter struct{}
-
-func (panickingWriter) Write([]byte) (int, error) { panic("render") }
-
-// A panic in the closing render is returned, so the caller reports it and nothing escapes.
-func TestClosePanic_APanicInTheCloseIsReturned(t *testing.T) {
+// The program prints the failure Close returns, so under text the sink does not print it too.
+func TestDiagnosticSink_TextCloseReturnsTheFailureUnprinted(t *testing.T) {
 	t.Parallel()
-	cmd := jsonCommand(panickingWriter{})
-	err := WithDiagnostics(func(*cobra.Command, []string, *DiagnosticSink) error { return nil })(cmd, nil)
-	if code := ExitForError(err); code != ExitRuntime || err == nil || !strings.Contains(err.Error(), "internal error: render") {
-		t.Errorf("err = %v (exit %d), want exit %d and the panic", err, code, ExitRuntime)
+	for _, c := range []struct {
+		err  error
+		want string // what the program prints for it
+	}{
+		{cli.Runtimef("open data.json: no such file"), "error: open data.json: no such file\n"},
+		{cli.ExitBecause(cli.ExitValidation, "2 of 3 entries failed"), ""},
+	} {
+		var out, reported strings.Builder
+		err := cli.NewDiagnosticSink(&out, cli.FormatText, true, false).Close(c.err)
+		assert.Same(t, c.err, err)
+		assert.Empty(t, out.String())
+		cli.ReportError(&reported, err)
+		assert.Equal(t, c.want, reported.String())
 	}
 }
-
-type failingWriter struct{}
-
-func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("write failed") }
 
 func TestDiagnosticSink_AFailedDocumentWriteExitsRuntime(t *testing.T) {
 	t.Parallel()
-	for _, err := range []error{nil, Exit(ExitValidation)} {
-		sink := NewDiagnosticSink(failingWriter{}, FormatJSON, true, false)
-		if code := ExitForError(sink.Close(err)); code != ExitRuntime {
-			t.Errorf("Close(%v): exit %d, want %d", err, code, ExitRuntime)
-		}
+	for _, err := range []error{nil, cli.Exit(cli.ExitValidation)} {
+		sink := cli.NewDiagnosticSink(failingWriter{}, cli.FormatJSON, true, false)
+		assert.Equal(t, cli.ExitRuntime, cli.ExitForError(sink.Close(err)), "%v", err)
 	}
 }
 
-func TestClosePanic_PrintsTheStackEscapedOnce(t *testing.T) {
+func TestDiagnosticSink_AddAfterClosePanics(t *testing.T) {
 	t.Parallel()
-	var out bytes.Buffer
-	sink := NewDiagnosticSink(&out, FormatText, true, false)
-	err := sink.closePanic("boom", []byte("goroutine 1 [running]:\n\x1b[31mred\n"))
-	if code := ExitForError(err); code != ExitRuntime {
-		t.Errorf("exit %d, want %d", code, ExitRuntime)
-	}
-	text := out.String()
-	if strings.Contains(text, "\x1b") || !strings.Contains(text, "goroutine 1 [running]:") || !strings.Contains(text, "internal error: boom") {
-		t.Errorf("text output must state the panic and its stack, escaped:\n%q", text)
-	}
-	if strings.HasSuffix(text, "\n\n") {
-		t.Errorf("text output ends in an empty line:\n%q", text)
-	}
+	sink := cli.NewDiagnosticSink(io.Discard, cli.FormatJSON, true, false)
+	require.NoError(t, sink.Close(nil))
+	assert.Panics(t, func() { sink.Add(warning("too late")) })
 }
 
-func TestClosePanic_AClosedSinkWritesNothingMore(t *testing.T) {
+// fixedSource answers every span with one file's content.
+type fixedSource string
+
+func (f fixedSource) Content(location.Span) ([]byte, bool) { return []byte(f), true }
+
+// Excerpts and colour render only as text on a terminal, so the sink is told it has one.
+func TestDiagnosticSink_ATerminalShowsExcerptsAndColour(t *testing.T) {
 	t.Parallel()
-	for _, format := range []OutputFormat{FormatText, FormatJSON} {
-		var out bytes.Buffer
-		sink := NewDiagnosticSink(&out, format, true, false)
-		_ = sink.Close(nil)
-		before := out.Len()
-		if code := ExitForError(sink.closePanic("late", []byte("goroutine 1 [running]:\n"))); code != ExitRuntime {
-			t.Errorf("%v: exit %d, want %d", format, code, ExitRuntime)
-		}
-		if out.Len() != before {
-			t.Errorf("%v: a closed sink wrote %q", format, out.String()[before:])
-		}
+	source, err := location.NewSourceID("thing.yammm")
+	require.NoError(t, err)
+	c := diag.NewCollector(diag.NoLimit)
+	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "unexpected token").WithSpan(location.Span{
+		Source: source, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 5},
+	}).Build())
+	for _, noColor := range []bool{false, true} {
+		var out strings.Builder
+		sink := cli.NewDiagnosticSink(&out, cli.FormatText, noColor, true)
+		sink.SetSource(fixedSource("schema \"a\"\ntype Thing {\n"), "")
+		sink.Add(c.Result())
+		require.NoError(t, sink.Close(nil))
+		assert.Contains(t, out.String(), "type Thing {")
+		assert.Equal(t, !noColor, strings.Contains(out.String(), "\x1b["), "--no-color %v: %q", noColor, out.String())
 	}
 }
 
@@ -510,42 +234,182 @@ func TestDiagnosticSink_ASnapshotReadKeepsAFindingAtItsInstance(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, err := schema.LoadString(ctx, "schema \"p\"\ntype Person {\n id String primary\n age Integer[0, 150]\n}\n", "p.yammm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	vi, err := instance.NewValidator(s).ValidateOne(ctx, "Person", instance.RawInstance{
 		Properties: map[string]any{"id": "p", "age": int64(30)},
 		Provenance: instance.NewProvenance("people.json", path.Root.Key("Person").Index(0), location.Span{}),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	g := graph.New(s)
-	if err := g.Add(ctx, vi); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, g.Add(ctx, vi))
 	doc, err := snapshot.Marshal(ctx, g.Snapshot())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	data := bytes.Replace(doc, []byte(`"age":30`), []byte(`"age":200`), 1)
-	ys := filepath.Join(t.TempDir(), "snap.ys")
 
 	var out strings.Builder
-	sink := NewDiagnosticSink(&out, FormatText, true, false)
-	opts := []snapshot.Option{snapshot.WithIntegrityCheck(false), sink.SnapshotWarnings(), snapshot.WithRevalidation(diag.Warning)}
-	if err := sink.AddSnapshotRead(ys, snapshot.Verify(ctx, data, s, opts...)); err != nil {
-		t.Fatal(err)
+	sink := cli.NewDiagnosticSink(&out, cli.FormatText, true, false)
+	err = snapshot.Verify(ctx, data, s, snapshot.WithIntegrityCheck(false), sink.SnapshotWarnings(), snapshot.WithRevalidation(diag.Warning))
+	require.NoError(t, sink.AddSnapshotRead(filepath.Join(t.TempDir(), "snap.ys"), err))
+	found := slices.Collect(sink.Result().Issues())
+	require.Len(t, found, 1)
+	assert.False(t, found[0].HasSpan())
+	assert.Equal(t, "people.json", found[0].SourceName())
+	assert.Equal(t, "$.Person[0].age", found[0].Path())
+	require.NoError(t, sink.Close(nil))
+	assert.Contains(t, out.String(), "people.json $.Person[0].age")
+	assert.NotContains(t, out.String(), "snap.ys")
+}
+
+// An I/O failure, a cancellation, an internal fault and an issue that names its own source are no fact of the
+// file and stay unplaced.
+func TestPlaceIn_PlacesOnlyAFileFactWithNoSpan(t *testing.T) {
+	t.Parallel()
+	ys := filepath.Join(t.TempDir(), "x.ys")
+	id, err := location.SourceIDFromPath(ys)
+	require.NoError(t, err)
+	other, err := location.NewSourceID("other")
+	require.NoError(t, err)
+	fact := diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact")
+	for _, c := range []struct {
+		name  string
+		issue *diag.IssueBuilder
+		at    location.SourceID // the source the issue is placed at, zero for an issue that stays as it is
+	}{
+		{"a file fact", fact, id},
+		{"an issue at a path that names no source", diag.NewIssue(diag.Warning, instance.E_CONSTRAINT_FAIL, "unsourced").WithPath("", "$.age"), id},
+		{"an issue with a span", diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "spanned").WithSpan(location.Span{
+			Source: other, Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 2},
+		}), location.SourceID{}},
+		{"an issue that names its source", diag.NewIssue(diag.Warning, instance.E_CONSTRAINT_FAIL, "sourced").WithPath("people.json", "$.Person[0].age"), location.SourceID{}},
+		{"an I/O failure", diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_IO, "x"), location.SourceID{}},
+		{"a cancellation", diag.NewIssue(diag.Error, diag.E_CONTEXT_CANCELLED, "x"), location.SourceID{}},
+		{"an internal fault", diag.NewIssue(diag.Error, diag.E_INTERNAL, "x"), location.SourceID{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			issue := c.issue.Build()
+			in := diag.NewCollector(diag.NoLimit)
+			in.Collect(issue)
+			want := issue
+			if !c.at.IsZero() {
+				want = diag.FromIssue(issue).WithSpan(location.Span{Source: c.at}).Build()
+			}
+			assert.Equal(t, []diag.Issue{want}, slices.Collect(cli.PlaceIn(ys, in.Result()).Issues()))
+		})
 	}
-	var found []diag.Issue
-	for iss := range sink.Result().Issues() {
-		found = append(found, iss)
+}
+
+func TestPlaceIn_QuotesAPathWithNoIdentity(t *testing.T) {
+	t.Parallel()
+	const unnamed = "bad\xff.ys"
+	_, err := location.SourceIDFromPath(unnamed)
+	require.Error(t, err)
+	placed := slices.Collect(cli.PlaceIn(unnamed, oneIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact")).Issues())
+	require.Len(t, placed, 1)
+	assert.Equal(t, location.Span{Source: cli.SourceOf(unnamed)}, placed[0].Span())
+	assert.Equal(t, `"bad\xff.ys"`, placed[0].Span().Source.String())
+}
+
+// Under --json, standard error is one document whatever the command does: two fail a reader that parses one,
+// and an empty stream reads the same for a clean run and a process that died.
+func TestJSON_StandardErrorIsOneDocument(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing")
+	corrupt := clitest.WriteFile(t, "corrupt.ys", `{"yammm_snapshot":{`)
+	broken := clitest.WriteFile(t, "broken.yammm", "schema \"b\"\ntype A {\n\tid String primary\n\tname\n}\n")
+	// update-metadata rewrites its operand in place.
+	hashAlgoCopy, validCopy := clitest.CopyFile(t, hashAlgoSnapshot), clitest.CopyFile(t, "testdata/valid_snapshot.ys")
+	const data, good, bad = " testdata/data.json", " testdata/annotation_shadowed_good.json", " testdata/annotation_shadowed_bad.json"
+	for _, c := range []struct {
+		name, command string
+		code          int
+		want          []string // the document's codes
+	}{
+		{"validate, clean", "validate testdata/valid.yammm", cli.ExitOK, []string{}},
+		{"validate, unreadable schema", "validate " + missing, cli.ExitRuntime, []string{"E_LOAD_IO_FAILURE"}},
+		{"validate, invalid schema", "validate testdata/invalid.yammm", cli.ExitValidation, []string{"E_UNKNOWN_TYPE"}},
+		{"fmt -l, clean", "fmt -l testdata/valid.yammm", cli.ExitOK, []string{}},
+		{"fmt, unreadable path", "fmt " + missing, cli.ExitRuntime, []string{"E_COMMAND_FAILED"}},
+		{"fmt, syntax error", "fmt -l " + broken, cli.ExitValidation, []string{"E_SYNTAX"}},
+		{"check, clean", "check testdata/valid.yammm" + data, cli.ExitOK, []string{}},
+		{"check, unreadable schema", "check " + missing + data, cli.ExitRuntime, []string{"E_LOAD_IO_FAILURE"}},
+		{"check, unreadable data", "check " + shadowedSchema + " " + missing, cli.ExitRuntime, []string{"W_ANNOTATION_SHADOWED", "E_COMMAND_FAILED"}},
+		{"check, validation errors", "check " + shadowedSchema + bad, cli.ExitValidation, []string{"W_ANNOTATION_SHADOWED", "E_CONSTRAINT_FAIL"}},
+		{"check, wrong arity", "check " + shadowedSchema, cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"gen, unreadable schema", "gen --to go " + missing, cli.ExitRuntime, []string{"E_LOAD_IO_FAILURE"}},
+		{"gen, unsupported target", "gen --to rust " + shadowedSchema, cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"gen --to cypher, unreadable schema", "gen --to cypher " + missing, cli.ExitRuntime, []string{"E_LOAD_IO_FAILURE"}},
+		{"gen --to cypher, unrecognized edition", "gen --to cypher --edition bogus " + shadowedSchema, cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"gen --to cypher, invalid label prefix", "gen --to cypher --prefix 1bad- testdata/valid.yammm", cli.ExitValidation, []string{"E_NEO4J_INVALID_IDENTIFIER"}},
+		{"snapshot save, written", "snapshot save -o " + filepath.Join(dir, "made.ys") + " " + shadowedSchema + good, cli.ExitOK, []string{"W_ANNOTATION_SHADOWED"}},
+		{"snapshot save, a path that is not .ys", "snapshot save -o " + filepath.Join(dir, "made.snap") + " " + shadowedSchema + good, cli.ExitOK, []string{"W_ANNOTATION_SHADOWED", "W_SNAPSHOT_PATH_EXTENSION"}},
+		{"snapshot save, unwritable output", "snapshot save -o " + filepath.Join(missing, "x.ys") + " " + shadowedSchema + good, cli.ExitRuntime, []string{"W_ANNOTATION_SHADOWED", "E_COMMAND_FAILED"}},
+		{"snapshot save, unreadable schema", "snapshot save -o " + missing + " " + missing + data, cli.ExitRuntime, []string{"E_LOAD_IO_FAILURE"}},
+		{"snapshot save, a data file that is not JSON", "snapshot save -o " + missing + " " + shadowedSchema + " " + shadowedSchema, cli.ExitValidation, []string{"E_DATA_PARSE", "W_ANNOTATION_SHADOWED"}},
+		{"snapshot save, validation errors", "snapshot save -o " + missing + " " + shadowedSchema + bad, cli.ExitValidation, []string{"W_ANNOTATION_SHADOWED", "E_CONSTRAINT_FAIL"}},
+		{"snapshot save, no destination", "snapshot save " + shadowedSchema + data, cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"snapshot info, unreadable file", "snapshot info " + missing, cli.ExitRuntime, []string{"E_COMMAND_FAILED"}},
+		{"snapshot info, corrupt file", "snapshot info " + corrupt, cli.ExitValidation, []string{"E_SNAPSHOT_MALFORMED"}},
+		{"snapshot info, header-only warning", "snapshot info --header-only " + hashAlgoSnapshot, cli.ExitOK, []string{"E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM"}},
+		{"snapshot info, unreadable directory", "snapshot info --dir " + missing, cli.ExitRuntime, []string{"E_SNAPSHOT_IO"}},
+		{"snapshot info, no argument", "snapshot info", cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"snapshot verify, unreadable schema", "snapshot verify " + missing + " " + corrupt, cli.ExitRuntime, []string{"E_LOAD_IO_FAILURE"}},
+		{"snapshot verify, corrupt snapshot", "snapshot verify " + shadowedSchema + " " + corrupt, cli.ExitValidation, []string{"W_ANNOTATION_SHADOWED", "E_SNAPSHOT_MALFORMED"}},
+		{"snapshot update-metadata, written", "snapshot update-metadata -s a=b " + validCopy, cli.ExitOK, []string{}},
+		{"snapshot update-metadata, unreadable file", "snapshot update-metadata -s a=b " + missing, cli.ExitRuntime, []string{"E_COMMAND_FAILED"}},
+		{"snapshot update-metadata, no operation", "snapshot update-metadata " + corrupt, cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"snapshot update-metadata, unsupported algorithm", "snapshot update-metadata -s a=b " + hashAlgoCopy, cli.ExitValidation, []string{"E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM"}},
+		{"neo4j diff, no --uri", "neo4j diff " + shadowedSchema, cli.ExitUsage, []string{"E_COMMAND_FAILED"}},
+		{"neo4j diff, unreachable server", "neo4j diff --uri bolt://127.0.0.1:1 " + shadowedSchema, cli.ExitRuntime, []string{"W_ANNOTATION_SHADOWED", "E_COMMAND_FAILED"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := clitest.Run(t, append([]string{"--json"}, strings.Fields(c.command)...)...)
+			assert.Equal(t, c.code, r.Code)
+			assert.ElementsMatch(t, c.want, clitest.Codes(r.Issues(t)), r.Stderr)
+		})
 	}
-	_ = sink.Close(nil)
-	if len(found) != 1 || found[0].HasSpan() || found[0].SourceName() != "people.json" || found[0].Path() != "$.Person[0].age" {
-		t.Fatalf("issues = %v, want one at people.json $.Person[0].age with no span", found)
+}
+
+// A hook that reads any output as a finding must stay quiet.
+func TestText_ASuccessPrintsNothing(t *testing.T) {
+	t.Parallel()
+	const valid, data = "testdata/valid.yammm", "testdata/data.json"
+	for name, args := range map[string][]string{
+		"validate":                 {"validate", valid},
+		"check":                    {"check", valid, data},
+		"fmt -l -w":                {"fmt", "-l", "-w", clitest.CopyFile(t, valid)},
+		"snapshot save":            {"snapshot", "save", "-o", filepath.Join(t.TempDir(), "made.ys"), valid, data},
+		"snapshot save --into":     {"snapshot", "save", "--into", clitest.Save(t, valid, data), valid, "testdata/data_carol.json"},
+		"snapshot update-metadata": {"snapshot", "update-metadata", "-s", "a=b", clitest.CopyFile(t, "testdata/valid_snapshot.ys")},
+		"gen -o":                   {"gen", "--to", "md", "-o", filepath.Join(t.TempDir(), "doc.md"), valid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, clitest.Result{Code: cli.ExitOK}, clitest.Run(t, args...))
+		})
 	}
-	if !strings.Contains(out.String(), "people.json $.Person[0].age") || strings.Contains(out.String(), "snap.ys") {
-		t.Errorf("rendered output places the finding elsewhere; got:\n%s", out.String())
+}
+
+// A terminal carries both streams, so the warning must come above the payload. One buffer holds both, since
+// captured apart the two orders look the same.
+func TestDiagnosticSink_FlushPutsDiagnosticsBeforeThePayload(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ command, diagnostic, payload string }{
+		{"snapshot info --header-only " + hashAlgoSnapshot, "warning[E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM]", "Snapshot: test"},
+		{"gen --to cypher testdata/annotation_shadowed_indexed.yammm", "warning[W_ANNOTATION_SHADOWED]", "CREATE CONSTRAINT"},
+		{"gen --to md " + shadowedSchema, "warning[W_ANNOTATION_SHADOWED]", "# Schema"},
+	} {
+		t.Run(c.command, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			code := root.Run(t.Context(), clitest.Version, strings.Fields(c.command), &out, &out)
+			assert.Equal(t, cli.ExitOK, code)
+			before, after, found := strings.Cut(out.String(), c.diagnostic)
+			assert.True(t, found, out.String())
+			assert.NotContains(t, before, c.payload)
+			assert.Contains(t, after, c.payload)
+		})
 	}
 }

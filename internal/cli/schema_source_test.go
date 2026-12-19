@@ -1,171 +1,171 @@
-package cli
+package cli_test
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/schema"
 )
 
 // The load's sources reach the sink, so a failed load renders its excerpt as on a terminal.
 func TestLoadSchema_AFailedLoadShowsItsExcerpt(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
-	dir := t.TempDir()
-	path := filepath.Join(dir, "bad.yammm")
-	if err := os.WriteFile(path, []byte("schema \"bad\"\n\ntype T {\n\tid String primary\n\tname Strin\n}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, flags := range [][]string{nil, {"--module-root", dir}} {
+	for _, flags := range [][]string{nil, {"--module-root", "testdata"}} {
 		cmd := &cobra.Command{}
-		RegisterModuleRootFlag(cmd)
-		if err := cmd.ParseFlags(flags); err != nil {
-			t.Fatal(err)
-		}
+		cli.RegisterModuleRootFlag(cmd)
+		require.NoError(t, cmd.ParseFlags(flags))
 		cmd.SetContext(t.Context())
-		var out bytes.Buffer
-		sink := NewDiagnosticSink(&out, FormatText, true, true)
-		_, err := LoadSchema(cmd, sink, path)
-		if code := ExitForError(sink.Close(err)); code != ExitValidation {
-			t.Errorf("flags %v: exit %d, want %d", flags, code, ExitValidation)
-		}
-		if got := out.String(); !strings.Contains(got, "E_UNKNOWN_TYPE") || !strings.Contains(got, "\n5 | \tname Strin\n") {
-			t.Errorf("flags %v: the failed load's excerpt did not render:\n%s", flags, got)
-		}
+		var out strings.Builder
+		sink := cli.NewDiagnosticSink(&out, cli.FormatText, true, true)
+		_, err := cli.LoadSchema(cmd, sink, "testdata/invalid.yammm")
+		assert.Equal(t, cli.ExitValidation, cli.ExitForError(sink.Close(err)), "flags %v", flags)
+		assert.Contains(t, out.String(), "E_UNKNOWN_TYPE", "flags %v", flags)
+		assert.Contains(t, out.String(), "\n4 | \tid UnknownType primary\n", "flags %v", flags)
 	}
 }
 
-// [schema.Schema.ModuleRoot] can report a synthetic root, and a scheme string is not a filesystem path.
-func TestDiagRootFor_NeverReturnsASchemeString(t *testing.T) {
-	t.Parallel()
-
-	sources := map[string][]byte{
-		"assets/main.yammm": []byte("schema \"main\"\n\ntype T {\n\tid String primary\n}\n"),
-	}
-	s, err := schema.LoadSourcesWithEntry(t.Context(), sources, "assets/main.yammm",
-		schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesOnly(true))
-	if err != nil {
-		t.Fatalf("synthetic load: %v", err)
-	}
-	if s.ModuleRoot() != "embedded://app" {
-		t.Fatalf("fixture does not exercise the guard: ModuleRoot = %q", s.ModuleRoot())
-	}
-
-	entry := filepath.Join(t.TempDir(), "main.yammm")
-	got := diagRootFor(s, "", entry)
-	if strings.Contains(got, "://") {
-		t.Errorf("diagRootFor = %q; a scheme string is not a path to relativize against", got)
-	}
-	if want := filepath.Dir(entry); !strings.HasPrefix(got, filepath.VolumeName(want)) || !filepath.IsAbs(got) {
-		t.Errorf("diagRootFor = %q, want an absolute filesystem path", got)
-	}
-}
-
-// A failed load returns no schema, so the renderer discovers the root itself and must find the loader's.
-func TestDiagRootFor_DiscoversOnTheFailurePath(t *testing.T) {
+// A location is relative to the directory the module root names, whatever links or case the typed paths hold.
+func TestLoadSchema_LocationsAreRelativeToTheModuleRoot(t *testing.T) {
 	t.Parallel()
 	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, moduleroot.Marker), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	sub := filepath.Join(root, "sub")
-	if err := os.MkdirAll(sub, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	onDisk, err := yammmtest.DiskSpelling(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The walk starts from the entry's directory when the entry is missing and when it does not parse.
-	existing := filepath.Join(sub, "bad.yammm")
-	if err := os.WriteFile(existing, []byte("not a schema\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range []string{filepath.Join(sub, "missing.yammm"), existing} {
-		if got := diagRootFor(schema.Schema{}, "", entry); got != onDisk {
-			t.Errorf("diagRootFor(%s) = %q, want the discovered root %q, not the entry directory", filepath.Base(entry), got, onDisk)
-		}
-	}
-}
-
-// A root typed through a link or in another case is returned as its directories list it.
-func TestDiagRootFor_ResolvesAnExplicitRootOnTheFailurePath(t *testing.T) {
-	t.Parallel()
-
-	rows := []struct {
-		name string
-		// typed returns a spelling of real, which sits in base.
-		typed func(t *testing.T, base string) string
+	content, err := os.ReadFile("testdata/invalid.yammm")
+	require.NoError(t, err)
+	validate := []string{"validate"}
+	for _, c := range []struct {
+		name    string
+		command []string
+		file    string // where the schema is, under the case's own directory, as every path here
+		marker  string // the directory that holds a yammm.mod
+		link    string
+		target  string
+		root    string // the --module-root typed, "" for none
+		typed   string // the schema operand typed, "" for file
+		folds   bool   // whether the paths name file on a case-folding filesystem alone
+		want    string
 	}{
+		{name: "a plain directory", command: validate, file: "plain/bad.yammm", want: "bad.yammm"},
 		{
-			name: "typed through a link",
-			typed: func(t *testing.T, base string) string {
-				t.Helper()
-				link := filepath.Join(base, "ln")
-				if err := os.Symlink("real", link); err != nil {
-					t.Skipf("symlinks unavailable: %v", err)
-				}
-				return link
-			},
+			name: "a discovered root", command: validate, file: "proj/sub/bad.yammm", marker: "proj", want: "sub/bad.yammm",
+		},
+		{name: "a --module-root above the schema", command: validate, file: "proj/sub/bad.yammm", root: "proj", want: "sub/bad.yammm"},
+		{
+			name: "a schema reached through a symlinked file", command: validate, file: "real/bad.yammm",
+			link: "other.yammm", target: "real/bad.yammm", typed: "other.yammm", want: "bad.yammm",
+		},
+		{name: "a directory with a decomposed name", command: validate, file: "cafe\u0301/bad.yammm", want: "bad.yammm"},
+		{
+			name: "a decomposed name as --module-root", command: validate, file: "cafe\u0301/bad.yammm", root: "cafe\u0301", want: "bad.yammm",
 		},
 		{
-			name: "typed in another case",
-			typed: func(t *testing.T, base string) string {
-				t.Helper()
-				if !yammmtest.CaseFoldingFilesystem(t, base) {
-					t.Skip("the filesystem is case-sensitive, so two spellings name two directories")
-				}
-				return filepath.Join(base, "REAL")
-			},
+			name: "a --module-root typed in another case", command: validate, file: "Proj/bad.yammm", root: "proj", folds: true, want: "bad.yammm",
 		},
-	}
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
+		{
+			name: "both paths typed in another case", command: validate, file: "real/bad.yammm",
+			root: "REAL", typed: "REAL/bad.yammm", folds: true, want: "bad.yammm",
+		},
+		{
+			name: "both paths typed through a link", command: validate, file: "real/bad.yammm",
+			link: "ln", target: "real", root: "ln", typed: "ln/bad.yammm", want: "bad.yammm",
+		},
+		{
+			name: "gen, both paths typed through a link", command: []string{"gen", "--to", "go"}, file: "real/bad.yammm",
+			link: "ln", target: "real", root: "ln", typed: "ln/bad.yammm", want: "bad.yammm",
+		},
+		{
+			name: "neo4j diff", command: []string{"neo4j", "diff", "--uri", "bolt://localhost:7687"}, file: "plain/bad.yammm", want: "bad.yammm",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			base := t.TempDir()
-			real := filepath.Join(base, "real")
-			if err := os.Mkdir(real, 0o750); err != nil {
-				t.Fatal(err)
+			if c.folds && !yammmtest.CaseFoldingFilesystem(t, base) {
+				t.Skip("the filesystem is case-sensitive, so two spellings name two directories")
 			}
-			typed := row.typed(t, base)
+			file := filepath.Join(base, c.file)
+			require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o750))
+			require.NoError(t, os.WriteFile(file, content, 0o600))
+			if c.marker != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(base, c.marker, moduleroot.Marker), nil, 0o600))
+			}
+			if c.link != "" {
+				if err := os.Symlink(filepath.FromSlash(c.target), filepath.Join(base, c.link)); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+			}
+			args := c.command
+			if c.root != "" {
+				args = append(slices.Clip(args), "--module-root", filepath.Join(base, c.root))
+			}
+			typed := file
+			if c.typed != "" {
+				typed = filepath.Join(base, c.typed)
+			}
 
-			got := diagRootFor(schema.Schema{}, typed, filepath.Join(typed, "bad.yammm"))
-			onDisk, err := yammmtest.DiskSpelling(real)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != onDisk {
-				t.Errorf("diagRootFor(nil, %q, ...) = %q, want %q", typed, got, onDisk)
-			}
+			r := clitest.Run(t, append(slices.Clip(args), typed)...)
+			assert.Equal(t, cli.ExitValidation, r.Code)
+			assert.True(t, strings.HasPrefix(r.Stderr, c.want+":4:5: error[E_UNKNOWN_TYPE]: "), r.Stderr)
+			onDisk, err := yammmtest.DiskSpelling(base)
+			require.NoError(t, err)
+			assert.NotContains(t, r.Stderr, onDisk)
 		})
 	}
 }
 
-// The resolver refuses "s.yammm/", and the fallback must not take the file itself for the root.
-func TestDiagRootFor_ASchemaPathInDirectoryFormStartsFromTheFilesDirectory(t *testing.T) {
-	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-
+func TestLoadSchema_NamesTheOperandAsTyped(t *testing.T) {
 	dir := t.TempDir()
-	file := filepath.Join(dir, "s.yammm")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "d"), 0o750))
+	t.Chdir(dir)
+	for _, c := range []struct{ command, want string }{
+		{"validate d/", `schema path "d/"`},
+		{"check d/ x.json", `schema path "d/"`},
+		{"--json validate d/", `schema path \"d/\"`},
+	} {
+		r := clitest.Run(t, strings.Fields(c.command)...)
+		assert.Equal(t, cli.ExitRuntime, r.Code, c.command)
+		assert.Contains(t, r.Stderr, c.want, c.command)
 	}
-	want, err := yammmtest.DiskSpelling(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := diagRootFor(schema.Schema{}, "", file+string(filepath.Separator)); got != want {
-		t.Errorf("diagRootFor = %q, want %q", got, want)
+}
+
+func TestLoadSchema_NamesARootThatIsNotUTF8Once(t *testing.T) {
+	t.Parallel()
+	r := clitest.Run(t, "validate", "--module-root", "r\xff", "testdata/valid.yammm")
+	assert.Equal(t, cli.ExitUsage, r.Code)
+	assert.Equal(t, 1, strings.Count(r.Stderr, `"r\xff"`), r.Stderr)
+}
+
+// W_ANNOTATION_SHADOWED is the only guard against a subtype that drops an inherited @writeOnce, so a load that
+// succeeds reports it, and so does a command that fails after the load.
+func TestLoadSchema_AWarningReachesStandardErrorOnEveryPath(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.json")
+	empty := filepath.Join(dir, "empty.json")
+	require.NoError(t, os.WriteFile(empty, []byte("{}"), 0o600))
+	for name, c := range map[string]struct {
+		args []string
+		want int
+	}{
+		"validate":                       {[]string{"validate", shadowedSchema}, cli.ExitOK},
+		"gen --to cypher":                {[]string{"gen", "--to", "cypher", shadowedSchema}, cli.ExitOK},
+		"gen --to md":                    {[]string{"gen", "--to", "md", shadowedSchema}, cli.ExitOK},
+		"check, an unreadable data file": {[]string{"check", shadowedSchema, missing}, cli.ExitRuntime},
+		"snapshot save, an unreadable second data file": {[]string{"snapshot", "save", "-o", filepath.Join(dir, "out.ys"), shadowedSchema, empty, missing}, cli.ExitRuntime},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := clitest.Run(t, c.args...)
+			assert.Equal(t, c.want, r.Code, r.Stderr)
+			assert.Equal(t, 1, strings.Count(r.Stderr, "warning[W_ANNOTATION_SHADOWED]"), r.Stderr)
+		})
 	}
 }

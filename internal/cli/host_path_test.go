@@ -1,10 +1,10 @@
-package cli
+package cli_test
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,589 +14,416 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/snapshot"
+	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/location"
 )
 
-// In order: a directory, a relative and an absolute link to a directory in another branch, "..", ".", a name
-// nothing answers to, and a regular file.
-var hostPathComponents = []string{"d", "lr", "la", "..", ".", "m", "f"}
-
-// In order: absent, a regular file, a relative link to a sibling, a relative link that climbs out of a linked
-// directory ("lr/../e.json"), and an absolute link into the other branch.
-var hostPathFiles = []string{"n.json", "e.json", "r.json", "u.json", "a.json"}
-
-// hostPathFixture returns a root and a start three down a chain of "d" six deep, so three climbs stay inside.
-// The links reach a second branch, b1/b2/far, and "m" and "n.json" exist nowhere.
-func hostPathFixture(t *testing.T) (root, start string) {
-	t.Helper()
-	root = t.TempDir()
-	sep := string(filepath.Separator)
-	far := root + sep + "b1" + sep + "b2" + sep + "far"
-	var nodes []string
-	for _, base := range []string{root, far} {
-		p := base
-		for range 7 {
-			nodes = append(nodes, p)
-			p += sep + "d"
-		}
-	}
-	nodes = append(nodes, root+sep+"b1", root+sep+"b1"+sep+"b2")
-	for _, n := range nodes {
-		if err := os.MkdirAll(n, 0o750); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, n := range nodes {
-		if err := os.WriteFile(n+sep+"f", []byte("file\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(n+sep+"e.json", []byte("old "+n+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		rel, err := filepath.Rel(n, far)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for name, target := range map[string]string{
-			"lr":     rel,
-			"la":     far,
-			"r.json": "e.json",
-			"u.json": "lr" + sep + ".." + sep + "e.json",
-			"a.json": far + sep + "e.json",
-		} {
-			if err := os.Symlink(target, n+sep+name); err != nil {
-				t.Skipf("symlinks unavailable: %v", err)
-			}
-		}
-	}
-	return root, root + sep + "d" + sep + "d" + sep + "d"
-}
-
-// hostPathEntry is one entry of a fixture: its kind, and a regular file's content or a link's target.
-type hostPathEntry struct {
-	kind fs.FileMode
-	body string
-}
-
-func hostPathTree(t *testing.T, root string) map[string]hostPathEntry {
-	t.Helper()
-	tree := make(map[string]hostPathEntry)
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		tree[rel], err = readHostPathEntry(p, d.Type())
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tree
-}
-
-func readHostPathEntry(p string, kind fs.FileMode) (hostPathEntry, error) {
-	e := hostPathEntry{kind: kind}
-	var err error
-	switch {
-	case kind&fs.ModeSymlink != 0:
-		e.body, err = os.Readlink(p)
-	case kind.IsRegular():
-		var b []byte
-		b, err = os.ReadFile(p)
-		e.body = string(b)
-	}
-	return e, err
-}
-
-// hostPathSite is one fixture that serves every case of a test: each case is measured against the pristine
-// tree and then restored to it. prefix is what a generated spelling is appended to, and disk is the root as
-// the resolver spells it.
-type hostPathSite struct {
-	root, prefix, disk string
-	pristine           map[string]hostPathEntry
-	measured           bool // changes ran and restore has not
-}
-
-func newHostPathSite(t *testing.T, place hostPathPlace) *hostPathSite {
-	t.Helper()
-	root, prefix := place(t)
-	return &hostPathSite{root: root, prefix: prefix, disk: diskRoot(t, root), pristine: hostPathTree(t, root)}
-}
-
-// changes lists the entries that differ from the pristine tree. It refuses a site measured and not restored,
-// since a leftover could hide a writer that wrote nothing.
-func (s *hostPathSite) changes(t *testing.T) []string {
-	t.Helper()
-	if err := s.claim(); err != nil {
-		t.Fatal(err)
-	}
-	return hostPathChanges(s.pristine, hostPathTree(t, s.root))
-}
-
-// claim marks the site measured, and refuses one not restored since its last measure.
-func (s *hostPathSite) claim() error {
-	if s.measured {
-		return errors.New("the site was measured and not restored")
-	}
-	s.measured = true
-	return nil
-}
-
-// restore removes every path changed lists, deepest first, and makes again each the pristine tree holds,
-// shallowest first.
-func (s *hostPathSite) restore(t *testing.T, changed []string) {
-	t.Helper()
-	s.measured = false
-	paths := make([]string, 0, len(changed))
-	for _, c := range changed {
-		paths = append(paths, strings.TrimPrefix(c, "-"))
-	}
-	depth := func(p string) int { return strings.Count(p, string(filepath.Separator)) }
-	slices.SortFunc(paths, func(a, b string) int { return depth(b) - depth(a) })
-	for _, p := range paths {
-		if err := os.RemoveAll(filepath.Join(s.root, p)); err != nil {
-			t.Fatalf("restore %s: %v", p, err)
-		}
-	}
-	for _, p := range slices.Backward(paths) {
-		e, ok := s.pristine[p]
-		if !ok {
-			continue
-		}
-		full := filepath.Join(s.root, p)
-		var err error
-		switch {
-		case e.kind&fs.ModeSymlink != 0:
-			err = os.Symlink(e.body, full)
-		case e.kind.IsDir():
-			err = os.Mkdir(full, 0o750)
-		default:
-			err = os.WriteFile(full, []byte(e.body), 0o600)
-		}
-		if err != nil {
-			t.Fatalf("restore %s: %v", p, err)
-		}
-	}
-}
-
-func TestHostPathSite_RestoresEveryKindOfChange(t *testing.T) {
-	t.Parallel()
-	if runtimeCannotLink(t) {
-		t.Skip("symlinks unavailable")
-	}
-	site := newHostPathSite(t, absoluteStart)
-	d := filepath.Join(site.root, "d")
-	for _, step := range []func() error{
-		func() error {
-			//nolint:gosec // the mode snapshot.WriteFile's staging file takes under a 022 umask, renamed over the file
-			return os.WriteFile(filepath.Join(d, "e.json.tmp"), []byte("new\n"), 0o644)
-		},
-		func() error { return os.Rename(filepath.Join(d, "e.json.tmp"), filepath.Join(d, "e.json")) },
-		func() error { return os.WriteFile(filepath.Join(d, "n.json"), []byte("new\n"), 0o600) },
-		func() error { return os.MkdirAll(filepath.Join(d, "m", "x"), 0o750) },
-		func() error { return os.WriteFile(filepath.Join(d, "m", "x", "Order.json"), []byte("new\n"), 0o600) },
-		func() error { return os.Remove(filepath.Join(d, "f")) },
-		func() error { return os.Remove(filepath.Join(d, "r.json")) },
-		func() error { return os.WriteFile(filepath.Join(d, "r.json"), []byte("new\n"), 0o600) },
-		func() error { return os.Remove(filepath.Join(d, "lr")) },
-		func() error { return os.Symlink(".", filepath.Join(d, "lr")) },
-		func() error { return os.RemoveAll(filepath.Join(d, "d", "d", "d", "d", "d")) },
-	} {
-		if err := step(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	changed := site.changes(t)
-	if len(changed) != 16 {
-		t.Fatalf("changes = %q, want the 16 entries the steps touched: seven, d/lr, and the removed directory with its 7 entries", changed)
-	}
-	site.restore(t, changed)
-	if left := site.changes(t); len(left) != 0 {
-		t.Errorf("restore left %q", left)
-	}
-	fixture, err := os.Stat(filepath.Join(d, "d", "e.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(filepath.Join(d, "e.json")); err != nil || info.Mode().Perm() != fixture.Mode().Perm() {
-		t.Errorf("restore remade d/e.json with %v (%v), where the fixture made d/d/e.json with %v", info.Mode().Perm(), err, fixture.Mode().Perm())
-	}
-	fixtureDir, err := os.Stat(filepath.Join(d, "d"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(filepath.Join(d, "d", "d", "d", "d", "d")); err != nil || info.Mode().Perm() != fixtureDir.Mode().Perm() {
-		t.Errorf("restore remade d/d/d/d/d/d with %v (%v), where the fixture made d/d with %v", info.Mode().Perm(), err, fixtureDir.Mode().Perm())
-	}
-}
-
-// A step's leftover must not reach the next step's comparison.
-func TestHostPathSite_EveryStepRestoresItsSite(t *testing.T) {
-	t.Parallel()
-	var bare hostPathSite
-	if err := bare.claim(); err != nil {
-		t.Fatalf("a fresh site refused its first measure: %v", err)
-	}
-	if err := bare.claim(); err == nil {
-		t.Error("a site measured twice without a restore between was not refused")
-	}
-	bare.restore(t, nil)
-	if err := bare.claim(); err != nil {
-		t.Errorf("a restored site refused its next measure: %v", err)
-	}
-	if runtimeCannotLink(t) {
-		t.Skip("symlinks unavailable")
-	}
-	site := newHostPathSite(t, absoluteStart)
-	sep := string(filepath.Separator)
-	var f hostPathFailures
-	checkWriteLandsWhereTheLoaderReads(t, &f, writeFile(t), site, site.prefix+sep+"m"+sep+"n.json", "/m/n.json")
-	if len(f.list) != 0 {
-		t.Fatalf("the checks failed: %q", f.list)
-	}
-	if left := site.changes(t); len(left) != 0 {
-		t.Errorf("the checks left %q", left)
-	}
-	site.restore(t, nil)
-}
-
-func hostPathChanges(before, after map[string]hostPathEntry) []string {
-	var changed []string
-	for p, e := range after {
-		if b, ok := before[p]; !ok || b != e {
-			changed = append(changed, p)
-		}
-	}
-	for p := range before {
-		if _, ok := after[p]; !ok {
-			changed = append(changed, "-"+p)
-		}
-	}
-	slices.Sort(changed)
-	return changed
-}
-
-// hostPathSpellings returns every spelling of one to depth components, with prefix first. Each is
-// concatenated, since filepath.Join would clean it.
-func hostPathSpellings(prefix string, depth int) []string {
-	sep := string(filepath.Separator)
-	out := []string{prefix}
-	frontier := []string{prefix}
-	for range depth - 1 {
-		var next []string
-		for _, s := range frontier {
-			for _, c := range hostPathComponents {
-				next = append(next, s+sep+c)
-			}
-		}
-		out = append(out, next...)
-		frontier = next
-	}
-	return out
-}
-
-// diskRoot returns root as the resolver spells it.
-func diskRoot(t *testing.T, root string) string {
-	t.Helper()
-	r, err := hostpath.Resolve(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
-// hostPathFailures collects a generated test's failures and reports the first ten.
-type hostPathFailures struct {
-	cases int
-	list  []string
-}
-
-func (f *hostPathFailures) add(spelling, format string, args ...any) {
-	f.list = append(f.list, spelling+": "+fmt.Sprintf(format, args...))
-}
-
-func (f *hostPathFailures) report(t *testing.T) {
-	t.Helper()
-	t.Logf("%d spellings, %d failures", f.cases, len(f.list))
-	for i, msg := range f.list {
-		if i == 10 {
-			t.Errorf("... and %d more", len(f.list)-10)
-			return
-		}
-		t.Error(msg)
-	}
-}
-
-// writeFile is [WriteFile] under t's context.
-func writeFile(t *testing.T) func(string, []byte) error {
-	t.Helper()
-	return func(path string, data []byte) error { return WriteFile(t.Context(), path, data) }
-}
-
-// checkWriteLandsWhereTheLoaderReads holds a write to typed to [hostpath.Resolve]: it succeeds exactly when
-// the file the resolver names sits in a directory that exists, and it changes that file alone. It restores
-// the site.
-func checkWriteLandsWhereTheLoaderReads(t *testing.T, f *hostPathFailures, write func(string, []byte) error, site *hostPathSite, typed, shown string) {
-	t.Helper()
-	f.cases++
-	want, rerr := hostpath.Resolve(typed)
-	parentIsDir := false
-	if rerr == nil {
-		info, err := os.Stat(filepath.Dir(want))
-		parentIsDir = err == nil && info.IsDir()
-	}
-	err := write(typed, []byte(targetPayload))
-	changed := site.changes(t)
-	defer site.restore(t, changed)
-	if !parentIsDir {
-		if err == nil {
-			f.add(shown, "written, where the loader's resolver names no writable place (%v)", rerr)
-		}
-		if len(changed) != 0 {
-			f.add(shown, "a refused write changed %q", changed)
-		}
-		return
-	}
-	if err != nil {
-		f.add(shown, "refused (%v), where the loader reads %s", err, want)
-		return
-	}
-	rel, rerr := filepath.Rel(site.disk, want)
-	if rerr != nil {
-		f.add(shown, "the loader reads %s, outside the fixture", want)
-		return
-	}
-	if !slices.Equal(changed, []string{rel}) {
-		f.add(shown, "changed %q, where the loader reads %s", changed, rel)
-		return
-	}
-	if got, _ := os.ReadFile(want); !bytes.Equal(got, []byte(targetPayload)) {
-		f.add(shown, "the file the loader reads holds %q", got)
-	}
-}
-
-// Every spelling of up to two components is tried before each file name, 285 in all.
-func TestWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
-	t.Parallel()
-	if runtimeCannotLink(t) {
-		t.Skip("symlinks unavailable")
-	}
-	for _, name := range hostPathFiles {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var f hostPathFailures
-			site := newHostPathSite(t, absoluteStart)
-			for _, rel := range hostPathSpellings("", 3) {
-				typed := site.prefix + rel + string(filepath.Separator) + name
-				checkWriteLandsWhereTheLoaderReads(t, &f, writeFile(t), site, typed, rel+"/"+name)
-			}
-			f.report(t)
-		})
-	}
-}
-
-// Every absolute spelling of up to two components is tried before each file name, 285 in all.
-func TestSnapshotWriteFile_LandsWhereTheLoaderReads(t *testing.T) {
-	t.Parallel()
-	if runtimeCannotLink(t) {
-		t.Skip("symlinks unavailable")
-	}
-	for _, name := range hostPathFiles {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var f hostPathFailures
-			site := newHostPathSite(t, absoluteStart)
-			for _, rel := range hostPathSpellings("", 3) {
-				typed := site.prefix + rel + string(filepath.Separator) + name
-				checkWriteLandsWhereTheLoaderReads(t, &f, snapshot.WriteFile, site, typed, rel+"/"+name)
-			}
-			f.report(t)
-		})
-	}
-}
-
-// hostPathPlace builds a fixture and returns its root and the prefix a generated spelling is appended to.
-type hostPathPlace func(t *testing.T) (root, prefix string)
-
-func absoluteStart(t *testing.T) (string, string) {
-	t.Helper()
-	return hostPathFixture(t)
-}
-
-// logicalStart enters the fixture's start through a link two levels below the root in the other branch, and
-// spells every path relative to it. Two climbs reach the root from the link, and root/d from the start.
-func logicalStart(t *testing.T) (string, string) {
-	t.Helper()
-	root, start := hostPathFixture(t)
-	sep := string(filepath.Separator)
-	lw := root + sep + "b1" + sep + "lw"
-	if err := os.Symlink(start, lw); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(lw)
-	return root, "."
-}
-
-// A ".." that climbs out of the working directory climbs from its logical spelling, as [filepath.Abs] does,
-// and not from the directory the link reached.
-func TestWriteFile_RelativeSpellingsLandWhereTheLoaderReads(t *testing.T) {
-	if runtimeCannotLink(t) {
-		t.Skip("symlinks unavailable")
-	}
-	sep := string(filepath.Separator)
-	var f hostPathFailures
-	site := newHostPathSite(t, logicalStart)
-	for _, rel := range hostPathSpellings("", 3) {
-		for _, name := range hostPathFiles {
-			checkWriteLandsWhereTheLoaderReads(t, &f, writeFile(t), site, site.prefix+rel+sep+name, "."+rel+"/"+name)
-		}
-	}
-	f.report(t)
-}
-
-// runtimeCannotLink reports whether this host refuses to create a symlink, as Windows does without developer
-// mode.
-func runtimeCannotLink(t *testing.T) bool {
-	t.Helper()
-	probe := filepath.Join(t.TempDir(), "probe")
-	return os.Symlink(".", probe) != nil
-}
-
-// The link's target climbs out of a linked directory. The directory its text names is sealed, so a write
-// staged there fails.
-func TestWriteFile_StagesBesideTheFileALinkReaches(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip(noDirPermissionsOnWindows)
-	}
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores the write bit")
-	}
-	sep := string(filepath.Separator)
-	dir := unsealedTempDir(t)
-	if err := os.MkdirAll(filepath.Join(dir, "real", "deep", "x"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for name, target := range map[string]string{
-		"link":   filepath.Join("real", "deep", "x"),
-		"u.json": "link" + sep + ".." + sep + "t.json",
-	} {
-		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
-			t.Skipf("symlinks unavailable: %v", err)
-		}
-	}
-	reached := filepath.Join(dir, "real", "deep", "t.json")
-	if err := sealDir(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteFile(t.Context(), filepath.Join(dir, "u.json"), []byte(targetPayload)); err != nil {
-		t.Fatalf("write through u.json: %v", err)
-	}
-	if got := expectPayload(reached); got != "" {
-		t.Error(got)
-	}
-	assertNoDebris(t, filepath.Join(dir, "real", "deep"), reached, "x")
-}
-
-// /dev/fd/N stats as the regular file its descriptor holds, and a rename over it would leave the descriptor
-// writing to a file no path reaches. The kernel climbs the target from /usr to the root.
-func TestWriteFile_ALinkIntoDevThroughALinkedDotDotIsWrittenThrough(t *testing.T) {
-	t.Parallel()
-	if resolved, err := filepath.EvalSymlinks("/usr"); err != nil || resolved != "/usr" {
-		t.Skip("/usr is not a directory directly under /")
-	}
-	f, spellings := heldDescriptor(t)
-	fdPath := spellings[0]
-	dir := t.TempDir()
-	sep := string(filepath.Separator)
-	if err := os.Symlink("/usr", filepath.Join(dir, "u")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	out := filepath.Join(dir, "out")
-	if err := os.Symlink("u"+sep+".."+fdPath, out); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteFile(t.Context(), out, []byte(targetPayload)); err != nil {
-		t.Fatalf("WriteFile(t.Context(), %s -> u/..%s): %v", out, fdPath, err)
-	}
-	if got, _ := os.ReadFile(f.Name()); string(got) != earlierOutput+targetPayload {
-		t.Errorf("the descriptor's file holds %q, want %q", got, earlierOutput+targetPayload)
-	}
-}
-
+// A missing file fails at its open and a directory at its read.
 func TestReadFile_NamesThePathAsSpelled(t *testing.T) {
 	t.Parallel()
-	sep := string(filepath.Separator)
-	typed := t.TempDir() + sep + "d" + sep + ".." + sep + "missing.yammm"
-	if _, err := ReadFile(t.Context(), typed); err == nil || !strings.Contains(err.Error(), typed) {
-		t.Errorf("ReadFile(t.Context(), %q) error %v does not name the path as typed", typed, err)
-	}
-	if _, err := open(typed); err == nil || !strings.Contains(err.Error(), typed) {
-		t.Errorf("open(%q) error %v does not name the path as typed", typed, err)
-	}
-	// A directory opens and fails at its read, which names the path too.
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "d.json"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	typedDir := dir + sep + "d" + sep + ".." + sep + "d.json"
-	if _, err := ReadFile(t.Context(), typedDir); err == nil || !strings.Contains(err.Error(), typedDir) {
-		t.Errorf("ReadFile(t.Context(), %q) error %v does not name the path as typed", typedDir, err)
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "d.json"), 0o750))
+	for _, name := range []string{"missing.yammm", "d.json"} {
+		typed := dir + sep + "d" + sep + ".." + sep + name
+		_, err := cli.ReadFile(t.Context(), typed)
+		require.ErrorContains(t, err, typed)
 	}
 }
 
 // encoding/json turns an invalid byte into U+FFFD.
 func TestReadFile_QuotesAnOperandThatIsNotUTF8(t *testing.T) {
 	t.Parallel()
-	sep := string(filepath.Separator)
 	typed := t.TempDir() + sep + "b\xff" + sep + ".." + sep + "missing.json"
-	_, err := ReadFile(t.Context(), typed)
-	if err == nil || !strings.Contains(err.Error(), strconv.Quote(typed)) || !utf8.ValidString(err.Error()) {
-		t.Errorf("ReadFile(t.Context(), %q) error %q; want the operand quoted", typed, err)
-	}
+	_, err := cli.ReadFile(t.Context(), typed)
+	require.ErrorContains(t, err, strconv.Quote(typed))
+	assert.True(t, utf8.ValidString(err.Error()), "%q", err)
 }
 
 func TestReadFile_AllocatesTheFileOnce(t *testing.T) {
 	raceskip.Skip(t)
 	for _, size := range []int{1 << 20, 4 << 20} {
 		path := filepath.Join(t.TempDir(), "data.json")
-		if err := os.WriteFile(path, bytes.Repeat([]byte{'x'}, size), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(path, bytes.Repeat([]byte{'x'}, size), 0o600))
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		data, err := ReadFile(t.Context(), path)
+		data, err := cli.ReadFile(t.Context(), path)
 		runtime.ReadMemStats(&after)
-		if err != nil || len(data) != size {
-			t.Fatalf("ReadFile = %d bytes, %v; want %d", len(data), err, size)
+		require.NoError(t, err)
+		require.Len(t, data, size)
+		assert.LessOrEqual(t, after.TotalAlloc-before.TotalAlloc, uint64(size)+uint64(size)/4, "bytes allocated for a file of %d", size)
+	}
+}
+
+// A pipe's Size counts its unread bytes on darwin.
+func TestReadOperand_GivesTheSizeOfARegularFileAlone(t *testing.T) {
+	t.Parallel()
+	const content = "unread bytes"
+	sizeOf := func(path string) int64 {
+		size, err := cli.ReadOperand(t.Context(), path, func(_ io.Reader, size int64) (int64, error) { return size, nil })
+		require.NoError(t, err)
+		return size
+	}
+	assert.Equal(t, int64(len(content)), sizeOf(clitest.WriteFile(t, "f", content)))
+
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no descriptor paths")
+	}
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	defer r.Close()
+	defer w.Close()
+	_, err = w.WriteString(content)
+	require.NoError(t, err)
+	assert.Zero(t, sizeOf("/dev/fd/"+strconv.FormatUint(uint64(r.Fd()), 10)))
+}
+
+// kernelsFile is content no command can read, at the path a Unix kernel reaches and the loader does not.
+const kernelsFile = "the kernel's file\n"
+
+// The loader takes ".." on the text, and climbs a working directory entered through a link by its logical
+// spelling.
+func TestCommands_ReadWhatTheLoaderReads(t *testing.T) {
+	schema := absPath(t, "testdata/valid.yammm")
+	dir := t.TempDir()
+	linkedDir(t, dir)
+	for name, fixture := range map[string]string{"f.yammm": schema, "s.ys": "testdata/valid_snapshot.ys"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(readFile(t, fixture)), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "real", "deep", name), []byte(kernelsFile), 0o600))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "real", "deep", "kernel.ys"), []byte(kernelsFile), 0o600))
+
+	check := func(t *testing.T, loaders string) {
+		t.Helper()
+		for _, c := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"fmt", loaders + sep + "f.yammm"}, "type Person"},
+			{[]string{"snapshot", "info", loaders + sep + "s.ys"}, "Total instances: 2"},
+			{[]string{"snapshot", "info", "--header-only", loaders + sep + "s.ys"}, "Integrity"},
+			{[]string{"snapshot", "info", "--dir", loaders}, "s.ys"},
+			{[]string{"snapshot", "verify", schema, loaders + sep + "s.ys"}, ""},
+		} {
+			r := clitest.Run(t, c.args...)
+			assert.Equal(t, cli.ExitOK, r.Code, "%q: %s", c.args, r.Stderr)
+			assert.Contains(t, r.Stdout, c.want, "%q", c.args)
+			assert.NotContains(t, r.Stdout, "kernel.ys", "%q", c.args)
 		}
-		if got := after.TotalAlloc - before.TotalAlloc; got > uint64(size)+uint64(size)/4 {
-			t.Errorf("ReadFile of %d bytes allocated %d bytes; want one buffer of the file's size", size, got)
+	}
+	t.Run("through a linked directory", func(t *testing.T) { check(t, dir+sep+"link"+sep+"..") })
+	t.Run("from a linked working directory", func(t *testing.T) {
+		t.Chdir(filepath.Join(dir, "link"))
+		check(t, "..")
+	})
+}
+
+// A relative link stands where a Unix kernel reaches. Followed from the directory the text names, it would
+// name g.ys there.
+func TestCommands_ReadBackWhatTheyWroteThroughALinkedDirectory(t *testing.T) {
+	schema, data := absPath(t, "testdata/valid.yammm"), absPath(t, "testdata/data.json")
+	check := func(t *testing.T, dir, out string) {
+		t.Helper()
+		plant(t, dir, map[string]fs.FileMode{"real/deep/g.ys": 0o600}, map[string]string{"real/deep/f.ys": "g.ys"})
+		before := tree(t, dir)
+		r := clitest.Run(t, "snapshot", "save", "--output", out, schema, data)
+		require.Equal(t, cli.ExitOK, r.Code, r.Stderr)
+		after := tree(t, dir)
+		require.Contains(t, after, "f.ys")
+		delete(after, "f.ys")
+		assert.Empty(t, cmp.Diff(before, after))
+		r = clitest.Run(t, "snapshot", "verify", schema, out)
+		assert.Equal(t, cli.ExitOK, r.Code, r.Stderr)
+	}
+	t.Run("through a linked directory", func(t *testing.T) {
+		dir := t.TempDir()
+		linkedDir(t, dir)
+		check(t, dir, dir+sep+"link"+sep+".."+sep+"f.ys")
+	})
+	t.Run("from a linked working directory", func(t *testing.T) {
+		dir := t.TempDir()
+		linkedDir(t, dir)
+		t.Chdir(filepath.Join(dir, "link"))
+		check(t, dir, ".."+sep+"f.ys")
+	})
+}
+
+// copyFixtures copies the fixtures into a new directory, each under its extension with the stem "f", and links
+// "l" to it.
+func copyFixtures(t *testing.T, fixtures ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, fixture := range fixtures {
+		ext := filepath.Ext(fixture)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "f"+ext), []byte(readFile(t, fixture)), 0o600))
+		symlink(t, "f"+ext, filepath.Join(dir, "l"+ext))
+	}
+	return dir
+}
+
+// A path that ends in a separator or a dot element names a directory. The refusal reads the same on every
+// host, and it does not stand for a missing file.
+func TestCommands_AFileInDirectoryFormIsNotRead(t *testing.T) {
+	t.Parallel()
+	const schema, data, more = "testdata/valid.yammm", "testdata/data.json", "testdata/data_carol.json"
+	for _, suffix := range slices.Compact([]string{"/", sep, sep + "."}) {
+		for _, name := range []string{"f", "l", "absent"} {
+			for _, c := range []struct {
+				name, ext string
+				args      func(operand string) []string
+			}{
+				{"check", ".json", func(p string) []string { return []string{"check", schema, p} }},
+				{"gen", ".yammm", func(p string) []string { return []string{"gen", "--to", "md", p} }},
+				{"snapshot info", ".ys", func(p string) []string { return []string{"snapshot", "info", "--header-only", p} }},
+				{"snapshot save --into", ".ys", func(p string) []string { return []string{"snapshot", "save", "--into", p, schema, more} }},
+			} {
+				t.Run(c.name+" "+name+c.ext+suffix, func(t *testing.T) {
+					t.Parallel()
+					dir := copyFixtures(t, schema, data, "testdata/valid_snapshot.ys")
+					before := tree(t, dir)
+					r := clitest.Run(t, c.args(filepath.Join(dir, name+c.ext)+suffix)...)
+					assert.Equal(t, cli.ExitRuntime, r.Code, r.Stderr)
+					if name == "absent" {
+						assert.NotContains(t, r.Stderr, "not a directory")
+					} else {
+						assert.Contains(t, r.Stderr, "not a directory")
+					}
+					assert.Empty(t, cmp.Diff(before, tree(t, dir)))
+				})
+			}
 		}
 	}
 }
 
-// A pipe's Size counts its unread bytes.
-func TestRegularSize_ReportsNoSizeForAPipe(t *testing.T) {
+// A write would create its last element as a file, so an absent one is refused too, and one under a missing
+// directory is refused for that directory.
+func TestCommands_AFileInDirectoryFormIsNotWritten(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name, out    string
+		notDirectory bool
+	}{
+		{"an existing file", "f.ys" + sep, true},
+		{"an absent file", "absent.ys" + sep, true},
+		{"a link whose target is in directory form", "to-new", true},
+		{"a file under a missing directory", filepath.Join("nodir", "out.ys") + sep, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			plant(t, dir, map[string]fs.FileMode{"f.ys": 0o600}, map[string]string{"to-new": "new.ys" + sep})
+			before := tree(t, dir)
+			r := clitest.Run(t, "snapshot", "save", "-o", dir+sep+tc.out, "testdata/valid.yammm", "testdata/data_carol.json")
+			assert.Equal(t, cli.ExitRuntime, r.Code, r.Stderr)
+			assert.Equal(t, tc.notDirectory, strings.Contains(r.Stderr, "not a directory"), r.Stderr)
+			assert.Empty(t, cmp.Diff(before, tree(t, dir)))
+		})
+	}
+}
 
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
+// operandFailure is one way a path operand can fail. It exits 2 for a path refused before any lookup, and 3
+// for anything the filesystem answers.
+type operandFailure struct {
+	name string
+	exit int
+	// sourceExit is the exit for an operand that names a source.
+	sourceExit int
+	// says is what standard error holds.
+	says string
+	// operand returns the failing path, under dir with extension ext.
+	operand func(t *testing.T, dir, ext string) string
+}
+
+func operandFailures(dirOperand bool) []operandFailure {
+	under := func(name string) func(*testing.T, string, string) string {
+		return func(_ *testing.T, dir, ext string) string { return filepath.Join(dir, name+ext) }
 	}
-	defer r.Close()
-	defer w.Close()
-	if _, err := w.Write([]byte("unread bytes")); err != nil {
-		t.Fatalf("write: %v", err)
+	dangling := func(target string) func(*testing.T, string, string) string {
+		return func(t *testing.T, dir, ext string) string {
+			t.Helper()
+			link := filepath.Join(dir, "link"+ext)
+			symlink(t, target+ext, link)
+			if got, err := os.Readlink(link); err != nil || got != target+ext {
+				t.Skipf("this host rewrites the link's target to %q (%v)", got, err)
+			}
+			return link
+		}
 	}
-	if got := regularSize(r); got != 0 {
-		t.Errorf("regularSize(pipe) = %d, want 0", got)
+	plain := func(t *testing.T, dir, ext string) string {
+		t.Helper()
+		path := filepath.Join(dir, "plain"+ext)
+		require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
+		return path
 	}
+	failures := []operandFailure{
+		{"an empty path", cli.ExitUsage, cli.ExitUsage, "path is empty", func(*testing.T, string, string) string { return "" }},
+		{"a path that is not UTF-8", cli.ExitRuntime, cli.ExitUsage, "", under("caf\xe9")},
+		{"a missing path", cli.ExitRuntime, cli.ExitRuntime, "", under("missing")},
+		{"a path under a regular file", cli.ExitRuntime, cli.ExitRuntime, "", func(t *testing.T, dir, ext string) string {
+			t.Helper()
+			return filepath.Join(plain(t, dir, ".txt"), "x"+ext)
+		}},
+		{"a dangling link", cli.ExitRuntime, cli.ExitRuntime, "", dangling("missing")},
+		{"a dangling link whose target is not UTF-8", cli.ExitRuntime, cli.ExitRuntime, "", dangling("missing-\xff")},
+		{"a symbolic link loop", cli.ExitRuntime, cli.ExitRuntime, "", dangling("link")},
+	}
+	if dirOperand {
+		return append(failures, operandFailure{"a regular file", cli.ExitRuntime, cli.ExitRuntime, "", plain})
+	}
+	return append(failures,
+		operandFailure{"a directory", cli.ExitRuntime, cli.ExitRuntime, "", func(t *testing.T, dir, ext string) string {
+			t.Helper()
+			path := filepath.Join(dir, "adir"+ext)
+			require.NoError(t, os.Mkdir(path, 0o750))
+			return path
+		}},
+		operandFailure{"an unreadable file", cli.ExitRuntime, cli.ExitRuntime, "", func(t *testing.T, dir, ext string) string {
+			t.Helper()
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("this host reads a file of mode 0")
+			}
+			path := plain(t, dir, ext)
+			require.NoError(t, os.Chmod(path, 0))
+			return path
+		}},
+	)
+}
+
+// OP marks the operand under test in each command line. The other operands are valid.
+func TestExitCodes_EveryPathOperandByFailure(t *testing.T) {
+	t.Parallel()
+	valid := map[string]string{
+		"SCHEMA": "testdata/valid.yammm",
+		"DATA":   "testdata/data.json",
+		"SNAP":   "testdata/valid_snapshot.ys",
+	}
+	for _, c := range []struct {
+		line   string
+		ext    string
+		dir    bool
+		source bool
+	}{
+		{"validate OP", ".yammm", false, true},
+		{"fmt OP", ".yammm", false, false},
+		{"check OP DATA", ".yammm", false, true},
+		{"check SCHEMA OP", ".json", false, true},
+		{"check SCHEMA DATA OP", ".json", false, true},
+		{"gen --to go OP", ".yammm", false, true},
+		{"gen --to cypher OP", ".yammm", false, true},
+		{"neo4j diff --uri bolt://127.0.0.1:1 OP", ".yammm", false, true},
+		{"snapshot save -o OUT OP DATA", ".yammm", false, true},
+		{"snapshot save -o OUT SCHEMA OP", ".json", false, true},
+		{"snapshot save -o OUT SCHEMA DATA OP", ".json", false, true},
+		{"snapshot save -o OUT --into OP SCHEMA DATA", ".ys", false, false},
+		{"snapshot info OP", ".ys", false, false},
+		{"snapshot info --header-only OP", ".ys", false, false},
+		{"snapshot info --dir OP", "", true, false},
+		{"snapshot verify OP SNAP", ".yammm", false, true},
+		{"snapshot verify SCHEMA OP", ".ys", false, false},
+		{"snapshot update-metadata -s k=v OP", ".ys", false, false},
+		// The schema imports nothing, so only the root's own judgment can refuse it.
+		{"validate --module-root OP SCHEMA", "", true, true},
+		{"check --module-root OP SCHEMA DATA", "", true, true},
+		{"gen --to go --module-root OP SCHEMA", "", true, true},
+		{"gen --to cypher --module-root OP SCHEMA", "", true, true},
+		{"snapshot save -o OUT --module-root OP SCHEMA DATA", "", true, true},
+		{"snapshot verify --module-root OP SCHEMA SNAP", "", true, true},
+	} {
+		for _, f := range operandFailures(c.dir) {
+			t.Run(c.line+" with "+f.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				fields := maps.Clone(valid)
+				fields["OP"] = f.operand(t, dir, c.ext)
+				fields["OUT"] = filepath.Join(dir, "out.ys")
+				args := strings.Fields(c.line)
+				for i, arg := range args {
+					if field, ok := fields[arg]; ok {
+						args[i] = field
+					}
+				}
+				want := f.exit
+				if c.source {
+					want = f.sourceExit
+				}
+
+				r := clitest.Run(t, args...)
+
+				assert.Equal(t, want, r.Code, r.Stderr)
+				require.NotEmpty(t, r.Stderr)
+				assert.Contains(t, r.Stderr, f.says)
+				if c.source && c.ext == ".yammm" && want == cli.ExitRuntime {
+					assert.Contains(t, r.Stderr, "E_LOAD_IO_FAILURE")
+				}
+				if c.ext == ".json" && f.name == "a directory" {
+					assert.Regexp(t, "is a directory|Incorrect function", r.Stderr)
+				}
+			})
+		}
+	}
+}
+
+func TestCommands_ReadAFileNamedInBytesThatAreNotUTF8(t *testing.T) {
+	t.Parallel()
+	const name = "f\xe9"
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, name), 0o750); err != nil {
+		t.Skipf("this host holds no name in bytes that are not UTF-8: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name }) {
+		t.Skip("this host rewrites a name in bytes that are not UTF-8")
+	}
+	snap, schema, sub := filepath.Join(dir, name+".ys"), filepath.Join(dir, name+".yammm"), filepath.Join(dir, name)
+	stored := []byte(readFile(t, "testdata/valid_snapshot.ys"))
+	require.NoError(t, os.WriteFile(snap, stored, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(sub, "s.ys"), stored, 0o600))
+	require.NoError(t, os.WriteFile(schema, []byte(readFile(t, "testdata/valid.yammm")), 0o600))
+	for _, args := range [][]string{
+		{"fmt", schema},
+		{"snapshot", "info", snap},
+		{"snapshot", "info", "--header-only", snap},
+		{"snapshot", "info", "--dir", sub},
+		{"snapshot", "verify", "testdata/valid.yammm", snap},
+	} {
+		r := clitest.Run(t, args...)
+		assert.Equal(t, cli.ExitOK, r.Code, "%q: %s", args, r.Stderr)
+	}
+}
+
+// The filesystem answered, whether the host fails to spell the directory or to read the schema through it.
+func TestExitCodes_ARemovedWorkingDirectoryIsARuntimeFailure(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	require.NoError(t, os.Mkdir(gone, 0o750))
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Skipf("this host cannot remove the working directory: %v", err)
+	}
+	r := clitest.Run(t, "validate", "s.yammm")
+	assert.Equal(t, cli.ExitRuntime, r.Code, r.Stderr)
+}
+
+func TestCheckOperand_CarriesLocationsSentinel(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"an empty operand", cli.CheckOperand("snapshot file", ""), location.ErrEmptyPath},
+		{"an empty source", cli.CheckSourceOperand("data file", ""), location.ErrEmptyPath},
+		{"a source that is not UTF-8", cli.CheckSourceOperand("data file", "x\xff.json"), location.ErrInvalidUTF8Path},
+	} {
+		require.ErrorIs(t, c.err, c.want, c.name)
+		assert.Equal(t, cli.ExitUsage, cli.ExitForError(c.err), c.name)
+	}
+	require.NoError(t, cli.CheckOperand("snapshot file", "x\xff.ys"))
+	// The resolver judges UTF-8 after it takes ".." on the text, so the operand check must too.
+	require.NoError(t, cli.CheckSourceOperand("data file", "x\xff/../a.json"))
 }

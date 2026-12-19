@@ -506,7 +506,7 @@ A payload another surface produces, such as `gen`'s output or a saved `.ys` file
 - The text of a message, of help and of rendered diagnostics.
 - The order of issues, beyond deterministic for one yammm version.
 
-The golden file `cmd/yammm/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
+The golden file `internal/cli/root/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
 
 ### Post-1.0 policy (future)
 

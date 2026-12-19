@@ -1,107 +1,77 @@
-package lsp
+package lsp_test
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
 
-func TestOpenLog(t *testing.T) {
+// Each case ends before the server reads its input.
+func TestLSP_ExitsBeforeTheSessionStarts(t *testing.T) {
 	t.Parallel()
-	levels := []slog.Level{levelTrace, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError}
-	for i, level := range []string{"trace", "debug", "info", "warn", "error"} {
-		var stderr bytes.Buffer
-		logger, closeLog, err := openLog(&stderr, level, "")
-		if err != nil {
-			t.Fatalf("level %q: %v", level, err)
-		}
-		for _, l := range levels {
-			logger.Log(t.Context(), l, "a line")
-		}
-		closeLog()
-		if got, want := strings.Count(stderr.String(), "\n"), len(levels)-i; got != want {
-			t.Errorf("level %q logged %d levels, want %d:\n%s", level, got, want, stderr.String())
-		}
-	}
-	if _, _, err := openLog(io.Discard, "verbose", ""); cli.ExitForError(err) != cli.ExitUsage {
-		t.Errorf("an unknown level = %v, want a usage error", err)
-	}
-}
+	r := clitest.Run(t, "lsp", "--version")
+	assert.Equal(t, cli.ExitOK, r.Code, r.Stderr)
+	assert.Equal(t, "yammm version "+clitest.Version+"\n", r.Stdout)
 
-func TestOpenLog_AppendsToTheFile(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "server.log")
-	if err := os.WriteFile(path, []byte("existing\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	logger, closeLog, err := openLog(&stderr, "info", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	logger.Info("appended")
-	closeLog()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := string(data); !strings.HasPrefix(got, "existing\n") || !strings.Contains(got, "appended") {
-		t.Errorf("the file holds %q, want its text kept and the log after it", got)
-	}
-	if stderr.Len() != 0 {
-		t.Errorf("stderr holds %q beside a log file", stderr.String())
-	}
-}
+	r = clitest.Run(t, "lsp", "--help")
+	assert.Equal(t, cli.ExitOK, r.Code, r.Stderr)
+	assert.Contains(t, r.Stdout, "--log-level")
 
-// The server reads os.Stdin to its end and closes os.Stdout, so the test swaps both and must not run in parallel.
-func TestNew_ServesUnderTheGivenVersion(t *testing.T) {
-	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer null.Close()
-	stdin, stdout := os.Stdin, os.Stdout
-	os.Stdin, os.Stdout = null, null
-	defer func() { os.Stdin, os.Stdout = stdin, stdout }()
-
-	var stderr bytes.Buffer
-	cmd := New("v9.8.7")
-	cmd.SetErr(&stderr)
-	cmd.SetArgs(nil)
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(stderr.String(), `"version":"v9.8.7"`) {
-		t.Errorf("the log does not state the version:\n%s", stderr.String())
-	}
-}
-
-func TestIsDisconnect(t *testing.T) {
-	t.Parallel()
 	for _, tt := range []struct {
-		name string
-		err  error
-		want bool
+		args []string
+		code int
+		says string
 	}{
-		{"EOF", io.EOF, true},
-		{"wrapped EOF", fmt.Errorf("read stdin: %w", io.EOF), true},
-		{"closed file", os.ErrClosed, true},
-		{"wrapped closed file", fmt.Errorf("read: %w", os.ErrClosed), true},
-		{"EOF in the message alone", errors.New("Content-Length \"EOF\" is not a length"), false},
-		{"unexpected EOF", io.ErrUnexpectedEOF, false},
-		{"another failure", errors.New("decode message: invalid content length"), false},
-		{"permission denied", os.ErrPermission, false},
+		{[]string{"--no-such-flag"}, cli.ExitUsage, "unknown flag: --no-such-flag"},
+		{[]string{"operand"}, cli.ExitUsage, `unknown command "operand"`},
+		{[]string{"--log-level", "verbose"}, cli.ExitUsage, `invalid --log-level "verbose": must be error, warn, info, debug or trace`},
+		{[]string{"--debounce-delay", "soon"}, cli.ExitUsage, "--debounce-delay"},
+		{[]string{"--json"}, cli.ExitUsage, "takes no --json"},
+		{[]string{"--log-file", filepath.Join(t.TempDir(), "missing", "server.log")}, cli.ExitRuntime, "open log file"},
 	} {
-		if got := isDisconnect(tt.err); got != tt.want {
-			t.Errorf("%s: isDisconnect(%v) = %t, want %t", tt.name, tt.err, got, tt.want)
-		}
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Parallel()
+			r := clitest.Run(t, append([]string{"lsp"}, tt.args...)...)
+			assert.Equal(t, tt.code, r.Code)
+			assert.Contains(t, r.Stderr, tt.says)
+			assert.Empty(t, r.Stdout)
+		})
 	}
+}
+
+// The server reads os.Stdin to its end and closes os.Stdout, so the test swaps both and must not run in
+// parallel.
+func TestLSP_LogsTheProgramsVersion(t *testing.T) {
+	serve := func(t *testing.T, args ...string) clitest.Result {
+		t.Helper()
+		null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+		require.NoError(t, err)
+		defer null.Close()
+		stdin, stdout := os.Stdin, os.Stdout
+		os.Stdin, os.Stdout = null, null
+		defer func() { os.Stdin, os.Stdout = stdin, stdout }()
+		return clitest.Run(t, append([]string{"lsp"}, args...)...)
+	}
+	const version = `"version":"` + clitest.Version + `"`
+
+	r := serve(t)
+	assert.Equal(t, cli.ExitOK, r.Code)
+	assert.Contains(t, r.Stderr, version)
+
+	path := clitest.WriteFile(t, "server.log", "existing\n")
+	r = serve(t, "--log-file", path)
+	assert.Equal(t, cli.ExitOK, r.Code)
+	assert.Empty(t, r.Stderr)
+	log, err := os.ReadFile(path)
+	require.NoError(t, err)
+	appended, kept := strings.CutPrefix(string(log), "existing\n")
+	assert.True(t, kept, "the file's own text is gone:\n%s", log)
+	assert.Contains(t, appended, version)
 }

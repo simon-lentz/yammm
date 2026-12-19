@@ -1,11 +1,18 @@
-package cli
+package cli_test
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
 
 // A write through a stream continues it, so the new document lands after or over the one read. A write that
@@ -16,30 +23,19 @@ func TestCheckRewrite_RefusesAStreamWriteToTheFileRead(t *testing.T) {
 		t.Skip("Windows has no descriptor path")
 	}
 	dir := t.TempDir()
-	file := filepath.Join(dir, "x.ys")
-	other := filepath.Join(dir, "y.ys")
-	for _, p := range []string{file, other} {
-		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	plant(t, dir, map[string]fs.FileMode{"x.ys": 0o600, "y.ys": 0o600}, nil)
+	file, other := filepath.Join(dir, "x.ys"), filepath.Join(dir, "y.ys")
 	f, err := os.OpenFile(file, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer f.Close()
 	fd := fmt.Sprintf("/dev/fd/%d", f.Fd())
-	// A descriptor open for writing alone: darwin refuses an open of its path for reading.
+	// darwin refuses an open for reading of the path of a descriptor open for writing alone.
 	w, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer w.Close()
 	writeOnly := fmt.Sprintf("/dev/fd/%d", w.Fd())
 	linkToWriteOnly := filepath.Join(dir, "fd_link")
-	if err := os.Symlink(writeOnly, linkToWriteOnly); err != nil {
-		t.Fatal(err)
-	}
+	symlink(t, writeOnly, linkToWriteOnly)
 
 	for _, c := range []struct {
 		name, write, read string
@@ -57,21 +53,56 @@ func TestCheckRewrite_RefusesAStreamWriteToTheFileRead(t *testing.T) {
 		{"a file replaced", file, file, false},
 		{"a file that does not exist yet", filepath.Join(dir, "new.ys"), file, false},
 	} {
-		err := CheckRewrite(c.write, c.read)
-		if (err != nil) != c.refused {
-			t.Errorf("%s: CheckRewrite(%s, %s) = %v, want refused %v", c.name, c.write, c.read, err, c.refused)
+		err := cli.CheckRewrite(c.write, c.read)
+		if c.refused {
+			require.ErrorContains(t, err, "names a stream", c.name)
+		} else {
+			require.NoError(t, err, c.name)
 		}
-		if got, _ := os.ReadFile(file); string(got) != "{}" {
-			t.Fatalf("%s: the check changed the file: %q", c.name, got)
-		}
+		require.Equal(t, seed, readFile(t, file), "%s: the check changed the file", c.name)
 	}
-	for _, c := range platformTargetCases() {
-		target, err := c.setup(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := CheckRewrite(target, target); err == nil {
-			t.Errorf("%s: a FIFO written back is not refused", c.name)
-		}
+}
+
+// A descriptor open for writing alone, as a shell's ">>" opens it, is refused too.
+func TestCommands_RefuseToRewriteTheFileReadThroughItsDescriptor(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no descriptor path")
+	}
+	const schema, more = "testdata/valid.yammm", "testdata/data_carol.json"
+	stored := readFile(t, "testdata/valid_snapshot.ys")
+	for _, c := range []struct {
+		name    string
+		content string
+		flag    int
+		args    func(fd, file string) []string
+	}{
+		{"fmt -w", "schema  \"A\"\n", os.O_RDWR, func(fd, _ string) []string {
+			return []string{"fmt", "-w", fd}
+		}},
+		{"snapshot update-metadata", stored, os.O_RDWR, func(fd, _ string) []string {
+			return []string{"snapshot", "update-metadata", "--set", "k=v", fd}
+		}},
+		{"snapshot save --into the file -o its descriptor", stored, os.O_RDWR, func(fd, file string) []string {
+			return []string{"snapshot", "save", schema, more, "--into", file, "-o", fd}
+		}},
+		{"snapshot save --into its descriptor", stored, os.O_RDWR, func(fd, _ string) []string {
+			return []string{"snapshot", "save", schema, more, "--into", fd}
+		}},
+		{"snapshot save --into the file -o a write-only descriptor", stored, os.O_WRONLY | os.O_APPEND, func(fd, file string) []string {
+			return []string{"snapshot", "save", schema, more, "--into", file, "-o", fd}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			file := clitest.WriteFile(t, "x", c.content)
+			f, err := os.OpenFile(file, c.flag, 0)
+			require.NoError(t, err)
+			defer f.Close()
+			r := clitest.Run(t, c.args(fmt.Sprintf("/dev/fd/%d", f.Fd()), file)...)
+			assert.Equal(t, cli.ExitRuntime, r.Code, r.Stderr)
+			assert.Contains(t, r.Stderr, "names a stream")
+			assert.Equal(t, c.content, readFile(t, file))
+		})
 	}
 }

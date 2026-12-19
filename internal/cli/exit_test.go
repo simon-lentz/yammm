@@ -1,9 +1,11 @@
-package cli
+package cli_test
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,256 +13,143 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/neo4j"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
 )
 
-func TestExitError_MessageWithoutAWrappedError(t *testing.T) {
+func TestExit(t *testing.T) {
 	t.Parallel()
-
-	for _, tt := range []struct {
-		code int
-		want string
-	}{
-		{ExitValidation, "validation errors found"},
-		{ExitUsage, "usage error"},
-		{ExitRuntime, "runtime error"},
+	require.NoError(t, cli.Exit(cli.ExitOK))
+	for code, text := range map[int]string{
+		cli.ExitValidation: "validation errors found",
+		cli.ExitUsage:      "usage error",
+		cli.ExitRuntime:    "runtime error",
 	} {
-		if got := Exit(tt.code).Error(); got != tt.want {
-			t.Errorf("Exit(%d).Error() = %q, want %q", tt.code, got, tt.want)
-		}
-	}
-}
-
-func TestExit_SuccessIsNoErrorAndAnUnnamedCodePanics(t *testing.T) {
-	t.Parallel()
-
-	if err := Exit(ExitOK); err != nil {
-		t.Errorf("Exit(ExitOK) = %v, want nil", err)
+		err := cli.Exit(code)
+		require.EqualError(t, err, text)
+		assert.Equal(t, code, cli.ExitForError(err))
 	}
 	for _, code := range []int{-1, 4, 256} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("Exit(%d) did not panic; the CLI names no such code", code)
-				}
-			}()
-			_ = Exit(code)
-		}()
-	}
-}
-
-func TestExitError_CarriesItsError(t *testing.T) {
-	t.Parallel()
-
-	cause := errors.New("resolve path: no such file")
-	e := Usage(cause)
-
-	if got := e.Error(); got != cause.Error() {
-		t.Errorf("Error() = %q, want the wrapped message %q", got, cause.Error())
-	}
-	if !errors.Is(e, cause) {
-		t.Error("Unwrap does not make the cause reachable")
+		assert.Panics(t, func() { _ = cli.Exit(code) }, code)
 	}
 }
 
 func TestUsageAndRuntime_ClassifyOnlyAnUnclassifiedError(t *testing.T) {
 	t.Parallel()
-
-	if Usage(nil) != nil || Runtime(nil) != nil {
-		t.Error("a classifier of nil returned an error")
-	}
-	cause := errors.New("boom")
-	for _, tt := range []struct {
-		err  error
-		want int
-	}{
-		{Usage(cause), ExitUsage},
-		{Runtime(cause), ExitRuntime},
-	} {
-		if got := ExitForError(tt.err); got != tt.want {
-			t.Errorf("ExitForError(%v) = %d, want %d", tt.err, got, tt.want)
-		}
-	}
-	for _, classified := range []error{
-		Validationf("a.yammm: unformatted"),
-		Exit(ExitValidation),
-		fmt.Errorf("ctx: %w", Validationf("a.yammm: unformatted")),
-		JoinExitErrors(Validationf("a"), Runtimef("b")),
-	} {
-		if got := Usage(classified); got != classified { //nolint:errorlint // the same error, not one that matches it
-			t.Errorf("Usage(%#v) = %#v, want it returned as it is", classified, got)
-		}
-		if got := Runtime(classified); got != classified { //nolint:errorlint // the same error, not one that matches it
-			t.Errorf("Runtime(%#v) = %#v, want it returned as it is", classified, got)
+	cause := errors.New("resolve path: no such file")
+	for code, classify := range map[int]func(error) error{cli.ExitUsage: cli.Usage, cli.ExitRuntime: cli.Runtime} {
+		require.NoError(t, classify(nil))
+		err := classify(cause)
+		require.ErrorIs(t, err, cause)
+		require.EqualError(t, err, cause.Error())
+		assert.Equal(t, code, cli.ExitForError(err))
+		for _, classified := range []error{
+			cli.Validationf("a.yammm: unformatted"),
+			cli.Exit(cli.ExitValidation),
+			fmt.Errorf("ctx: %w", cli.Validationf("a.yammm: unformatted")),
+			cli.JoinExitErrors(cli.Validationf("a"), cli.Runtimef("b")),
+		} {
+			assert.Same(t, classified, classify(classified))
 		}
 	}
 }
 
 func TestConstructors_CarryCodeAndMessage(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name string
+	for _, c := range []struct {
 		err  error
-		want int
+		code int
+		text string
 	}{
-		{"usage", Usagef("flag --%s applies only to --to %s", "package", "go"), ExitUsage},
-		{"runtime", Runtimef("fetch constraints: %v", errors.New("boom")), ExitRuntime},
-		{"validation", Validationf("%s: %v", "a.yammm", errors.New("bad syntax")), ExitValidation},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := ExitForError(tt.err); got != tt.want {
-				t.Errorf("ExitForError = %d, want %d", got, tt.want)
-			}
-			if tt.err.Error() == "" {
-				t.Error("the constructor produced an error with no message")
-			}
-		})
+		{cli.Usagef("flag --%s applies only to --to %s", "package", "go"), cli.ExitUsage, "flag --package applies only to --to go"},
+		{cli.Runtimef("fetch constraints: %v", errors.New("boom")), cli.ExitRuntime, "fetch constraints: boom"},
+		{cli.Validationf("%s: %v", "a.yammm", errors.New("bad syntax")), cli.ExitValidation, "a.yammm: bad syntax"},
+	} {
+		assert.Equal(t, c.code, cli.ExitForError(c.err))
+		assert.EqualError(t, c.err, c.text)
 	}
 }
 
-// A mutation of the unclassified fallback is invisible without a case that reaches it.
 func TestExitForError(t *testing.T) {
 	t.Parallel()
-
 	_, statErr := os.Stat(filepath.Join(t.TempDir(), "absent"))
-	if statErr == nil {
-		t.Fatal("stat of an absent path returned no error")
-	}
-
-	tests := []struct {
+	require.Error(t, statErr)
+	for _, c := range []struct {
 		name string
 		err  error
 		want int
 	}{
-		{"nil is success", nil, ExitOK},
-		{"a bare signal keeps its own code", Exit(ExitValidation), ExitValidation},
-		{
-			"a usage failure wrapping a path error still keeps its code",
-			Usage(statErr), ExitUsage,
-		},
-		{"a real path error is a runtime failure", statErr, ExitRuntime},
-		{"the not-exist sentinel is a runtime failure", fs.ErrNotExist, ExitRuntime},
-		{"the permission sentinel is a runtime failure", fs.ErrPermission, ExitRuntime},
-		{"an operand CheckOperand refuses is a usage failure", CheckOperand("data file", ""), ExitUsage},
-		{"a non-UTF-8 source CheckSourceOperand refuses is a usage failure", CheckSourceOperand("data file", "x\xff"), ExitUsage},
-		{"a resolution into bytes that are not UTF-8 is a runtime failure", fmt.Errorf("resolve: %w", location.ErrInvalidUTF8Path), ExitRuntime},
-		{"a failure the command did not classify is a runtime failure", errors.New("invalid output format"), ExitRuntime},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		{"nil is success", nil, cli.ExitOK},
+		{"a bare signal keeps its own code", cli.Exit(cli.ExitValidation), cli.ExitValidation},
+		{"a usage failure that wraps a path error keeps its code", cli.Usage(statErr), cli.ExitUsage},
+		{"a path error is a runtime failure", statErr, cli.ExitRuntime},
+		{"the not-exist sentinel is a runtime failure", fs.ErrNotExist, cli.ExitRuntime},
+		{"the permission sentinel is a runtime failure", fs.ErrPermission, cli.ExitRuntime},
+		{"a resolution into bytes that are not UTF-8 is a runtime failure", fmt.Errorf("resolve: %w", location.ErrInvalidUTF8Path), cli.ExitRuntime},
+		{"a failure the command did not classify is a runtime failure", errors.New("invalid output format"), cli.ExitRuntime},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ExitForError(tt.err); got != tt.want {
-				t.Errorf("ExitForError = %d, want %d", got, tt.want)
-			}
+			assert.Equal(t, c.want, cli.ExitForError(c.err))
 		})
-	}
-}
-
-func TestCheckOperand_CarriesLocationsSentinel(t *testing.T) {
-	t.Parallel()
-	if err := CheckOperand("snapshot file", ""); !errors.Is(err, location.ErrEmptyPath) {
-		t.Errorf("CheckOperand(\"\") = %v, want ErrEmptyPath", err)
-	}
-	if err := CheckOperand("snapshot file", "x\xff.ys"); err != nil {
-		t.Errorf("CheckOperand refused a name that is not UTF-8: %v", err)
-	}
-	if err := CheckSourceOperand("data file", ""); !errors.Is(err, location.ErrEmptyPath) {
-		t.Errorf("CheckSourceOperand(\"\") = %v, want ErrEmptyPath", err)
-	}
-	if err := CheckSourceOperand("data file", "x\xff.json"); !errors.Is(err, location.ErrInvalidUTF8Path) {
-		t.Errorf("CheckSourceOperand of a name that is not UTF-8 = %v, want ErrInvalidUTF8Path", err)
-	}
-	// The resolver judges UTF-8 after the ".." text rule, so the operand check must too.
-	if err := CheckSourceOperand("data file", "x\xff/../a.json"); err != nil {
-		t.Errorf("CheckSourceOperand refused a name a \"..\" takes away: %v", err)
 	}
 }
 
 // An unreadable file reaches some commands as a diagnostic and some as an error, so the two rules must agree.
-func TestExitForResult_RuntimeCodeOutranksValidation(t *testing.T) {
+func TestExitForResult(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name string
-		code diag.Code
-		want int
+	full := diag.NewCollector(1)
+	full.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "kept").Build())
+	full.Collect(diag.NewIssue(diag.Error, diag.E_INTERNAL, "dropped").Build())
+	require.False(t, full.Result().HasCode(diag.E_INTERNAL))
+	for _, c := range []struct {
+		name   string
+		result diag.Result
+		want   int
 	}{
-		{"a schema load I/O failure", schema.E_LOAD_IO_FAILURE, ExitRuntime},
-		{"a snapshot I/O failure", snapshot.E_SNAPSHOT_IO, ExitRuntime},
-		{"a database answer the diff cannot plan from", neo4j.E_NEO4J_INVALID_REMOTE_OBJECT, ExitRuntime},
-		{"an internal fault", diag.E_INTERNAL, ExitRuntime},
-		{"a cancelled context", diag.E_CONTEXT_CANCELLED, ExitRuntime},
-		{"an ordinary error", instance.E_MISSING_REQUIRED, ExitValidation},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		{"a clean result", diag.Result{}, cli.ExitOK},
+		{"a warning", oneIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, "boom"), cli.ExitOK},
+		{"an ordinary error", oneIssue(diag.Error, instance.E_MISSING_REQUIRED, "boom"), cli.ExitValidation},
+		{"a schema load I/O failure", oneIssue(diag.Error, schema.E_LOAD_IO_FAILURE, "boom"), cli.ExitRuntime},
+		{"a schema load I/O failure at Warning severity", oneIssue(diag.Warning, schema.E_LOAD_IO_FAILURE, "boom"), cli.ExitRuntime},
+		{"a snapshot I/O failure", oneIssue(diag.Error, snapshot.E_SNAPSHOT_IO, "boom"), cli.ExitRuntime},
+		{"a database answer the diff cannot plan from", oneIssue(diag.Error, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT, "boom"), cli.ExitRuntime},
+		{"an internal fault", oneIssue(diag.Error, diag.E_INTERNAL, "boom"), cli.ExitRuntime},
+		{"a cancelled context", oneIssue(diag.Error, diag.E_CONTEXT_CANCELLED, "boom"), cli.ExitRuntime},
+		{"a runtime code a full collector dropped", full.Result(), cli.ExitRuntime},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			c := diag.NewCollector(diag.NoLimit)
-			c.Collect(diag.NewIssue(diag.Error, tt.code, "boom").Build())
-			if got := ExitForResult(c.Result()); got != tt.want {
-				t.Errorf("ExitForResult = %d, want %d", got, tt.want)
-			}
+			assert.Equal(t, c.want, cli.ExitForResult(c.result))
 		})
 	}
-
-	t.Run("a clean result is success", func(t *testing.T) {
-		t.Parallel()
-		if got := ExitForResult(diag.Result{}); got != ExitOK {
-			t.Errorf("ExitForResult of a clean result = %d, want %d", got, ExitOK)
-		}
-	})
-
-	// A full collector drops later issues, and a runtime code it dropped still decides.
-	t.Run("a runtime code the collector dropped still decides", func(t *testing.T) {
-		t.Parallel()
-		c := diag.NewCollector(1)
-		c.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "kept").Build())
-		c.Collect(diag.NewIssue(diag.Error, diag.E_INTERNAL, "dropped").Build())
-		if c.Result().HasCode(diag.E_INTERNAL) {
-			t.Fatal("precondition: the collector kept the second issue")
-		}
-		if got := ExitForResult(c.Result()); got != ExitRuntime {
-			t.Errorf("ExitForResult = %d, want %d", got, ExitRuntime)
-		}
-	})
-
-	t.Run("an I/O code at Warning severity is still a runtime failure", func(t *testing.T) {
-		t.Parallel()
-		c := diag.NewCollector(diag.NoLimit)
-		c.Collect(diag.NewIssue(diag.Warning, schema.E_LOAD_IO_FAILURE, "boom").Build())
-		if got := ExitForResult(c.Result()); got != ExitRuntime {
-			t.Errorf("ExitForResult = %d, want %d — an I/O code counts at whatever severity the loader chose", got, ExitRuntime)
-		}
-	})
 }
 
 func TestReportError(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
+	_, refusal := neo4j.CoerceParams(map[string]any{"v": 2.5}, neo4j.ParamTypes{"v": schematest.Constraint(t, "Integer")})
+	for _, c := range []struct {
 		name string
 		err  error
 		want string
 	}{
 		{"nil writes nothing", nil, ""},
-		{
-			"a bare exit signal writes nothing",
-			Exit(ExitValidation), "",
-		},
+		{"a bare exit signal writes nothing", cli.Exit(cli.ExitValidation), ""},
+		{"a classifier keeps a bare signal bare", cli.Runtime(cli.Exit(cli.ExitValidation)), ""},
+		{"two bare signals join to a bare signal", cli.JoinExitErrors(cli.Exit(cli.ExitValidation), nil, cli.Exit(cli.ExitValidation)), ""},
 		{
 			"a carried message is prefixed once",
-			Usagef("--check and --write are mutually exclusive"),
+			cli.Usagef("--check and --write are mutually exclusive"),
 			"error: --check and --write are mutually exclusive\n",
 		},
 		{
@@ -270,7 +159,7 @@ func TestReportError(t *testing.T) {
 		},
 		{
 			"every joined message gets its own line and prefix",
-			JoinExitErrors(Validationf("first"), Validationf("second")),
+			cli.JoinExitErrors(cli.Validationf("first"), cli.Validationf("second")),
 			"error: first\nerror: second\n",
 		},
 		{
@@ -278,29 +167,25 @@ func TestReportError(t *testing.T) {
 			errors.Join(errors.New("first"), errors.New("second")),
 			"error: first\nerror: second\n",
 		},
+		{"a trailing newline ends a message and starts no empty one", cli.Usagef("one line\n"), "error: one line\n"},
 		{
-			"a trailing newline ends a message and starts no empty one",
-			Usagef("one line\n"),
-			"error: one line\n",
-		},
-		{
-			"a bare exit signal inside a join adds no line",
-			joined{Exit(ExitValidation), errors.New("b.yammm: unreadable")},
+			"a bare exit signal in a join adds no line",
+			cli.JoinExitErrors(cli.Exit(cli.ExitValidation), errors.New("b.yammm: unreadable")),
 			"error: b.yammm: unreadable\n",
 		},
 		{
 			"a failure with no text is reported under its exit code",
-			joined{errors.New(""), fmt.Errorf("%.0w%.0w", errors.New("a"), errors.New("b")), Validationf("\n\n"), errors.New("c")},
+			cli.JoinExitErrors(errors.New(""), fmt.Errorf("%.0w%.0w", errors.New("a"), errors.New("b")), cli.Validationf("\n\n"), errors.New("c")),
 			"error: runtime error\nerror: runtime error\nerror: validation errors found\nerror: c\n",
 		},
 		{
 			"a failure with no text is reported under the code it exits with",
-			Validationf("%w", Runtimef("")),
+			cli.Validationf("%w", cli.Runtimef("")),
 			"error: validation errors found\n",
 		},
 		{
 			"a text of only white space is no text, and a line of it writes no line",
-			joined{Validationf(" \r\n"), errors.New("a\n\r\nb")},
+			cli.JoinExitErrors(cli.Validationf(" \r\n"), errors.New("a\n\r\nb")),
 			"error: validation errors found\nerror: a\nerror: b\n",
 		},
 		{
@@ -308,24 +193,15 @@ func TestReportError(t *testing.T) {
 			errors.New("unknown flag: --format \nnext\t"),
 			"error: unknown flag: --format \nerror: next\t\n",
 		},
-		{
-			"white space beyond space, tab and carriage return is text",
-			errors.New("\u00a0"),
-			"error: \u00a0\n",
-		},
-		{
-			"a classifier keeps a bare signal bare",
-			Runtime(Exit(ExitValidation)),
-			"",
-		},
+		{"white space beyond space, tab and carriage return is text", errors.New("\u00a0"), "error: \u00a0\n"},
 		{
 			"an empty line inside a failure writes no line",
-			fmt.Errorf("ctx: %w", JoinExitErrors(Validationf("a\n"), Validationf("b"))),
+			fmt.Errorf("ctx: %w", cli.JoinExitErrors(cli.Validationf("a\n"), cli.Validationf("b"))),
 			"error: ctx: a\nerror: b\n",
 		},
 		{
 			"a bare exit signal inside another error's join is part of that one failure",
-			errors.Join(Exit(ExitValidation), errors.New("b")),
+			errors.Join(cli.Exit(cli.ExitValidation), errors.New("b")),
 			"error: validation errors found\nerror: b\n",
 		},
 		{
@@ -339,149 +215,190 @@ func TestReportError(t *testing.T) {
 			"error: bad \u241b[31mred\u241b[0m\u2400\nerror: next\ufffd\u2421\n",
 		},
 		{
-			"a marked refusal is the one failure it marks",
-			Validationf("generate node queries: %w", markedRefusal(t)),
+			"a refusal that wraps its cause and its class is one failure",
+			cli.Validationf("generate node queries: %w", refusal),
 			"error: generate node queries: param \"v\": expected integer, got float 2.5\n",
 		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			var buf bytes.Buffer
-			ReportError(&buf, tt.err)
-			if got := buf.String(); got != tt.want {
-				t.Errorf("ReportError wrote %q, want %q", got, tt.want)
-			}
+			var reported strings.Builder
+			cli.ReportError(&reported, c.err)
+			assert.Equal(t, c.want, reported.String())
 		})
 	}
 }
 
 func TestFailureResult(t *testing.T) {
 	t.Parallel()
-
 	for _, err := range []error{
-		nil, Exit(ExitValidation), JoinExitErrors(Exit(ExitRuntime)), Runtime(Exit(ExitValidation)),
+		nil, cli.Exit(cli.ExitValidation), cli.JoinExitErrors(cli.Exit(cli.ExitRuntime)), cli.Runtime(cli.Exit(cli.ExitValidation)),
 	} {
-		if _, ok := FailureResult(err); ok {
-			t.Errorf("FailureResult(%v) reported a failure; a bare signal carries no message", err)
-		}
+		result, ok := cli.FailureResult(err)
+		assert.False(t, ok, "%v", err)
+		assert.Zero(t, result.Len(), "%v", err)
 	}
-
-	for _, tt := range []struct {
+	for _, c := range []struct {
+		name string
 		err  error
-		want []string
+		exit string
+		want []string // the messages
 	}{
-		{errors.New(""), []string{"runtime error"}},
-		{errors.New("boom\n \n"), []string{"boom"}},
-		{errors.New("unknown flag: --format "), []string{"unknown flag: --format "}},
-		{Validationf("%s", ""), []string{"validation errors found"}},
-		{fmt.Errorf("%w", Validationf("%s", "")), []string{"validation errors found"}},
-		{fmt.Errorf("%.0w%.0w", errors.New("a"), errors.New("b")), []string{"runtime error"}},
-		{JoinExitErrors(errors.New(""), Usagef("%s", "")), []string{"runtime error", "usage error"}},
+		{"no text", errors.New(""), "3", []string{"runtime error"}},
+		{"blank lines at the end", errors.New("boom\n \n"), "3", []string{"boom"}},
+		{"a trailing space", errors.New("unknown flag: --format "), "3", []string{"unknown flag: --format "}},
+		{"no text with a code", cli.Validationf("%s", ""), "1", []string{"validation errors found"}},
+		{"a wrapped failure with no text", fmt.Errorf("%w", cli.Validationf("%s", "")), "1", []string{"validation errors found"}},
+		{"two causes with no text", fmt.Errorf("%.0w%.0w", errors.New("a"), errors.New("b")), "3", []string{"runtime error"}},
+		{"two failures with no text", cli.JoinExitErrors(errors.New(""), cli.Usagef("%s", "")), "2", []string{"runtime error", "usage error"}},
+		{
+			"two failures and a bare signal",
+			cli.JoinExitErrors(cli.Validationf("a.yammm: unformatted\n"), cli.Exit(cli.ExitValidation), cli.Runtimef("open b.yammm: denied")),
+			"3",
+			[]string{"a.yammm: unformatted", "open b.yammm: denied"},
+		},
 	} {
-		result, ok := FailureResult(tt.err)
-		if !ok {
-			t.Errorf("FailureResult(%#v) reported no failure; a failure with no text is still a failure", tt.err)
-			continue
-		}
-		var got []string
-		for iss := range result.Issues() {
-			got = append(got, iss.Message())
-		}
-		slices.Sort(got)
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("FailureResult(%#v) messages = %q, want %q", tt.err, got, tt.want)
-		}
-	}
-
-	err := JoinExitErrors(Validationf("a.yammm: unformatted\n"), Exit(ExitValidation), Runtimef("open b.yammm: denied"))
-	result, ok := FailureResult(err)
-	if !ok {
-		t.Fatal("FailureResult of two messages reported none")
-	}
-	var got []string
-	for iss := range result.Issues() {
-		if iss.Code() != clicode.CommandFailed || iss.Severity() != diag.Error {
-			t.Errorf("issue %s at %s, want E_COMMAND_FAILED at error", iss.Code(), iss.Severity())
-		}
-		details := iss.Details()
-		if len(details) != 1 || details[0].Key != "exit_code" || details[0].Value != "3" {
-			t.Errorf("details = %v, want exit_code 3", details)
-		}
-		got = append(got, iss.Message())
-	}
-	slices.Sort(got)
-	if want := []string{"a.yammm: unformatted", "open b.yammm: denied"}; !slices.Equal(got, want) {
-		t.Errorf("messages = %q, want %q", got, want)
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			result, ok := cli.FailureResult(c.err)
+			assert.True(t, ok)
+			var want []diag.Issue
+			for _, message := range c.want {
+				want = append(want, diag.NewIssue(diag.Error, clicode.CommandFailed, message).WithDetail("exit_code", c.exit).Build())
+			}
+			assert.Equal(t, want, slices.Collect(result.Issues()))
+		})
 	}
 }
 
-// The codes do not rank by number, so the ranking is under test.
+// The codes do not rank by number: a usage error outranks an I/O failure, which outranks a refusal.
 func TestJoinExitErrors(t *testing.T) {
 	t.Parallel()
+	require.NoError(t, cli.JoinExitErrors(nil, nil))
+	assert.Equal(t, cli.Exit(cli.ExitValidation), cli.JoinExitErrors(cli.Exit(cli.ExitValidation), nil, cli.Exit(cli.ExitValidation)))
 
-	t.Run("no failures is no error", func(t *testing.T) {
-		t.Parallel()
-		if err := JoinExitErrors(nil, nil); err != nil {
-			t.Errorf("JoinExitErrors of no failures = %v, want nil", err)
+	refused := cli.Validationf("a.yammm is unformatted")
+	denied := cli.Runtimef("open b.yammm: denied")
+	misused := cli.Usagef("--check and --write are mutually exclusive")
+	for _, c := range []struct {
+		errs []error
+		want int
+		text string
+	}{
+		{[]error{refused, denied}, cli.ExitRuntime, "a.yammm is unformatted\nopen b.yammm: denied"},
+		{[]error{denied, refused}, cli.ExitRuntime, "open b.yammm: denied\na.yammm is unformatted"},
+		{[]error{denied, misused}, cli.ExitUsage, "open b.yammm: denied\n--check and --write are mutually exclusive"},
+	} {
+		err := cli.JoinExitErrors(c.errs...)
+		require.EqualError(t, err, c.text)
+		assert.Equal(t, c.want, cli.ExitForError(err), c.text)
+		for _, cause := range c.errs {
+			require.ErrorIs(t, err, cause)
 		}
-	})
-
-	t.Run("a validation failure does not mask an I/O failure", func(t *testing.T) {
-		t.Parallel()
-		err := JoinExitErrors(Validationf("a.yammm is unformatted"), Runtimef("open b.yammm: denied"))
-		if err == nil {
-			t.Fatal("JoinExitErrors of two failures returned nil")
-		}
-		if got := ExitForError(err); got != ExitRuntime {
-			t.Errorf("exit code = %d, want %d", got, ExitRuntime)
-		}
-		for _, want := range []string{"a.yammm", "b.yammm"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("message does not name %q:\n%s", want, err.Error())
-			}
-		}
-	})
-
-	t.Run("an I/O failure does not mask a usage failure", func(t *testing.T) {
-		t.Parallel()
-		err := JoinExitErrors(Runtimef("open a: denied"), Usagef("--check and --write are mutually exclusive"))
-		if got := ExitForError(err); got != ExitUsage {
-			t.Errorf("exit code = %d, want %d — usage outranks an I/O failure", got, ExitUsage)
-		}
-	})
-
-	t.Run("bare exit signals stay bare", func(t *testing.T) {
-		t.Parallel()
-		err := JoinExitErrors(Exit(ExitValidation), nil, Exit(ExitValidation))
-		if got := ExitForError(err); got != ExitValidation {
-			t.Errorf("exit code = %d, want %d", got, ExitValidation)
-		}
-		if exitErr, ok := errors.AsType[*exitError](err); !ok || exitErr.err != nil {
-			t.Errorf("JoinExitErrors of bare signals = %#v, want a bare ExitError", err)
-		}
-		var buf bytes.Buffer
-		ReportError(&buf, err)
-		if buf.Len() != 0 {
-			t.Errorf("two bare signals reported %q; each command already rendered what it had", buf.String())
-		}
-	})
-
-	t.Run("order does not decide the code", func(t *testing.T) {
-		t.Parallel()
-		forwards := JoinExitErrors(Validationf("v"), Runtimef("r"))
-		backwards := JoinExitErrors(Runtimef("r"), Validationf("v"))
-		if ExitForError(forwards) != ExitForError(backwards) {
-			t.Errorf("order changed the code: %d then %d",
-				ExitForError(forwards), ExitForError(backwards))
-		}
-	})
+	}
 }
 
-// markedRefusal returns the neo4j package's refusal of a float at an Integer, which wraps the coercion error
-// and the package's class.
-func markedRefusal(tb testing.TB) error {
-	tb.Helper()
-	_, err := neo4j.CoerceParams(map[string]any{"v": 2.5}, neo4j.ParamTypes{"v": schematest.Constraint(tb, "Integer")})
-	return err
+// commandFuncs calls visit with each function of the commands' production files and its package's name. It
+// refuses a file that imports the cli package under another name.
+func commandFuncs(t *testing.T, visit func(fset *token.FileSet, pkg string, fn *ast.FuncDecl)) {
+	t.Helper()
+	// The files named are the steps the commands share. The rest of the package is what those steps are built from.
+	files := []string{"command.go", "cypher.go", "pipeline.go", "schema_source.go"}
+	for _, pattern := range []string{"*/*.go", "../../cmd/yammm/*.go"} {
+		matched, err := filepath.Glob(pattern)
+		require.NoError(t, err)
+		require.NotEmpty(t, matched, pattern)
+		files = append(files, matched...)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, err)
+		for _, imp := range f.Imports {
+			if imp.Path.Value == `"github.com/simon-lentz/yammm/internal/cli"` {
+				assert.Nil(t, imp.Name, "%s: import the cli package as cli", fset.Position(imp.Pos()))
+			}
+		}
+		for _, decl := range f.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+				visit(fset, f.Name.Name, fn)
+			}
+		}
+	}
+}
+
+// isSelector reports whether n is pkg.name.
+func isSelector(n ast.Node, pkg, name string) bool {
+	sel, ok := n.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	return ok && x.Name == pkg
+}
+
+// A hard-coded code is wrong for a failed result: [cli.ExitForResult] answers an I/O code with 3 and a
+// refusal with 1. Only diffExit answers an outcome that is not a result.
+func TestExitCodes_NamedOnlyWhereNoResultDecides(t *testing.T) {
+	t.Parallel()
+	type site struct{ fn, code string }
+	got := map[site]int{}
+	commandFuncs(t, func(fset *token.FileSet, pkg string, fn *ast.FuncDecl) {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			// Inside cli the names carry no qualifier, and a shared step returns its failure for the command to judge.
+			if id, ok := n.(*ast.Ident); ok && pkg == "cli" {
+				assert.NotContains(t, []string{"Exit", "ExitValidation", "ExitRuntime"}, id.Name, "%s: %s", fset.Position(n.Pos()), fn.Name.Name)
+			}
+			if call, ok := n.(*ast.CallExpr); ok && isSelector(call.Fun, "cli", "Exit") {
+				assert.True(t, namedExitCode(call.Args), "%s: %s passes cli.Exit a code that is not cli.ExitForResult's, diffExit's or a named one",
+					fset.Position(call.Pos()), fn.Name.Name)
+			}
+			for _, code := range []string{"ExitValidation", "ExitRuntime"} {
+				if isSelector(n, "cli", code) {
+					got[site{fn.Name.Name, code}]++
+				}
+			}
+			return true
+		})
+	})
+	assert.Equal(t, map[site]int{{"diffExit", "ExitValidation"}: 1, {"diffExit", "ExitRuntime"}: 1}, got)
+}
+
+// namedExitCode reports whether args is one code a command may pass to [cli.Exit].
+func namedExitCode(args []ast.Expr) bool {
+	if len(args) != 1 {
+		return false
+	}
+	switch arg := args[0].(type) {
+	case *ast.CallExpr:
+		id, ok := arg.Fun.(*ast.Ident)
+		return isSelector(arg.Fun, "cli", "ExitForResult") || ok && id.Name == "diffExit"
+	case *ast.SelectorExpr:
+		return isSelector(arg, "cli", "ExitValidation") || isSelector(arg, "cli", "ExitRuntime")
+	}
+	return false
+}
+
+// An error that carries no exit code exits 3, so a usage refusal returned bare would miss exit 2.
+func TestExitCodes_EveryReturnedErrorIsClassified(t *testing.T) {
+	t.Parallel()
+	commandFuncs(t, func(fset *token.FileSet, _ string, fn *ast.FuncDecl) {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			ret, ok := n.(*ast.ReturnStmt)
+			if !ok {
+				return true
+			}
+			for _, res := range ret.Results {
+				if call, ok := res.(*ast.CallExpr); ok {
+					bare := isSelector(call.Fun, "fmt", "Errorf") || isSelector(call.Fun, "errors", "New")
+					assert.False(t, bare, "%s: %s returns an unclassified error; return cli.Usagef, cli.Runtimef or cli.Validationf",
+						fset.Position(call.Pos()), fn.Name.Name)
+				}
+			}
+			return true
+		})
+	})
 }

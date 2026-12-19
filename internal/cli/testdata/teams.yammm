@@ -1,0 +1,12 @@
+schema "teams"
+
+type Team {
+    id String primary
+    name String required
+}
+
+type Person {
+    id String primary
+    name String required
+    --> TEAM (one) Team
+}
