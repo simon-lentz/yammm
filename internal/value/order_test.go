@@ -1,1527 +1,309 @@
 package value_test
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"math"
-	"math/rand"
-	"regexp"
-	"strconv"
+	"math/big"
+	"math/rand/v2"
 	"testing"
-	"testing/quick"
-	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-func assertEqual[T comparable](t *testing.T, expected, got T) {
+// assertLadder checks that order ranks two values by the rungs they stand on, over every pair.
+func assertLadder(t *testing.T, order func(left, right any) (int, error), rungs [][]any) {
 	t.Helper()
-	if expected != got {
-		t.Errorf("expected %v, got %v", expected, got)
-	}
-}
-
-func TestTypeStrata(t *testing.T) {
-	assertEqual(t, value.NilStrata, value.TypeStrata(nil))
-
-	assertEqual(t, value.BoolStrata, value.TypeStrata(true))
-	assertEqual(t, value.BoolStrata, value.TypeStrata(false))
-
-	assertEqual(t, value.NumericStrata, value.TypeStrata(int(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(int8(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(int16(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(int32(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(int64(1)))
-
-	assertEqual(t, value.NumericStrata, value.TypeStrata(uint(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(uint8(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(uint16(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(uint32(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(uint64(1)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(uintptr(1)))
-
-	assertEqual(t, value.NumericStrata, value.TypeStrata(float32(3.14)))
-	assertEqual(t, value.NumericStrata, value.TypeStrata(float64(3.14)))
-
-	assertEqual(t, value.StringStrata, value.TypeStrata("hello"))
-
-	assertEqual(t, value.SliceStrata, value.TypeStrata([]string{"a"}))
-	assertEqual(t, value.SliceStrata, value.TypeStrata([]int{1, 2}))
-	assertEqual(t, value.SliceStrata, value.TypeStrata([]any{1, "a"}))
-
-	assertEqual(t, value.InvalidStrata, value.TypeStrata(struct{}{}))
-	assertEqual(t, value.InvalidStrata, value.TypeStrata(map[string]int{}))
-	assertEqual(t, value.InvalidStrata, value.TypeStrata(make(chan int)))
-}
-
-type (
-	namedBool    bool
-	namedInt     int
-	namedInt64   int64
-	namedUint    uint
-	namedUint64  uint64
-	namedFloat32 float32
-	namedFloat64 float64
-	namedString  string
-)
-
-// schema/gogen emits `type <Name> <base>` for every DataType and inline enum.
-func TestTypeStrata_NamedTypesTakeTheirUnderlyingKind(t *testing.T) {
-	tests := []struct {
-		name  string
-		input any
-		want  int
-	}{
-		{"namedBool", namedBool(true), value.BoolStrata},
-		{"namedInt", namedInt(42), value.NumericStrata},
-		{"namedInt64", namedInt64(42), value.NumericStrata},
-		{"namedUint", namedUint(42), value.NumericStrata},
-		{"namedUint64", namedUint64(42), value.NumericStrata},
-		{"namedFloat32", namedFloat32(3.14), value.NumericStrata},
-		{"namedFloat64", namedFloat64(3.14), value.NumericStrata},
-		{"namedString", namedString("hello"), value.StringStrata},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := value.TypeStrata(tt.input); got != tt.want {
-				t.Errorf("TypeStrata(%T) = %d, want %d", tt.input, got, tt.want)
+	for i, as := range rungs {
+		for _, a := range as {
+			for j, bs := range rungs {
+				for _, b := range bs {
+					got, err := order(a, b)
+					require.NoError(t, err)
+					assert.Equal(t, cmp.Compare(i, j), got, "%#v against %#v", a, b)
+				}
 			}
-		})
-	}
-}
-
-// An immutable.Slice is a struct, so no reflect kind names it.
-func TestTypeStrata_ImmutableSliceIsASlice(t *testing.T) {
-	wrapped := immutable.Wrap([]any{"a", "b"})
-	slice, ok := wrapped.AsSlice()
-	if !ok {
-		t.Fatalf("Wrap([]any) did not produce a Slice, got %T", wrapped.Any())
-	}
-	if got := value.TypeStrata(slice); got != value.SliceStrata {
-		t.Errorf("TypeStrata(immutable.Slice) = %d, want SliceStrata (%d)", got, value.SliceStrata)
-	}
-}
-
-// By strata rank alone, a json.Number read as a string would answer "greater" than every int64, with no
-// error.
-func TestOrder_JSONNumberIsNumeric(t *testing.T) {
-	if got := value.TypeStrata(json.Number("5")); got != value.NumericStrata {
-		t.Errorf("TypeStrata(json.Number) = %d, want NumericStrata (%d)", got, value.NumericStrata)
-	}
-	for _, tt := range []struct {
-		name  string
-		left  any
-		right any
-		want  int
-	}{
-		{"equal to int64", json.Number("5"), int64(5), 0},
-		{"less than int64", json.Number("4"), int64(5), -1},
-		{"fractional against float64", json.Number("2.5"), 2.5, 0},
-		{"int64 on the left", int64(9), json.Number("5"), 1},
-		{"max uint64 lexical against uint64", json.Number("18446744073709551615"), uint64(math.MaxUint64), 0},
-		{"uint64 above int64 against its lexical", uint64(1 << 63), json.Number("9223372036854775808"), 0},
-		{"lexical one below max against max", json.Number("18446744073709551614"), uint64(math.MaxUint64), -1},
-		// Through float64 the lexical 2^64-1 rounds up to 2^64.
-		{"lexical max uint64 against float 2^64", json.Number("18446744073709551615"), float64(1 << 64), -1},
-		{"lexical 2^63+1 against float 2^63", json.Number("9223372036854775809"), float64(1 << 63), 1},
-		{"lexical 2^53+1 against float 2^53", json.Number("9007199254740993"), float64(1 << 53), 1},
-		{"lexical 2^53 against float 2^53", json.Number("9007199254740992"), float64(1 << 53), 0},
-		{"float 2^64 against lexical max uint64", float64(1 << 64), json.Number("18446744073709551615"), 1},
-		{"fractional lexical against float still exact", json.Number("2.5"), 2.5, 0},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := value.Order(tt.left, tt.right)
-			if err != nil {
-				t.Fatalf("Order: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("Order = %d, want %d", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOrder_NamedTypesCompareAsTheirBase(t *testing.T) {
-	tests := []struct {
-		name  string
-		left  any
-		right any
-		want  int
-	}{
-		{"namedFloat greater than float64", namedFloat64(1.2), float64(1.0), 1},
-		{"namedInt greater than int", namedInt(42), int(10), 1},
-		{"namedString less than string", namedString("hello"), "world", -1},
-		{"namedString greater than string", namedString("x"), "a", 1},
-		{"string less than namedString", "a", namedString("x"), -1},
-		{"namedString equal to namedString", namedString("x"), namedString("x"), 0},
-		{"namedString equal to string", namedString("x"), "x", 0},
-		{"namedBool greater than bool", namedBool(true), false, 1},
-		{"namedInt64 equal to int64", namedInt64(7), int64(7), 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := value.Order(tt.left, tt.right)
-			if err != nil {
-				t.Fatalf("Order(%T, %T): %v", tt.left, tt.right, err)
-			}
-			if got != tt.want {
-				t.Errorf("Order(%v, %v) = %d, want %d", tt.left, tt.right, got, tt.want)
-			}
-			if equal := value.Equal(tt.left, tt.right); equal != (tt.want == 0) {
-				t.Errorf("Equal(%v, %v) = %t", tt.left, tt.right, equal)
-			}
-		})
-	}
-}
-
-func TestOrder_ImmutableSliceComparesElementwise(t *testing.T) {
-	sliceOf := func(elems ...any) any {
-		s, ok := immutable.Wrap(elems).AsSlice()
-		if !ok {
-			t.Fatalf("Wrap did not produce a Slice")
 		}
-		return s
 	}
+}
 
-	for _, tt := range []struct {
-		name  string
-		left  any
-		right any
-		want  int
+func TestOrder(t *testing.T) {
+	t.Parallel()
+	negZero := math.Copysign(0, -1)
+	rungs := [][]any{
+		{nil, []any(nil), map[string]any(nil), immutable.WrapSlice(nil), immutable.WrapProperties(nil)},
+		{false, namedBool(false)},
+		{true, namedBool(true)},
+		{math.Inf(-1), float32(math.Inf(-1))},
+		{lit("-1e1000000000")},
+		{lit("-1e400"), "-" + wideLiteral},
+		{-math.MaxFloat64, lit("-1.7976931348623157e308")},
+		{-1.5e308, lit("-1.5e308")},
+		{-math.Pow(2, 64), lit("-18446744073709551616")},
+		{-1.5 * math.Pow(2, 63)},
+		{lit("-9223372036854775809")},
+		{int64(math.MinInt64), -math.Pow(2, 63), lit("-9223372036854775808")},
+		{int64(-9007199254740993), lit("-9007199254740993")},
+		{int64(-9007199254740992), -9007199254740992.0},
+		{-43},
+		{-42.5, lit("-42.5")},
+		{-42, int8(-42), -42.0},
+		{-0.5},
+		{0, 0.0, negZero, uint(0), lit("0"), lit("-0"), lit("0e400"), lit("1e-400")},
+		{0.1, namedFloat64(0.1), lit("0.1"), lit("0.1000000000000000055511151231257827")},
+		{float32(0.1), namedFloat32(0.1)},
+		{1, 1.0, uint8(1), uintptr(1), namedInt(1), namedUint(1), float32(1), lit("1"), lit("1.0"), lit("10e-1")},
+		{1.5, lit("1.5")},
+		{18.446744073709553, lit("18446744073709551616e-18")},
+		{42, uint(42)},
+		{42.5},
+		{42.9},
+		{43, uint16(43), 43.0},
+		{1000000, uint64(1000000)},
+		{1000000.5},
+		{int64(9007199254740992), uint64(9007199254740992), 9007199254740992.0, lit("9007199254740992")},
+		{int64(9007199254740993), uint64(9007199254740993), lit("9007199254740993")},
+		{int64(math.MaxInt64), uint64(math.MaxInt64), lit("9223372036854775807")},
+		{uint64(1 << 63), math.Pow(2, 63), lit("9223372036854775808")},
+		{uint64(1<<63 + 1), lit("9223372036854775809")},
+		{1e19},
+		{uint64(math.MaxUint64 - 1), lit("18446744073709551614")},
+		{uint64(math.MaxUint64), lit("18446744073709551615")},
+		{math.Pow(2, 64), lit("18446744073709551616"), lit("18446744073709551615e0")},
+		{lit("18446744073709551617")},
+		{1.5e308},
+		{math.MaxFloat64, lit("1.7976931348623158e308")},
+		{lit("2e308")},
+		{lit("1e400"), lit("10e399"), lit("0.1E+401"), wideLiteral},
+		{lit("1.0000000000000000001e400")},
+		{wideLiteral + "0", lit("1e401")},
+		{lit("1e1000000000")},
+		{lit("1e1000000000000000000000")},
+		{math.Inf(1)},
+		{math.NaN(), float32(math.NaN())},
+		{"", namedString("")},
+		{"1"},
+		{"a", namedString("a")},
+		{"b", namedString("b")},
+		{"é"},
+		{[]any{}, []string{}, immutable.WrapSlice([]any{})},
+		{[]any{nil}, [][]any{nil}},
+		{[]any{int64(1)}, []int{1}, []float64{1}, immutable.WrapSlice([]any{1.0})},
+		{[]any{int64(1), "a"}},
+		{[]any{int64(2)}},
+		{[]any{math.NaN()}},
+		{[]any{"a"}, []string{"a"}, []namedString{"a"}, immutable.WrapSlice([]any{"a"})},
+		{[]any{"a", nil}},
+		{[]any{"a", int64(1)}},
+		{[]any{"a", "b"}, immutable.WrapSlice([]any{"a", "b"})},
+		{[]any{"b"}},
+		{[]any{[]any{"a"}}, [][]string{{"a"}}, immutable.WrapSlice([]any{[]any{"a"}})},
+	}
+	assertLadder(t, value.Order, rungs)
+	for i, as := range rungs {
+		for _, a := range as {
+			for j, bs := range rungs {
+				for _, b := range bs {
+					assert.Equal(t, i == j, value.Equal(a, b), "%#v and %#v", a, b)
+				}
+			}
+		}
+	}
+}
+
+// The oracle is the exact rational of each number.
+func TestOrder_RanksNumbersByTheirExactValue(t *testing.T) {
+	t.Parallel()
+	r := rand.New(rand.NewPCG(5, 11)) //nolint:gosec // a fixed seed makes the numbers reproducible
+	draw := func() (any, *big.Rat) {
+		exact := new(big.Int).Lsh(big.NewInt(1), uint(r.IntN(66)))
+		exact.Add(exact, big.NewInt(int64(r.IntN(5)-2)))
+		if r.IntN(2) == 0 {
+			exact.Neg(exact)
+		}
+		rat := new(big.Rat).SetInt(exact)
+		switch r.IntN(4) {
+		case 0:
+			if exact.IsInt64() {
+				return exact.Int64(), rat
+			}
+		case 1:
+			if exact.IsUint64() {
+				return exact.Uint64(), rat
+			}
+		case 2:
+			f, _ := rat.Float64()
+			f += float64(r.IntN(3)) / 4
+			return f, new(big.Rat).SetFloat64(f)
+		}
+		return json.Number(exact.String()), rat
+	}
+	for range 100000 {
+		a, ra := draw()
+		b, rb := draw()
+		got, err := value.Order(a, b)
+		require.NoError(t, err)
+		require.Equal(t, ra.Cmp(rb), got, "%T %v against %T %v", a, a, b, b)
+	}
+}
+
+// A document can store a JSON object at any property, so this order ranks one, above every list.
+func TestOrderStored(t *testing.T) {
+	t.Parallel()
+	m := immutable.WrapProperties
+	negZero := math.Copysign(0, -1)
+	assertLadder(t, value.OrderStored, [][]any{
+		{nil, []any(nil), immutable.WrapSlice(nil), immutable.WrapProperties(nil)},
+		{false},
+		{true},
+		{math.Inf(-1), float32(math.Inf(-1))},
+		{lit("-1e1000000000")},
+		{lit("-1e400")},
+		{-math.MaxFloat64},
+		{lit("-1.5e308")},
+		{lit("-18446744073709551616")},
+		{int64(-1), lit("-1")},
+		{-1.0, lit("-1.0")},
+		{lit("-1e-400")},
+		{lit("-0")},
+		{negZero, lit("-0.0")},
+		{int64(0), uint64(0), lit("0")},
+		{0.0, lit("0.0")},
+		{lit("0e400")},
+		{lit("1e-400")},
+		{1e-7, lit("1e-7")},
+		{0.1, float32(0.1), lit("0.1")},
+		{lit("0.1000000000000000055511151231257827")},
+		{
+			lit("1"), 1, int8(1), int16(1), int32(1), int64(1), uint(1), uint8(1), uint16(1), uint32(1), uint64(1), uintptr(1),
+			float32(1), namedInt64(1), namedUint64(1), namedFloat32(1), namedFloat64(1),
+		},
+		{1.0, lit("1.0")},
+		{lit("10e-1")},
+		{lit("1e0")},
+		{1.5, lit("1.5"), namedFloat64(1.5)},
+		{math.Pi, namedFloat64(math.Pi), lit("3.141592653589793")},
+		{int8(7), uint64(7)},
+		{uint64(math.MaxUint64), lit("18446744073709551615")},
+		{lit("18446744073709551616")},
+		{1e21, float32(1e21), lit("1e+21")},
+		{lit("1e21")},
+		{1.5e308, lit("1.5e+308")},
+		{lit("1.5e308")},
+		{math.MaxFloat64},
+		{lit("1.7976931348623158e308")},
+		{lit("2e308")},
+		{wideLiteral},
+		{lit("10e399")},
+		{lit("1e400")},
+		{lit("1.0000000000000000001e400")},
+		{lit("1e1000000000")},
+		{lit("1e1000000000000000000000")},
+		{math.Inf(1)},
+		{math.NaN(), namedFloat32(math.NaN())},
+		{""},
+		{"a"},
+		{[]any{}, immutable.WrapSlice([]any{})},
+		{[]any{int64(1)}},
+		{[]any{1.0}},
+		{[]any{"z"}},
+		{[]any{m(object{"a": int64(1)})}, immutable.WrapSlice([]any{map[string]any{"a": int64(1)}})},
+		{[]any{m(object{"a": int64(2)})}},
+		{m(object{})},
+		{m(object{"a": nil})},
+		{m(object{"a": int64(1)})},
+		{m(object{"a": int64(1), "b": []any{"x"}}), m(object{"b": []any{"x"}, "a": uint8(1)})},
+		{m(object{"a": 1.0})},
+		{m(object{"a": int64(2)})},
+		{m(object{"a": 10.0})},
+		{m(object{"a": map[string]any{"b": "x"}})},
+		{m(object{"a": map[string]any{"b": "y"}})},
+		{m(object{"b": int64(1)})},
+	})
+}
+
+// The error names the pair of elements where the pair stands in a list or a map.
+func TestOrder_AnUnrankedValueIsAnUnorderedError(t *testing.T) {
+	t.Parallel()
+	props := immutable.WrapProperties(map[string]any{"a": int64(1)})
+	odd := struct{ S string }{"a"}
+	for _, row := range []struct {
+		name                    string
+		order                   func(left, right any) (int, error)
+		left, right             any
+		unordLeft, unorderRight any
 	}{
-		{"equal", sliceOf("a", "b"), sliceOf("a", "b"), 0},
-		{"first element decides", sliceOf("a", "z"), sliceOf("b", "a"), -1},
-		{"shorter is smaller", sliceOf("a"), sliceOf("a", "b"), -1},
-		{"against a Go slice", sliceOf("a", "b"), []any{"a", "b"}, 0},
-		{"Go slice on the left", []any{"a", "c"}, sliceOf("a", "b"), 1},
+		{"TypeOrder", value.TypeOrder, odd, int64(1), odd, int64(1)},
+		{"Order, left", value.Order, odd, int64(1), odd, int64(1)},
+		{"Order, right", value.Order, nil, odd, nil, odd},
+		{"Order, a map", value.Order, props, props, props, props},
+		{"Order, inside lists", value.Order, []any{"a", props}, []any{"a", "x"}, props, "x"},
+		{"OrderStored, left", value.OrderStored, odd, "a", odd, "a"},
+		{"OrderStored, right of a map", value.OrderStored, props, odd, props, odd},
+		{"OrderStored, left of a map", value.OrderStored, odd, props, odd, props},
+		{
+			"OrderStored, inside maps", value.OrderStored,
+			immutable.WrapProperties(map[string]any{"a": odd}), props, odd, int64(1),
+		},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := value.Order(tt.left, tt.right)
-			if err != nil {
-				t.Fatalf("Order: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("Order = %d, want %d", got, tt.want)
-			}
-		})
+		_, err := row.order(row.left, row.right)
+		unordered, ok := errors.AsType[*value.UnorderedError](err)
+		if assert.True(t, ok, "%s: %v", row.name, err) {
+			assert.Equal(t, value.UnorderedError{Left: row.unordLeft, Right: row.unorderRight}, *unordered, row.name)
+		}
 	}
+	_, err := value.Order(odd, nil)
+	assert.EqualError(t, err, "value: unsupported type comparison between struct { S string } and <nil>")
 }
 
-func TestOrder_LargeUnsigned(t *testing.T) {
-	const (
-		maxInt64      = int64(1<<63 - 1)  // 9223372036854775807
-		maxInt64Plus1 = uint64(1 << 63)   // 9223372036854775808
-		maxUint64     = uint64(1<<64 - 1) // 18446744073709551615
-	)
-
-	tests := []struct {
-		name  string
-		left  any
-		right any
-		want  int
-	}{
-		{"large uint64 vs small uint64", maxInt64Plus1 + 1000, uint64(0), 1},
-		{"small uint64 vs large uint64", uint64(0), maxInt64Plus1 + 1000, -1},
-		{"max uint64 vs 0", maxUint64, uint64(0), 1},
-		{"0 vs max uint64", uint64(0), maxUint64, -1},
-		{"large uint64 vs large uint64 equal", maxInt64Plus1, maxInt64Plus1, 0},
-		// uintptr(maxInt64Plus1) does not compile on a 32-bit host, so no row holds a large uintptr.
-
-		{"positive int64 vs large uint64", int64(42), maxInt64Plus1 + 1000, -1},
-		{"large uint64 vs positive int64", maxInt64Plus1 + 1000, int64(42), 1},
-		{"negative int64 vs large uint64", int64(-10), maxInt64Plus1, -1},
-		{"large uint64 vs negative int64", maxInt64Plus1, int64(-10), 1},
-		{"max int64 vs large uint64", maxInt64, maxInt64Plus1, -1},
-		{"large uint64 vs max int64", maxInt64Plus1, maxInt64, 1},
-
-		{"small int64 vs small uint64 equal", int64(42), uint64(42), 0},
-		{"negative int64 vs small uint64", int64(-10), uint64(42), -1},
-		{"small uint64 vs negative int64", uint64(42), int64(-10), 1},
-
-		{"large uint64 vs small float", maxInt64Plus1, float64(1.5), 1},
-		{"small float vs large uint64", float64(1.5), maxInt64Plus1, -1},
-		{"large uint64 vs large float", maxInt64Plus1, float64(1e19), -1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := value.Order(tt.left, tt.right)
-			if err != nil {
-				t.Fatalf("Order(%v, %v) unexpected error: %v", tt.left, tt.right, err)
-			}
-			if got != tt.want {
-				t.Errorf("Order(%v, %v) = %d, want %d", tt.left, tt.right, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestGetUint64(t *testing.T) {
-	tests := []struct {
-		name   string
-		input  any
-		want   uint64
-		wantOK bool
-	}{
-		{"uint", uint(42), 42, true},
-		{"uint8", uint8(255), 255, true},
-		{"uint16", uint16(65535), 65535, true},
-		{"uint32", uint32(4294967295), 4294967295, true},
-		{"uint64 small", uint64(42), 42, true},
-		{"uint64 large", uint64(1<<63 + 1000), 1<<63 + 1000, true},
-		{"uint64 max", uint64(1<<64 - 1), 1<<64 - 1, true},
-		{"uintptr", uintptr(12345), 12345, true},
-		{"json.Number max uint64", json.Number("18446744073709551615"), 1<<64 - 1, true},
-		{"json.Number small", json.Number("42"), 42, true},
-
-		{"json.Number negative", json.Number("-1"), 0, false},
-		{"json.Number fractional", json.Number("1.5"), 0, false},
-		{"int", int(42), 0, false},
-		{"int64", int64(42), 0, false},
-		{"float64", float64(42.5), 0, false},
-		{"string", "42", 0, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, ok := value.GetUint64(tt.input)
-			if ok != tt.wantOK {
-				t.Errorf("GetUint64(%v) ok = %v, want %v", tt.input, ok, tt.wantOK)
-			}
-			if got != tt.want {
-				t.Errorf("GetUint64(%v) = %d, want %d", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestUint64Compare(t *testing.T) {
-	tests := []struct {
-		left, right uint64
-		want        int
-	}{
-		{0, 0, 0},
-		{1, 0, 1},
-		{0, 1, -1},
-		{42, 42, 0},
-		{1<<63 + 1000, 1 << 63, 1},
-		{1 << 63, 1<<63 + 1000, -1},
-		{1<<64 - 1, 0, 1},
-	}
-
-	for _, tt := range tests {
-		got := value.Uint64Compare(tt.left, tt.right)
-		if got != tt.want {
-			t.Errorf("Uint64Compare(%d, %d) = %d, want %d", tt.left, tt.right, got, tt.want)
+func TestOrder_AValueOfNoFormIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, r := range readings() {
+		if r.strata != value.InvalidStrata {
+			continue
+		}
+		for _, other := range []any{r.v, nil, "a", int64(1), []any{}} {
+			_, err := value.Order(r.v, other)
+			require.Error(t, err, "%s against %#v", name, other)
+			_, err = value.Order(other, r.v)
+			require.Error(t, err, "%#v against %s", other, name)
 		}
 	}
 }
 
 func TestTypeOrder(t *testing.T) {
-	assertTypeOrder := func(t *testing.T, expected int, left, right any) {
-		t.Helper()
-		got, err := value.TypeOrder(left, right)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, expected, got)
-	}
-
-	assertTypeOrder(t, 0, nil, nil)
-	assertTypeOrder(t, 1, false, nil)
-	assertTypeOrder(t, -1, nil, true)
-
-	assertTypeOrder(t, 0, false, false)
-	assertTypeOrder(t, 0, true, true)
-	assertTypeOrder(t, 0, false, true)
-	assertTypeOrder(t, 0, true, false)
-
-	assertTypeOrder(t, 0, 1, 1)
-	assertTypeOrder(t, 0, 1, 3.14)
-	assertTypeOrder(t, 0, 3.14, 1)
-	assertTypeOrder(t, 0, 1.12, 3.14)
-	assertTypeOrder(t, 0, uint(42), int(42))
-	assertTypeOrder(t, 0, uint64(1), float64(1.5))
-
-	assertTypeOrder(t, -1, false, 1)
-	assertTypeOrder(t, -1, true, 1.2)
-	assertTypeOrder(t, 1, 1, false)
-	assertTypeOrder(t, 1, 1, true)
-
-	assertTypeOrder(t, 0, "a", "b")
-	assertTypeOrder(t, 1, "a", 1)
-	assertTypeOrder(t, -1, 1, "a")
-
-	assertTypeOrder(t, 0, []string{"a"}, []int{1})
-	assertTypeOrder(t, 1, []int{1}, 1)
-	assertTypeOrder(t, -1, 1, []int{1})
-
-	t.Run("invalid types return error", func(t *testing.T) {
-		_, err := value.TypeOrder(struct{}{}, struct{}{})
-		if err == nil {
-			t.Error("expected error for struct comparison")
-		}
-	})
-}
-
-func TestFloat64Compare_SpecialValues(t *testing.T) {
-	nan := math.NaN()
-
-	cases := []struct {
-		name  string
-		left  float64
-		right float64
-		want  int
-	}{
-		{"nan_equal_nan", nan, nan, 0},
-		{"nan_greater_than_pos_inf", nan, math.Inf(1), 1},
-		{"nan_greater_than_neg_inf", nan, math.Inf(-1), 1},
-		{"nan_greater_than_finite", nan, 42, 1},
-		{"pos_inf_less_than_nan", math.Inf(1), nan, -1},
-		{"neg_inf_less_than_finite", math.Inf(-1), -100, -1},
-		{"pos_inf_greater_than_finite", math.Inf(1), 9, 1},
-		{"pos_inf_greater_than_neg_inf", math.Inf(1), math.Inf(-1), 1},
-		{"neg_inf_equal_neg_inf", math.Inf(-1), math.Inf(-1), 0},
-		{"pos_inf_equal_pos_inf", math.Inf(1), math.Inf(1), 0},
-		{"finite_less_than_finite", 1.0, 2.0, -1},
-		{"finite_greater_than_finite", 2.0, 1.0, 1},
-		{"finite_equal_finite", 1.0, 1.0, 0},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assertEqual(t, tc.want, value.Float64Compare(tc.left, tc.right))
-		})
-	}
-}
-
-func TestIsFinite(t *testing.T) {
-	tests := []struct {
-		name   string
-		input  float64
-		expect bool
-	}{
-		{"zero", 0.0, true},
-		{"positive", 1.5, true},
-		{"negative", -1.5, true},
-		{"max_float64", math.MaxFloat64, true},
-		{"smallest_positive", math.SmallestNonzeroFloat64, true},
-		{"nan", math.NaN(), false},
-		{"pos_inf", math.Inf(1), false},
-		{"neg_inf", math.Inf(-1), false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := value.IsFinite(tt.input)
-			if result != tt.expect {
-				t.Errorf("IsFinite(%v) = %v, want %v", tt.input, result, tt.expect)
-			}
-		})
-	}
-}
-
-func TestOrder(t *testing.T) {
-	assertOrder := func(t *testing.T, expected int, left, right any) {
-		t.Helper()
-		got, err := value.Order(left, right)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, expected, got)
-	}
-
-	assertOrder(t, 0, nil, nil)
-	assertOrder(t, 1, false, nil)
-	assertOrder(t, -1, nil, true)
-
-	assertOrder(t, 0, false, false)
-	assertOrder(t, 0, true, true)
-	assertOrder(t, -1, false, true)
-	assertOrder(t, 1, true, false)
-
-	assertOrder(t, 0, 1, 1)
-	assertOrder(t, -1, 1, 2)
-	assertOrder(t, 1, 2, 1)
-	assertOrder(t, -1, int64(-5), int64(5))
-
-	assertOrder(t, 0, uint(42), uint(42))
-	assertOrder(t, -1, uint(1), uint(2))
-	assertOrder(t, 1, uint(10), uint(5))
-	assertOrder(t, 0, uint64(1000), uint64(1000))
-
-	assertOrder(t, 0, int(42), uint(42))
-	assertOrder(t, -1, int(1), uint(2))
-	assertOrder(t, 1, uint(10), int(5))
-
-	assertOrder(t, -1, 1, 3.14)
-	assertOrder(t, 1, 3.14, 1)
-	assertOrder(t, -1, 1.12, 3.14)
-
-	assertOrder(t, -1, false, 1)
-	assertOrder(t, -1, true, 1.2)
-	assertOrder(t, 1, 1, false)
-	assertOrder(t, 1, 1, true)
-
-	assertOrder(t, -1, "a", "b")
-	assertOrder(t, 1, "a", 1)
-	assertOrder(t, -1, 1, "a")
-
-	assertOrder(t, 1, []string{"a"}, []int{1})
-	assertOrder(t, 1, []int{1}, 1)
-	assertOrder(t, -1, 1, []int{1})
-	assertOrder(t, 1, []any{"a", "b", "c"}, []any{"a", "b"})
-	assertOrder(t, 1, []any{"a", "b", 1}, []any{"a", "b"})
-	assertOrder(t, -1, []any{"a", "b", 1}, []any{"a", "b", "c"})
-
-	nan := math.NaN()
-	posInf := math.Inf(1)
-	negInf := math.Inf(-1)
-
-	assertOrder(t, 0, []any{nan}, []any{nan})
-	assertOrder(t, 1, []any{nan}, []any{float64(0)})
-	assertOrder(t, -1, []any{float64(0)}, []any{nan})
-
-	assertOrder(t, 0, nan, nan)
-	assertOrder(t, 1, nan, posInf)
-	assertOrder(t, 1, nan, negInf)
-	assertOrder(t, 1, nan, float64(42))
-	assertOrder(t, -1, float64(0), nan)
-	assertOrder(t, -1, negInf, float64(0))
-	assertOrder(t, 1, posInf, float64(0))
-	assertOrder(t, -1, negInf, posInf)
-	assertOrder(t, 0, posInf, posInf)
-	assertOrder(t, 0, negInf, negInf)
-
-	t.Run("invalid types return error", func(t *testing.T) {
-		_, err := value.Order(struct{}{}, struct{}{})
-		if err == nil {
-			t.Error("expected error for struct comparison")
-		}
-		_, err = value.Order(struct{}{}, 1)
-		if err == nil {
-			t.Error("expected error for struct vs int comparison")
-		}
-		_, err = value.Order([]any{struct{}{}}, []any{struct{}{}})
-		if err == nil {
-			t.Error("expected error for slice containing struct")
-		}
-	})
-}
-
-func TestOrder_Invariants(t *testing.T) {
-	nan := math.NaN()
-	equalVals := []any{
-		nil,
-		false,
-		true,
-		int64(1),
-		uint64(1),
-		float64(1),
-		math.Inf(1),
-		math.Inf(-1),
-		nan,
-		"a",
-		[]any{"a"},
-	}
-	for _, v := range equalVals {
-		lr, err := value.Order(v, v)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		rl, err := value.Order(v, v)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, 0, lr)
-		assertEqual(t, 0, rl)
-	}
-
-	pairs := []struct {
-		a any
-		b any
-	}{
-		{nil, false},
-		{false, true},
-		{int64(0), int64(1)},
-		{uint64(0), uint64(1)},
-		{float64(1.0), float64(2.0)},
-		{"a", "b"},
-		{[]any{"a"}, []any{"a", "b"}},
-		{math.Inf(-1), float64(0)},
-		{float64(0), math.Inf(1)},
-		{math.Inf(1), nan},
-	}
-	for _, p := range pairs {
-		lr, err := value.Order(p.a, p.b)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		rl, err := value.Order(p.b, p.a)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, sign(lr), -sign(rl))
-	}
-
-	chain := func(vals ...any) {
-		for i := range vals[:len(vals)-1] {
-			res, err := value.Order(vals[i], vals[i+1])
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			assertEqual(t, -1, sign(res))
-		}
-	}
-	chain(int64(0), int64(1), int64(2))
-	chain(uint64(0), uint64(1), uint64(2))
-	chain("a", "b", "c")
-	chain([]any{"a"}, []any{"a", "b"}, []any{"a", "b", "c"})
-	chain(math.Inf(-1), float64(-1), float64(0), math.Inf(1), nan)
-}
-
-func sign(n int) int {
-	switch {
-	case n == 0:
-		return 0
-	case n > 0:
-		return 1
-	default:
-		return -1
-	}
-}
-
-func TestGetInt64(t *testing.T) {
-	t.Run("signed integers", func(t *testing.T) {
-		tests := []struct {
-			name     string
-			input    any
-			expected int64
-		}{
-			{"int", int(42), 42},
-			{"int8", int8(42), 42},
-			{"int16", int16(42), 42},
-			{"int32", int32(42), 42},
-			{"int64", int64(42), 42},
-			{"int negative", int(-10), -10},
-			{"int64 max", int64(math.MaxInt64), math.MaxInt64},
-			{"int64 min", int64(math.MinInt64), math.MinInt64},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, ok := value.GetInt64(tt.input)
-				if !ok {
-					t.Errorf("expected ok=true for %s", tt.name)
-				}
-				if got != tt.expected {
-					t.Errorf("expected %d, got %d", tt.expected, got)
-				}
-			})
-		}
-	})
-
-	t.Run("unsigned integers within range", func(t *testing.T) {
-		tests := []struct {
-			name     string
-			input    any
-			expected int64
-		}{
-			{"uint", uint(42), 42},
-			{"uint8", uint8(42), 42},
-			{"uint16", uint16(42), 42},
-			{"uint32", uint32(42), 42},
-			{"uint64", uint64(42), 42},
-			{"uintptr", uintptr(42), 42},
-			{"uint64 at MaxInt64", uint64(math.MaxInt64), math.MaxInt64},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, ok := value.GetInt64(tt.input)
-				if !ok {
-					t.Errorf("expected ok=true for %s", tt.name)
-				}
-				if got != tt.expected {
-					t.Errorf("expected %d, got %d", tt.expected, got)
-				}
-			})
-		}
-	})
-
-	t.Run("unsigned integers overflow", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			input any
-		}{
-			{"uint64 over MaxInt64", uint64(math.MaxInt64) + 1},
-			{"uint64 MaxUint64", uint64(math.MaxUint64)},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, ok := value.GetInt64(tt.input)
-				if ok {
-					t.Errorf("expected ok=false for %s, got value %d", tt.name, got)
-				}
-				if got != 0 {
-					t.Errorf("expected 0 on overflow, got %d", got)
-				}
-			})
-		}
-	})
-
-	t.Run("non-integer types", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			input any
-		}{
-			{"float64", float64(42.0)},
-			{"string", "42"},
-			{"bool", true},
-			{"nil", nil},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				_, ok := value.GetInt64(tt.input)
-				if ok {
-					t.Errorf("expected ok=false for %s", tt.name)
-				}
-			})
-		}
-	})
-}
-
-func TestGetFloat64(t *testing.T) {
-	t.Run("float types", func(t *testing.T) {
-		tests := []struct {
-			name     string
-			input    any
-			expected float64
-		}{
-			{"float32", float32(3.14), float64(float32(3.14))},
-			{"float64", float64(3.14), 3.14},
-			{"float64 negative", float64(-2.5), -2.5},
-			{"float64 inf", math.Inf(1), math.Inf(1)},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, ok := value.GetFloat64(tt.input)
-				if !ok {
-					t.Errorf("expected ok=true for %s", tt.name)
-				}
-				if got != tt.expected && !(math.IsNaN(got) && math.IsNaN(tt.expected)) {
-					t.Errorf("expected %v, got %v", tt.expected, got)
-				}
-			})
-		}
-	})
-
-	t.Run("non-float types", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			input any
-		}{
-			{"int", int(42)},
-			{"uint", uint(42)},
-			{"string", "42.0"},
-			{"bool", true},
-			{"nil", nil},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				_, ok := value.GetFloat64(tt.input)
-				if ok {
-					t.Errorf("expected ok=false for %s", tt.name)
-				}
-			})
-		}
-	})
-}
-
-func TestInt64Compare(t *testing.T) {
-	tests := []struct {
-		left, right int64
-		want        int
-	}{
-		{0, 0, 0},
-		{1, 0, 1},
-		{0, 1, -1},
-		{-1, 1, -1},
-		{1, -1, 1},
-		{math.MaxInt64, math.MaxInt64, 0},
-		{math.MinInt64, math.MinInt64, 0},
-		{math.MinInt64, math.MaxInt64, -1},
-	}
-	for _, tt := range tests {
-		got := value.Int64Compare(tt.left, tt.right)
-		if got != tt.want {
-			t.Errorf("Int64Compare(%d, %d) = %d, want %d", tt.left, tt.right, got, tt.want)
-		}
-	}
-}
-
-func FuzzOrder_Ints(f *testing.F) {
-	f.Add(int64(0), int64(1))
-	f.Add(int64(-5), int64(-5))
-	f.Add(int64(math.MaxInt64), int64(math.MinInt64))
-	f.Fuzz(func(t *testing.T, a int64, b int64) {
-		cmp, err := value.Order(a, b)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		rcmp, err := value.Order(b, a)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, sign(cmp), -sign(rcmp))
-	})
-}
-
-func FuzzOrder_Strings(f *testing.F) {
-	f.Add("a", "b")
-	f.Add("same", "same")
-	f.Add("", "")
-	f.Fuzz(func(t *testing.T, a string, b string) {
-		cmp, err := value.Order(a, b)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		rcmp, err := value.Order(b, a)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, sign(cmp), -sign(rcmp))
-	})
-}
-
-func TestOrder_RandomSupportedPairs(t *testing.T) {
-	r := rand.New(rand.NewSource(123)) //nolint:gosec // deterministic pseudo-randomness is fine in tests
-	vals := []any{
-		nil, false, true,
-		int64(0), int64(1), int64(-1),
-		uint64(0), uint64(1), uint64(100),
-		float64(1.5), float64(-0.5),
-		"a", "b", "",
-		[]any{"a"},
-		[]any{int64(1), int64(2)},
-	}
-
-	for range 32 {
-		a := vals[r.Intn(len(vals))]
-		b := vals[r.Intn(len(vals))]
-		cmp, err := value.Order(a, b)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		rcmp, err := value.Order(b, a)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		assertEqual(t, sign(cmp), -sign(rcmp))
-	}
-}
-
-func TestOrder_FloatIntTransitivity(t *testing.T) {
-	t.Run("uint64 transitivity around 2^53", func(t *testing.T) {
-		a := uint64(9007199254740993)  // 2^53 + 1
-		b := float64(9007199254740992) // 2^53
-		c := uint64(9007199254740992)  // 2^53
-
-		ab, err := value.Order(a, b)
-		if err != nil {
-			t.Fatalf("Order(a, b) error: %v", err)
-		}
-		bc, err := value.Order(b, c)
-		if err != nil {
-			t.Fatalf("Order(b, c) error: %v", err)
-		}
-		ac, err := value.Order(a, c)
-		if err != nil {
-			t.Fatalf("Order(a, c) error: %v", err)
-		}
-
-		if ab != 1 {
-			t.Errorf("Order(uint64(2^53+1), float64(2^53)) = %d, want 1 (greater)", ab)
-		}
-		if bc != 0 {
-			t.Errorf("Order(float64(2^53), uint64(2^53)) = %d, want 0 (equal)", bc)
-		}
-		if ac != 1 {
-			t.Errorf("Order(uint64(2^53+1), uint64(2^53)) = %d, want 1 (greater)", ac)
-		}
-	})
-
-	t.Run("int64 transitivity around 2^53", func(t *testing.T) {
-		a := int64(9007199254740993)   // 2^53 + 1
-		b := float64(9007199254740992) // 2^53
-		c := int64(9007199254740992)   // 2^53
-
-		ab, err := value.Order(a, b)
-		if err != nil {
-			t.Fatalf("Order(a, b) error: %v", err)
-		}
-		bc, err := value.Order(b, c)
-		if err != nil {
-			t.Fatalf("Order(b, c) error: %v", err)
-		}
-		ac, err := value.Order(a, c)
-		if err != nil {
-			t.Fatalf("Order(a, c) error: %v", err)
-		}
-
-		if ab != 1 {
-			t.Errorf("Order(int64(2^53+1), float64(2^53)) = %d, want 1", ab)
-		}
-		if bc != 0 {
-			t.Errorf("Order(float64(2^53), int64(2^53)) = %d, want 0", bc)
-		}
-		if ac != 1 {
-			t.Errorf("Order(int64(2^53+1), int64(2^53)) = %d, want 1", ac)
-		}
-	})
-
-	t.Run("negative int64 transitivity", func(t *testing.T) {
-		// float64(-9007199254740993) rounds to -2^53.
-		a := int64(-9007199254740992)   // -2^53
-		b := float64(-9007199254740992) // -2^53 (exact)
-		c := int64(-9007199254740993)   // -(2^53 + 1)
-
-		ab, err := value.Order(a, b)
-		if err != nil {
-			t.Fatalf("Order(a, b) error: %v", err)
-		}
-		bc, err := value.Order(b, c)
-		if err != nil {
-			t.Fatalf("Order(b, c) error: %v", err)
-		}
-		ac, err := value.Order(a, c)
-		if err != nil {
-			t.Fatalf("Order(a, c) error: %v", err)
-		}
-
-		if ab != 0 {
-			t.Errorf("Order(-2^53, float64(-2^53)) = %d, want 0", ab)
-		}
-		if bc != 1 {
-			t.Errorf("Order(float64(-2^53), -(2^53+1)) = %d, want 1", bc)
-		}
-		if ac != 1 {
-			t.Errorf("Order(-2^53, -(2^53+1)) = %d, want 1", ac)
-		}
-	})
-}
-
-func TestCompareInt64Float64(t *testing.T) {
-	tests := []struct {
-		name string
-		i    int64
-		f    float64
-		want int
-	}{
-		{"equal zero", 0, 0.0, 0},
-		{"equal positive", 42, 42.0, 0},
-		{"equal negative", -42, -42.0, 0},
-		{"int less than float", 41, 42.0, -1},
-		{"int greater than float", 43, 42.0, 1},
-
-		{"int less than float with fraction", 42, 42.5, -1},
-		{"int greater than float with fraction", 43, 42.5, 1},
-		{"int equal to truncated negative fraction", -42, -42.5, 1},
-
-		{"2^53 equal", 9007199254740992, 9007199254740992.0, 0},
-		{"2^53+1 vs 2^53", 9007199254740993, 9007199254740992.0, 1},
-		{"2^53 vs 2^53+1 float", 9007199254740992, 9007199254740993.0, 0}, // 2^53+1 rounds to 2^53
-
-		{"int vs +Inf", 0, math.Inf(1), -1},
-		{"int vs -Inf", 0, math.Inf(-1), 1},
-		{"int vs NaN", 0, math.NaN(), -1},
-		{"MaxInt64 vs +Inf", math.MaxInt64, math.Inf(1), -1},
-		{"MinInt64 vs -Inf", math.MinInt64, math.Inf(-1), 1},
-
-		{"MaxInt64 vs float just above", math.MaxInt64, float64(1 << 63), -1},
-		{"MinInt64 vs float below", math.MinInt64, -float64(1<<63) * 1.5, 1},
-		{"MinInt64 vs float equal", math.MinInt64, -float64(1 << 63), 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := value.CompareInt64Float64(tt.i, tt.f)
-			if got != tt.want {
-				t.Errorf("CompareInt64Float64(%d, %v) = %d, want %d", tt.i, tt.f, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestCompareUint64Float64(t *testing.T) {
-	tests := []struct {
-		name string
-		u    uint64
-		f    float64
-		want int
-	}{
-		{"equal zero", 0, 0.0, 0},
-		{"equal positive", 42, 42.0, 0},
-		{"uint less than float", 41, 42.0, -1},
-		{"uint greater than float", 43, 42.0, 1},
-
-		{"uint vs negative float", 0, -1.0, 1},
-		{"uint vs negative float 2", 100, -100.0, 1},
-
-		{"uint less than float with fraction", 42, 42.5, -1},
-		{"uint greater than float with fraction", 43, 42.5, 1},
-
-		{"2^53 equal", 9007199254740992, 9007199254740992.0, 0},
-		{"2^53+1 vs 2^53", 9007199254740993, 9007199254740992.0, 1},
-
-		{"uint vs +Inf", 0, math.Inf(1), -1},
-		{"uint vs -Inf", 0, math.Inf(-1), 1},
-		{"uint vs NaN", 0, math.NaN(), -1},
-		{"MaxUint64 vs +Inf", math.MaxUint64, math.Inf(1), -1},
-
-		{"MaxUint64 vs 2^64", math.MaxUint64, float64(1<<63) * 2, -1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := value.CompareUint64Float64(tt.u, tt.f)
-			if got != tt.want {
-				t.Errorf("CompareUint64Float64(%d, %v) = %d, want %d", tt.u, tt.f, got, tt.want)
-			}
-		})
-	}
-}
-
-// A compiled pattern is a pointer like any other, nil or not.
-func TestOrder_PatternIsNotAValue(t *testing.T) {
-	var none *regexp.Regexp
-	for name, pattern := range map[string]*regexp.Regexp{"nil": none, "compiled": regexp.MustCompile("abc")} {
-		for otherName, other := range map[string]any{"a string": "abc", "itself": pattern, "nil": nil, "a nil slice": []any(nil)} {
-			t.Run(name+" pattern and "+otherName, func(t *testing.T) {
-				if got, err := value.Order(pattern, other); err == nil {
-					t.Errorf("Order(pattern, %s) = %d, want a refusal", otherName, got)
-				}
-				if got, err := value.Order(other, pattern); err == nil {
-					t.Errorf("Order(%s, pattern) = %d, want a refusal", otherName, got)
-				}
-				if value.Equal(pattern, other) || value.Equal(other, pattern) {
-					t.Errorf("Equal(pattern, %s) = true", otherName)
-				}
-			})
-		}
-		if s := value.TypeStrata(pattern); s != value.InvalidStrata {
-			t.Errorf("TypeStrata(%s pattern) = %d, want InvalidStrata", name, s)
-		}
-	}
-}
-
-func TestGetInt64_UintptrOverflow(t *testing.T) {
-	// A uintptr holds such a value on a 64-bit host alone.
-	if uint64(^uintptr(0)) > uint64(math.MaxInt64) {
-		largeUintptr := uintptr(uint64(math.MaxInt64) + 1)
-		got, ok := value.GetInt64(largeUintptr)
-		if ok {
-			t.Errorf("expected ok=false for uintptr overflow, got value %d", got)
-		}
-		if got != 0 {
-			t.Errorf("expected 0 on overflow, got %d", got)
-		}
-	} else {
-		t.Skip("32-bit system - uintptr cannot overflow int64")
-	}
-}
-
-func TestGetInt64_UintOverflow(t *testing.T) {
-	// A uint holds such a value on a 64-bit host alone.
-	if uint64(^uint(0)) > uint64(math.MaxInt64) {
-		largeUint := uint(uint64(math.MaxInt64) + 1)
-		got, ok := value.GetInt64(largeUint)
-		if ok {
-			t.Errorf("expected ok=false for uint overflow, got value %d", got)
-		}
-		if got != 0 {
-			t.Errorf("expected 0 on overflow, got %d", got)
-		}
-	} else {
-		t.Skip("32-bit system - uint cannot overflow int64")
-	}
-}
-
-func TestCompareInt64Float64_AdditionalEdgeCases(t *testing.T) {
-	tests := []struct {
-		name string
-		i    int64
-		f    float64
-		want int
-	}{
-		{"MaxInt64 exact", math.MaxInt64, float64(math.MaxInt64), -1}, // float64(MaxInt64) rounds up to 2^63
-		{"MinInt64 exact", math.MinInt64, -float64(1 << 63), 0},
-
-		{"negative int vs negative fractional float", -43, -42.5, -1},
-		{"negative int equal truncated", -42, -42.0, 0},
-
-		{"int less than float trunc", 42, 43.9, -1},
-		{"int greater than float trunc", 44, 43.9, 1},
-
-		{"MinInt64 vs very negative float", math.MinInt64, -float64(1<<63) * 2, 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := value.CompareInt64Float64(tt.i, tt.f)
-			if got != tt.want {
-				t.Errorf("CompareInt64Float64(%d, %v) = %d, want %d", tt.i, tt.f, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestCompareUint64Float64_AdditionalEdgeCases(t *testing.T) {
-	tests := []struct {
-		name string
-		u    uint64
-		f    float64
-		want int
-	}{
-		// float64(MaxUint64) rounds up to 2^64.
-		{"MaxUint64 vs float representation", math.MaxUint64, float64(math.MaxUint64), -1},
-
-		{"uint equal to truncated fractional", 42, 42.9, -1},
-		{"uint greater than truncated fractional", 43, 42.9, 1},
-
-		{"uint vs tiny positive float", 0, 0.1, -1},
-		{"uint vs zero", 0, 0.0, 0},
-
-		{"uint vs large fractional", 1000000, 1000000.5, -1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := value.CompareUint64Float64(tt.u, tt.f)
-			if got != tt.want {
-				t.Errorf("CompareUint64Float64(%d, %v) = %d, want %d", tt.u, tt.f, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOrder_MixedFloatInt(t *testing.T) {
-	tests := []struct {
-		name  string
-		left  any
-		right any
-		want  int
-	}{
-		{"float vs int equal", float64(42.0), int64(42), 0},
-		{"float vs int greater", float64(43.0), int64(42), 1},
-		{"float vs int less", float64(41.0), int64(42), -1},
-		{"float with frac vs int", float64(42.5), int64(42), 1},
-
-		{"int vs float equal", int64(42), float64(42.0), 0},
-		{"int vs float greater", int64(43), float64(42.0), 1},
-		{"int vs float less", int64(41), float64(42.0), -1},
-
-		{"float vs uint equal", float64(42.0), uint64(42), 0},
-		{"float vs uint greater", float64(43.0), uint64(42), 1},
-		{"float vs uint less", float64(41.0), uint64(42), -1},
-
-		{"uint vs float equal", uint64(42), float64(42.0), 0},
-		{"uint vs float greater", uint64(43), float64(42.0), 1},
-		{"uint vs float less", uint64(41), float64(42.0), -1},
-
-		{"large uint vs float equal", uint64(9007199254740992), float64(9007199254740992), 0},
-		{"large uint > float (2^53+1 vs 2^53)", uint64(9007199254740993), float64(9007199254740992), 1},
-		{"large int > float (2^53+1 vs 2^53)", int64(9007199254740993), float64(9007199254740992), 1},
-
-		{"int vs +Inf", int64(0), math.Inf(1), -1},
-		{"int vs -Inf", int64(0), math.Inf(-1), 1},
-		{"int vs NaN", int64(0), math.NaN(), -1},
-		{"+Inf vs int", math.Inf(1), int64(0), 1},
-		{"-Inf vs int", math.Inf(-1), int64(0), -1},
-		{"NaN vs int", math.NaN(), int64(0), 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := value.Order(tt.left, tt.right)
-			if err != nil {
-				t.Fatalf("Order(%v, %v) error: %v", tt.left, tt.right, err)
-			}
-			if got != tt.want {
-				t.Errorf("Order(%v, %v) = %d, want %d", tt.left, tt.right, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestOrder_Antisymmetry_Int64_Quick(t *testing.T) {
-	f := func(a, b int64) bool {
-		cmpAB, errAB := value.Order(a, b)
-		cmpBA, errBA := value.Order(b, a)
-		if errAB != nil || errBA != nil {
-			return false
-		}
-		return sign(cmpAB) == -sign(cmpBA)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Antisymmetry_Uint64_Quick(t *testing.T) {
-	f := func(a, b uint64) bool {
-		cmpAB, errAB := value.Order(a, b)
-		cmpBA, errBA := value.Order(b, a)
-		if errAB != nil || errBA != nil {
-			return false
-		}
-		return sign(cmpAB) == -sign(cmpBA)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Antisymmetry_Float64_Quick(t *testing.T) {
-	f := func(a, b float64) bool {
-		cmpAB, errAB := value.Order(a, b)
-		cmpBA, errBA := value.Order(b, a)
-		if errAB != nil || errBA != nil {
-			return false
-		}
-		return sign(cmpAB) == -sign(cmpBA)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Antisymmetry_MixedInt64Float64_Quick(t *testing.T) {
-	f := func(i int64, f float64) bool {
-		cmpIF, errIF := value.Order(i, f)
-		cmpFI, errFI := value.Order(f, i)
-		if errIF != nil || errFI != nil {
-			return false
-		}
-		return sign(cmpIF) == -sign(cmpFI)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Antisymmetry_MixedUint64Float64_Quick(t *testing.T) {
-	f := func(u uint64, f float64) bool {
-		cmpUF, errUF := value.Order(u, f)
-		cmpFU, errFU := value.Order(f, u)
-		if errUF != nil || errFU != nil {
-			return false
-		}
-		return sign(cmpUF) == -sign(cmpFU)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Antisymmetry_MixedInt64Uint64_Quick(t *testing.T) {
-	f := func(i int64, u uint64) bool {
-		cmpIU, errIU := value.Order(i, u)
-		cmpUI, errUI := value.Order(u, i)
-		if errIU != nil || errUI != nil {
-			return false
-		}
-		return sign(cmpIU) == -sign(cmpUI)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Transitivity_Int64_Quick(t *testing.T) {
-	f := func(a, b, c int64) bool {
-		cmpAB, errAB := value.Order(a, b)
-		cmpBC, errBC := value.Order(b, c)
-		cmpAC, errAC := value.Order(a, c)
-		if errAB != nil || errBC != nil || errAC != nil {
-			return false
-		}
-		if cmpAB < 0 && cmpBC < 0 {
-			return cmpAC < 0
-		}
-		if cmpAB > 0 && cmpBC > 0 {
-			return cmpAC > 0
-		}
-		if cmpAB == 0 {
-			return cmpAC == cmpBC
-		}
-		if cmpBC == 0 {
-			return cmpAB == cmpAC
-		}
-		return true
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Transitivity_Float64_Quick(t *testing.T) {
-	f := func(a, b, c float64) bool {
-		cmpAB, errAB := value.Order(a, b)
-		cmpBC, errBC := value.Order(b, c)
-		cmpAC, errAC := value.Order(a, c)
-		if errAB != nil || errBC != nil || errAC != nil {
-			return false
-		}
-		if cmpAB < 0 && cmpBC < 0 {
-			return cmpAC < 0
-		}
-		if cmpAB > 0 && cmpBC > 0 {
-			return cmpAC > 0
-		}
-		if cmpAB == 0 {
-			return cmpAC == cmpBC
-		}
-		if cmpBC == 0 {
-			return cmpAB == cmpAC
-		}
-		return true
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-// The lexical 2^64-1 ranks below 2^64 exactly as the uint64 does.
-func TestOrder_JSONNumberIsTransitiveAgainstFloat(t *testing.T) {
-	a := json.Number("18446744073709551615")
-	b := uint64(math.MaxUint64)
-	c := float64(1 << 64)
-	ab, _ := value.Order(a, b)
-	bc, _ := value.Order(b, c)
-	ac, _ := value.Order(a, c)
-	if ab != 0 || bc != -1 || ac != -1 {
-		t.Errorf("Order(A,B)=%d Order(B,C)=%d Order(A,C)=%d; want 0, -1, -1", ab, bc, ac)
-	}
-	if value.Equal(a, c) {
-		t.Error("Equal(json.Number(2^64-1), float64(2^64)) = true, want false")
-	}
-}
-
-func TestOrder_Transitivity_MixedNumeric_Quick(t *testing.T) {
-	t.Run("json.Number in the unsigned role", func(t *testing.T) {
-		f := func(i int64, u uint64, flt float64) bool {
-			n := json.Number(strconv.FormatUint(u, 10))
-			nu, err1 := value.Order(n, u)
-			nf, err2 := value.Order(n, flt)
-			uf, err3 := value.Order(u, flt)
-			ni, err4 := value.Order(n, i)
-			ui, err5 := value.Order(u, i)
-			if err1 != nil || err2 != nil || err3 != nil || err4 != nil || err5 != nil {
-				return false
-			}
-			return nu == 0 && nf == uf && ni == ui
-		}
-		if err := quick.Check(f, nil); err != nil {
-			t.Error(err)
-		}
-	})
-	f := func(i int64, u uint64, flt float64) bool {
-		cmpIU, errIU := value.Order(i, u)
-		cmpUF, errUF := value.Order(u, flt)
-		cmpIF, errIF := value.Order(i, flt)
-		if errIU != nil || errUF != nil || errIF != nil {
-			return false
-		}
-
-		if cmpIU < 0 && cmpUF < 0 {
-			if cmpIF >= 0 {
-				return false
-			}
-		}
-		if cmpIU > 0 && cmpUF > 0 {
-			if cmpIF <= 0 {
-				return false
-			}
-		}
-		if cmpIU == 0 && cmpUF != 0 {
-			if cmpIF != cmpUF {
-				return false
-			}
-		}
-		if cmpUF == 0 && cmpIU != 0 {
-			if cmpIF != cmpIU {
-				return false
-			}
-		}
-		return true
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestOrder_Reflexivity_Quick(t *testing.T) {
-	t.Run("int64", func(t *testing.T) {
-		f := func(x int64) bool {
-			cmp, err := value.Order(x, x)
-			return err == nil && cmp == 0
-		}
-		if err := quick.Check(f, nil); err != nil {
-			t.Error(err)
-		}
-	})
-
-	t.Run("uint64", func(t *testing.T) {
-		f := func(x uint64) bool {
-			cmp, err := value.Order(x, x)
-			return err == nil && cmp == 0
-		}
-		if err := quick.Check(f, nil); err != nil {
-			t.Error(err)
-		}
-	})
-
-	t.Run("float64", func(t *testing.T) {
-		f := func(x float64) bool {
-			cmp, err := value.Order(x, x)
-			return err == nil && cmp == 0
-		}
-		if err := quick.Check(f, nil); err != nil {
-			t.Error(err)
-		}
-	})
-
-	t.Run("string", func(t *testing.T) {
-		f := func(x string) bool {
-			cmp, err := value.Order(x, x)
-			return err == nil && cmp == 0
-		}
-		if err := quick.Check(f, nil); err != nil {
-			t.Error(err)
-		}
-	})
-}
-
-func TestCompareInt64Float64_Quick(t *testing.T) {
-	f := func(i int64, flt float64) bool {
-		cmp1 := value.CompareInt64Float64(i, flt)
-		vo, err := value.Order(i, flt)
-		if err != nil {
-			return false
-		}
-		return sign(cmp1) == sign(vo)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestCompareUint64Float64_Quick(t *testing.T) {
-	f := func(u uint64, flt float64) bool {
-		cmp1 := value.CompareUint64Float64(u, flt)
-		vo, err := value.Order(u, flt)
-		if err != nil {
-			return false
-		}
-		return sign(cmp1) == sign(vo)
-	}
-	if err := quick.Check(f, nil); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestTypeStrata_TimeIsInvalid(t *testing.T) {
-	ts := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
-	if got := value.TypeStrata(ts); got != value.InvalidStrata {
-		t.Errorf("TypeStrata(time.Time) = %d, want InvalidStrata (%d)", got, value.InvalidStrata)
-	}
-	if got := value.TypeStrata(ts.Format(time.RFC3339)); got != value.StringStrata {
-		t.Errorf("TypeStrata(RFC 3339 string) = %d, want StringStrata (%d)", got, value.StringStrata)
-	}
-}
-
-func TestOrder_TimeErrorsWhileItsStringFormDoesNot(t *testing.T) {
-	early := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
-	late := time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC)
-
-	if _, err := value.Order(early, late); err == nil {
-		t.Error("Order(time.Time, time.Time) returned no error")
-	}
-	if _, err := value.Order(early, late.Format(time.RFC3339)); err == nil {
-		t.Error("Order(time.Time, string) returned no error")
-	}
-
-	got, err := value.Order(early.Format(time.RFC3339), late.Format(time.RFC3339))
-	if err != nil {
-		t.Fatalf("Order over two RFC 3339 strings: %v", err)
-	}
-	if got != -1 {
-		t.Errorf("Order(earlier, later) = %d, want -1", got)
-	}
-}
-
-// A json.Number is a named type over string, which the reflect fallback would read as text.
-func TestGetString_RefusesAJSONNumber(t *testing.T) {
-	if s, ok := value.GetString(json.Number("4200")); ok {
-		t.Errorf("GetString(json.Number) = %q, true; want refused", s)
-	}
-	type carrier string
-	if s, ok := value.GetString(carrier("x")); !ok || s != "x" {
-		t.Errorf("a named string carrier must still read: got %q, %v", s, ok)
-	}
-}
-
-func TestOrder_IntegerOutsideInt64ComparesExactly(t *testing.T) {
-	below := json.Number("-9223372036854775809")
-	cases := []struct {
-		name        string
-		left, right any
-		want        int
-	}{
-		{"below MinInt64 against MinInt64", below, int64(math.MinInt64), -1},
-		{"MinInt64 against below MinInt64", int64(math.MinInt64), below, 1},
-		{"below MinInt64 against its nearest float64", below, -math.Pow(2, 63), -1},
-		{"two literals that round to one float64", below, json.Number("-9223372036854775808"), -1},
-		{"a literal against itself", below, below, 0},
-		{"past uint64 against the float64 it rounds to", json.Number("18446744073709551617"), math.Pow(2, 64), 1},
-		{"below MinInt64 against negative infinity", below, math.Inf(-1), 1},
-		{"below MinInt64 against NaN", below, math.NaN(), -1},
-		{"2^64 against the float64 that is 2^64", json.Number("18446744073709551616"), math.Pow(2, 64), 0},
-		{"-2^64 against the float64 that is -2^64", json.Number("-18446744073709551616"), -math.Pow(2, 64), 0},
-		{"an exponent literal is compared as its float", json.Number("18446744073709551616e-18"), 18.446744073709553, 0},
-		{"an exponent literal against the uint64 maximum", json.Number("18446744073709551615e0"), uint64(math.MaxUint64), 1},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := value.Order(c.left, c.right)
-			if err != nil {
-				t.Fatalf("Order: %v", err)
-			}
-			if got != c.want {
-				t.Errorf("Order(%v, %v) = %d, want %d", c.left, c.right, got, c.want)
-			}
-		})
-	}
-	if value.Equal(below, int64(math.MinInt64)) {
-		t.Error("Equal reports an integer below MinInt64 equal to MinInt64")
-	}
-}
-
-// strconv reports ErrRange for a long digit run before it reads a byte that is no digit.
-func TestOrder_AnOverflowingRunBeforeTextIsNoInteger(t *testing.T) {
 	t.Parallel()
-	for _, lit := range []string{"99999999999999999999x", "99999999999999999999 ", "-99999999999999999999e", "+99999999999999999999"} {
-		if kind, _ := value.Classify(json.Number(lit)); kind != value.UnspecifiedKind {
-			t.Errorf("value.Classify(%q) = %v, want value.UnspecifiedKind", lit, kind)
-		}
-		if _, err := value.Order(json.Number(lit), int64(1)); err == nil {
-			t.Errorf("Order(%q, 1) ordered a literal that is no number", lit)
-		}
-	}
-	for _, lit := range []string{"99999999999999999999", "-99999999999999999999"} {
-		if kind, _ := value.Classify(json.Number(lit)); kind != value.IntKind {
-			t.Errorf("value.Classify(%q) = %v, want value.IntKind", lit, kind)
-		}
+	assertLadder(t, value.TypeOrder, [][]any{
+		{nil, []any(nil)},
+		{false, true},
+		{1, 3.14, uint64(1), lit("1e400")},
+		{"a", "b"},
+		{[]string{"a"}, []int{1}, immutable.WrapSlice([]any{})},
+	})
+}
+
+func TestGetters(t *testing.T) {
+	t.Parallel()
+	for name, r := range readings() {
+		i, ok := value.GetInt64(r.v)
+		assert.Equal(t, r.integer, answer(i, ok), "GetInt64 of %s", name)
+		u, ok := value.GetUint64(r.v)
+		assert.Equal(t, r.unsigned, answer(u, ok), "GetUint64 of %s", name)
+		f, ok := value.GetFloat64(r.v)
+		sameValue(t, r.float, answer(f, ok), "GetFloat64 of "+name)
+
+		b, ok := value.GetBool(r.v)
+		_, isBool := r.scalar.(bool)
+		assert.Equal(t, isBool, ok, "GetBool of %s", name)
+		assert.Equal(t, isBool, b, "GetBool of %s", name)
+		s, ok := value.GetString(r.v)
+		text, isText := r.scalar.(string)
+		assert.Equal(t, isText, ok, "GetString of %s", name)
+		assert.Equal(t, text, s, "GetString of %s", name)
 	}
 }

@@ -49,3 +49,23 @@ func TestAppendWrittenFloat_MatchesEncodingJSONWithAFloatIndicator(t *testing.T)
 	assert.True(t, sawTrim, "no value reached a single-digit exponent")
 	assert.True(t, sawSuffix, "no value reached a whole float")
 }
+
+// A number ties with a literal only when a snapshot writes the two alike.
+func TestOrderStored_ANumberTiesWithTheTextItIsWrittenAs(t *testing.T) {
+	t.Parallel()
+	vals := []any{
+		-1, int8(-8), int16(300), int32(-70000), uint(9), uint8(255), uint16(1), uint32(7), uintptr(3),
+		int64(math.MinInt64), uint64(math.MaxUint64), namedInt(-3), namedUint(3), namedFloat64(1), namedFloat64(1e21), namedFloat64(1e-7),
+	}
+	for e := -45; e <= 37; e++ {
+		p := float32(math.Pow(10, float64(e)))
+		vals = append(vals, p, -p, p*3, p/7)
+	}
+	for _, v := range vals {
+		written, err := json.Marshal(v)
+		require.NoError(t, err)
+		got, err := value.OrderStored(v, json.Number(written))
+		require.NoError(t, err)
+		assert.Zero(t, got, "%#v and the literal %s", v, written)
+	}
+}
