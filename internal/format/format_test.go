@@ -254,6 +254,11 @@ func TestSource_BeginsEachDeclarationOnALine(t *testing.T) {
 			typeHead + "\ta Integer\n\t@@index(a)\n}\n",
 		},
 		{
+			"an invariant whose message has no value",
+			typeHead + "\tk Enum[\"a\", \"b\"] ! \"\\xff\" x == [\n1,\n2]\n\tn Integer\n}\n",
+			typeHead + "\tk Enum[\"a\", \"b\"]\n\t! \"\\xff\" x == [\n1,\n2]\n\tn Integer\n}\n",
+		},
+		{
 			"an annotated property, a documented composition, a type annotation and an invariant",
 			typeHead + "\ta Integer @index --> R (one) T /** d */ *-> P (many) T\n\t@@index(a) ! \"m\" a > 0 b String\n}\n",
 			typeHead + "\ta Integer @index\n\t--> R (one) T  /** d */\n\t*-> P (many) T\n\t@@index(a)\n\t! \"m\" a > 0\n\tb String\n}\n",

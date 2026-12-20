@@ -138,6 +138,10 @@ func outline(file *parse.File) []string {
 			out = append(out, r.Name)
 		}
 		for _, inv := range typ.Invariants {
+			if inv.MessageRefused {
+				out = append(out, "! refused "+inv.MessageRaw)
+				continue
+			}
 			out = append(out, "! "+inv.Message)
 		}
 	}
@@ -178,7 +182,7 @@ type projSchema struct {
 	Imports   []projImport   `json:"imports,omitempty"`
 	DataTypes []projDataType `json:"datatypes,omitempty"`
 	Types     []projType     `json:"types,omitempty"`
-	// Expressions is [File.Expressions], which holds an extent for an invariant the tree leaves out.
+	// Expressions is the extent of each invariant's expression.
 	Expressions []projSpan `json:"expressions,omitempty"`
 	Diags       []projDiag `json:"diags,omitempty"`
 }
@@ -307,9 +311,9 @@ func project(name, src string) (*projSchema, []diag.Issue) {
 	}
 	for _, ty := range file.Types {
 		out.Types = append(out.Types, p.typeDecl(ty))
-	}
-	for _, e := range file.Expressions {
-		out.Expressions = append(out.Expressions, p.span(e))
+		for _, inv := range ty.Invariants {
+			out.Expressions = append(out.Expressions, p.span(inv.ExprSpan))
+		}
 	}
 	for _, iss := range issues {
 		out.Diags = append(out.Diags, p.diag(iss))

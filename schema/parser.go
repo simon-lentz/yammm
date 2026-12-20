@@ -96,6 +96,9 @@ func (p *schemaParser) typeDecl(t *parse.TypeDecl) *typeDecl {
 		out.Relations = append(out.Relations, p.relationDecl(rel))
 	}
 	for _, inv := range t.Invariants {
+		if inv.MessageRefused {
+			continue // the parser reported it
+		}
 		out.Invariants = append(out.Invariants, &invariantDecl{
 			Name:          inv.Message,
 			Expr:          inv.Expr,

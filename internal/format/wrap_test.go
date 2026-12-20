@@ -325,6 +325,11 @@ func TestSource_WrapsALongInvariantAtItsTopLevelOperators(t *testing.T) {
 			typeHead + "\t! \"m\" k == \"" + a + b + c + "\" && n > 0\n\n\t// c\n}\n",
 			typeHead + "\t! \"m\"\n\t\tk == \"" + a + b + c + "\" &&\n\t\tn > 0\n\n\t// c\n}\n",
 		},
+		{
+			"before one whose message has no value",
+			typeHead + "\t! \"m\" k == \"" + a + b + c + "\" && n > 0\n\t! \"\\xff\" l\n}\n",
+			typeHead + "\t! \"m\"\n\t\tk == \"" + a + b + c + "\" &&\n\t\tn > 0\n\t! \"\\xff\" l\n}\n",
+		},
 		kept("one that goes on after a blank line", typeHead+"\t! \"m\" k == \""+a+b+c+"\" && n > 0 ||\n\n\t\tl\n}\n"),
 		kept("one with a long comment before its message", typeHead+"\t! // "+a+b+c+a+"\n\t\"m\"\n\tk && l\n}\n"),
 		kept("a short one", typeHead+"\t! \"m\" a > 0 && b < 100\n}\n"),

@@ -821,7 +821,7 @@ func TestParse_WhereParsingResumes(t *testing.T) {
 		"an invariant message with no value": {
 			typeA + "\t! \"\\xZZ\" id == 99999999999999999999\n}\n",
 			[]string{`5:4 ["\xZZ"] invalid invariant message: unquote string: invalid syntax`},
-			[]string{"type A 3:1-6:2", "id"},
+			[]string{"type A 3:1-6:2", "id", `! refused "\xZZ"`},
 		},
 		"a stray comment inside a bound": {
 			typeA + "\tx Integer[- /* c */ 5, 10]\n}\n",
@@ -892,10 +892,10 @@ func TestParse_WhereParsingResumes(t *testing.T) {
 			[]string{`3:19 [[] unexpected token "[" in a declaration`},
 			[]string{"type B 4:1-6:2", "id", "lost datatype D"},
 		},
-		"the doc comment of an invariant that is not kept": {
+		"the doc comment of an invariant whose message has no value": {
 			typeA + "\t/* d */\n\t! \"\\xZZ\" id != \"\"\n}\n",
 			[]string{`6:4 ["\xZZ"] invalid invariant message: unquote string: invalid syntax`},
-			[]string{"type A 3:1-7:2", "id"},
+			[]string{"type A 3:1-7:2", "id", `! refused "\xZZ"`},
 		},
 		"the doc comment of an invariant that fails": {
 			typeA + "\t/* d */ ! \"m\" String\n}\n",
@@ -1075,18 +1075,29 @@ func TestParse_ADetachedAnnotationRecordsItsPropertysLine(t *testing.T) {
 	}
 }
 
-// Expressions holds the extent of an invariant that the tree leaves out for its message too, since a formatter
-// that did not see it would respace the expression.
-func TestParse_ExpressionsHoldsEveryInvariantsExtent(t *testing.T) {
+func TestParse_AnInvariantWithNoMessageValueIsKept(t *testing.T) {
 	t.Parallel()
-	src := inType(`! "a" id != ""` + "\n\t! \"\\xff\" id  ==  \"b\"\n\t! 'c\xff' id  =~  /d e/\n\t! \"\\xZZ\" id  !=  \"e\"")
-	file, _ := parseString(src)
-	var got []string
-	for _, extent := range file.Expressions {
-		got = append(got, textAt(src, extent))
+	for written, value := range map[string]string{
+		`"a"`:       "a",
+		`""`:        "",
+		`"a\xff"`:   "",
+		`"a\xZZ"`:   "",
+		"'a\xff'":   "",
+		"\"a\x00\"": "",
+	} {
+		src := inType("/* d */ ! " + written + " id  ==  99999999999999999999")
+		file, _ := parseString(src)
+		require.Len(t, file.Types[0].Invariants, 1, "%q", written)
+		inv := file.Types[0].Invariants[0]
+		assert.Equal(t, value, inv.Message, "%q", written)
+		assert.Equal(t, value == "" && written != `""`, inv.MessageRefused, "%q", written)
+		assert.Equal(t, written, inv.MessageRaw)
+		assert.Equal(t, written, textAt(src, inv.MessageSpan))
+		assert.Equal(t, "id  ==  99999999999999999999", textAt(src, inv.ExprSpan), "%q", written)
+		assert.Equal(t, "id == 99999999999999999999", inv.Text, "%q", written)
+		assert.Len(t, valuelessLiterals(t, file), 1, "%q", written)
+		assert.Equal(t, "d", inv.Doc, "%q", written)
 	}
-	assert.Equal(t, []string{`id != ""`, `id  ==  "b"`, `id  =~  /d e/`, `id  !=  "e"`}, got)
-	assert.Len(t, file.Types[0].Invariants, 1)
 }
 
 func TestParse_AnImportWithNoPathValueKeepsItsAlias(t *testing.T) {

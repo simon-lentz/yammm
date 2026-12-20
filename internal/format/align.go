@@ -68,11 +68,6 @@ func alignColumns(ls []line) []line {
 }
 
 func parseAlignableLine(ln line) (alignableLine, bool) {
-	// The parser leaves an invariant out of the tree when its message holds refused text, so it begins no line.
-	if ln.lex.expr {
-		return alignableLine{}, false
-	}
-
 	var kind alignKind
 	switch ln.lex.member.kind {
 	case memberProperty:

@@ -57,7 +57,6 @@ func TestSource_AlignsColumns(t *testing.T) {
 			typeHead + "\t--> LONG T\n\t--> REL // c\n\tT\n}\n",
 			typeHead + "\t--> LONG T\n\t--> REL    // c\n\tT\n}\n",
 		},
-		kept("an invariant the parser leaves out of the tree", typeHead+"\tname String ! \"\\xff\" x == 1\n\tlonger_name String\n}\n"),
 		kept("a blank line ends a run", typeHead+"\tname String\n\n\tage Integer\n}\n"),
 		kept("a comment line ends a run", typeHead+"\tname String\n\t// standalone comment\n\tage Integer\n}\n"),
 		kept("an Enum over several lines ends a run", typeHead+"\tname String\n\tstatus Enum[\n\t\t\"a\", // c\n\t\t\"b\"\n\t]\n\tage Integer\n}\n"),

@@ -548,32 +548,27 @@ func (b *builder) arg(a *argNode) Arg {
 }
 
 func (b *builder) addInvariant(nt *TypeDecl, inv *invNode) {
-	// An invariant left out of the tree still owns its doc comment.
-	doc := b.docBefore(inv.Pos.Offset)
 	res := inv.Expr.result()
-	// A message that will not unquote drops the invariant, so its expression's literals are not reported. One
-	// the source rules refuse does not stop them.
-	b.file.Expressions = append(b.file.Expressions, b.spanFromOffsets(res.Start, res.End))
 	msg, err := b.unquoteAt(&inv.Msg, "invalid invariant message")
+	// A message that will not unquote stands for the faults of its expression's literals. One the source rules
+	// refuse does not.
 	if err == nil || errors.Is(err, errRefusedText) {
 		for _, d := range res.Diags {
 			b.report(diag.Error, InvalidInvariant, b.spanFromOffsets(d.Start, d.End), d.Msg)
 		}
 	}
-	if err != nil {
-		return
-	}
-	ni := &Invariant{
-		MessageRaw:  inv.Msg.Raw,
-		MessageSpan: b.spanOf(inv.Msg.Pos, inv.Msg.EndPos),
-		Expr:        res.E,
-		Text:        res.Text,
-		NoValue:     res.NoValue,
-		Doc:         doc,
-		Span:        b.spanOf(inv.Pos, inv.EndPos),
-	}
-	ni.Message = msg
-	nt.Invariants = append(nt.Invariants, ni)
+	nt.Invariants = append(nt.Invariants, &Invariant{
+		Message:        msg,
+		MessageRefused: err != nil,
+		MessageRaw:     inv.Msg.Raw,
+		MessageSpan:    b.spanOf(inv.Msg.Pos, inv.Msg.EndPos),
+		Expr:           res.E,
+		ExprSpan:       b.spanFromOffsets(res.Start, res.End),
+		Text:           res.Text,
+		NoValue:        res.NoValue,
+		Doc:            b.docBefore(inv.Pos.Offset),
+		Span:           b.spanOf(inv.Pos, inv.EndPos),
+	})
 }
 
 func (b *builder) typeRef(r *typeRefNode) *TypeRef {

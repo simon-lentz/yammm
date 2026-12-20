@@ -311,9 +311,11 @@ func typeHeadWords(file *parse.File, tokens []parse.Token) map[int]bool {
 
 // invariantExpressionRanges returns the byte extent of every invariant expression, in source order.
 func invariantExpressionRanges(file *parse.File) []tokenRange {
-	ranges := make([]tokenRange, len(file.Expressions))
-	for i, span := range file.Expressions {
-		ranges[i] = tokenRange{start: span.Start.Offset, end: span.End.Offset}
+	var ranges []tokenRange
+	for _, t := range file.Types {
+		for _, inv := range t.Invariants {
+			ranges = append(ranges, tokenRange{start: inv.ExprSpan.Start.Offset, end: inv.ExprSpan.End.Offset})
+		}
 	}
 	return ranges
 }
