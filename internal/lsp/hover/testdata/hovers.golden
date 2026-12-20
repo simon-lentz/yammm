@@ -1,0 +1,191 @@
+=== schema "cata‸log" === 0:7-0:16
+**schema** `catalog`
+
+=== as pa‸rts === 2:20-2:25
+**import** `./parts` as `parts`
+
+Resolved to: `/parts.yammm`
+=== type La‸bel === 5:5-5:10
+**datatype** `Label` = `String[1, 50]`
+
+A short label.
+
+=== type Gra‸de === 7:5-7:10
+**datatype** `Grade` = ``Enum["x`y", "z"]``
+
+=== type It‸em === 19:14-19:18
+**abstract type** `Item`
+
+A thing that is sold.
+
+See [Spec](<https://example.com/a b>) and \[Item], a \~\~b\~\~ \&amp; \$5.
+
+### Usage
+
+	code | here
+
+---
+
+- Properties: 4
+- Source: `./catalog.yammm`
+
+=== type Ca‸r === 27:5-27:8
+**type** `Car` extends `Item`, `parts.Asset`
+
+---
+
+- Properties: 1
+- Associations: 2
+- Compositions: 1
+- Source: `./catalog.yammm`
+
+=== type Dri‸ver === 39:5-39:11
+**type** `Driver`
+
+---
+
+- Properties: 1
+- Associations: 2
+- Source: `./catalog.yammm`
+
+=== sk‸u === 21:1-21:4
+**property** `Item.sku`
+
+- Type: `String`
+- Modifier: primary
+
+The stock number.
+
+=== la‸bel Label === 22:1-22:6
+**property** `Item.label`
+
+- Type: `Label`
+- Modifier: required
+
+=== gra‸de Grade === 23:1-23:6
+**property** `Item.grade`
+
+- Type: `Grade`
+
+=== no‸te === 24:1-24:5
+**property** `Item.note`
+
+- Type: `String`
+
+=== DRI‸VER === 30:5-30:11
+**association** `Car.DRIVER`
+
+```yammm
+--> DRIVER (_) Driver
+```
+
+- Target: `Driver`
+- Multiplicity: _
+- Optional
+
+The driver.
+
+=== sin‸ce === 31:2-31:7
+**property** `Car.DRIVER.since`
+
+- Type: `Date`
+
+=== OWN‸ERS === 33:5-33:11
+**association** `Car.OWNERS`
+
+```yammm
+--> OWNERS (one:many) Driver
+```
+
+- Target: `Driver`
+- Multiplicity: one:many
+
+=== WHE‸ELS === 34:5-34:11
+**composition** `Car.WHEELS`
+
+```yammm
+*-> WHEELS (many) parts.Wheel
+```
+
+- Target: `parts.Wheel`
+- Multiplicity: many
+- Optional
+
+=== NE‸XT === 41:5-41:9
+**association** `Driver.NEXT`
+
+```yammm
+--> NEXT (one) Driver
+```
+
+- Target: `Driver`
+- Multiplicity: one
+
+=== HELP‸ERS === 42:5-42:12
+**association** `Driver.HELPERS`
+
+```yammm
+--> HELPERS (many) Driver
+```
+
+- Target: `Driver`
+- Multiplicity: many
+- Optional
+
+=== "has‸ a label === 36:3-36:16
+**invariant** `has a label`
+
+````yammm
+! "has a label" label != "" && label != "```"
+````
+
+A car has a label.
+
+=== label Lab‸el === 22:7-22:12
+**datatype** `Label` = `String[1, 50]`
+
+A short label.
+
+=== extends It‸em === 27:17-27:21
+**abstract type** `Item`
+
+A thing that is sold.
+
+See [Spec](<https://example.com/a b>) and \[Item], a \~\~b\~\~ \&amp; \$5.
+
+### Usage
+
+	code | here
+
+---
+
+- Properties: 4
+- Source: `./catalog.yammm`
+
+=== parts.Ass‸et === 27:23-27:34
+**abstract type** `Asset`
+
+---
+
+- Properties: 1
+- Source: `./parts.yammm`
+
+=== parts.Wh‸eel === 34:19-34:30
+**part type** `Wheel` extends `Asset`
+
+A wheel.
+
+---
+
+- Properties: 1
+- Source: `./parts.yammm`
+
+=== (one) Dri‸ver === 41:16-41:22
+**type** `Driver`
+
+---
+
+- Properties: 1
+- Associations: 2
+- Source: `./catalog.yammm`
+

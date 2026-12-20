@@ -7,443 +7,253 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/lsp/symbols"
+	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
-
-	"github.com/simon-lentz/yammm/internal/lsp/analysis"
-	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 )
 
+var sourceID = yammmtest.Must(location.NewSourceID("test://index.yammm"))
+
 // index indexes src as parsed, with no loaded schema.
-func index(t *testing.T, src string) *symbols.SymbolIndex {
-	t.Helper()
-	return symbols.NewIndex([]byte(src), yammmtest.Must(location.NewSourceID("test://index.yammm")), schema.Schema{})
+func index(src string) *symbols.SymbolIndex {
+	return symbols.NewIndex([]byte(src), sourceID, schema.Schema{})
 }
 
-// find returns the symbol named name of kind, failing the test when there is none.
-func find(t *testing.T, idx *symbols.SymbolIndex, name string, kind symbols.SymbolKind) *symbols.Symbol {
-	t.Helper()
-	for i := range idx.Symbols {
-		if idx.Symbols[i].Name == name && idx.Symbols[i].Kind == kind {
-			return &idx.Symbols[i]
-		}
-	}
-	t.Fatalf("no %v symbol %q in %v", kind, name, idx.Symbols)
-	return nil
-}
-
-// at returns the position of the first occurrence of needle in src.
+// at returns the position of the first occurrence of needle in src, whose line is ASCII up to it.
 func at(t *testing.T, src, needle string) location.Position {
 	t.Helper()
-	offset := strings.Index(src, needle)
-	require.GreaterOrEqual(t, offset, 0, "%q is not in the source", needle)
-	line := strings.Count(src[:offset], "\n") + 1
-	column := offset - strings.LastIndexByte(src[:offset], '\n')
-	return location.Position{Line: line, Column: column, Offset: offset}
-}
-
-func TestNewIndex_EmptySchema(t *testing.T) {
-	t.Parallel()
-	idx := index(t, `schema "empty"`)
-	require.Len(t, idx.Symbols, 1)
-	assert.Equal(t, symbols.SymbolSchema, idx.Symbols[0].Kind)
-	assert.Equal(t, "empty", idx.Symbols[0].Name)
-}
-
-func TestNewIndex_WithType(t *testing.T) {
-	t.Parallel()
-	idx := index(t, "schema \"People\"\n\ntype Person {\n    id String primary\n}\n")
-	schemaSym := find(t, idx, "People", symbols.SymbolSchema)
-	person := find(t, idx, "Person", symbols.SymbolType)
-	assert.Same(t, schemaSym, person.Parent)
-	assert.Same(t, person, find(t, idx, "id", symbols.SymbolProperty).Parent)
-}
-
-// The schema symbol runs from its doc comment to the end of the file, so every declaration lies in it, and its
-// selection is its name.
-func TestNewIndex_TheSchemaSymbolHoldsTheFile(t *testing.T) {
-	t.Parallel()
-	src := "// header\n/* The model. */\nschema \"m\"\n\ntype A {\n\tid String primary\n}\n"
-	sym := find(t, index(t, src), "m", symbols.SymbolSchema)
-	assert.Equal(t, strings.Index(src, "/*"), sym.Range.Start.Offset)
-	assert.Equal(t, 2, sym.Range.Start.Line)
-	assert.Equal(t, len(src), sym.Range.End.Offset)
-	assert.Equal(t, 8, sym.Range.End.Line)
-	assert.Equal(t, `"m"`, src[sym.Selection.Start.Offset:sym.Selection.End.Offset])
-}
-
-func TestSymbolAtPosition_FindsSymbol(t *testing.T) {
-	t.Parallel()
-	src := "schema \"Find\"\n\ntype Target {\n    id String primary\n}\n"
-	sym := index(t, src).SymbolAtPosition(at(t, src, "Target"))
-	require.NotNil(t, sym)
-	assert.Equal(t, "Target", sym.Name)
-}
-
-// A relation and its type can span as many lines; the relation is the smaller by bytes.
-func TestSymbolAtPosition_IsTheInnermostByBytes(t *testing.T) {
-	t.Parallel()
-	src := "schema \"m\"\n\ntype Company { id String primary --> OWNS (many) Company {\nsince Date\n} }\n"
-	idx := index(t, src)
-	sym := idx.SymbolAtPosition(at(t, src, "OWNS"))
-	require.NotNil(t, sym)
-	assert.Equal(t, symbols.SymbolAssociation, sym.Kind)
-	sym = idx.SymbolAtPosition(at(t, src, "since"))
-	require.NotNil(t, sym)
-	assert.Equal(t, "since", sym.Name)
-}
-
-// The schema symbol answers on its name alone, so a blank line between declarations names nothing.
-func TestSymbolAtPosition_TheSchemaAnswersOnItsName(t *testing.T) {
-	t.Parallel()
-	src := "schema \"m\"\n\ntype A {\n\tid String primary\n}\n\ntype B {\n\tid String primary\n}\n"
-	idx := index(t, src)
-	assert.Nil(t, idx.SymbolAtPosition(at(t, src, "\n\ntype B")))
-	sym := idx.SymbolAtPosition(at(t, src, "\"m\""))
-	require.NotNil(t, sym)
-	assert.Equal(t, symbols.SymbolSchema, sym.Kind)
-}
-
-func TestIsSmaller_ByBytes(t *testing.T) {
-	t.Parallel()
-	span := func(start, end int) location.Span {
-		return location.Span{Start: location.Position{Line: 1, Column: 1, Offset: start}, End: location.Position{Line: 3, Column: 1, Offset: end}}
+	before, _, found := strings.Cut(src, needle)
+	require.True(t, found, "%q is not in the source", needle)
+	return location.Position{
+		Line:   strings.Count(before, "\n") + 1,
+		Column: len(before) - strings.LastIndexByte(before, '\n'),
+		Offset: len(before),
 	}
-	assert.True(t, symbols.IsSmaller(span(10, 40), span(0, 60)))
-	assert.False(t, symbols.IsSmaller(span(0, 60), span(10, 40)))
-	assert.False(t, symbols.IsSmaller(span(0, 10), span(20, 30)))
 }
 
-func TestNewIndex_AbstractAndPart(t *testing.T) {
+// The source's data types stand between its types, so a level is sorted by position and not by kind.
+func TestNewIndex_SymbolsAreInPreorder(t *testing.T) {
 	t.Parallel()
-	idx := index(t, "schema \"Types\"\n\nabstract type Entity {\n    id String primary\n}\n\npart type Wheel {\n    size Integer required\n}\n")
-	assert.Equal(t, "abstract type Entity", find(t, idx, "Entity", symbols.SymbolType).Detail)
-	assert.Equal(t, "part type Wheel", find(t, idx, "Wheel", symbols.SymbolType).Detail)
-}
-
-func TestNewIndex_WithDataType(t *testing.T) {
-	t.Parallel()
-	idx := index(t, "schema \"DataTypes\"\n\ntype ShortString = String[1, 50]\n")
-	dt := find(t, idx, "ShortString", symbols.SymbolDataType)
-	assert.Equal(t, "datatype ShortString = String[1, 50]", dt.Detail)
-	require.NotNil(t, dt.Parent)
-	assert.Equal(t, "DataTypes", dt.Parent.Name)
-}
-
-// A detail states a declaration as the grammar writes it: the one modifier written, and the relation's
-// canonical multiplicity.
-func TestNewIndex_DetailsAreTheDeclaredForm(t *testing.T) {
-	t.Parallel()
-	idx := index(t, "schema \"m\"\n\ntype Person {\n\tid String primary\n\tname String required\n\tnick String\n"+
-		"\t--> EMPLOYER Company\n\t--> MANAGES (one:many) Company\n\t--> KNOWS (many) Person\n\t*-> HOME (one) Address\n}\n")
-	for name, want := range map[string]string{
-		"id":   "id String primary",
-		"name": "name String required",
-		"nick": "nick String",
-	} {
-		assert.Equal(t, want, find(t, idx, name, symbols.SymbolProperty).Detail)
-	}
-	for name, want := range map[string]string{
-		"EMPLOYER": "--> EMPLOYER (_) Company",
-		"MANAGES":  "--> MANAGES (one:many) Company",
-		"KNOWS":    "--> KNOWS (many) Person",
-	} {
-		assert.Equal(t, want, find(t, idx, name, symbols.SymbolAssociation).Detail)
-	}
-	assert.Equal(t, "*-> HOME (one) Address", find(t, idx, "HOME", symbols.SymbolComposition).Detail)
-}
-
-func TestNewIndex_EdgePropertiesAreTheAssociationsChildren(t *testing.T) {
-	t.Parallel()
-	idx := index(t, "schema \"m\"\n\ntype Company {\n\t--> OWNS (many) Company {\n\t\tsince Date required\n\t}\n}\n")
-	since := find(t, idx, "since", symbols.SymbolProperty)
-	assert.Same(t, find(t, idx, "OWNS", symbols.SymbolAssociation), since.Parent)
-	assert.Equal(t, "since Date required", since.Detail)
-}
-
-func TestNewIndex_References(t *testing.T) {
-	t.Parallel()
-	src := "schema \"RefTest\"\nimport \"./types\" as types\n\ntype ShortString = String[1, 50]\ntype Codes = List<ShortString>\n\n" +
-		"type Person {\n    id String primary\n    name ShortString\n    email types.Email\n    tags List<ShortString>\n" +
-		"    --> OWNS (many) Person {\n        note ShortString\n    }\n}\n"
-	refs := index(t, src).References
+	idx := index(outlineSource(t))
 	var got []string
-	for _, ref := range refs {
-		if ref.Kind == symbols.RefDataType {
-			got = append(got, ref.Qualifier+"."+ref.TargetName+"@"+strings.Split(src[ref.Span.Start.Offset:], "\n")[0])
+	for _, s := range idx.Symbols {
+		path := s.Name
+		for p := s.Parent; p != nil; p = p.Parent {
+			path = p.Name + "/" + path
 		}
+		got = append(got, path)
 	}
 	assert.Equal(t, []string{
-		".ShortString@ShortString>",
-		".ShortString@ShortString",
-		"types.Email@types.Email",
-		".ShortString@ShortString>",
-		".ShortString@ShortString",
+		"Fleet",
+		"Fleet/parts",
+		"Fleet/units",
+		"Fleet/ShortName",
+		"Fleet/Entity",
+		"Fleet/Entity/id",
+		"Fleet/Wheel",
+		"Fleet/Wheel/size",
+		"Fleet/Codes",
+		"Fleet/Car",
+		"Fleet/Car/name",
+		"Fleet/Car/nick",
+		"Fleet/Car/MAKER",
+		"Fleet/Car/OWNERS",
+		"Fleet/Car/OWNERS/since",
+		"Fleet/Car/OWNERS/note",
+		"Fleet/Car/KNOWS",
+		"Fleet/Car/WHEELS",
+		"Fleet/Car/SPARE",
+		"Fleet/Car/named",
+		"Fleet/Person",
 	}, got)
 }
 
-func TestNewIndex_EachSpellingOfARepeatedSupertype(t *testing.T) {
+// The schema symbol runs from its doc comment to the end of the file, so every declaration lies in it.
+func TestNewIndex_TheSchemaSymbolHoldsTheFile(t *testing.T) {
 	t.Parallel()
-	var spans []location.Span
-	for _, ref := range index(t, "schema \"m\"\ntype B { id String primary }\ntype A extends B, B { }\n").References {
-		if ref.Kind == symbols.RefExtends {
-			assert.Equal(t, "B", ref.TargetName)
-			spans = append(spans, ref.Span)
-		}
-	}
-	if len(spans) != 2 || spans[0] == spans[1] {
-		t.Errorf("extends references hold spans %v, want one per spelling", spans)
+	src := outlineSource(t)
+	sym := index(src).FindByName("Fleet", symbols.SymbolSchema)
+	require.NotNil(t, sym)
+	end := location.Position{Line: strings.Count(src, "\n") + 1, Column: 1, Offset: len(src)}
+	assert.Equal(t, location.Span{Source: sourceID, Start: at(t, src, "/* The"), End: end}, sym.Range)
+	assert.Equal(t, `"Fleet"`, src[sym.Selection.Start.Offset:sym.Selection.End.Offset])
+}
+
+func TestNewIndex_ATypesKindIsTheDeclaredOne(t *testing.T) {
+	t.Parallel()
+	idx := index(outlineSource(t))
+	for name, want := range map[string]typekind.Kind{
+		"Entity": typekind.Of(true, false),
+		"Wheel":  typekind.Of(false, true),
+		"Car":    typekind.Of(false, false),
+	} {
+		sym := idx.FindByName(name, symbols.SymbolType)
+		require.NotNil(t, sym, name)
+		assert.Equal(t, want, sym.TypeKind, name)
 	}
 }
 
-// An error the load reports keeps the parsed outline, and only a source that loaded gives its symbols data.
-func TestNewIndex_SurvivesAFailedLoad(t *testing.T) {
+// Each reference is written with the text its span starts at.
+func TestNewIndex_References(t *testing.T) {
 	t.Parallel()
-	src := "schema \"m\"\n\ntype A {\n\tid String primary\n\tb Missing\n}\n\ntype B {\n\tid String primary\n}\n"
-	_, err := schema.LoadString(t.Context(), src, "m.yammm")
-	require.Error(t, err)
-	idx := index(t, src)
-	find(t, idx, "B", symbols.SymbolType)
-	assert.Nil(t, find(t, idx, "A", symbols.SymbolType).Data)
-
-	ok := "schema \"m\"\n\ntype A {\n\tid String primary\n}\n"
-	s, err := schema.LoadString(t.Context(), ok, "m.yammm")
-	require.NoError(t, err)
-	loaded := symbols.NewIndex([]byte(ok), s.SourceID(), s)
-	_, isProperty := find(t, loaded, "id", symbols.SymbolProperty).Data.(schema.Property)
-	assert.True(t, isProperty)
-}
-
-func TestSymbolAtPosition_Empty(t *testing.T) {
-	t.Parallel()
-
-	var idx *symbols.SymbolIndex
-	sym := idx.SymbolAtPosition(location.Position{Line: 1, Column: 1})
-	assert.Nil(t, sym, "SymbolAtPosition(nil index) should return nil")
-}
-
-func TestReferenceAtPosition_Empty(t *testing.T) {
-	t.Parallel()
-
-	var idx *symbols.SymbolIndex
-	ref := idx.ReferenceAtPosition(location.Position{Line: 1, Column: 1})
-	assert.Nil(t, ref, "ReferenceAtPosition(nil index) should return nil")
-}
-
-func TestSnapshot_SymbolIndexAt(t *testing.T) {
-	t.Parallel()
-
-	sourceID := yammmtest.Must(location.NewSourceID("test://snap.yammm"))
-	idx := &symbols.SymbolIndex{
-		Symbols:    []symbols.Symbol{{Name: "Test", Kind: symbols.SymbolType}},
-		References: []symbols.ReferenceSymbol{},
+	src := "schema \"m\"\nimport \"./types\" as types\n\ntype Short = String[1, 50]\ntype Codes = List<Short>\n\n" +
+		"type B {\n\tid String primary\n}\n\n" +
+		"type A extends B, types.C, B {\n\tname Short\n\temail types.Email\n\ttags List<Short>\n" +
+		"\t--> OWNS (many) types.D {\n\t\tnote Short\n\t}\n\t*-> HOLDS (many) P\n}\n"
+	type reference struct {
+		kind                    symbols.ReferenceKind
+		qualifier, target, text string
 	}
-
-	snapshot := &analysis.Snapshot{
-		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{
-			sourceID: idx,
-		},
+	var got []reference
+	for _, ref := range index(src).References {
+		line, _, _ := strings.Cut(src[ref.Span.Start.Offset:], "\n")
+		got = append(got, reference{ref.Kind, ref.Qualifier, ref.TargetName, line})
 	}
-
-	got := snapshot.SymbolIndexAt(sourceID)
-	assert.Equal(t, idx, got, "SymbolIndexAt() returned wrong index")
-
-	unknownID := yammmtest.Must(location.NewSourceID("test://unknown.yammm"))
-	got = snapshot.SymbolIndexAt(unknownID)
-	assert.Nil(t, got, "SymbolIndexAt(unknown) should return nil")
-
-	var nilSnap *analysis.Snapshot
-	got = nilSnap.SymbolIndexAt(sourceID)
-	assert.Nil(t, got, "nil snapshot SymbolIndexAt() should return nil")
-}
-
-func TestSnapshot_FindSymbolByName(t *testing.T) {
-	t.Parallel()
-
-	sourceID := yammmtest.Must(location.NewSourceID("test://find.yammm"))
-	idx := &symbols.SymbolIndex{
-		Symbols: []symbols.Symbol{
-			{Name: "Person", Kind: symbols.SymbolType},
-			{Name: "name", Kind: symbols.SymbolProperty},
-			{Name: "Employee", Kind: symbols.SymbolType},
-		},
-		References: []symbols.ReferenceSymbol{},
-	}
-
-	snapshot := &analysis.Snapshot{
-		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{
-			sourceID: idx,
-		},
-	}
-
-	sym := snapshot.FindSymbolByName(sourceID, "Person", symbols.SymbolType)
-	require.NotNil(t, sym, "FindSymbolByName(Person, symbols.SymbolType) returned nil")
-	assert.Equal(t, "Person", sym.Name)
-
-	sym = snapshot.FindSymbolByName(sourceID, "name", symbols.SymbolProperty)
-	require.NotNil(t, sym, "FindSymbolByName(name, symbols.SymbolProperty) returned nil")
-
-	sym = snapshot.FindSymbolByName(sourceID, "name", symbols.SymbolType)
-	assert.Nil(t, sym, "FindSymbolByName with wrong kind should return nil")
-
-	sym = snapshot.FindSymbolByName(sourceID, "Unknown", symbols.SymbolType)
-	assert.Nil(t, sym, "FindSymbolByName for unknown should return nil")
-}
-
-func TestSnapshot_ResolveTypeReference_Nil(t *testing.T) {
-	t.Parallel()
-
-	var snapshot *analysis.Snapshot
-	sourceID := yammmtest.Must(location.NewSourceID("test://ref.yammm"))
-
-	sym := snapshot.ResolveTypeReference(nil, sourceID)
-	assert.Nil(t, sym, "ResolveTypeReference(nil) should return nil")
-}
-
-func TestSnapshot_ResolveTypeReference_Local(t *testing.T) {
-	t.Parallel()
-
-	sourceID := yammmtest.Must(location.NewSourceID("test://local.yammm"))
-	typeSpan := location.Span{Source: sourceID, Start: location.Position{Line: 5, Column: 1}, End: location.Position{Line: 10, Column: 1}}
-
-	idx := &symbols.SymbolIndex{
-		Symbols: []symbols.Symbol{
-			{Name: "Person", Kind: symbols.SymbolType, SourceID: sourceID, Range: typeSpan},
-		},
-		References: []symbols.ReferenceSymbol{},
-	}
-
-	snapshot := &analysis.Snapshot{
-		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{
-			sourceID: idx,
-		},
-	}
-
-	ref := &symbols.ReferenceSymbol{
-		Kind:       symbols.RefExtends,
-		TargetName: "Person",
-		Qualifier:  "",
-	}
-
-	sym := snapshot.ResolveTypeReference(ref, sourceID)
-	require.NotNil(t, sym, "ResolveTypeReference(local) returned nil")
-	assert.Equal(t, "Person", sym.Name)
-}
-
-func TestSymbolKind_StringValues(t *testing.T) {
-	t.Parallel()
-
-	kinds := []struct {
-		kind symbols.SymbolKind
-		want string
-	}{
-		{symbols.SymbolSchema, "Schema"},
-		{symbols.SymbolImport, "Import"},
-		{symbols.SymbolType, "Type"},
-		{symbols.SymbolDataType, "DataType"},
-		{symbols.SymbolProperty, "Property"},
-		{symbols.SymbolAssociation, "Association"},
-		{symbols.SymbolComposition, "Composition"},
-		{symbols.SymbolInvariant, "Invariant"},
-	}
-
-	for _, tt := range kinds {
-		got := tt.kind.String()
-		assert.Equal(t, tt.want, got, "SymbolKind(%d).String()", tt.kind)
-	}
-}
-
-func TestSpanToLSPRange_Conversion(t *testing.T) {
-	t.Parallel()
-
-	sources := lsputil.NewTexts()
-	sourceID := yammmtest.Must(location.NewSourceID("test://range.yammm"))
-	span := location.Span{Source: sourceID, Start: location.Position{Line: 5, Column: 10}, End: location.Position{Line: 7, Column: 20}}
-
-	// The source is not registered, so the rune columns are used.
-	start, end, ok := lsputil.SpanToLSPRange(sources, span)
-	require.True(t, ok, "SpanToLSPRange returned !ok")
-
-	startLine, startChar := start[0], start[1]
-	endLine, endChar := end[0], end[1]
-
-	assert.Equal(t, 4, startLine, "Start.Line (0-based)")
-	assert.Equal(t, 9, startChar, "Start.Character (0-based)")
-	assert.Equal(t, 6, endLine, "End.Line (0-based)")
-	assert.Equal(t, 19, endChar, "End.Character (0-based)")
-}
-
-func TestSnapshot_ResolveTypeReference_DataType(t *testing.T) {
-	t.Parallel()
-
-	sourceID := yammmtest.Must(location.NewSourceID("test://resolve.yammm"))
-	dtSpan := location.Span{Source: sourceID, Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 30}}
-
-	idx := &symbols.SymbolIndex{
-		Symbols: []symbols.Symbol{
-			{Name: "ShortString", Kind: symbols.SymbolDataType, SourceID: sourceID, Range: dtSpan},
-			{Name: "Person", Kind: symbols.SymbolType, SourceID: sourceID},
-		},
-		References: []symbols.ReferenceSymbol{},
-	}
-
-	snapshot := &analysis.Snapshot{
-		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{
-			sourceID: idx,
-		},
-	}
-
-	ref := &symbols.ReferenceSymbol{
-		Kind:       symbols.RefDataType,
-		TargetName: "ShortString",
-		Qualifier:  "",
-	}
-
-	sym := snapshot.ResolveTypeReference(ref, sourceID)
-	require.NotNil(t, sym, "ResolveTypeReference(datatype ref) returned nil")
-	assert.Equal(t, "ShortString", sym.Name)
-	assert.Equal(t, symbols.SymbolDataType, sym.Kind)
-}
-
-func TestSnapshot_ResolveTypeReference_DataType_NotType(t *testing.T) {
-	// A datatype reference does not resolve to a type of the same name.
-	t.Parallel()
-
-	sourceID := yammmtest.Must(location.NewSourceID("test://nottype.yammm"))
-
-	idx := &symbols.SymbolIndex{
-		Symbols: []symbols.Symbol{
-			{Name: "ShortString", Kind: symbols.SymbolType, SourceID: sourceID},
-		},
-		References: []symbols.ReferenceSymbol{},
-	}
-
-	snapshot := &analysis.Snapshot{
-		SymbolsBySource: map[location.SourceID]*symbols.SymbolIndex{
-			sourceID: idx,
-		},
-	}
-
-	ref := &symbols.ReferenceSymbol{
-		Kind:       symbols.RefDataType,
-		TargetName: "ShortString",
-		Qualifier:  "",
-	}
-
-	sym := snapshot.ResolveTypeReference(ref, sourceID)
-	assert.Nil(t, sym, "RefDataType should not resolve to SymbolType")
+	assert.Equal(t, []reference{
+		{symbols.RefDataType, "", "Short", "Short>"},
+		{symbols.RefExtends, "", "B", "B, types.C, B {"},
+		{symbols.RefExtends, "types", "C", "types.C, B {"},
+		{symbols.RefExtends, "", "B", "B {"},
+		{symbols.RefDataType, "", "Short", "Short"},
+		{symbols.RefDataType, "types", "Email", "types.Email"},
+		{symbols.RefDataType, "", "Short", "Short>"},
+		{symbols.RefTarget, "types", "D", "types.D {"},
+		{symbols.RefDataType, "", "Short", "Short"},
+		{symbols.RefTarget, "", "P", "P"},
+	}, got)
 }
 
 func TestNewIndex_AnImportThatDeclaresNoAliasIsNamedByItsPath(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{`"./a?"`, `"./"`, `"./type"`} {
-		t.Run(path, func(t *testing.T) {
-			t.Parallel()
-			idx := index(t, "schema \"s\"\nimport "+path+"\n")
-			imp := find(t, idx, path, symbols.SymbolImport)
-			assert.Equal(t, "import "+path, imp.Detail)
-		})
+		sym := index("schema \"s\"\nimport "+path+"\n").FindByName(path, symbols.SymbolImport)
+		if assert.NotNil(t, sym, path) {
+			assert.Equal(t, "import "+path, sym.Detail)
+		}
 	}
+}
+
+// The protocol refuses a symbol with an empty name.
+func TestNewIndex_LeavesOutASymbolWithNoName(t *testing.T) {
+	t.Parallel()
+	idx := index("schema \"s\"\ntype A {\n\tid String primary\n\t! \"\" id != \"\"\n\t! \"m\" id != \"\"\n}\n")
+	var names []string
+	for _, s := range idx.Symbols {
+		names = append(names, s.Name)
+	}
+	assert.Equal(t, []string{"s", "A", "id", "m"}, names)
+}
+
+func TestNewIndex_TheLoadedSchemaGivesEachSymbolItsData(t *testing.T) {
+	t.Parallel()
+	const src = `schema "m"
+
+import "./lib" as lib
+
+type Short = String[1, 50]
+
+type A extends lib.Base {
+	name Short
+	--> OWNS (many) A {
+		since Date
+	}
+	*-> HOLDS (many) P
+	! "named" name != ""
+}
+
+part type P {
+	size Integer
+}
+`
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"m.yammm":   []byte(src),
+		"lib.yammm": []byte("schema \"lib\"\n\nabstract type Base {\n\tid String primary\n}\n"),
+	}, "m.yammm", schema.WithSyntheticRoot("test://load"))
+	require.NoError(t, err)
+	idx := symbols.NewIndex([]byte(src), s.SourceID(), s)
+
+	imp, ok := idx.FindByName("lib", symbols.SymbolImport).Data.(schema.Import)
+	require.True(t, ok)
+	assert.Equal(t, "lib", imp.Schema().Name())
+	short, ok := idx.FindByName("Short", symbols.SymbolDataType).Data.(schema.DataType)
+	require.True(t, ok)
+	assert.Equal(t, "Short", short.Name())
+	a, ok := idx.FindByName("A", symbols.SymbolType).Data.(schema.Type)
+	require.True(t, ok)
+	assert.Equal(t, "A", a.Name())
+	name, ok := idx.FindByName("name", symbols.SymbolProperty).Data.(schema.Property)
+	require.True(t, ok)
+	assert.Equal(t, "name", name.Name())
+	owns, ok := idx.FindByName("OWNS", symbols.SymbolAssociation).Data.(schema.Relation)
+	require.True(t, ok)
+	assert.Equal(t, "OWNS", owns.Name())
+	since, ok := idx.FindByName("since", symbols.SymbolProperty).Data.(schema.Property)
+	require.True(t, ok)
+	assert.Equal(t, "since", since.Name())
+	holds, ok := idx.FindByName("HOLDS", symbols.SymbolComposition).Data.(schema.Relation)
+	require.True(t, ok)
+	assert.Equal(t, "HOLDS", holds.Name())
+	named, ok := idx.FindByName("named", symbols.SymbolInvariant).Data.(schema.Invariant)
+	require.True(t, ok)
+	assert.Equal(t, "named", named.Name())
+
+	for _, sym := range index(src).Symbols {
+		assert.Nil(t, sym.Data, "%s, from the parse alone", sym.Name)
+	}
+}
+
+func TestFindByName_TellsKindsApart(t *testing.T) {
+	t.Parallel()
+	idx := index("schema \"Person\"\n\ntype Person {\n\tid String primary\n}\n")
+	for _, kind := range []symbols.SymbolKind{symbols.SymbolSchema, symbols.SymbolType} {
+		sym := idx.FindByName("Person", kind)
+		if assert.NotNil(t, sym, kind) {
+			assert.Equal(t, kind, sym.Kind)
+		}
+	}
+	assert.Nil(t, idx.FindByName("Person", symbols.SymbolDataType))
+	assert.Nil(t, idx.FindByName("Other", symbols.SymbolType))
+}
+
+// OWNS covers as many lines as Company and fewer bytes. The schema symbol, whose range is the file, answers on
+// its name alone, so a blank line between declarations names nothing.
+func TestSymbolAtPosition_IsTheInnermost(t *testing.T) {
+	t.Parallel()
+	src := "schema \"m\"\n\ntype Company { id String primary --> OWNS (many) Company {\nsince Date\n} }\n\ntype B {\n\tid String primary\n}\n"
+	idx := index(src)
+	for needle, want := range map[string]string{
+		"\"m\"":        "m",
+		"Company {":    "Company",
+		"OWNS":         "OWNS",
+		"since":        "since",
+		"\n\ntype B":   "",
+		"schema \"m\"": "",
+	} {
+		got := ""
+		if sym := idx.SymbolAtPosition(at(t, src, needle)); sym != nil {
+			got = sym.Name
+		}
+		assert.Equal(t, want, got, needle)
+	}
+}
+
+func TestReferenceAtPosition(t *testing.T) {
+	t.Parallel()
+	src := "schema \"m\"\ntype B { id String primary }\ntype A extends B { }\n"
+	idx := index(src)
+	ref := idx.ReferenceAtPosition(at(t, src, "B { }"))
+	require.NotNil(t, ref)
+	assert.Equal(t, symbols.RefExtends, ref.Kind)
+	assert.Nil(t, idx.ReferenceAtPosition(at(t, src, "A extends")))
+}
+
+func TestSymbolIndex_ASourceWithNoIndexAnswersNothing(t *testing.T) {
+	t.Parallel()
+	var idx *symbols.SymbolIndex
+	start := location.Position{Line: 1, Column: 1}
+	assert.Nil(t, idx.SymbolAtPosition(start))
+	assert.Nil(t, idx.ReferenceAtPosition(start))
+	assert.Nil(t, idx.FindByName("A", symbols.SymbolType))
 }

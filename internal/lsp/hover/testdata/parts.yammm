@@ -1,0 +1,10 @@
+schema "parts"
+
+abstract type Asset {
+	owner String
+}
+
+/* A wheel. */
+part type Wheel extends Asset {
+	id String primary
+}

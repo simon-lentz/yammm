@@ -1,0 +1,18 @@
+[
+  {
+    "label": "fulltext",
+    "kind": 14,
+    "detail": "Fulltext index over one or more text properties, scored across fields.",
+    "insertText": "fulltext($1)",
+    "insertTextFormat": 2,
+    "sortText": "0_fulltext"
+  },
+  {
+    "label": "index",
+    "kind": 14,
+    "detail": "Composite range index over ordered scalar properties.",
+    "insertText": "index($1)",
+    "insertTextFormat": 2,
+    "sortText": "0_index"
+  }
+]

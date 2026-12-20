@@ -1,0 +1,110 @@
+{
+  "name": "\"parts\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "datatypes": [
+    {
+      "name": "Size",
+      "constraint": {
+        "kind": "Integer",
+        "span": {
+          "s": 28,
+          "e": 35
+        }
+      },
+      "span": {
+        "s": 16,
+        "e": 35
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Bolt",
+      "name_span": {
+        "s": 47,
+        "e": 51
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 58,
+              "e": 64
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 55,
+            "e": 72
+          }
+        }
+      ],
+      "span": {
+        "s": 37,
+        "e": 74
+      }
+    },
+    {
+      "name": "Thing",
+      "name_span": {
+        "s": 90,
+        "e": 95
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 104,
+              "e": 110
+            }
+          },
+          "span": {
+            "s": 99,
+            "e": 110
+          }
+        }
+      ],
+      "span": {
+        "s": 76,
+        "e": 112
+      }
+    },
+    {
+      "name": "Maker",
+      "name_span": {
+        "s": 119,
+        "e": 124
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 131,
+              "e": 137
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 128,
+            "e": 145
+          }
+        }
+      ],
+      "span": {
+        "s": 114,
+        "e": 147
+      }
+    }
+  ]
+}

@@ -1,0 +1,202 @@
+{
+  "name": "\"people\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "p",
+      "span": {
+        "s": 17,
+        "e": 38
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "Word",
+      "constraint": {
+        "kind": "String",
+        "span": {
+          "s": 52,
+          "e": 58
+        }
+      },
+      "span": {
+        "s": 40,
+        "e": 58
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Named",
+      "name_span": {
+        "s": 74,
+        "e": 79
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 88,
+              "e": 94
+            }
+          },
+          "span": {
+            "s": 83,
+            "e": 94
+          }
+        }
+      ],
+      "span": {
+        "s": 60,
+        "e": 96
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 103,
+        "e": 109
+      },
+      "extends": [
+        {
+          "name": "Named",
+          "span": {
+            "s": 118,
+            "e": 123
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 130,
+              "e": 136
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 127,
+            "e": 144
+          }
+        }
+      ],
+      "span": {
+        "s": 98,
+        "e": 146
+      }
+    },
+    {
+      "name": "Employee",
+      "name_span": {
+        "s": 153,
+        "e": 161
+      },
+      "extends": [
+        {
+          "name": "Person",
+          "span": {
+            "s": 170,
+            "e": 176
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "badge",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 186,
+              "e": 192
+            }
+          },
+          "span": {
+            "s": 180,
+            "e": 192
+          }
+        }
+      ],
+      "span": {
+        "s": 148,
+        "e": 194
+      }
+    },
+    {
+      "name": "Wheel",
+      "name_span": {
+        "s": 206,
+        "e": 211
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 218,
+              "e": 224
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 215,
+            "e": 232
+          }
+        }
+      ],
+      "span": {
+        "s": 196,
+        "e": 234
+      }
+    },
+    {
+      "name": "Rim",
+      "name_span": {
+        "s": 246,
+        "e": 249
+      },
+      "part": true,
+      "extends": [
+        {
+          "name": "Wheel",
+          "span": {
+            "s": 258,
+            "e": 263
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "size",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 272,
+              "e": 279
+            }
+          },
+          "span": {
+            "s": 267,
+            "e": 279
+          }
+        }
+      ],
+      "span": {
+        "s": 236,
+        "e": 281
+      }
+    }
+  ]
+}

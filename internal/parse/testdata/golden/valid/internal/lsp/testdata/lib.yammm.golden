@@ -1,0 +1,37 @@
+{
+  "name": "\"lib\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Vehicle",
+      "name_span": {
+        "s": 19,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "vin",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 34,
+              "e": 40
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 48
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 50
+      }
+    }
+  ]
+}

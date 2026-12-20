@@ -1,0 +1,355 @@
+{
+  "name": "\"Fleet\"",
+  "doc": "The model.",
+  "span": {
+    "s": 27,
+    "e": 41
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "parts",
+      "span": {
+        "s": 43,
+        "e": 68
+      }
+    },
+    {
+      "path": "\"./units\"",
+      "span": {
+        "s": 69,
+        "e": 85
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "ShortName",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "50"
+        ],
+        "span": {
+          "s": 104,
+          "e": 117
+        }
+      },
+      "span": {
+        "s": 87,
+        "e": 117
+      }
+    },
+    {
+      "name": "Codes",
+      "constraint": {
+        "kind": "List",
+        "elem": {
+          "kind": "Alias",
+          "args": [
+            "ShortName"
+          ],
+          "span": {
+            "s": 226,
+            "e": 235
+          }
+        },
+        "span": {
+          "s": 221,
+          "e": 236
+        }
+      },
+      "span": {
+        "s": 208,
+        "e": 236
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Entity",
+      "name_span": {
+        "s": 133,
+        "e": 139
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 146,
+              "e": 152
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 143,
+            "e": 160
+          }
+        }
+      ],
+      "span": {
+        "s": 119,
+        "e": 162
+      }
+    },
+    {
+      "name": "Wheel",
+      "name_span": {
+        "s": 174,
+        "e": 179
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "size",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 188,
+              "e": 195
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 183,
+            "e": 204
+          }
+        }
+      ],
+      "span": {
+        "s": 164,
+        "e": 206
+      }
+    },
+    {
+      "name": "Car",
+      "name_span": {
+        "s": 243,
+        "e": 246
+      },
+      "extends": [
+        {
+          "name": "Entity",
+          "span": {
+            "s": 255,
+            "e": 261
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "name",
+          "doc": "日 😀",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "ShortName"
+            ],
+            "span": {
+              "s": 285,
+              "e": 294
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 280,
+            "e": 303
+          }
+        },
+        {
+          "name": "nick",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 310,
+              "e": 316
+            }
+          },
+          "span": {
+            "s": 305,
+            "e": 316
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "MAKER",
+          "name_span": {
+            "s": 322,
+            "e": 327
+          },
+          "target": {
+            "qualifier": "parts",
+            "name": "Maker",
+            "span": {
+              "s": 332,
+              "e": 343
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 318,
+            "e": 343
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "OWNERS",
+          "name_span": {
+            "s": 349,
+            "e": 355
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 367,
+              "e": 373
+            }
+          },
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 384,
+                  "e": 388
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 378,
+                "e": 397
+              }
+            },
+            {
+              "name": "note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 405,
+                  "e": 411
+                }
+              },
+              "span": {
+                "s": 400,
+                "e": 411
+              }
+            }
+          ],
+          "span": {
+            "s": 345,
+            "e": 414
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 420,
+            "e": 425
+          },
+          "target": {
+            "name": "Car",
+            "span": {
+              "s": 433,
+              "e": 436
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 416,
+            "e": 436
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "WHEELS",
+          "name_span": {
+            "s": 442,
+            "e": 448
+          },
+          "target": {
+            "name": "Wheel",
+            "span": {
+              "s": 456,
+              "e": 461
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 438,
+            "e": 461
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "SPARE",
+          "name_span": {
+            "s": 467,
+            "e": 472
+          },
+          "target": {
+            "name": "Wheel",
+            "span": {
+              "s": 479,
+              "e": 484
+            }
+          },
+          "span": {
+            "s": 463,
+            "e": 484
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"named\"",
+          "expr": "(!= (p \"name\") \"\")",
+          "span": {
+            "s": 486,
+            "e": 506
+          }
+        }
+      ],
+      "span": {
+        "s": 238,
+        "e": 508
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 515,
+        "e": 521
+      },
+      "extends": [
+        {
+          "name": "Entity",
+          "span": {
+            "s": 530,
+            "e": 536
+          }
+        }
+      ],
+      "span": {
+        "s": 510,
+        "e": 540
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 496,
+      "e": 506
+    }
+  ]
+}

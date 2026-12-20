@@ -1,0 +1,28 @@
+[
+  {
+    "label": "fulltext",
+    "kind": 14,
+    "detail": "Single-property fulltext index on a text property (String, Pattern, or Enum).",
+    "sortText": "0_fulltext"
+  },
+  {
+    "label": "index",
+    "kind": 14,
+    "detail": "Single-property range index on a scalar property.",
+    "sortText": "0_index"
+  },
+  {
+    "label": "vector",
+    "kind": 14,
+    "detail": "Approximate-nearest-neighbour vector index on a Vector property.",
+    "insertText": "vector($1)",
+    "insertTextFormat": 2,
+    "sortText": "0_vector"
+  },
+  {
+    "label": "writeOnce",
+    "kind": 14,
+    "detail": "Marks a property immutable after node creation (set on create only).",
+    "sortText": "0_writeOnce"
+  }
+]

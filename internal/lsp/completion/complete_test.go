@@ -1,142 +1,120 @@
-package completion
+package completion_test
 
 import (
+	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/location"
-	"github.com/simon-lentz/yammm/schema"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/completion"
+	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/symbols"
+	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// The goldens pin every static list: labels, kinds, snippet bodies, formats and documentation.
-func TestCompletionLists_Golden(t *testing.T) {
-	t.Parallel()
-
-	yammmtest.GoldenJSON(t, "completions_top_level", TopLevelCompletions())
-	yammmtest.GoldenJSON(t, "completions_type_body", TypeBodyCompletions())
-	yammmtest.GoldenJSON(t, "completions_edge_body", EdgeBodyCompletions())
-	yammmtest.GoldenJSON(t, "completions_property_type", PropertyTypeCompletions(nil, location.SourceID{}))
-	yammmtest.GoldenJSON(t, "completions_import", ImportCompletions())
-	yammmtest.GoldenJSON(t, "builtin_types", BuiltinTypes)
+// complete asks for the completions at marked's ‸. Its text can be newer than the one snapshot read.
+func complete(t *testing.T, snapshot *analysis.Snapshot, marked string) []protocol.CompletionItem {
+	t.Helper()
+	text, offset := cut(t, marked)
+	head := text[:offset]
+	char := len(utf16.Encode([]rune(head[strings.LastIndexByte(head, '\n')+1:])))
+	return completion.Complete(snapshot, &docstate.Snapshot{Text: text}, strings.Count(head, "\n"), char, slog.New(slog.DiscardHandler))
 }
 
-func TestTypeCompletions_NilSnapshot(t *testing.T) {
-	t.Parallel()
-
-	items := TypeCompletions(nil, location.SourceID{}, everyType)
-
-	assert.NotNil(t, items, "expected non-nil slice")
-	assert.Empty(t, items, "expected empty slice, got %d items", len(items))
+func labels(items []protocol.CompletionItem) []string {
+	var out []string
+	for _, item := range items {
+		out = append(out, item.Label)
+	}
+	return out
 }
 
-func TestTypeCompletions_EmptySchema(t *testing.T) {
+// A golden holds the whole answer: labels, order, kinds, snippets and documentation.
+func TestComplete_WhereNoDeclarationIsOffered(t *testing.T) {
 	t.Parallel()
-
-	sch, _ := schema.LoadString(t.Context(), `schema "test"
-`, "types.yammm")
-	sourceID := sch.SourceID()
-
-	snapshot := &analysis.Snapshot{
-		Schema:          sch,
-		SymbolsBySource: make(map[location.SourceID]*symbols.SymbolIndex),
+	snapshot, _ := testutil.AnalyzeText(t, "schema \"main\"\n")
+	for golden, marked := range map[string]string{
+		"top_level":                 "‸",
+		"type_body":                 "type A {\n\t‸",
+		"edge_body":                 "type A {\n\t--> TO A {\n\t\t‸",
+		"property_type":             "type A {\n\tname ‸",
+		"import_path":               "import ‸",
+		"property_annotation":       "type A {\n\tname String @‸",
+		"type_annotation":           "type A {\n\t@@‸",
+		"property_vector_arguments": "type A {\n\tplace Vector[8] @vector(‸",
+	} {
+		yammmtest.GoldenJSON(t, golden, complete(t, snapshot, marked))
 	}
-
-	items := TypeCompletions(snapshot, sourceID, everyType)
-
-	assert.NotNil(t, items, "expected non-nil slice")
-}
-
-func TestTypeBodySnippets_NoCommasBeforeModifiers(t *testing.T) {
-	// Modifiers are space-separated: "${N|, required|}" inserts " required", and "${N| , required|}" would
-	// insert " , required".
-	t.Parallel()
-
-	completions := TypeBodyCompletions()
-
-	invalidPatterns := []string{
-		"| ,",
-	}
-
-	for _, item := range completions {
-		if item.InsertText == nil {
-			continue
-		}
-		insertText := *item.InsertText
-
-		for _, pattern := range invalidPatterns {
-			assert.NotContains(t, insertText, pattern,
-				"snippet %q contains invalid pattern %q; this would produce a comma in output",
-				item.Label, pattern)
-		}
-	}
-
-	for _, item := range completions {
-		if item.InsertText == nil {
-			continue
-		}
-		insertText := *item.InsertText
-
-		if strings.Contains(insertText, "required") {
-			assert.False(t, strings.Contains(insertText, "| , required") || strings.Contains(insertText, "|required"),
-				"snippet %q has incorrect modifier choice format", item.Label)
-		}
+	for name, marked := range map[string]string{
+		"a comment":                          "// ‸",
+		"a supertype with no type to extend": "type A extends ‸",
+		"arguments that name a property":     "type A {\n\t@@index(‸",
+		"arguments of no annotation":         "type A {\n\t@@vector(eu‸",
+	} {
+		assert.Empty(t, complete(t, snapshot, marked), name)
 	}
 }
 
-func TestTypeBodySnippets_ModifierChoicesValid(t *testing.T) {
-	// The empty first choice allows no modifier.
+func TestComplete_OffersTheTypesALoadAccepts(t *testing.T) {
 	t.Parallel()
+	snapshot, doc := testutil.AnalyzeFile(t, filepath.Join("testdata", "people.yammm"))
+	require.False(t, snapshot.Schema.IsZero())
+	for name, tt := range map[string]struct {
+		edit string
+		want []string
+	}{
+		"a new type's supertypes":                             {"type Car extends ‸", []string{"Employee", "Named", "Person", "p.Maker", "p.Thing"}},
+		"a type's supertypes, with none below it":             {"type Person extends Named, ‸", []string{"Named", "p.Maker", "p.Thing"}},
+		"a part type's supertypes":                            {"part type Rim extends ‸", []string{"Named", "Wheel", "p.Bolt", "p.Thing"}},
+		"an abstract type's supertypes":                       {"abstract type Car extends ‸", []string{"Named", "p.Thing"}},
+		"the supertypes of an abstract type the schema holds": {"abstract type Named extends ‸", []string{"p.Thing"}},
+		"the supertypes of a type with no name":               {"type extends ‸", []string{"Employee", "Named", "Person", "p.Maker", "p.Thing"}},
+		"an association's targets":                            {"type Car {\n\t--> OWNER (one) ‸", []string{"Employee", "Person", "p.Maker"}},
+		"the targets with no multiplicity":                    {"type Car {\n\t--> OWNER ‸", []string{"Employee", "Person", "p.Maker"}},
+		"a composition's targets":                             {"type Car {\n\t*-> WHEELS (many) ‸", []string{"Rim", "Wheel", "p.Bolt"}},
+		"an association in a part type":                       {"part type Hub {\n\t--> MAKER ‸", nil},
 
-	completions := TypeBodyCompletions()
-
-	for _, item := range completions {
-		if item.InsertText == nil {
-			continue
-		}
-		insertText := *item.InsertText
-
-		if strings.Contains(insertText, "required") || strings.Contains(insertText, "primary") {
-			assert.False(t, strings.Contains(insertText, "|required") || strings.Contains(insertText, "|primary"),
-				"snippet %q has malformed modifier choice; expected '|, modifier' pattern for optional modifiers",
-				item.Label)
-		}
+		// What stands before a header changes nothing.
+		"a part type after a comment":             {"/* d\n e */ part type Rim extends ‸", []string{"Named", "Wheel", "p.Bolt", "p.Thing"}},
+		"an abstract type after a comment":        {"/* d */ abstract type Car extends ‸", []string{"Named", "p.Thing"}},
+		"a type after another on its line":        {"part type Hub { size Integer } type Car {\n\t--> OWNER ‸", []string{"Employee", "Person", "p.Maker"}},
+		"a part type with a property named type":  {"part type Hub {\n\ttype String\n\t--> MAKER ‸", nil},
+		"a part type after a brace in a comment":  {"// {\npart type Hub {\n\t--> MAKER ‸", nil},
+		"a cursor after a rune of two code units": {"/* 😀 */ part type Rim extends ‸, p.Bolt {", []string{"Named", "Wheel", "p.Bolt", "p.Thing"}},
+	} {
+		assert.Equal(t, tt.want, labels(complete(t, snapshot, doc.Text+"\n"+tt.edit)), name)
 	}
+
+	yammmtest.GoldenJSON(t, "supertypes", complete(t, snapshot, doc.Text+"\npart type Nut extends ‸"))
+	offered := complete(t, snapshot, doc.Text+"\ntype Car {\n\tname ‸")
+	yammmtest.GoldenJSON(t, "datatypes", offered[len(completion.BuiltinTypes):])
+
+	// A line the text no longer has is its end.
+	assert.Equal(t, complete(t, snapshot, "type A {\n\tname ‸"),
+		completion.Complete(snapshot, &docstate.Snapshot{Text: "type A {\n\tname "}, 99, 0, slog.New(slog.DiscardHandler)))
 }
 
-func TestTopLevelSnippets_ValidStructure(t *testing.T) {
+// The declarations are those the parser read.
+func TestComplete_AfterAFailedLoad(t *testing.T) {
 	t.Parallel()
-
-	completions := TopLevelCompletions()
-
-	for _, item := range completions {
-		if item.Kind != nil && *item.Kind == protocol.CompletionItemKindSnippet {
-			assert.True(t, item.InsertText != nil && *item.InsertText != "",
-				"snippet %q has empty InsertText", item.Label)
-		}
-	}
+	const text = `schema "main"
+import "./gone" as gone
+type Word = String
+type A {
+	id Missing primary
 }
-
-func TestImportSnippets_ValidStructure(t *testing.T) {
-	t.Parallel()
-
-	completions := ImportCompletions()
-
-	for _, item := range completions {
-		if item.Label == "import" && item.InsertText != nil {
-			insertText := *item.InsertText
-
-			assert.True(t, strings.Contains(insertText, "${1:") && strings.Contains(insertText, "${2:"),
-				"import snippet should have ${1:} and ${2:} placeholders; got %q", insertText)
-
-			assert.Contains(t, insertText, "import",
-				"import snippet should contain 'import'; got %q", insertText)
-		}
-	}
+abstract type Base {
+}
+`
+	snapshot, _ := testutil.AnalyzeText(t, text)
+	require.True(t, snapshot.Schema.IsZero())
+	assert.Equal(t, []string{"A", "Base"}, labels(complete(t, snapshot, text+"type B extends ‸")))
+	assert.Empty(t, complete(t, snapshot, text+"abstract type Base extends ‸"), "the type itself")
+	assert.Equal(t, append(append([]string(nil), completion.BuiltinTypes...), "Word"), labels(complete(t, snapshot, text+"type B {\n\tname ‸")))
 }

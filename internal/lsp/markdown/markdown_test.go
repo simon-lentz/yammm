@@ -1,18 +1,13 @@
 package markdown_test
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/markdown"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -50,6 +45,8 @@ func TestExtractCodeBlocks(t *testing.T) {
 		{"a closing fence indented four spaces is content", "```yammm\na\n    ```\n", []markdown.CodeBlock{block("a\n    ```", 1, 3)}},
 		{"an indented code block", "    ```yammm\n    a\n", nil},
 		{"a yammm fence inside another fence", "````markdown\n```yammm\nbad\n```\n````\n", nil},
+		{"a fence and its lines indented by different widths", " ```yammm\na\n  b\n ```\n", []markdown.CodeBlock{block("a\n b", 1, 3, markdown.Column{}, markdown.Column{Start: 1})}},
+		{"a tab in a list item", "- ```yammm\n\ta\n  ```\n", []markdown.CodeBlock{block("  a", 1, 2, markdown.Column{Start: 1, Pad: 2})}},
 		{"in a blockquote", "> ```yammm\n> a\n> ```\n", []markdown.CodeBlock{block("a", 1, 2, markdown.Column{Start: 2})}},
 		{"in a list item", "1. x\n\n   ```yammm\n   a\n   ```\n", []markdown.CodeBlock{block("a", 3, 4, markdown.Column{Start: 3})}},
 		{"an empty block", "```yammm\n```\n", nil},
@@ -60,11 +57,8 @@ func TestExtractCodeBlocks(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := markdown.ExtractCodeBlocks(tt.input)
 			sameID := cmp.Comparer(func(a, b location.SourceID) bool { return a == b })
-			if diff := cmp.Diff(tt.want, got, cmpopts.EquateEmpty(), sameID); diff != "" {
-				t.Errorf("ExtractCodeBlocks(%q) (-want +got):\n%s", tt.input, diff)
-			}
+			assert.Empty(t, cmp.Diff(tt.want, markdown.ExtractCodeBlocks(tt.input), cmpopts.EquateEmpty(), sameID))
 		})
 	}
 }
@@ -87,16 +81,13 @@ func TestCodeBlock_ToBlockAndToDocument(t *testing.T) {
 		{2, 7, 7, true},
 	} {
 		local, ok := b.ToBlock(tt.line, tt.doc)
-		if local != tt.local || ok != tt.ok {
-			t.Errorf("ToBlock(%d, %d) = %d, %v, want %d, %v", tt.line, tt.doc, local, ok, tt.local, tt.ok)
-		}
-		if got := b.ToDocument(tt.line, tt.local); tt.ok && got != tt.doc {
-			t.Errorf("ToDocument(%d, %d) = %d, want %d", tt.line, tt.local, got, tt.doc)
+		assert.Equal(t, tt.ok, ok, "line %d, column %d", tt.line, tt.doc)
+		assert.Equal(t, tt.local, local, "line %d, column %d", tt.line, tt.doc)
+		if tt.ok {
+			assert.Equal(t, tt.doc, b.ToDocument(tt.line, tt.local), "line %d, block column %d", tt.line, tt.local)
 		}
 	}
-	if got := b.ToDocument(1, 1); got != 0 {
-		t.Errorf("ToDocument(1, 1) = %d, want the split tab's column 0", got)
-	}
+	assert.Zero(t, b.ToDocument(1, 1), "the split tab's column")
 }
 
 func TestNeedsSchemaPrefix(t *testing.T) {
@@ -113,58 +104,16 @@ func TestNeedsSchemaPrefix(t *testing.T) {
 		{"a declaration in a comment", "// schema \"s\"", true},
 		{"blanks", "  \n", true},
 	} {
-		if got := markdown.NeedsSchemaPrefix(tt.content); got != tt.want {
-			t.Errorf("%s: NeedsSchemaPrefix(%q) = %v, want %v", tt.name, tt.content, got, tt.want)
-		}
+		assert.Equal(t, tt.want, markdown.NeedsSchemaPrefix(tt.content), tt.name)
 	}
 }
 
 func TestVirtualSourceID_IsSyntheticAndOnePerIndex(t *testing.T) {
 	t.Parallel()
-	seen := map[location.SourceID]int{}
-	for i := range 3 {
-		id, key := markdown.VirtualSourceID(i)
-		if id.IsFilePath() || id.String() != markdown.SyntheticRoot+"/"+key {
-			t.Errorf("block %d: identity %q from the key %q, want a synthetic identity under %s", i, id, key, markdown.SyntheticRoot)
-		}
-		if again, _ := markdown.VirtualSourceID(i); again != id {
-			t.Errorf("block %d: two identities %q and %q", i, id, again)
-		}
-		if j, dup := seen[id]; dup {
-			t.Errorf("blocks %d and %d share the identity %q", j, i, id)
-		}
-		seen[id] = i
-	}
-}
-
-func TestExtractCodeBlocks_Fixtures(t *testing.T) {
-	t.Parallel()
-	for file, want := range map[string][]string{
-		"simple.md":    {"schema \"test_simple\""},
-		"multiple.md":  {"schema \"block_one\"", "schema \"block_two\""},
-		"empty.md":     {"schema \"valid\""},
-		"malformed.md": {"schema \"unclosed\""},
-		"nested.md":    {"schema \"nested\""},
-		"indented.md":  {"schema \"one_space\"", "schema \"three_space\"", "schema \"valid_indent\""},
-	} {
-		data, err := os.ReadFile(filepath.Join("..", "testdata", "lsp", "markdown", file))
-		require.NoError(t, err)
-		blocks := markdown.ExtractCodeBlocks(docstate.NormalizeLineEndings(string(data)))
-		require.Len(t, blocks, len(want), file)
-		for i, w := range want {
-			assert.True(t, strings.HasPrefix(blocks[i].Content, w), "%s block %d: %q", file, i, blocks[i].Content)
-		}
-	}
-}
-
-func BenchmarkExtractCodeBlocks_ManyBlocks(b *testing.B) {
-	var sb strings.Builder
-	for i := range 50 {
-		fmt.Fprintf(&sb, "# Block %d\n\n```yammm\nschema \"block_%d\"\n\ntype Type%d {\n\tid String primary\n}\n```\n\n", i, i, i)
-	}
-	content := sb.String()
-	b.ResetTimer()
-	for b.Loop() {
-		_ = markdown.ExtractCodeBlocks(content)
+	for index, want := range []string{"block-0.yammm", "block-1.yammm"} {
+		id, key := markdown.VirtualSourceID(index)
+		assert.Equal(t, want, key)
+		assert.Equal(t, markdown.SyntheticRoot+"/"+want, id.String())
+		assert.False(t, id.IsFilePath())
 	}
 }

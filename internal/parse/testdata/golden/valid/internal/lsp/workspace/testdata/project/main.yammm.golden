@@ -1,0 +1,40 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"./lib\"",
+      "alias": "l",
+      "span": {
+        "s": 15,
+        "e": 34
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "B",
+      "name_span": {
+        "s": 41,
+        "e": 42
+      },
+      "extends": [
+        {
+          "qualifier": "l",
+          "name": "A",
+          "span": {
+            "s": 51,
+            "e": 54
+          }
+        }
+      ],
+      "span": {
+        "s": 36,
+        "e": 58
+      }
+    }
+  ]
+}

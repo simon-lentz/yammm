@@ -1,0 +1,56 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"./lib\"",
+      "alias": "lib",
+      "span": {
+        "s": 15,
+        "e": 36
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Car",
+      "name_span": {
+        "s": 43,
+        "e": 46
+      },
+      "extends": [
+        {
+          "qualifier": "lib",
+          "name": "Vehicle",
+          "span": {
+            "s": 55,
+            "e": 66
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "doors",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 76,
+              "e": 83
+            }
+          },
+          "span": {
+            "s": 70,
+            "e": 83
+          }
+        }
+      ],
+      "span": {
+        "s": 38,
+        "e": 85
+      }
+    }
+  ]
+}

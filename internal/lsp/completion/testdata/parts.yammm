@@ -1,0 +1,15 @@
+schema "parts"
+
+type Size = Integer
+
+part type Bolt {
+	id String primary
+}
+
+abstract type Thing {
+	name String
+}
+
+type Maker {
+	id String primary
+}

@@ -1,107 +1,40 @@
-package lsp
+package lsp_test
 
 import (
-	"strings"
 	"testing"
-
-	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/workspace"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/lsp"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-func TestHandleHover_NilUnit(t *testing.T) {
+func TestHover(t *testing.T) {
 	t.Parallel()
-	h := handleHover(&fakeResolver{unit: nil})
-	var result *protocol.Hover
-	err := callHandler(t, h, &protocol.HoverParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-		Position:     protocol.Position{Line: 0, Character: 0},
-	}, &result)
-	require.NoError(t, err)
-	assert.Nil(t, result)
-}
-
-func TestHandleHover_WithUnit(t *testing.T) {
-	t.Parallel()
-
-	snapshot, doc := buildTestSnapshot(t)
-
-	h := handleHover(&fakeResolver{
-		unit: &workspace.Unit{
-			Snapshot:  snapshot,
-			Doc:       doc,
-			LocalLine: 2, // "type Person {"
-			LocalChar: 7, // on the "P" of "Person"
-		},
-	})
-
-	var result *protocol.Hover
-	err := callHandler(t, h, &protocol.HoverParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-		Position:     protocol.Position{Line: 2, Character: 7},
-	}, &result)
-
-	require.NoError(t, err)
-	require.NotNil(t, result, "expected non-nil hover result")
-	assert.Contains(t, result.Contents.Value, "Person", "hover content should mention the type name")
-	assert.NotNil(t, result.Range, "hover should include a range")
-}
-
-func TestHandleHover_CrossSchemaQualifiedRef(t *testing.T) {
-	t.Parallel()
-
-	snapshot, doc, _ := buildCrossSchemaSnapshot(t)
-
-	// Character 28 of "type Listing extends region.Region {" is on the 'R' of 'Region'.
-	h := handleHover(&fakeResolver{
-		unit: &workspace.Unit{
-			Snapshot:  snapshot,
-			Doc:       doc,
-			LocalLine: 4,
-			LocalChar: 28,
-		},
-	})
-
-	var result *protocol.Hover
-	err := callHandler(t, h, &protocol.HoverParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-		Position:     protocol.Position{Line: 4, Character: 28},
-	}, &result)
-
-	require.NoError(t, err)
-	require.NotNil(t, result, "hover should resolve cross-schema qualified type reference")
-	assert.Contains(t, result.Contents.Value, "Region",
-		"hover content should mention the imported type name")
-}
-
-// The repeated supertype is one edge, and each spelling answers at its own position.
-func TestHandleHover_SecondSpellingOfARepeatedSupertype(t *testing.T) {
-	t.Parallel()
-
-	snapshot, doc, _ := buildCrossSchemaSnapshotOf(t, "schema \"entry\"\n\nimport \"./foundation\" as region\n\ntype Listing extends region.Region, region.Region {\n\textra String\n}\n")
-
-	for _, char := range []int{28, 43} {
-		h := handleHover(&fakeResolver{
-			unit: &workspace.Unit{
-				Snapshot:  snapshot,
-				Doc:       doc,
-				LocalLine: 4,
-				LocalChar: char,
-			},
-		})
-
-		var result *protocol.Hover
-		err := callHandler(t, h, &protocol.HoverParams{
-			TextDocument: protocol.TextDocumentIdentifier{URI: doc.URI},
-			Position:     protocol.Position{Line: 4, Character: uint32(char)},
-		}, &result)
-		if err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		e := startEditor(t, lsp.Config{})
+		main, lib, cars := e.openProject(t)
+		hover := func(p protocol.TextDocumentPositionParams) *protocol.Hover {
+			var result *protocol.Hover
+			e.request(t, "textDocument/hover", p, &result)
+			return result
 		}
-		if result == nil || !strings.Contains(result.Contents.Value, "`Region`") {
-			t.Errorf("hover at character %d = %+v, want the type Region", char, result)
+		for _, tt := range []struct {
+			at, start, end protocol.TextDocumentPositionParams
+		}{
+			{position(main, 4, 22), position(main, 4, 17), position(main, 4, 28)},
+			{position(cars, 9, 23), position(cars, 9, 19), position(cars, 9, 26)},
+		} {
+			result := hover(tt.at)
+			require.NotNil(t, result)
+			assert.Contains(t, result.Contents.Value, "Vehicle")
+			assert.Equal(t, &protocol.Range{Start: tt.start.Position, End: tt.end.Position}, result.Range)
 		}
-	}
+		assert.Nil(t, hover(position(main, 3, 0)), "an empty line")
+		assert.Nil(t, hover(position(cars, 2, 8)), "prose")
+		assert.Nil(t, hover(position(cars, 8, 1)), "an empty line of a block")
+		assert.Nil(t, hover(position(lib, 2, 6)), "a document not open")
+	})
 }

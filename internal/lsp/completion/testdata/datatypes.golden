@@ -1,0 +1,14 @@
+[
+  {
+    "label": "Word",
+    "kind": 25,
+    "detail": "Datatype",
+    "sortText": "1_Word"
+  },
+  {
+    "label": "p.Size",
+    "kind": 25,
+    "detail": "Imported datatype (p)",
+    "sortText": "2_p.Size"
+  }
+]

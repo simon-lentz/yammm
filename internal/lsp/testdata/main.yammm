@@ -1,0 +1,7 @@
+schema "main"
+
+import "./lib" as lib
+
+type Car extends lib.Vehicle {
+	doors Integer
+}

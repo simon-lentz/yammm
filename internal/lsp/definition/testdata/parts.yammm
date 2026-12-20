@@ -1,0 +1,8 @@
+/* Parts of 😀 cars. */ schema "parts"
+
+abstract type Part {
+	id String primary
+}
+
+/* 😀 */ type Wheel extends Part {
+}

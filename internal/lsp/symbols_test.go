@@ -1,61 +1,33 @@
-package lsp
+package lsp_test
 
 import (
 	"testing"
-
-	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
-	"github.com/simon-lentz/yammm/internal/lsp/workspace"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/lsp"
+	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-func TestHandleDocumentSymbol_NilUnits(t *testing.T) {
+func TestDocumentSymbol(t *testing.T) {
 	t.Parallel()
-	h := handleDocumentSymbol(&fakeResolver{units: nil}, testutil.DiscardLogger())
-	var result any
-	err := callHandler(t, h, &protocol.DocumentSymbolParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-	}, &result)
-	require.NoError(t, err)
-	assert.Nil(t, result)
-}
+	synctest.Test(t, func(t *testing.T) {
+		e := startEditor(t, lsp.Config{})
+		main, lib, cars := e.openProject(t)
+		var syms []protocol.DocumentSymbol
+		e.request(t, "textDocument/documentSymbol", document(main), &syms)
+		require.Len(t, syms, 1)
+		assert.Equal(t, "main", syms[0].Name)
+		assert.Equal(t, protocol.Position{Line: 4, Character: 5}, syms[0].Children[1].SelectionRange.Start)
 
-func TestHandleDocumentSymbol_WithUnits(t *testing.T) {
-	t.Parallel()
+		e.request(t, "textDocument/documentSymbol", document(cars), &syms)
+		require.Len(t, syms, 2)
+		assert.Equal(t, protocol.Position{Line: 9, Character: 7}, syms[1].SelectionRange.Start)
+		assert.Empty(t, e.outline(t, lib), "a document not open")
 
-	snapshot, doc := buildTestSnapshot(t)
-
-	h := handleDocumentSymbol(&fakeResolver{
-		units: []workspace.Unit{
-			{
-				Snapshot: snapshot,
-				Doc:      doc,
-			},
-		},
-	}, testutil.DiscardLogger())
-
-	var result []protocol.DocumentSymbol
-	err := callHandler(t, h, &protocol.DocumentSymbolParams{
-		TextDocument: protocol.TextDocumentIdentifier{URI: "file:///test.yammm"},
-	}, &result)
-
-	require.NoError(t, err)
-	require.NotEmpty(t, result, "expected document symbols")
-
-	var findSymbol func(syms []protocol.DocumentSymbol, name string) bool
-	findSymbol = func(syms []protocol.DocumentSymbol, name string) bool {
-		for _, sym := range syms {
-			if sym.Name == name {
-				return true
-			}
-			if findSymbol(sym.Children, name) {
-				return true
-			}
-		}
-		return false
-	}
-	assert.True(t, findSymbol(result, "test"), "should contain schema symbol 'test'")
-	assert.True(t, findSymbol(result, "Person"), "should contain type symbol 'Person'")
+		e.change(t, cars, 2, protocol.ContentChange{Text: "```yammm\ntype A {\n```\n\n```yammm\ntype B {}\n```\n\n```yammm\ntype C {}\n```\n"})
+		assert.Equal(t, []string{"A", "B", "C"}, e.outline(t, cars), "the first block does not parse")
+	})
 }

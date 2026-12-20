@@ -1,0 +1,44 @@
+schema "catalog"
+
+import "./parts" as parts
+
+/* A short label. */
+type Label = String[1, 50]
+
+type Grade = Enum["x`y", "z"]
+
+/* A thing that is sold.
+
+See [Spec] and [Item], a ~~b~~ &amp; $5.
+
+# Usage
+
+	code | here
+
+[Spec]: https://example.com/a b
+*/
+abstract type Item {
+	/* The stock number. */
+	sku String primary
+	label Label required
+	grade Grade @index
+	note String
+}
+
+type Car extends Item, parts.Asset {
+	built Date
+	/* The driver. */
+	--> DRIVER Driver {
+		since Date
+	}
+	--> OWNERS (one:many) Driver
+	*-> WHEELS (many) parts.Wheel
+	/* A car has a label. */
+	! "has a label" label != "" && label != "```"
+}
+
+type Driver {
+	id String primary
+	--> NEXT (one) Driver
+	--> HELPERS (many) Driver
+}

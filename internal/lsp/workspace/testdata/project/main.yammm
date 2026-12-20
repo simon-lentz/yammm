@@ -1,0 +1,6 @@
+schema "main"
+
+import "./lib" as l
+
+type B extends l.A {
+}
