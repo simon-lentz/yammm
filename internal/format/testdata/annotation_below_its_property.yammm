@@ -1,0 +1,8 @@
+schema "s"
+
+type T {
+	id String primary
+	zip String @index
+	city String
+		@index
+}

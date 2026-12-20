@@ -11,17 +11,19 @@ const (
 )
 
 type alignableLine struct {
-	indent  string
-	kind    alignKind
-	arrow   string // "-->" or "*->" for relationships, empty otherwise
-	name    string // the column to be padded
-	rest    string // everything after name
-	comment string // inline // comment (includes "//"), empty if none
-	raw     string
+	indent string
+	kind   alignKind
+	arrow  string // "-->" or "*->" for relationships, empty otherwise
+	name   string // the column to be padded
+	rest   string // what stands between name and annotations
+	// annotations runs from a property's first annotation to the end of its code.
+	annotations string
+	comment     string // inline // comment (includes "//"), empty if none
+	raw         string
 }
 
-// alignColumns pads the name column of each run of one kind of declaration. A blank line, a comment line,
-// any other line and a change of kind end a run.
+// alignColumns pads the columns of each run of one kind of declaration. A blank line, a comment line, any
+// other line and a change of kind end a run.
 func alignColumns(ls []line) []line {
 	result := make([]line, 0, len(ls))
 	var group []alignableLine
@@ -108,6 +110,9 @@ func parseAlignableLine(ln line) (alignableLine, bool) {
 		}
 		content = after
 	case alignProperty:
+		if at := strings.IndexByte(ln.mask(), '@'); at >= 0 {
+			content, al.annotations = content[:at-len(indent)], content[at-len(indent):]
+		}
 	}
 	name, rest, ok := strings.Cut(content, " ")
 	if !ok {
@@ -116,7 +121,7 @@ func parseAlignableLine(ln line) (alignableLine, bool) {
 		}
 		name, rest = content, ""
 	}
-	al.name, al.rest = name, strings.TrimLeft(rest, " ")
+	al.name, al.rest = name, strings.Trim(rest, " ")
 	return al, true
 }
 
@@ -132,6 +137,14 @@ func flushAlignGroup(result []line, group []alignableLine) []line {
 	for _, al := range group {
 		if w := displayWidth(al.name); w > maxNameWidth {
 			maxNameWidth = w
+		}
+	}
+
+	// A line with no annotation leaves the annotation column where it is.
+	annotatedWidth := 0
+	for _, al := range group {
+		if al.annotations != "" {
+			annotatedWidth = max(annotatedWidth, displayWidth(al.rest))
 		}
 	}
 
@@ -153,6 +166,10 @@ func flushAlignGroup(result []line, group []alignableLine) []line {
 			b.WriteString(strings.Repeat(" ", maxNameWidth-displayWidth(al.name)))
 			b.WriteByte(' ')
 			b.WriteString(al.rest)
+			if al.annotations != "" {
+				b.WriteString(strings.Repeat(" ", annotatedWidth-displayWidth(al.rest)+1))
+				b.WriteString(al.annotations)
+			}
 
 		case alignRelationship:
 			b.WriteString(al.arrow)

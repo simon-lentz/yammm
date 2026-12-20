@@ -185,7 +185,7 @@ func TestSource_SpacesTokens(t *testing.T) {
 		{
 			"annotations",
 			typeHead + "\tstate String @ index\n\tv Vector[768] @ vector (cosine)\n\t@@ index (state,id)\n}\n",
-			typeHead + "\tstate String @index\n\tv     Vector[768] @vector(cosine)\n\t@@index(state, id)\n}\n",
+			typeHead + "\tstate String      @index\n\tv     Vector[768] @vector(cosine)\n\t@@index(state, id)\n}\n",
 		},
 		{
 			"a multiplicity stands one space after its name, and an annotation's arguments at it",

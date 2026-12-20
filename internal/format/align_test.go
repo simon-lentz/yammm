@@ -16,6 +16,22 @@ func TestSource_AlignsColumns(t *testing.T) {
 			typeHead + "\tname String required // the name\n\tage  Integer         // age\n}\n",
 		},
 		{
+			"the first annotations of a run, with the modifiers unaligned",
+			typeHead + "\tid String primary\n\tstate String @index\n\tname String required @fulltext @writeOnce // n\n\tv Vector[8] @vector(cosine)\n}\n",
+			typeHead + "\tid    String primary\n\tstate String          @index\n\tname  String required @fulltext @writeOnce // n\n\tv     Vector[8]       @vector(cosine)\n}\n",
+		},
+		{
+			"a property without an annotation, which sets no annotation column",
+			typeHead + "\tstate String @index\n\tkind Enum[\"first\", \"second\"] required\n\tseen Date @writeOnce\n}\n",
+			typeHead + "\tstate String @index\n\tkind  Enum[\"first\", \"second\"] required\n\tseen  Date   @writeOnce\n}\n",
+		},
+		{
+			"an at sign in a literal and in a comment, which are no annotation",
+			typeHead + "\temail Pattern[\"^a@b$\"] @index\n\tid String // see @index\n\tn String @index // @b\n}\n",
+			typeHead + "\temail Pattern[\"^a@b$\"] @index\n\tid    String                  // see @index\n\tn     String           @index // @b\n}\n",
+		},
+		kept("a comment line ends a run of annotations", typeHead+"\tstate String @index\n\t// c\n\tseen Timestamp @writeOnce\n}\n"),
+		{
 			"associations and compositions in one run",
 			typeHead + "\t--> REL (_:many) Target\n\t--> REL2 (_:one) Target\n\t*-> REL3 (one:many) Target\n}\n",
 			typeHead + "\t--> REL  (_:many) Target\n\t--> REL2 (_:one) Target\n\t*-> REL3 (one:many) Target\n}\n",

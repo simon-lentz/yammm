@@ -369,7 +369,7 @@ The output is deterministic and holds no path, so a committed document can be ch
 - Each declaration and each type member starts a line. One blank line follows the schema header and the last import. Runs of blank lines collapse.
 - An `Enum` outside a `List`, or an `extends` clause, stands on one line when that line fits 100 columns before alignment, and otherwise one item a line. A tab counts as 4 columns, and an East Asian wide character as 2. One that holds a blank line or a comment before its last line keeps its lines.
 - A long invariant on one line wraps at its top-level logical operators. One written over several lines keeps its lines.
-- The names, and the trailing comments, of neighbouring properties, relationships or data types align.
+- The names, and the trailing comments, of neighbouring properties, relationships or data types align. So do the first annotations of neighbouring properties.
 - Line endings become LF, a leading byte order mark and trailing white space go, and the file ends with a newline.
 
 The formatter changes white space, a trailing comma in a list, and a leading byte order mark. It reorders nothing, and it keeps each block comment's documentation text. The output is deterministic, and formatting it again changes nothing.

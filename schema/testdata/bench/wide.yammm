@@ -14,7 +14,7 @@ abstract type Timestamped {
 }
 
 abstract type Identified extends Timestamped {
-	external_id UUID @index
+	external_id UUID          @index
 	slug        Slug required @index
 }
 
@@ -94,7 +94,7 @@ type Shipment extends Identified {
 	volume_m3      Float[0.0, _]
 	collected_at   Timestamp
 	delivered_at   Timestamp
-	signature      Vector[128] @vector(cosine)
+	signature      Vector[128]                            @vector(cosine)
 
 	--> TRAVELS    (one) Route
 	--> HANDLED_BY (one) Organisation
@@ -122,7 +122,7 @@ type Event extends Timestamped {
 	event_id    String primary
 	kind        Enum["scan", "exception", "handover", "customs"] required
 	recorded_at Timestamp required @index
-	location    Slug @index
+	location    Slug               @index
 	note        String[0, 500]
 
 	--> CONCERNS (one) Shipment

@@ -134,7 +134,8 @@ func checkSource(src string) error {
 }
 
 // checkLayout judges out from a parse of its own: a blank line follows the header and the last import, the
-// types of a run of properties share a column, and a long invariant on one line has no operator to wrap at.
+// types of a run of properties share a column and so do their first annotations, and a long invariant on one
+// line has no operator to wrap at.
 func checkLayout(out string) error {
 	file, _, _ := parse.LexAndParse(out, location.SourceID{})
 	lines := strings.Split(out, "\n")
@@ -168,10 +169,10 @@ func checkLayout(out string) error {
 	return nil
 }
 
-// unaligned returns the line of the first property whose type starts in another column than that of the
-// property on the line before, or 0. A type that does not stand whole on its property's line is in no run.
+// unaligned returns the line of the first property whose type, or first annotation, starts in another column
+// than its run's, or 0. A type that does not stand whole on its property's line is in no run.
 func unaligned(out string, body []*parse.Property) int {
-	line, column := 0, 0
+	line, column, annotated := 0, 0, 0
 	for _, p := range body {
 		at, typ := p.Span.Start, p.Constraint.Span
 		if typ.Start.Line != at.Line || typ.End.Line != at.Line {
@@ -179,10 +180,20 @@ func unaligned(out string, body []*parse.Property) int {
 		}
 		start := strings.LastIndexByte(out[:at.Offset], '\n') + 1
 		c := displayWidth(out[start:typ.Start.Offset])
-		if line == at.Line-1 && column != c {
+		if line != at.Line-1 {
+			annotated = 0
+		} else if column != c {
 			return at.Line
 		}
 		line, column = at.Line, c
+		if len(p.Annotations) == 0 || p.Annotations[0].Span.Start.Line != at.Line {
+			continue
+		}
+		a := displayWidth(out[start:p.Annotations[0].Span.Start.Offset])
+		if annotated != 0 && annotated != a {
+			return at.Line
+		}
+		annotated = a
 	}
 	return 0
 }
