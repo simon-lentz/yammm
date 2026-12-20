@@ -33,7 +33,8 @@ func TestFinish_RefusesAStoreThatIsNotTheSchema(t *testing.T) {
 		},
 	} {
 		g := brokenGenerator(t)
-		data, err := g.generate()
+		g.nameDeclarations()
+		data, err := g.emit()
 		require.NoError(t, err)
 		finished, err := g.finish(data)
 		require.NoError(t, err)
@@ -49,7 +50,7 @@ func TestFinish_RefusesAStoreThatIsNotTheSchema(t *testing.T) {
 func TestEmit_RefusesSourceThatDoesNotTypeCheck(t *testing.T) {
 	t.Parallel()
 	g := brokenGenerator(t)
-	require.NoError(t, g.nameDeclarations())
+	g.nameDeclarations()
 	for id := range g.names.types {
 		g.names.types[id] = "Dup"
 	}

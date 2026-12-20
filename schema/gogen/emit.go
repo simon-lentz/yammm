@@ -27,78 +27,52 @@ func (g *generator) closureTypes() []schema.Type {
 }
 
 // emitTypes writes one struct per type in the closure, abstract and part types included.
-func (g *generator) emitTypes() error {
+func (g *generator) emitTypes() {
 	for _, t := range g.closureTypes() {
-		if err := g.emitType(t); err != nil {
-			return err
-		}
+		g.emitType(t)
 	}
-	return nil
 }
 
 // emitNamedTypes emits a named Go type for every DataType and every inline-enum field, each enum with its
 // value constants. An inline enum inherited by several types yields one named type per owner.
-func (g *generator) emitNamedTypes() error {
+func (g *generator) emitNamedTypes() {
 	for sc := range g.schema.Closure() {
 		for dt := range sc.DataTypes() {
-			name, ok := g.names.goDataType(dt)
-			if !ok {
-				return fmt.Errorf("gogen: no Go name for datatype %q", dt.Name())
-			}
-			// A defined type over the Date struct would inherit no method, so a temporal DataType embeds
-			// time.Time itself.
-			if _, isDate := dt.Constraint().(schema.DateConstraint); isDate {
+			name := g.names.dataTypes[dt]
+			switch c := dt.Constraint().(type) {
+			case schema.DateConstraint:
+				// A defined type over the Date struct would inherit no method, so a temporal DataType embeds
+				// time.Time itself.
 				g.dateCodec = true
 				writeDateDecl(g.buf, name)
-				continue
-			}
-			if _, isTimestamp := dt.Constraint().(schema.TimestampConstraint); isTimestamp {
+			case schema.TimestampConstraint:
 				g.emitTimestampDecl(name)
-				continue
-			}
-			if lc, isList := dt.Constraint().(schema.ListConstraint); isList {
-				if ec, ok := inlineEnum(lc); ok {
-					elem, ok := g.names.goDataTypeElement(dt)
-					if !ok {
-						return fmt.Errorf("gogen: no Go name for datatype %q", dt.Name())
-					}
-					fmt.Fprintf(g.buf, "type %s string\n\n", elem)
-					g.emitEnumConsts(elem, g.names.elementKeys[dt], ec.Values())
+			case schema.EnumConstraint:
+				g.emitEnum(name, g.names.dtKeys[dt], c.Values())
+			default:
+				elem := g.names.elements[dt]
+				if ec, ok := inlineEnum(c); ok {
+					g.emitEnum(elem, g.names.elementKeys[dt], ec.Values())
 				}
-			}
-			base, err := g.dataTypeBase(sc, dt)
-			if err != nil {
-				return fmt.Errorf("gogen: datatype %q: %w", dt.Name(), err)
-			}
-			fmt.Fprintf(g.buf, "type %s %s\n\n", name, base)
-			if resolved := schema.ResolveAlias(dt.Constraint()); resolved.Kind() == schema.KindEnum {
-				ec, ok := resolved.(schema.EnumConstraint)
-				if !ok {
-					return fmt.Errorf("gogen: datatype %q has Enum kind without EnumConstraint", dt.Name())
-				}
-				g.emitEnumConsts(name, g.names.dtKeys[dt], ec.Values())
+				fmt.Fprintf(g.buf, "type %s %s\n\n", name, g.goType(c, g.dataTypeName(sc, c), elem))
 			}
 		}
 	}
 	for _, t := range g.closureTypes() {
-		g.emitInlineEnums(g.typeOwner(t), slices.Collect(t.AllProperties()))
+		g.emitInlineEnums(typeKey(t), slices.Collect(t.AllProperties()))
 	}
 	for _, e := range g.edges {
-		g.emitInlineEnums(g.edgeOwner(e), slices.Collect(e.rel.Properties()))
+		g.emitInlineEnums(edgeKey(e), slices.Collect(e.rel.Properties()))
 	}
-	return nil
 }
 
-func (g *generator) emitInlineEnums(owner fieldOwner, props []schema.Property) {
+// emitInlineEnums emits the inline enums of the struct whose exact spelling is owner.
+func (g *generator) emitInlineEnums(owner string, props []schema.Property) {
 	for _, p := range props {
-		ec, ok := inlineEnum(p.Constraint())
-		if !ok {
-			continue
+		if ec, ok := inlineEnum(p.Constraint()); ok {
+			key := enumKey{owner: owner, property: p.Name()}
+			g.emitEnum(g.names.inlineEnum[key], g.names.enumKeys[key], ec.Values())
 		}
-		key := enumKey{owner: owner.enum.key, property: p.Name()}
-		name := g.names.inlineEnum[key]
-		fmt.Fprintf(g.buf, "type %s string\n\n", name)
-		g.emitEnumConsts(name, g.names.enumKeys[key], ec.Values())
 	}
 }
 
@@ -115,192 +89,78 @@ func inlineEnum(c schema.Constraint) (schema.EnumConstraint, bool) {
 	}
 }
 
-func (g *generator) typeOwner(t schema.Type) fieldOwner {
-	return fieldOwner{label: "type " + strconv.Quote(t.Name()), enum: enumOwner{key: typeKey(t)}}
-}
-
-func (g *generator) edgeOwner(e edgeRec) fieldOwner {
-	return fieldOwner{label: "association " + strconv.Quote(e.rel.Name()), enum: enumOwner{key: edgeKey(e)}}
-}
-
-// fieldOwner is the struct a field is emitted into: a label for errors and the owner its inline enums are
-// named for.
-type fieldOwner struct {
-	label string
-	enum  enumOwner
-}
-
-// dataTypeBase returns the Go type a non-temporal DataType is defined over. A List keeps the Go name of an
-// innermost DataType, resolved in sc, the schema that declares dt.
-func (g *generator) dataTypeBase(sc schema.Schema, dt schema.DataType) (string, error) {
-	lc, ok := dt.Constraint().(schema.ListConstraint)
+// dataTypeName returns the Go name of the DataType c names, directly or as the innermost element of a List, and
+// "" when it names none. sc is the schema whose declaration holds c.
+func (g *generator) dataTypeName(sc schema.Schema, c schema.Constraint) string {
+	ac, ok := innermostDataType(c)
 	if !ok {
-		return g.goBaseType(dt.Constraint())
+		return ""
 	}
-	elemEnum := func() (string, error) {
-		name, ok := g.names.goDataTypeElement(dt)
-		if !ok {
-			return "", fmt.Errorf("gogen: no Go name for datatype %q", dt.Name())
-		}
-		return name, nil
-	}
-	return g.listType(lc, elemEnum, func(ac schema.AliasConstraint) (string, error) {
-		target, err := dataTypeTarget(sc, ac)
-		if err != nil {
-			return "", err
-		}
-		return g.dataTypeGoName(target)
-	})
+	dt, _ := sc.ResolveDataType(ac.DataTypeName()) // a load resolves every reference
+	return g.names.dataTypes[dt]
 }
 
-// dataTypeTarget returns the DataType ac names, resolved in sc, the schema whose declaration holds the
-// reference.
-func dataTypeTarget(sc schema.Schema, ac schema.AliasConstraint) (schema.DataType, error) {
-	target, ok := sc.ResolveDataType(ac.DataTypeName())
-	if !ok {
-		return schema.DataType{}, fmt.Errorf("gogen: reference to unresolved datatype %q", ac.DataTypeName())
-	}
-	return target, nil
-}
-
-func (g *generator) dataTypeGoName(target schema.DataType) (string, error) {
-	goName, ok := g.names.goDataType(target)
-	if !ok {
-		return "", fmt.Errorf("gogen: no Go name for datatype %q", target.Name())
-	}
-	return goName, nil
-}
-
-// listType renders a List: one "[]" per level around elemName's answer for an innermost DataType, elemEnum's
-// for an inline enum, or else goBaseType's.
-func (g *generator) listType(lc schema.ListConstraint, elemEnum func() (string, error), elemName func(schema.AliasConstraint) (string, error)) (string, error) {
-	depth := 1
-	elem := lc.Element()
-	for {
-		inner, ok := elem.(schema.ListConstraint)
-		if !ok {
-			break
-		}
-		depth++
-		elem = inner.Element()
-	}
-	var name string
-	switch e := elem.(type) {
-	case schema.AliasConstraint:
-		n, err := elemName(e)
-		if err != nil {
-			return "", err
-		}
-		name = n
-	case schema.EnumConstraint:
-		n, err := elemEnum()
-		if err != nil {
-			return "", err
-		}
-		name = n
-	default:
-		return g.goBaseType(lc)
-	}
-	return strings.Repeat("[]", depth) + name, nil
-}
-
-// emitEnumConsts emits one value constant per value, in declaration order, named by the table under enumKey,
-// the enum's exact spelling.
-func (g *generator) emitEnumConsts(enumGoName, enumKey string, values []string) {
-	g.buf.WriteString("const (\n")
+// emitEnum emits a string type and one constant per value, in declaration order, named by the table under
+// enumKey, the enum's exact spelling.
+func (g *generator) emitEnum(goName, enumKey string, values []string) {
+	fmt.Fprintf(g.buf, "type %s string\n\nconst (\n", goName)
 	for _, v := range values {
 		constName := g.names.consts[constKey{enum: enumKey, value: v}]
-		fmt.Fprintf(g.buf, "%s %s = %s\n", constName, enumGoName, strconv.Quote(v))
+		fmt.Fprintf(g.buf, "%s %s = %s\n", constName, goName, strconv.Quote(v))
 	}
 	g.buf.WriteString(")\n\n")
 }
 
-// registerDataTypeFields records the DataType each type and edge property names, directly or as its innermost
-// List element. It resolves in the declaring schema, since an inherited reference is relative to its parent's
-// schema.
-func (g *generator) registerDataTypeFields() error {
-	record := func(sc schema.Schema, kind, owner string, p schema.Property) error {
-		ac, ok := innermostDataType(p.Constraint())
-		if !ok {
-			return nil
-		}
-		target, err := dataTypeTarget(sc, ac)
-		if err != nil {
-			return fmt.Errorf("gogen: %s %q property %q: %w", kind, owner, p.Name(), err)
-		}
-		g.dtFields[p] = target
-		return nil
-	}
+// nameDataTypeFields records the Go name of the DataType each type and edge property names. It resolves in the
+// declaring schema, since an inherited reference is relative to its parent's schema.
+func (g *generator) nameDataTypeFields() {
 	for sc := range g.schema.Closure() {
 		for t := range sc.Types() {
 			for p := range t.Properties() {
-				if err := record(sc, "type", t.Name(), p); err != nil {
-					return err
-				}
+				g.dtFields[p] = g.dataTypeName(sc, p.Constraint())
 			}
 			for rel := range t.Associations() {
-				for ep := range rel.Properties() {
-					if err := record(sc, "edge", rel.Name(), ep); err != nil {
-						return err
-					}
+				for p := range rel.Properties() {
+					g.dtFields[p] = g.dataTypeName(sc, p.Constraint())
 				}
 			}
 		}
 	}
-	return nil
 }
 
-// collectEdges records every declared association with its declaring type and its target, resolved in the
-// declaring schema. Inheriting types share the relation, so each association is recorded once.
-func (g *generator) collectEdges() error {
-	for sc := range g.schema.Closure() {
-		for t := range sc.Types() {
-			for rel := range t.Associations() { // own associations only
-				target, ok := sc.ResolveType(rel.Target())
-				if !ok {
-					return fmt.Errorf("gogen: association %q target %q unresolved", rel.Name(), rel.Target().String())
-				}
-				// A load refuses an association whose target has no primary key, so the EDGE_ struct always
-				// has a key field.
-				g.edges = append(g.edges, edgeRec{rel: rel, owner: t, target: target})
-			}
+// collectEdges records every declared association with its declaring type and its target. Inheriting types
+// share the relation, so each association is recorded once.
+func (g *generator) collectEdges() {
+	for _, t := range g.closureTypes() {
+		for rel := range t.Associations() { // own associations only
+			target, _ := g.schema.TypeByID(rel.TargetID()) // a load resolves every target
+			// A load refuses an association whose target has no primary key, so the EDGE_ struct always
+			// has a key field.
+			g.edges = append(g.edges, edgeRec{rel: rel, owner: t, target: target})
 		}
 	}
-	return nil
 }
 
 // emitComposition names the child by rel.TargetID, which is absolute, because an inherited composition's ref
 // is relative to its declaring schema.
-func (g *generator) emitComposition(rel schema.Relation, fields map[string]string) error {
-	childName, ok := g.names.goType(rel.TargetID())
-	if !ok {
-		return fmt.Errorf("gogen: composition %q target %q has no Go name", rel.Name(), rel.TargetID().String())
-	}
-	field := fields[rel.FieldName()]
+func (g *generator) emitComposition(rel schema.Relation, fields map[string]string) {
 	// (one) is a slice too: an instance document holds an array for every multiplicity, and a composition
 	// cycle stays a legal Go type.
-	fmt.Fprintf(g.buf, "%s []*%s %s\n", field, childName, jsonTag(rel.FieldName(), relationOmit(rel)))
-	return nil
+	fmt.Fprintf(g.buf, "%s []*%s %s\n", fields[rel.FieldName()], g.names.types[rel.TargetID()], jsonTag(rel.FieldName(), relationOmit(rel)))
 }
 
-func (g *generator) emitAssociation(rel schema.Relation, fields map[string]string) error {
-	edgeName, ok := g.names.edges[rel]
-	if !ok {
-		return fmt.Errorf("gogen: association %q (owner %q) has no registered EDGE_ name", rel.Name(), schema.TagForm(g.schema, rel.OwnerID()))
-	}
-	field := fields[rel.FieldName()]
+func (g *generator) emitAssociation(rel schema.Relation, fields map[string]string) {
 	star := "*"
 	if rel.IsMany() {
 		star = "[]*"
 	}
 	// A pointer even for a required (one): a cycle of value types is an illegal recursive Go type.
-	fmt.Fprintf(g.buf, "%s %s%s %s\n", field, star, edgeName, jsonTag(rel.FieldName(), relationOmit(rel)))
-	return nil
+	fmt.Fprintf(g.buf, "%s %s%s %s\n", fields[rel.FieldName()], star, g.names.edges[rel], jsonTag(rel.FieldName(), relationOmit(rel)))
 }
 
 // emitGraph writes the Graph aggregate. It needs no key check, since a load refuses a concrete type with no
 // primary key.
-func (g *generator) emitGraph() error {
+func (g *generator) emitGraph() {
 	g.buf.WriteString("type Graph struct {\n")
 	for _, t := range g.closureTypes() {
 		if t.IsAbstract() || t.IsPart() {
@@ -310,19 +170,15 @@ func (g *generator) emitGraph() error {
 		if !ok {
 			continue
 		}
-		name, ok := g.names.goType(t.ID())
-		if !ok {
-			return fmt.Errorf("gogen: no Go name for type %q", t.Name())
-		}
+		name := g.names.types[t.ID()]
 		fmt.Fprintf(g.buf, "%s []*%s %s\n", name, name, jsonTag(key, "omitempty"))
 	}
 	g.buf.WriteString("}\n\n")
-	return nil
 }
 
 // emitEdgeStructs writes one struct per declared association: the target's primary keys as "_target_" fields,
 // then the edge properties.
-func (g *generator) emitEdgeStructs() error {
+func (g *generator) emitEdgeStructs() {
 	for _, e := range g.edges {
 		fmt.Fprintf(g.buf, "type %s struct {\n", g.names.edges[e.rel])
 
@@ -333,21 +189,13 @@ func (g *generator) emitEdgeStructs() error {
 		wires = g.propertyWires(wires, slices.Collect(e.rel.Properties()))
 		fields := fieldNames(wires)
 		for pk := range e.target.PrimaryKeys() {
-			typ, err := g.goFieldType(g.typeOwner(e.target), pk)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(g.buf, "%s %s %s\n", fields["_target_"+pk.Name()], typ, jsonTag("_target_"+pk.Name(), ""))
+			fmt.Fprintf(g.buf, "%s %s %s\n", fields["_target_"+pk.Name()], g.goFieldType(typeKey(e.target), pk), jsonTag("_target_"+pk.Name(), ""))
 		}
-		owner := g.edgeOwner(e)
 		for p := range e.rel.Properties() {
-			if err := g.emitField(owner, p, fields); err != nil {
-				return err
-			}
+			g.emitField(edgeKey(e), p, fields)
 		}
 		g.buf.WriteString("}\n\n")
 	}
-	return nil
 }
 
 // emitSerializedModel embeds every source the load held under its key, then SchemaHash. It records the store,
@@ -423,9 +271,7 @@ func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[l
 	if err != nil {
 		return nil, err
 	}
-	if err := assign(entry, k, "the entry"); err != nil {
-		return nil, err
-	}
+	keys[entry], owners[k], via[entry] = k, entry, "the entry"
 	for queue := []schema.Schema{s}; len(queue) > 0; queue = queue[1:] {
 		sch := queue[0]
 		for imp := range sch.Imports() {
@@ -551,57 +397,42 @@ func (k keyRoot) key(id location.SourceID) (string, error) {
 
 // candidate is key before the re-load's key rule judges it.
 func (k keyRoot) candidate(id location.SourceID) (string, error) {
+	name := id.String()
 	switch {
 	case k.synthetic != "":
-		if key, ok := strings.CutPrefix(id.String(), k.synthetic+"/"); ok {
-			return key, nil
-		}
+		return strings.TrimPrefix(name, k.synthetic+"/"), nil
 	case !k.dir.IsZero():
 		if key, ok := id.Rel(k.dir); ok {
 			return key, nil
 		}
-	case !id.IsFilePath():
-		name := id.String()
-		base := name[strings.LastIndexAny(name, `/\`)+1:]
-		if base != "" && base != "." && base != ".." {
-			return base, nil
-		}
+		return "", fmt.Errorf("gogen: source %q has no key relative to the schema's root; generated keys are never generation-machine paths: %w", name, errOutsideKeyRoot)
+	}
+	base := name[strings.LastIndexAny(name, `/\`)+1:]
+	if base == "" || base == "." || base == ".." {
 		return "", fmt.Errorf("gogen: source %q names no file, so it has no key; load it under a name ending in a file name", name)
 	}
-	return "", fmt.Errorf("gogen: source %q has no key relative to the schema's root; generated keys are never generation-machine paths: %w", id, errOutsideKeyRoot)
+	return base, nil
 }
 
-func (g *generator) emitType(t schema.Type) error {
-	goName, ok := g.names.goType(t.ID())
-	if !ok {
-		return fmt.Errorf("gogen: no Go name for type %q", t.Name())
-	}
+func (g *generator) emitType(t schema.Type) {
 	g.emitDoc(t.Documentation())
-	fmt.Fprintf(g.buf, "type %s struct {\n", goName)
+	fmt.Fprintf(g.buf, "type %s struct {\n", g.names.types[t.ID()])
 	// Properties and relations share one field namespace.
 	wires := g.propertyWires(nil, slices.Collect(t.AllProperties()))
 	for _, rel := range append(slices.Collect(t.AllCompositions()), slices.Collect(t.AllAssociations())...) {
 		wires = append(wires, fieldWire{wire: rel.FieldName(), bare: g.names.ident(rel.FieldName())})
 	}
 	fields := fieldNames(wires)
-	owner := g.typeOwner(t)
 	for p := range t.AllProperties() {
-		if err := g.emitField(owner, p, fields); err != nil {
-			return err
-		}
+		g.emitField(typeKey(t), p, fields)
 	}
 	for rel := range t.AllCompositions() {
-		if err := g.emitComposition(rel, fields); err != nil {
-			return err
-		}
+		g.emitComposition(rel, fields)
 	}
 	for rel := range t.AllAssociations() {
-		if err := g.emitAssociation(rel, fields); err != nil {
-			return err
-		}
+		g.emitAssociation(rel, fields)
 	}
 	g.buf.WriteString("}\n\n")
-	return nil
 }
 
 func (g *generator) propertyWires(wires []fieldWire, props []schema.Property) []fieldWire {
@@ -611,14 +442,9 @@ func (g *generator) propertyWires(wires []fieldWire, props []schema.Property) []
 	return wires
 }
 
-func (g *generator) emitField(owner fieldOwner, p schema.Property, fields map[string]string) error {
-	typ, err := g.goFieldType(owner, p)
-	if err != nil {
-		return fmt.Errorf("%s property %q: %w", owner.label, p.Name(), err)
-	}
+func (g *generator) emitField(owner string, p schema.Property, fields map[string]string) {
 	g.emitDoc(p.Documentation())
-	fmt.Fprintf(g.buf, "%s %s %s\n", fields[p.Name()], typ, jsonTag(p.Name(), propertyOmit(p)))
-	return nil
+	fmt.Fprintf(g.buf, "%s %s %s\n", fields[p.Name()], g.goFieldType(owner, p), jsonTag(p.Name(), propertyOmit(p)))
 }
 
 // relationOmit returns rel's json option. A required relation is always written, so an unset one writes null,
@@ -647,63 +473,15 @@ func propertyOmit(p schema.Property) string {
 	}
 }
 
-// goFieldType returns the Go type of p's field in owner's struct: a pointer for an optional non-slice, and a
-// named DataType or an inline enum under its own name at any List depth.
-func (g *generator) goFieldType(owner fieldOwner, p schema.Property) (string, error) {
-	c := p.Constraint()
-	resolved := schema.ResolveAlias(c)
-
-	var typ string
-	switch {
-	case isAlias(c):
-		// A property whose annotations merge across ancestors is a copy, and the table is keyed by Origin().
-		target, ok := g.dtFields[p.Origin()]
-		if !ok {
-			dtName := "?"
-			if ac, isA := c.(schema.AliasConstraint); isA {
-				dtName = ac.DataTypeName()
-			}
-			return "", fmt.Errorf("gogen: no registered Go name for datatype property %q (%s)", p.Name(), dtName)
-		}
-		name, err := g.dataTypeGoName(target)
-		if err != nil {
-			return "", err
-		}
-		typ = name
-	case resolved.Kind() == schema.KindEnum:
-		typ = g.names.goInlineEnum(owner.enum, p)
-	case resolved.Kind() == schema.KindList:
-		lc, ok := resolved.(schema.ListConstraint)
-		if !ok {
-			return "", errors.New("gogen: List kind without ListConstraint")
-		}
-		elemEnum := func() (string, error) {
-			return g.names.goInlineEnum(owner.enum, p), nil
-		}
-		t, err := g.listType(lc, elemEnum, func(ac schema.AliasConstraint) (string, error) {
-			// registerDataTypeFields records, for a List property, its
-			// innermost element's DataType.
-			if target, ok := g.dtFields[p.Origin()]; ok {
-				return g.dataTypeGoName(target)
-			}
-			return "", fmt.Errorf("gogen: no registered Go name for list element datatype %q of property %q", ac.DataTypeName(), p.Name())
-		})
-		if err != nil {
-			return "", err
-		}
-		typ = t
-	default:
-		base, err := g.goBaseType(c)
-		if err != nil {
-			return "", err
-		}
-		typ = base
+// goFieldType returns the Go type of p's field in the struct whose exact spelling is owner: a pointer for an
+// optional non-slice.
+func (g *generator) goFieldType(owner string, p schema.Property) string {
+	// A property whose annotations merge across ancestors is a copy, and the table is keyed by Origin().
+	typ := g.goType(p.Constraint(), g.dtFields[p.Origin()], g.names.inlineEnum[enumKey{owner: owner, property: p.Name()}])
+	if p.IsOptional() && !isSliceKind(schema.ResolveAlias(p.Constraint()).Kind()) {
+		return "*" + typ
 	}
-
-	if p.IsOptional() && !isSliceKind(resolved.Kind()) {
-		return "*" + typ, nil
-	}
-	return typ, nil
+	return typ
 }
 
 func innermostDataType(c schema.Constraint) (schema.AliasConstraint, bool) {
@@ -717,11 +495,6 @@ func innermostDataType(c schema.Constraint) (schema.AliasConstraint, bool) {
 			return schema.AliasConstraint{}, false
 		}
 	}
-}
-
-func isAlias(c schema.Constraint) bool {
-	_, ok := c.(schema.AliasConstraint)
-	return ok
 }
 
 func jsonTag(name, opt string) string {

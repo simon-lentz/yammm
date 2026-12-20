@@ -290,6 +290,19 @@ func TestMarshal_RefusesASourceWithoutOneKeyOfItsOwn(t *testing.T) {
 		}, func(id func(string) string) string {
 			return fmt.Sprintf(twoKeys, id("b/x.yammm"), "../b/x", id("a/main.yammm"), "b/x.yammm", "../b/link", id("a/y.yammm"), "b/link.yammm")
 		}},
+		// On re-load lib/x.yammm's import resolves to dep.yammm, the key of a source that nothing imports.
+		"no root, an import that takes the key of a source nothing imports": {layout{
+			files: map[string]string{
+				"main.yammm":        schemaOf("main", "M", "./lib/x X"),
+				"deep/real/x.yammm": schemaOf("x", "X", "../dep D"),
+				"deep/dep.yammm":    schemaOf("dep", "D"),
+				"dep.yammm":         schemaOf("other", "O"),
+			},
+			links: map[string]string{"lib": "deep/real"},
+		}, func(id func(string) string) string {
+			return fmt.Sprintf("gogen: sources %q (imported as \"../dep\" by %q) and %q (under the root) both take the embedded key \"dep.yammm\"; "+
+				"an embedded model holds one source per key", id("deep/dep.yammm"), id("deep/real/x.yammm"), id("dep.yammm"))
+		}},
 		"an import whose key is not printable": {layout{
 			files: map[string]string{
 				"main.yammm":     schemaOf("main", "M", "./x\u00a0y D"),
@@ -330,18 +343,34 @@ func TestMarshal_RefusesASourceThatIsTheRoot(t *testing.T) {
 	}
 }
 
-func TestMarshal_RefusesAnEntryDirectoryTheHostRefuses(t *testing.T) {
+func TestMarshal_RefusesADirectoryTheHostRefuses(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	entry := filepath.Join(dir, "a", "b", "main.yammm")
-	s, err := schema.LoadSourcesWithEntry(t.Context(), contents(map[string]string{entry: schemaOf("main", "M")}), entry, schema.WithSourcesOnly(true))
-	require.NoError(t, err)
-	// A regular file now stands where a directory above the entry's was.
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a"), nil, 0o600))
-	id, err := location.SourceIDFromPath(dir)
-	require.NoError(t, err)
-	_, err = gogen.Marshal(s)
-	assert.EqualError(t, err, fmt.Sprintf("gogen: the entry's directory %q: not a directory", filepath.FromSlash(id.String()+"/a/b")))
+	for name, tc := range map[string]struct {
+		rooted bool
+		want   string
+	}{
+		"the entry's directory": {false, "gogen: the entry's directory %[1]q: not a directory"},
+		"the module root":       {true, "gogen: module root %[1]q: resolve %[1]s: not a directory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			top := t.TempDir()
+			id, err := location.SourceIDFromPath(top)
+			require.NoError(t, err)
+			dir := filepath.FromSlash(id.String() + "/a/b")
+			entry := filepath.Join(dir, "main.yammm")
+			opts := []schema.Option{schema.WithSourcesOnly(true)}
+			if tc.rooted {
+				opts = append(opts, schema.WithModuleRoot(dir))
+			}
+			s, err := schema.LoadSourcesWithEntry(t.Context(), contents(map[string]string{entry: schemaOf("main", "M")}), entry, opts...)
+			require.NoError(t, err)
+			// A regular file now stands where the path names a directory.
+			require.NoError(t, os.WriteFile(filepath.Join(top, "a"), nil, 0o600))
+			_, err = gogen.Marshal(s)
+			assert.EqualError(t, err, fmt.Sprintf(tc.want, dir))
+		})
+	}
 }
 
 // A source named as the entry's directory has no key there, so the search widens to a directory where another source's
