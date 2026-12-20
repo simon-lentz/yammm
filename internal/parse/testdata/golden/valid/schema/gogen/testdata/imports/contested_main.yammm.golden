@@ -1,0 +1,483 @@
+{
+  "name": "\"geo\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "imports": [
+    {
+      "path": "\"contested_other.yammm\"",
+      "alias": "other",
+      "span": {
+        "s": 14,
+        "e": 53
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "Uri",
+      "constraint": {
+        "kind": "String",
+        "span": {
+          "s": 66,
+          "e": 72
+        }
+      },
+      "span": {
+        "s": 55,
+        "e": 72
+      }
+    },
+    {
+      "name": "Tags",
+      "constraint": {
+        "kind": "List",
+        "elem": {
+          "kind": "Enum",
+          "args": [
+            "\"a-b\"",
+            "\"a_b\"",
+            "\"c\""
+          ],
+          "span": {
+            "s": 90,
+            "e": 113
+          }
+        },
+        "span": {
+          "s": 85,
+          "e": 114
+        }
+      },
+      "span": {
+        "s": 73,
+        "e": 114
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Region",
+      "name_span": {
+        "s": 121,
+        "e": 127
+      },
+      "props": [
+        {
+          "name": "region_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 141,
+              "e": 147
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 131,
+            "e": 155
+          }
+        },
+        {
+          "name": "kind",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"big\"",
+              "\"small\""
+            ],
+            "span": {
+              "s": 162,
+              "e": 182
+            }
+          },
+          "span": {
+            "s": 157,
+            "e": 182
+          }
+        },
+        {
+          "name": "r",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Uri"
+            ],
+            "span": {
+              "s": 186,
+              "e": 189
+            }
+          },
+          "span": {
+            "s": 184,
+            "e": 189
+          }
+        }
+      ],
+      "span": {
+        "s": 116,
+        "e": 191
+      }
+    },
+    {
+      "name": "URI",
+      "name_span": {
+        "s": 198,
+        "e": 201
+      },
+      "props": [
+        {
+          "name": "whole_uri_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 218,
+              "e": 224
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 205,
+            "e": 232
+          }
+        }
+      ],
+      "span": {
+        "s": 193,
+        "e": 234
+      }
+    },
+    {
+      "name": "Url",
+      "name_span": {
+        "s": 241,
+        "e": 244
+      },
+      "props": [
+        {
+          "name": "url_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 255,
+              "e": 261
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 248,
+            "e": 269
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "LINK",
+          "name_span": {
+            "s": 275,
+            "e": 279
+          },
+          "target": {
+            "name": "Region",
+            "span": {
+              "s": 286,
+              "e": 292
+            }
+          },
+          "props": [
+            {
+              "name": "url_note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 306,
+                  "e": 312
+                }
+              },
+              "span": {
+                "s": 297,
+                "e": 312
+              }
+            },
+            {
+              "name": "kind",
+              "constraint": {
+                "kind": "Enum",
+                "args": [
+                  "\"x\"",
+                  "\"y\""
+                ],
+                "span": {
+                  "s": 320,
+                  "e": 334
+                }
+              },
+              "span": {
+                "s": 315,
+                "e": 334
+              }
+            }
+          ],
+          "span": {
+            "s": 271,
+            "e": 337
+          }
+        }
+      ],
+      "span": {
+        "s": 236,
+        "e": 339
+      }
+    },
+    {
+      "name": "URL",
+      "name_span": {
+        "s": 346,
+        "e": 349
+      },
+      "props": [
+        {
+          "name": "uri_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 360,
+              "e": 366
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 353,
+            "e": 374
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "LINK",
+          "name_span": {
+            "s": 380,
+            "e": 384
+          },
+          "target": {
+            "name": "Region",
+            "span": {
+              "s": 391,
+              "e": 397
+            }
+          },
+          "props": [
+            {
+              "name": "uri_note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 411,
+                  "e": 417
+                }
+              },
+              "span": {
+                "s": 402,
+                "e": 417
+              }
+            },
+            {
+              "name": "kind",
+              "constraint": {
+                "kind": "Enum",
+                "args": [
+                  "\"p\"",
+                  "\"q\""
+                ],
+                "span": {
+                  "s": 425,
+                  "e": 439
+                }
+              },
+              "span": {
+                "s": 420,
+                "e": 439
+              }
+            }
+          ],
+          "span": {
+            "s": 376,
+            "e": 442
+          }
+        }
+      ],
+      "span": {
+        "s": 341,
+        "e": 444
+      }
+    },
+    {
+      "name": "TagsElement",
+      "name_span": {
+        "s": 451,
+        "e": 462
+      },
+      "props": [
+        {
+          "name": "te_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 472,
+              "e": 478
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 466,
+            "e": 486
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Tags"
+            ],
+            "span": {
+              "s": 493,
+              "e": 497
+            }
+          },
+          "span": {
+            "s": 488,
+            "e": 497
+          }
+        }
+      ],
+      "span": {
+        "s": 446,
+        "e": 499
+      }
+    },
+    {
+      "name": "RegionKind",
+      "name_span": {
+        "s": 506,
+        "e": 516
+      },
+      "props": [
+        {
+          "name": "rk_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 526,
+              "e": 532
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 520,
+            "e": 540
+          }
+        }
+      ],
+      "span": {
+        "s": 501,
+        "e": 542
+      }
+    },
+    {
+      "name": "Graph",
+      "name_span": {
+        "s": 549,
+        "e": 554
+      },
+      "props": [
+        {
+          "name": "graph_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 567,
+              "e": 573
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 558,
+            "e": 581
+          }
+        }
+      ],
+      "span": {
+        "s": 544,
+        "e": 583
+      }
+    },
+    {
+      "name": "Stamp",
+      "name_span": {
+        "s": 590,
+        "e": 595
+      },
+      "props": [
+        {
+          "name": "stamp_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 608,
+              "e": 614
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 599,
+            "e": 622
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 627,
+              "e": 636
+            }
+          },
+          "span": {
+            "s": 624,
+            "e": 636
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TO",
+          "name_span": {
+            "s": 642,
+            "e": 644
+          },
+          "target": {
+            "qualifier": "other",
+            "name": "Region",
+            "span": {
+              "s": 651,
+              "e": 663
+            }
+          },
+          "span": {
+            "s": 638,
+            "e": 663
+          }
+        }
+      ],
+      "span": {
+        "s": 585,
+        "e": 665
+      }
+    }
+  ]
+}

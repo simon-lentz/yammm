@@ -1,36 +1,36 @@
 {
-  "name": "\"marker\"",
+  "name": "\"other\"",
   "span": {
     "s": 0,
-    "e": 15
+    "e": 14
   },
   "types": [
     {
-      "name": "Marker",
+      "name": "Region",
       "name_span": {
-        "s": 22,
-        "e": 28
+        "s": 21,
+        "e": 27
       },
       "props": [
         {
-          "name": "id",
+          "name": "other_region_id",
           "constraint": {
-            "kind": "UUID",
+            "kind": "String",
             "span": {
-              "s": 35,
-              "e": 39
+              "s": 47,
+              "e": 53
             }
           },
           "primary": true,
           "span": {
-            "s": 32,
-            "e": 47
+            "s": 31,
+            "e": 61
           }
         }
       ],
       "span": {
-        "s": 17,
-        "e": 49
+        "s": 16,
+        "e": 63
       }
     }
   ]

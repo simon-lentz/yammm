@@ -1,0 +1,5 @@
+schema "other"
+
+type Region {
+	other_region_id String primary
+}

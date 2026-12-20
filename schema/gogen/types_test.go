@@ -1,85 +1,127 @@
-package gogen
+package gogen_test
 
-import (
-	"testing"
+import "testing"
 
-	"github.com/simon-lentz/yammm/internal/schematest"
+func TestMarshal_WritesTheGoTypeOfEachConstraint(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ main, other, want string }{
+		"each kind, required, optional and in a List": {
+			main: `schema "s"
 
-	"github.com/simon-lentz/yammm/schema"
-)
+type Fips = String[5, 5]
 
-func TestGoBaseType(t *testing.T) {
-	g := &generator{}
-	cases := []struct {
-		name string
-		c    schema.Constraint
-		want string
-	}{
-		{"string", schematest.Constraint(t, "String"), "string"},
-		{"integer", schematest.Constraint(t, "Integer"), "int64"},
-		{"float", schematest.Constraint(t, "Float"), "float64"},
-		{"boolean", schematest.Constraint(t, "Boolean"), "bool"},
-		{"timestamp", schematest.Constraint(t, "Timestamp"), "time.Time"},
-		{"date", schematest.Constraint(t, "Date"), "Date"},
-		{"uuid", schematest.Constraint(t, "UUID"), "string"},
-		{"enum", schematest.Constraint(t, `Enum["a", "b"]`), "string"},
-		{"pattern", schematest.Constraint(t, `Pattern["a"]`), "string"},
-		{"vector", schematest.Constraint(t, "Vector[8]"), "[]float64"},
-		{"list_float", schematest.Constraint(t, "List<Float>"), "[]float64"},
-		{"list_date", schematest.Constraint(t, "List<Date>"), "[]Date"},
-		{"list_timestamp", schematest.Constraint(t, "List<Timestamp>"), "[]time.Time"},
-		{"alias", schematest.Constraint(t, "FIPS", "type FIPS = String"), "string"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := g.goBaseType(tc.c)
-			if err != nil {
-				t.Fatalf("goBaseType: %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("goBaseType(%s) = %q, want %q", tc.name, got, tc.want)
-			}
-		})
-	}
+type Doc {
+	id String primary
+	i Integer required
+	f Float required
+	b Boolean required
+	u UUID required
+	p Pattern["a"] required
+	v Vector[8] required
+	a Fips required
+	l List<String> required
+	oi Integer
+	of Float
+	ob Boolean
+	ou UUID
+	op Pattern["a"]
+	ov Vector[8]
+	oa Fips
+	li List<Integer>
+	lf List<Float>
+	lb List<Boolean>
+	lu List<UUID>
+	lp List<Pattern["a"]>
+	lv List<Vector[8]>
+	la List<Fips>
+}
+`,
+			want: `
+type Fips string
+type Doc struct{ ID string "id"; I int64 "i"; F float64 "f"; B bool "b"; U string "u"; P string "p"; V []float64 "v"; A Fips "a"; L []string "l"; Oi *int64 "oi,omitempty"; Of *float64 "of,omitempty"; Ob *bool "ob,omitempty"; Ou *string "ou,omitempty"; Op *string "op,omitempty"; Ov []float64 "ov,omitzero"; Oa *Fips "oa,omitempty"; Li []int64 "li,omitzero"; Lf []float64 "lf,omitzero"; Lb []bool "lb,omitzero"; Lu []string "lu,omitzero"; Lp []string "lp,omitzero"; Lv [][]float64 "lv,omitzero"; La []Fips "la,omitzero" }
+`,
+		},
+		"a data type keeps its name in a List at every depth": {
+			main: `schema "n"
+
+type Code = String[1, 8]
+type Codes = List<Code>
+type Grid = List<List<Code>>
+
+type Doc {
+	id String primary
+	flat List<Code>
+	deep List<List<List<Code>>>
+	cs Codes
+	rows List<Codes>
+}
+`,
+			want: `
+type Code string
+type Codes []Code
+type Grid [][]Code
+type Doc struct{ ID string "id"; Flat []Code "flat,omitzero"; Deep [][][]Code "deep,omitzero"; Cs Codes "cs,omitzero"; Rows []Codes "rows,omitzero" }
+`,
+		},
+		"an imported data type keeps its name in either schema": {
+			main: `schema "main"
+
+import "./other" as dep
+
+type Grid = List<List<dep.Code>>
+
+type Doc {
+	id String primary
+	cs dep.Codes
+	g Grid
+}
+`,
+			other: `schema "dep"
+
+type Code = String[1, 8]
+type Codes = List<List<Code>>
+`,
+			want: `
+type Grid [][]Code
+type Code string
+type Codes [][]Code
+type Doc struct{ ID string "id"; Cs Codes "cs,omitzero"; G Grid "g,omitzero" }
+`,
+		},
+		"a property that two ancestors declare, one with an annotation": {
+			main: `schema "probe"
+
+type Money = Float[0.0, _]
+
+abstract type A {
+	id String primary
+	amount Money
+	tags List<Money>
 }
 
-func TestGoBaseType_ATemporalNameDeclaresWhatItNeeds(t *testing.T) {
-	for name, tc := range map[string]struct {
-		c                    schema.Constraint
-		needsTime, needsDate bool
-	}{
-		"string":            {schematest.Constraint(t, "String"), false, false},
-		"timestamp":         {schematest.Constraint(t, "Timestamp"), true, false},
-		"list of timestamp": {schematest.Constraint(t, "List<Timestamp>"), true, false},
-		"date":              {schematest.Constraint(t, "Date"), false, true},
-		"list of date":      {schematest.Constraint(t, "List<Date>"), false, true},
-		"alias of date":     {schematest.Constraint(t, "Day", "type Day = Date"), false, true},
+abstract type B {
+	id String primary
+	amount Money @writeOnce
+	tags List<Money> @writeOnce
+}
+
+type C extends A, B {}
+`,
+			want: `
+type Money float64
+type A struct{ ID string "id"; Amount *Money "amount,omitempty"; Tags []Money "tags,omitzero" }
+type B struct{ ID string "id"; Amount *Money "amount,omitempty"; Tags []Money "tags,omitzero" }
+type C struct{ ID string "id"; Amount *Money "amount,omitempty"; Tags []Money "tags,omitzero" }
+`,
+		},
 	} {
-		g := &generator{}
-		if _, err := g.goBaseType(tc.c); err != nil {
-			t.Fatalf("%s: goBaseType: %v", name, err)
-		}
-		if g.needsTime != tc.needsTime || g.needsDate != tc.needsDate {
-			t.Errorf("%s: needsTime %t, needsDate %t; want %t, %t", name, g.needsTime, g.needsDate, tc.needsTime, tc.needsDate)
-		}
-	}
-}
-
-// Degrading to the primitive would hide the gap.
-func TestGoFieldType_UnregisteredListElementDataTypeIsAnError(t *testing.T) {
-	g, err := newGenerator(loadFixture(t, "named"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	county, ok := g.schema.Type("County")
-	if !ok {
-		t.Fatal("the fixture declares no County")
-	}
-	codes, ok := county.Property("codes")
-	if !ok {
-		t.Fatal("County declares no codes")
-	}
-	if _, err := g.goFieldType(g.typeOwner(county), codes); err == nil {
-		t.Error("goFieldType over an unregistered List<FipsCode> returned no error")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sources := map[string]string{"main.yammm": tc.main}
+			if tc.other != "" {
+				sources["other.yammm"] = tc.other
+			}
+			assertOutline(t, loadSources(t, sources), tc.want)
+		})
 	}
 }

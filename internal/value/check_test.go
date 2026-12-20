@@ -63,6 +63,7 @@ func TestCheckAndCoerce_Scalars(t *testing.T) {
 		},
 		"String[2, 3]": {
 			{v: "é", stored: "é", broken: "string length 1 is less than minimum 2"},
+			{v: namedString("é"), stored: "é", broken: "string length 1 is less than minimum 2"},
 			{v: "éé", stored: "éé"},
 			{v: "ééé", stored: "ééé"},
 			{v: "abcd", stored: "abcd", broken: "string length 4 exceeds maximum 3"},
@@ -81,6 +82,7 @@ func TestCheckAndCoerce_Scalars(t *testing.T) {
 			{v: "red", stored: "red"},
 			{v: namedString("a\nb"), stored: "a\nb"},
 			{v: "RED", stored: "RED", broken: `value "RED" not in enum ["red" "a\nb"]`},
+			{v: namedString("RED"), stored: "RED", broken: `value "RED" not in enum ["red" "a\nb"]`},
 			{v: longText, stored: longText, broken: "value " + quotedLong + ` not in enum ["red" "a\nb"]`},
 			{v: 1, mismatch: "expected string for enum, got int", coerce: "cannot coerce int to string"},
 		},
@@ -92,6 +94,7 @@ func TestCheckAndCoerce_Scalars(t *testing.T) {
 			{v: "abbc", stored: "abbc"},
 			{v: namedString("b"), stored: "b"},
 			{v: "ac", stored: "ac", broken: `value "ac" does not match pattern "b+"`},
+			{v: namedString("ac"), stored: "ac", broken: `value "ac" does not match pattern "b+"`},
 			{v: longText, stored: longText, broken: "value " + quotedLong + ` does not match pattern "b+"`},
 			{v: 1, mismatch: "expected string for pattern, got int", coerce: "cannot coerce int to string"},
 		},

@@ -1,0 +1,51 @@
+schema "geo"
+
+import "contested_other.yammm" as other
+
+type Uri = String
+type Tags = List<Enum["a-b", "a_b", "c"]>
+
+type Region {
+	region_id String primary
+	kind Enum["big", "small"]
+	r Uri
+}
+
+type URI {
+	whole_uri_id String primary
+}
+
+type Url {
+	url_id String primary
+	--> LINK (one) Region {
+		url_note String
+		kind Enum["x", "y"]
+	}
+}
+
+type URL {
+	uri_id String primary
+	--> LINK (one) Region {
+		uri_note String
+		kind Enum["p", "q"]
+	}
+}
+
+type TagsElement {
+	te_id String primary
+	tags Tags
+}
+
+type RegionKind {
+	rk_id String primary
+}
+
+type Graph {
+	graph_id String primary
+}
+
+type Stamp {
+	stamp_id String primary
+	at Timestamp
+	--> TO (one) other.Region
+}
