@@ -23,7 +23,7 @@ func parseDoc(sch schema.Schema, text string) *comment.Doc {
 func docLinkType(sch schema.Schema, l *comment.DocLink) (schema.Type, bool) {
 	name := l.Name
 	switch {
-	case sch.IsZero() || name == "" || l.ImportPath != "" && l.Recv != "":
+	case name == "" || l.ImportPath != "" && l.Recv != "":
 		return schema.Type{}, false
 	case l.ImportPath != "":
 		name = l.ImportPath + "." + name
@@ -125,20 +125,14 @@ func cellText(p *comment.Printer, text []comment.Text) string {
 	return strings.ReplaceAll(strings.TrimSuffix(md, "\n"), "|", `\|`)
 }
 
-// plainText returns the text GitHub shows for text, which its heading anchor is derived from.
+// plainText returns the text of a heading, which its anchor is derived from. Go's parser writes a heading as
+// one line of plain text, trimmed.
 func plainText(text []comment.Text) string {
 	var b strings.Builder
 	for _, t := range text {
-		switch t := t.(type) {
-		case comment.Plain:
-			b.WriteString(string(t))
-		case comment.Italic:
-			b.WriteString(string(t))
-		case *comment.Link:
-			b.WriteString(plainText(t.Text))
-		case *comment.DocLink:
-			b.WriteString(plainText(t.Text))
+		if p, ok := t.(comment.Plain); ok {
+			b.WriteString(string(p))
 		}
 	}
-	return strings.TrimSpace(strings.ReplaceAll(b.String(), "\n", " "))
+	return b.String()
 }

@@ -64,8 +64,7 @@
 // <span>.
 //
 // In the diagram, a class label writes every character but an ASCII letter or digit, a dot, and an underscore
-// between two of them as an entity code. An edge label and a member line write the characters Mermaid reads
-// as syntax so, and the multiplicity one:many as one#58;many.
+// between two of them as an entity code. An edge label writes the multiplicity one:many as one#58;many.
 //
 // # Output Guarantees
 //

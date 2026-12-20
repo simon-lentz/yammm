@@ -311,17 +311,9 @@ func (g *generator) link(e *typeEntry) string {
 	return "[" + e.displayMD + "](#" + e.anchor + ")"
 }
 
-// resolveSuper finds the closure entry for an extends reference, resolved in the schema that declares t. It
-// returns false when the document holds no such type.
-func (g *generator) resolveSuper(t schema.Type, ref schema.TypeRef) (*typeEntry, bool) {
-	sch, ok := g.declaredIn[t.ID()]
-	if !ok {
-		return nil, false
-	}
-	super, ok := sch.ResolveType(ref)
-	if !ok {
-		return nil, false
-	}
-	e, ok := g.types[super.ID()]
-	return e, ok
+// resolveSuper returns the closure entry for an extends reference, resolved in the schema that declares t.
+// Every extends reference of a loaded schema names a type of its closure.
+func (g *generator) resolveSuper(t schema.Type, ref schema.TypeRef) *typeEntry {
+	super, _ := g.declaredIn[t.ID()].ResolveType(ref)
+	return g.types[super.ID()]
 }

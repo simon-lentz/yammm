@@ -25,13 +25,10 @@ func lfLineEndings(s string) string {
 
 var lineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-// codeCell renders s as code inside a table cell, byte for byte. A code span cannot carry a backtick, a
-// backslash before a pipe or a line break exactly, so text holding one takes a <code> element.
+// codeCell renders s as code inside a table cell, byte for byte. A code span cannot carry a backtick or a
+// backslash before a pipe exactly, so text holding one takes a <code> element.
 func codeCell(s string) string {
-	if s == "" {
-		return ""
-	}
-	if !strings.ContainsAny(s, "`\r\n") && !strings.Contains(s, `\|`) {
+	if !strings.Contains(s, "`") && !strings.Contains(s, `\|`) {
 		return "`" + strings.ReplaceAll(s, "|", `\|`) + "`"
 	}
 	return "<code>" + codeTagText(s) + "</code>"
@@ -40,7 +37,6 @@ func codeCell(s string) string {
 // codeTagText makes text literal inside a raw HTML <code> element in a table cell, whose content Markdown
 // parses.
 func codeTagText(s string) string {
-	s = lfLineEndings(s)
 	return string(appendCodeTagText(make([]byte, 0, len(s)+codeTagGrowth(s)), s))
 }
 
@@ -154,23 +150,6 @@ func mermaidLabel(s string) string {
 	return b.String()
 }
 
-// mermaidChars writes each character Mermaid reads as syntax in an edge label or a member line as an entity
-// code, which Mermaid decodes when it renders.
-func mermaidChars(s string) string {
-	return mermaidTextEscaper.Replace(s)
-}
-
-var mermaidTextEscaper = strings.NewReplacer(
-	`"`, "#quot;",
-	"#", "#35;",
-	":", "#58;",
-	";", "#59;",
-	"%", "#37;",
-	"<", "#60;",
-	">", "#62;",
-	"&", "#38;",
-)
-
 // bulletMarker starts a list item whose content sits at column 4, a tab stop, so a code block's tab under it
 // reads as the item's own indentation.
 const bulletMarker = "-   "
@@ -234,10 +213,7 @@ func (g *generator) emitTypeSection(t schema.Type) {
 func inheritedOwners[T comparable](g *generator, t schema.Type, own func(schema.Type) iter.Seq[T]) map[T]string {
 	owners := make(map[T]string)
 	for super := range t.SuperTypes() {
-		se, ok := g.types[super]
-		if !ok {
-			continue
-		}
+		se := g.types[super]
 		for m := range own(se.typ) {
 			owners[m] = se.displayMD
 		}
@@ -269,20 +245,11 @@ func (g *generator) typeBadges(t schema.Type) string {
 	if inherits := slices.Collect(t.Inherits()); len(inherits) > 0 {
 		links := make([]string, len(inherits))
 		for i, ref := range inherits {
-			links[i] = g.superLink(t, ref)
+			links[i] = g.link(g.resolveSuper(t, ref))
 		}
 		parts = append(parts, "Extends: "+strings.Join(links, ", ")+".")
 	}
 	return strings.Join(parts, " ")
-}
-
-// superLink links an extends reference to the parent type's section. When the document lacks the parent, it
-// writes the reference's own spelling, escaped.
-func (g *generator) superLink(t schema.Type, ref schema.TypeRef) string {
-	if e, ok := g.resolveSuper(t, ref); ok {
-		return g.link(e)
-	}
-	return escapeInline(ref.String())
 }
 
 // writePropertyTable writes the flattened property table over all, the type's full property set, own rows
@@ -342,22 +309,13 @@ func (g *generator) writeRelationList(label string, rels []schema.Relation, orig
 			arrow = "*->"
 		}
 		mult := parse.Multiplicity(rel.IsOptional(), rel.IsMany())
-		g.buf.WriteString(bulletMarker + "`" + arrow + " " + rel.Name() + " (" + mult + ")` " + g.relationTarget(rel) + origin(rel) + "\n")
+		g.buf.WriteString(bulletMarker + "`" + arrow + " " + rel.Name() + " (" + mult + ")` " + g.link(g.types[rel.TargetID()]) + origin(rel) + "\n")
 		g.writeDocBlock(g.declaring(rel.Span()), rel.Documentation(), 4, true)
 		if props := slices.Collect(rel.Properties()); len(props) > 0 {
 			g.buf.WriteString("\n")
 			g.writeEdgePropertyTable(props)
 		}
 	}
-}
-
-// relationTarget links the relation's target type. When the document lacks the target, it writes the
-// reference's own spelling, escaped.
-func (g *generator) relationTarget(rel schema.Relation) string {
-	if e, ok := g.types[rel.TargetID()]; ok {
-		return g.link(e)
-	}
-	return escapeInline(rel.Target().String())
 }
 
 func (g *generator) writeInvariantList(t schema.Type, invs []schema.Invariant) {
