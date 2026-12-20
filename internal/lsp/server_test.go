@@ -244,10 +244,17 @@ func TestRun_AClientThatTakesNoOutputIsLeftAfterFiveSeconds(t *testing.T) {
 	for last, want := range map[string]string{"": "", "no header\r\n\r\n": `header line "no header" is no field`} {
 		synctest.Test(t, func(t *testing.T) {
 			s := start(t, lsp.Config{})
+			// The request outlasts jrpc2's return to its queue. A return that finds the lock held by the answer's
+			// write blocks on the lock, and the bubble's clock stops.
+			s.Handle("test/slow", func(context.Context, *jrpc2.Request) (any, error) {
+				time.Sleep(time.Second)
+				return "done", nil
+			})
 			require.NoError(t, s.conn.Send([]byte(request(1, "initialize"))))
 			_, err := s.conn.Recv()
 			require.NoError(t, err)
-			require.NoError(t, s.conn.Send([]byte(request(2, "textDocument/hover"))))
+			require.NoError(t, s.conn.Send([]byte(request(2, "test/slow"))))
+			time.Sleep(time.Second)
 			synctest.Wait()
 			_, err = io.WriteString(s.input, last)
 			require.NoError(t, err)
