@@ -238,7 +238,6 @@ func TestOrder_AnUnrankedValueIsAnUnorderedError(t *testing.T) {
 		left, right             any
 		unordLeft, unorderRight any
 	}{
-		{"TypeOrder", value.TypeOrder, odd, int64(1), odd, int64(1)},
 		{"Order, left", value.Order, odd, int64(1), odd, int64(1)},
 		{"Order, right", value.Order, nil, odd, nil, odd},
 		{"Order, a map", value.Order, props, props, props, props},
@@ -274,17 +273,6 @@ func TestOrder_AValueOfNoFormIsRefused(t *testing.T) {
 			require.Error(t, err, "%#v against %s", other, name)
 		}
 	}
-}
-
-func TestTypeOrder(t *testing.T) {
-	t.Parallel()
-	assertLadder(t, value.TypeOrder, [][]any{
-		{nil, []any(nil)},
-		{false, true},
-		{1, 3.14, uint64(1), lit("1e400")},
-		{"a", "b"},
-		{[]string{"a"}, []int{1}, immutable.WrapSlice([]any{})},
-	})
 }
 
 func TestGetters(t *testing.T) {

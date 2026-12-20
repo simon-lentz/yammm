@@ -35,53 +35,11 @@ func sliceAccessor(v any) (int, func(int) any) {
 	return rv.Len(), func(i int) any { return rv.Index(i).Interface() }
 }
 
-// TypeOrder orders two values by [TypeStrata] alone, as -1, 0 or 1. A value of [InvalidStrata] gives an
-// [*UnorderedError].
-func TypeOrder(left, right any) (int, error) {
-	leftStrata := TypeStrata(left)
-	rightStrata := TypeStrata(right)
-
-	if leftStrata == InvalidStrata || rightStrata == InvalidStrata {
-		return 0, &UnorderedError{Left: left, Right: right}
-	}
-
-	switch {
-	case leftStrata > rightStrata:
-		return 1, nil
-	case leftStrata == rightStrata:
-		return 0, nil
-	default:
-		return -1, nil
-	}
-}
-
-type floatClass int
-
-const (
-	floatClassNegInf floatClass = iota
-	floatClassFinite
-	floatClassPosInf
-	floatClassNaN
-)
-
-func classifyFloat64(v float64) floatClass {
-	switch {
-	case math.IsNaN(v):
-		return floatClassNaN
-	case math.IsInf(v, -1):
-		return floatClassNegInf
-	case math.IsInf(v, 1):
-		return floatClassPosInf
-	default:
-		return floatClassFinite
-	}
-}
-
-func IsFinite(f float64) bool {
+func isFinite(f float64) bool {
 	return !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
-// Order compares two values as -1, 0 or 1: by [TypeOrder] first, then by value within a strata. Floats are
+// Order compares two values as -1, 0 or 1: by [TypeStrata] first, then by value within a strata. Floats are
 // ordered -Inf < finite < +Inf < NaN, and NaN equals NaN. A list compares element by element, and a prefix
 // ranks first. A map, a struct or any other value of no strata gives an [*UnorderedError].
 func Order(left, right any) (int, error) {
@@ -103,20 +61,17 @@ func order(left, right any, stored bool) (int, error) {
 			return c, err
 		}
 	}
-	if to, err := TypeOrder(left, right); err != nil {
-		return 0, err
-	} else if to != 0 {
-		return to, nil
+	strata, rightStrata := TypeStrata(left), TypeStrata(right)
+	if strata == InvalidStrata || rightStrata == InvalidStrata {
+		return 0, &UnorderedError{Left: left, Right: right}
 	}
-	switch TypeStrata(left) {
-	case NilStrata:
-		return 0, nil
+	if strata != rightStrata {
+		return cmp.Compare(strata, rightStrata), nil
+	}
+	switch strata {
 	case BoolStrata:
-		lb, lbok := GetBool(left)
-		rb, rbok := GetBool(right)
-		if !lbok || !rbok {
-			return 0, fmt.Errorf("value: expected boolean values (left %T, right %T)", left, right)
-		}
+		lb, _ := GetBool(left)
+		rb, _ := GetBool(right)
 		if lb == rb {
 			return 0, nil
 		}
@@ -126,9 +81,9 @@ func order(left, right any, stored bool) (int, error) {
 		return -1, nil
 	case NumericStrata:
 		if stored {
-			return orderStoredNumbers(left, right)
+			return orderStoredNumbers(left, right), nil
 		}
-		return orderNumbers(left, right)
+		return orderNumbers(left, right), nil
 
 	case StringStrata:
 		ls, _ := GetString(left)
@@ -159,7 +114,8 @@ func order(left, right any, stored bool) (int, error) {
 		}
 		return -1, nil
 	}
-	return 0, fmt.Errorf("value: unknown strata for comparison between %T and %T", left, right)
+	// NilStrata: two values that hold none tie.
+	return 0, nil
 }
 
 // compareOverflow orders left and right when either is an [overflowLiteral], and reports false when neither
@@ -264,53 +220,41 @@ func floatOf(v any) (float64, bool) {
 }
 
 // orderNumbers orders two values of [NumericStrata] by value.
-func orderNumbers(left, right any) (int, error) {
+func orderNumbers(left, right any) int {
 	if c, ok := compareOverflow(left, right); ok {
-		return c, nil
+		return c
 	}
 	if isWideInteger(left) || isWideInteger(right) {
 		return compareExact(left, right)
 	}
 	li, liok := GetInt64(left)
 	lu, luok := GetUint64(left)
-	lf, lfok := GetFloat64(left)
+	lf, _ := GetFloat64(left)
 	ri, riok := GetInt64(right)
 	ru, ruok := GetUint64(right)
-	rf, rfok := GetFloat64(right)
+	rf, _ := GetFloat64(right)
 
 	switch {
 	case liok && riok:
-		return Int64Compare(li, ri), nil
-
+		return cmp.Compare(li, ri)
 	case luok && ruok:
-		return Uint64Compare(lu, ru), nil
-
+		return cmp.Compare(lu, ru)
+	// One int64 and one integer past every int64.
 	case liok && ruok:
-		if li < 0 {
-			return -1, nil
-		}
-		return Uint64Compare(uint64(li), ru), nil
+		return -1
 	case luok && riok:
-		if ri < 0 {
-			return 1, nil
-		}
-		return Uint64Compare(lu, uint64(ri)), nil
-
-	case lfok && riok:
-		return -CompareInt64Float64(ri, lf), nil
-	case liok && rfok:
-		return CompareInt64Float64(li, rf), nil
-
-	case lfok && ruok:
-		return -CompareUint64Float64(ru, lf), nil
-	case luok && rfok:
-		return CompareUint64Float64(lu, rf), nil
-
-	// Last, because GetFloat64 answers a json.Number holding an integer too, and rounds it.
-	case lfok && rfok:
-		return Float64Compare(lf, rf), nil
+		return 1
+	// One integer and one float.
+	case liok:
+		return compareInt64Float64(li, rf)
+	case riok:
+		return -compareInt64Float64(ri, lf)
+	case luok:
+		return compareUint64Float64(lu, rf)
+	case ruok:
+		return -compareUint64Float64(ru, lf)
 	}
-	return 0, fmt.Errorf("value: expected numeric values (left %T, right %T)", left, right)
+	return compareFloat64(lf, rf)
 }
 
 // orderMaps orders left and right when either is a non-nil [immutable.Properties], and reports false when
@@ -370,48 +314,40 @@ func wideInteger(v any) (json.Number, bool) {
 }
 
 // compareExact orders two numbers of which one is a wide integer, as rationals.
-func compareExact(left, right any) (int, error) {
-	l, lrank, err := exactOf(left)
-	if err != nil {
-		return 0, err
-	}
-	r, rrank, err := exactOf(right)
-	if err != nil {
-		return 0, err
-	}
+func compareExact(left, right any) int {
+	l, lrank := exactOf(left)
+	r, rrank := exactOf(right)
 	// One operand is wide and ranks 0, so equal ranks mean two rationals.
 	if lrank != rrank {
-		return cmp.Compare(lrank, rrank), nil
+		return cmp.Compare(lrank, rrank)
 	}
-	return l.Cmp(r), nil
+	return l.Cmp(r)
 }
 
 // exactOf returns v as a rational of rank 0, or nil with a rank for a non-finite float: -1 for -Inf, 1 for
 // +Inf and 2 for NaN.
-func exactOf(v any) (*big.Rat, int, error) {
+func exactOf(v any) (*big.Rat, int) {
 	if n, ok := wideInteger(v); ok {
 		// A JSON integer literal is one SetString reads.
 		r, _ := new(big.Rat).SetString(string(n))
-		return r, 0, nil
+		return r, 0
 	}
 	if i, ok := GetInt64(v); ok {
-		return new(big.Rat).SetInt64(i), 0, nil
+		return new(big.Rat).SetInt64(i), 0
 	}
 	if u, ok := GetUint64(v); ok {
-		return new(big.Rat).SetUint64(u), 0, nil
+		return new(big.Rat).SetUint64(u), 0
 	}
-	if f, ok := GetFloat64(v); ok {
-		switch {
-		case math.IsNaN(f):
-			return nil, 2, nil
-		case math.IsInf(f, -1):
-			return nil, -1, nil
-		case math.IsInf(f, 1):
-			return nil, 1, nil
-		}
-		return new(big.Rat).SetFloat64(f), 0, nil
+	f, _ := GetFloat64(v)
+	switch {
+	case math.IsNaN(f):
+		return nil, 2
+	case math.IsInf(f, -1):
+		return nil, -1
+	case math.IsInf(f, 1):
+		return nil, 1
 	}
-	return nil, 0, fmt.Errorf("value: expected numeric value, got %T", v)
+	return new(big.Rat).SetFloat64(f), 0
 }
 
 // GetInt64 returns the integer val holds, from any integer type or a json.Number integer literal. It returns
@@ -543,110 +479,42 @@ func GetUint64(val any) (uint64, bool) {
 	return 0, false
 }
 
-// Int64Compare returns -1, 0 or 1.
-func Int64Compare(left, right int64) int {
-	return cmp.Compare(left, right)
-}
-
-// Uint64Compare returns -1, 0 or 1.
-func Uint64Compare(left, right uint64) int {
-	return cmp.Compare(left, right)
-}
-
-// Float64Compare returns -1, 0 or 1, with -Inf < finite < +Inf < NaN and NaN equal to NaN.
-func Float64Compare(left, right float64) int {
-	leftClass := classifyFloat64(left)
-	rightClass := classifyFloat64(right)
-
-	if leftClass != floatClassFinite || rightClass != floatClassFinite {
-		return cmp.Compare(leftClass, rightClass)
+// compareFloat64 ranks -Inf < finite < +Inf < NaN, and NaN equals NaN.
+func compareFloat64(left, right float64) int {
+	if math.IsNaN(left) || math.IsNaN(right) {
+		// cmp.Compare ranks NaN below every other float.
+		return -cmp.Compare(left, right)
 	}
 	return cmp.Compare(left, right)
 }
 
-// CompareInt64Float64 compares i with f exactly, as -1, 0 or 1. It converts f to an integer and never i to a
-// float, which is exact only up to 2^53. NaN ranks above every integer.
-func CompareInt64Float64(i int64, f float64) int {
-	switch classifyFloat64(f) {
-	case floatClassNegInf:
-		return 1
-	case floatClassPosInf:
+// compareInt64Float64 compares i with f exactly. It converts f to an integer and never i to a float, which is
+// exact only up to 2^53.
+func compareInt64Float64(i int64, f float64) int {
+	switch {
+	case math.IsNaN(f) || f >= 1<<63:
 		return -1
-	case floatClassNaN:
-		return -1
-	}
-
-	trunc, frac := math.Modf(f)
-
-	if frac != 0 {
-		// A float64 with a fractional part has magnitude below 2^52, so trunc is within int64.
-		fi := int64(trunc)
-		if i < fi {
-			return -1
-		}
-		if i > fi {
-			return 1
-		}
-		if frac > 0 {
-			return -1
-		}
+	case f < -1<<63:
 		return 1
 	}
-
-	// float64(MaxInt64) rounds up to 2^63, and float64(MinInt64) is exactly -2^63.
-	const maxInt64AsFloat = float64(1 << 63)  // 2^63
-	const minInt64AsFloat = -float64(1 << 63) // -2^63
-
-	if f >= maxInt64AsFloat {
-		return -1
+	if c := cmp.Compare(i, int64(f)); c != 0 {
+		return c
 	}
-	if f < minInt64AsFloat {
-		return 1
-	}
-
-	fi := int64(f)
-	return Int64Compare(i, fi)
+	// The whole parts tie, so f's fraction decides.
+	return cmp.Compare(math.Trunc(f), f)
 }
 
-// CompareUint64Float64 compares u with f exactly, as [CompareInt64Float64] compares an int64.
-func CompareUint64Float64(u uint64, f float64) int {
-	switch classifyFloat64(f) {
-	case floatClassNegInf:
-		return 1
-	case floatClassPosInf:
+// compareUint64Float64 compares u with f exactly, as [compareInt64Float64] compares an int64.
+func compareUint64Float64(u uint64, f float64) int {
+	switch {
+	case math.IsNaN(f) || f >= 1<<64:
 		return -1
-	case floatClassNaN:
-		return -1
-	}
-
-	if f < 0 {
+	case f < 0:
 		return 1
 	}
-
-	trunc, frac := math.Modf(f)
-
-	// 2^64, which a float64 holds exactly.
-	const maxUint64AsFloat = float64(1<<63) * 2
-
-	if frac != 0 {
-		if trunc >= maxUint64AsFloat {
-			return -1
-		}
-
-		fu := uint64(trunc)
-		if u < fu {
-			return -1
-		}
-		if u > fu {
-			return 1
-		}
-		return -1
+	if c := cmp.Compare(u, uint64(f)); c != 0 {
+		return c
 	}
-
-	if f >= maxUint64AsFloat {
-		return -1
-	}
-
-	fu := uint64(f)
-	return Uint64Compare(u, fu)
+	// The whole parts tie, so f's fraction decides.
+	return cmp.Compare(math.Trunc(f), f)
 }

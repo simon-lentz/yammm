@@ -81,21 +81,34 @@ func floatText(val, norm any) string {
 	return string(b)
 }
 
-// Check reports whether val conforms to c: nil if it does, or an error that describes the violation. A value
-// that holds none ([Absent]) conforms: the required check is the caller's.
+// as returns c as the Go type its Kind names.
+func as[T schema.Constraint](c schema.Constraint) T {
+	return c.(T) //nolint:errcheck // a Kind has one Go type, and Constraint is closed outside schema
+}
+
+// Check reports whether val conforms to c: nil if it does, or the [*CheckError] that describes the violation.
+// A value that holds none ([Absent]) conforms: the required check is the caller's.
 func Check(val any, c schema.Constraint) error {
+	if refused := check(val, c); refused != nil {
+		return refused
+	}
+	return nil
+}
+
+func check(val any, c schema.Constraint) *CheckError {
 	if Absent(val) {
 		return nil
 	}
 
+	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch c.Kind() {
 	case schema.KindString:
-		return checkString(val, c)
+		return checkString(val, as[schema.StringConstraint](c))
 	case schema.KindInteger:
-		return checkInteger(val, c)
+		return checkInteger(val, as[schema.IntegerConstraint](c))
 	case schema.KindFloat:
-		return checkFloat(val, c)
+		return checkFloat(val, as[schema.FloatConstraint](c))
 	case schema.KindBoolean:
 		return checkBoolean(val)
 	case schema.KindTimestamp:
@@ -105,26 +118,21 @@ func Check(val any, c schema.Constraint) error {
 	case schema.KindUUID:
 		return checkUUID(val)
 	case schema.KindEnum:
-		return checkEnum(val, c)
+		return checkEnum(val, as[schema.EnumConstraint](c))
 	case schema.KindPattern:
 		return checkPattern(val, c)
 	case schema.KindVector:
-		return checkVector(val, c)
+		return checkVector(val, as[schema.VectorConstraint](c))
 	case schema.KindList:
-		return checkList(val, c)
+		return checkList(val, as[schema.ListConstraint](c))
 	case schema.KindAlias:
-		alias, ok := c.(schema.AliasConstraint)
-		if !ok {
-			return errors.New("invalid alias constraint type")
-		}
-		resolved := alias.Resolved()
-		if resolved == nil {
-			return fmt.Errorf("unresolved alias constraint: %s", alias.DataTypeName())
-		}
-		return Check(val, resolved)
-	default:
-		return fmt.Errorf("unknown constraint kind: %s", c.Kind())
 	}
+	panic(noRule(c))
+}
+
+// noRule describes c, an alias that did not resolve or a kind with no rule. No loaded schema holds either.
+func noRule(c schema.Constraint) string {
+	return "value: no rule judges a constraint of kind " + c.Kind().String()
 }
 
 // Coerce returns val in the form the validator stores at c: int64, float64, bool, []float64 for a Vector,
@@ -136,26 +144,21 @@ func Coerce(val any, c schema.Constraint) (any, error) {
 		return nil, nil //nolint:nilnil // This is the expected behavior
 	}
 
+	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch c.Kind() {
 	case schema.KindInteger:
 		return coerceInteger(val)
 	case schema.KindFloat:
-		return coerceFloat(val)
+		f, err := coerceFloat(val)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
 	case schema.KindVector:
 		return coerceVector(val)
 	case schema.KindList:
-		return coerceList(val, c)
-	case schema.KindAlias:
-		alias, ok := c.(schema.AliasConstraint)
-		if !ok {
-			return nil, errors.New("invalid alias constraint type")
-		}
-		resolved := alias.Resolved()
-		if resolved == nil {
-			return nil, fmt.Errorf("unresolved alias constraint: %s", alias.DataTypeName())
-		}
-		return Coerce(val, resolved)
+		return coerceList(val, as[schema.ListConstraint](c).Element())
 	case schema.KindTimestamp, schema.KindDate, schema.KindUUID:
 		if err := invalidText(val); err != nil {
 			return nil, err
@@ -179,9 +182,9 @@ func Coerce(val any, c schema.Constraint) (any, error) {
 			return b, nil
 		}
 		return nil, fmt.Errorf("cannot coerce %T to bool", val)
-	default:
-		return val, nil
+	case schema.KindAlias:
 	}
+	panic(noRule(c))
 }
 
 func invalidText(val any) error {
@@ -202,9 +205,7 @@ func coerceInteger(val any) (any, error) {
 		if n, ok := norm.(json.Number); ok {
 			return nil, fmt.Errorf("cannot coerce integer %s outside the int64 range to int64", diag.CutValue(string(n)))
 		}
-		if u, ok := GetUint64(norm); ok {
-			return nil, fmt.Errorf("cannot coerce integer %d outside the int64 range to int64", u)
-		}
+		return nil, fmt.Errorf("cannot coerce integer %d outside the int64 range to int64", norm)
 	case FloatKind:
 		return nil, fmt.Errorf("cannot coerce float %s to int64", floatText(val, norm))
 	}
@@ -217,36 +218,35 @@ func coerceInteger(val any) (any, error) {
 	return nil, fmt.Errorf("cannot coerce %T to int64", val)
 }
 
-func coerceFloat(val any) (any, error) {
-	// Read from its own text, since [Classify] reads the literal -0 as the int64 0, which has no sign.
-	if n, ok := NumberLiteral(val); ok {
-		// A JSON number literal fails to parse only when no finite float64 holds it.
-		f, err := n.Float64()
-		if err != nil {
-			return nil, fmt.Errorf("cannot coerce %s to float64: no finite float64 holds it", diag.CutValue(string(n)))
+// nearestFloat returns the number val holds as its nearest float64. It returns false for a value that is no
+// number and for a literal no finite float64 holds.
+func nearestFloat(val any) (float64, bool) {
+	// Before GetInt64, which reads the literal -0 as a 0 with no sign.
+	if f, ok := GetFloat64(val); ok {
+		return f, true
+	}
+	if i, ok := GetInt64(val); ok {
+		return float64(i), true
+	}
+	u, ok := GetUint64(val)
+	return float64(u), ok
+}
+
+func coerceFloat(val any) (float64, error) {
+	f, ok := nearestFloat(val)
+	if !ok {
+		if n, ok := NumberLiteral(val); ok {
+			return 0, fmt.Errorf("cannot coerce %s to float64: no finite float64 holds it", diag.CutValue(string(n)))
 		}
-		return f, nil
-	}
-	if n, ok := UnreadNumber(val); ok {
-		return nil, fmt.Errorf("cannot coerce json.Number %s to float64: no JSON number literal", diag.QuoteValue(string(n)))
-	}
-	kind, norm := Classify(val)
-	if kind != FloatKind && kind != IntKind {
-		return nil, fmt.Errorf("cannot coerce %T to float64", val)
-	}
-	if f, ok := GetFloat64(norm); ok {
-		if !IsFinite(f) {
-			return nil, errors.New("cannot coerce non-finite float (NaN or Inf)")
+		if n, ok := UnreadNumber(val); ok {
+			return 0, fmt.Errorf("cannot coerce json.Number %s to float64: no JSON number literal", diag.QuoteValue(string(n)))
 		}
-		return f, nil
+		return 0, fmt.Errorf("cannot coerce %T to float64", val)
 	}
-	if i, ok := GetInt64(norm); ok {
-		return float64(i), nil
+	if !isFinite(f) {
+		return 0, errors.New("cannot coerce non-finite float (NaN or Inf)")
 	}
-	if u, ok := GetUint64(norm); ok {
-		return float64(u), nil
-	}
-	return nil, fmt.Errorf("cannot coerce %T to float64", val)
+	return f, nil
 }
 
 // noFloat64Holds returns val as a number literal when it spells a number no finite float64 holds.
@@ -263,7 +263,7 @@ func noFloat64Holds(val any) (json.Number, bool) {
 func coerceVector(val any) (any, error) {
 	if stored, ok := val.([]float64); ok {
 		for i, f := range stored {
-			if !IsFinite(f) {
+			if !isFinite(f) {
 				_, err := coerceFloat(f)
 				return nil, fmt.Errorf("vector element [%d]: %w", i, err)
 			}
@@ -280,135 +280,94 @@ func coerceVector(val any) (any, error) {
 		if Absent(elem) {
 			return nil, fmt.Errorf("vector element [%d]: expected float, got null", i)
 		}
-		coerced, err := coerceFloat(elem)
+		f, err := coerceFloat(elem)
 		if err != nil {
 			return nil, fmt.Errorf("vector element [%d]: %w", i, err)
-		}
-		f, ok := coerced.(float64)
-		if !ok {
-			return nil, fmt.Errorf("vector element [%d]: internal error: coerceFloat returned %T", i, coerced)
 		}
 		result[i] = f
 	}
 	return result, nil
 }
 
-func checkString(val any, c schema.Constraint) error {
+func checkString(val any, c schema.StringConstraint) *CheckError {
 	s, refused := textOf(val, "string")
 	if refused != nil {
 		return refused
 	}
 
-	sc, ok := c.(schema.StringConstraint)
-	if !ok {
-		return errors.New("invalid string constraint type")
-	}
-
 	runes := int64(utf8.RuneCountInString(s))
-	if minLen, hasMin := sc.MinLen(); hasMin && runes < minLen {
+	if minLen, hasMin := c.MinLen(); hasMin && runes < minLen {
 		return constraintFail("string length %d is less than minimum %d", runes, minLen)
 	}
-	if maxLen, hasMax := sc.MaxLen(); hasMax && runes > maxLen {
+	if maxLen, hasMax := c.MaxLen(); hasMax && runes > maxLen {
 		return constraintFail("string length %d exceeds maximum %d", runes, maxLen)
 	}
 	return nil
 }
 
 // checkInteger refuses a float whatever it holds, a whole 5.0 or 1e2 included.
-func checkInteger(val any, c schema.Constraint) error {
-	kind, norm := Classify(val)
-
-	var i int64
-	switch kind {
-	case IntKind:
-		var ok bool
-		i, ok = GetInt64(norm)
-		if !ok {
-			if n, isNumber := norm.(json.Number); isNumber {
-				return typeMismatch("expected integer, got an integer outside the int64 range: %s", diag.CutValue(string(n)))
-			}
-			if u, isUnsigned := GetUint64(norm); isUnsigned {
-				return typeMismatch("expected integer, got an integer outside the int64 range: %d", u)
-			}
-			return typeMismatch("cannot convert %T to int64", val)
-		}
-	case FloatKind:
-		return typeMismatch("expected integer, got float %s", floatText(val, norm))
-	default:
-		if n, ok := noFloat64Holds(val); ok {
-			return typeMismatch("expected integer, got a number no float64 holds: %s", diag.CutValue(string(n)))
-		}
-		if n, ok := UnreadNumber(val); ok {
-			return typeMismatch("expected integer, got a json.Number that is no JSON number literal: %s", diag.QuoteValue(string(n)))
-		}
-		return typeMismatch("expected integer, got %T", val)
-	}
-
-	ic, ok := c.(schema.IntegerConstraint)
+func checkInteger(val any, c schema.IntegerConstraint) *CheckError {
+	i, ok := GetInt64(val)
 	if !ok {
-		return errors.New("invalid integer constraint type")
+		return notAnInteger(val)
 	}
-
-	if lo, hasMin := ic.Min(); hasMin && i < lo {
+	if lo, hasMin := c.Min(); hasMin && i < lo {
 		return constraintFail("integer %d is less than minimum %d", i, lo)
 	}
-	if hi, hasMax := ic.Max(); hasMax && i > hi {
+	if hi, hasMax := c.Max(); hasMax && i > hi {
 		return constraintFail("integer %d exceeds maximum %d", i, hi)
 	}
 	return nil
 }
 
-var vectorElementConstraint schema.Constraint = schema.FloatConstraint{}
+// notAnInteger refuses val, a value that holds no int64.
+func notAnInteger(val any) *CheckError {
+	kind, norm := Classify(val)
+	switch kind {
+	case IntKind:
+		if n, ok := norm.(json.Number); ok {
+			return typeMismatch("expected integer, got an integer outside the int64 range: %s", diag.CutValue(string(n)))
+		}
+		return typeMismatch("expected integer, got an integer outside the int64 range: %d", norm)
+	case FloatKind:
+		return typeMismatch("expected integer, got float %s", floatText(val, norm))
+	}
+	if n, ok := noFloat64Holds(val); ok {
+		return typeMismatch("expected integer, got a number no float64 holds: %s", diag.CutValue(string(n)))
+	}
+	if n, ok := UnreadNumber(val); ok {
+		return typeMismatch("expected integer, got a json.Number that is no JSON number literal: %s", diag.QuoteValue(string(n)))
+	}
+	return typeMismatch("expected integer, got %T", val)
+}
 
 // checkFloat widens an integer: one above math.MaxInt64 and a literal no int64 holds are read as their
 // nearest float64.
-func checkFloat(val any, c schema.Constraint) error {
-	var f float64
-	if n, isNumber := NumberLiteral(val); isNumber {
-		// A JSON number literal fails to parse only when no finite float64 holds it.
-		fv, err := n.Float64()
-		if err != nil {
+func checkFloat(val any, c schema.FloatConstraint) *CheckError {
+	f, ok := nearestFloat(val)
+	if !ok {
+		if n, ok := NumberLiteral(val); ok {
 			return typeMismatch("expected float, got a number no float64 holds: %s", diag.CutValue(string(n)))
 		}
-		f = fv
-	} else {
-		kind, norm := Classify(val)
-		if kind != FloatKind && kind != IntKind {
-			if n, ok := UnreadNumber(val); ok {
-				return typeMismatch("expected float, got a json.Number that is no JSON number literal: %s", diag.QuoteValue(string(n)))
-			}
-			return typeMismatch("expected float, got %T", val)
+		if n, ok := UnreadNumber(val); ok {
+			return typeMismatch("expected float, got a json.Number that is no JSON number literal: %s", diag.QuoteValue(string(n)))
 		}
-		if fv, ok := GetFloat64(norm); ok {
-			f = fv
-		} else if iv, ok := GetInt64(norm); ok {
-			f = float64(iv)
-		} else if uv, ok := GetUint64(norm); ok {
-			f = float64(uv)
-		} else {
-			return typeMismatch("cannot convert %T to float64", val)
-		}
+		return typeMismatch("expected float, got %T", val)
 	}
-
-	if !IsFinite(f) {
+	if !isFinite(f) {
 		return constraintFail("float value is not finite (NaN or Inf)")
 	}
 
-	fc, ok := c.(schema.FloatConstraint)
-	if !ok {
-		return errors.New("invalid float constraint type")
-	}
-
-	if lo, hasMin := fc.Min(); hasMin && f < lo {
+	if lo, hasMin := c.Min(); hasMin && f < lo {
 		return constraintFail("float %v is less than minimum %v", f, lo)
 	}
-	if hi, hasMax := fc.Max(); hasMax && f > hi {
+	if hi, hasMax := c.Max(); hasMax && f > hi {
 		return constraintFail("float %v exceeds maximum %v", f, hi)
 	}
 	return nil
 }
 
-func checkBoolean(val any) error {
+func checkBoolean(val any) *CheckError {
 	if _, ok := GetBool(val); ok {
 		return nil
 	}
@@ -416,7 +375,7 @@ func checkBoolean(val any) error {
 }
 
 // checkTimestamp accepts a time.Time, or a string, that [Canonical] stores.
-func checkTimestamp(val any) error {
+func checkTimestamp(val any) *CheckError {
 	// A time.Time is judged as the text it renders as, so the Go path and the text path refuse the same
 	// values.
 	var s string
@@ -449,9 +408,6 @@ func wrappedTimeRefusal(kind string, val any) *CheckError {
 // a generated Date or Timestamp data type, or a non-nil pointer to one.
 func wrapsTime(val any) bool {
 	t := reflect.TypeOf(val)
-	if t == nil {
-		return false
-	}
 	if t.Kind() == reflect.Pointer {
 		if reflect.ValueOf(val).IsNil() {
 			return false
@@ -466,7 +422,7 @@ func wrapsTime(val any) bool {
 }
 
 // checkDate accepts a time.Time whose stored text reads back, or a string read as YYYY-MM-DD.
-func checkDate(val any) error {
+func checkDate(val any) *CheckError {
 	if t, ok := val.(time.Time); ok {
 		s, readsBack := DateText(t)
 		if readsBack {
@@ -488,7 +444,7 @@ func checkDate(val any) error {
 	return nil
 }
 
-func checkUUID(val any) error {
+func checkUUID(val any) *CheckError {
 	if _, ok := val.(uuid.UUID); ok {
 		return nil
 	}
@@ -504,18 +460,13 @@ func checkUUID(val any) error {
 }
 
 // checkEnum quotes each member whole, since a member is schema text; the refused value is data and is cut.
-func checkEnum(val any, c schema.Constraint) error {
+func checkEnum(val any, c schema.EnumConstraint) *CheckError {
 	s, refused := textOf(val, "string for enum")
 	if refused != nil {
 		return refused
 	}
 
-	ec, ok := c.(schema.EnumConstraint)
-	if !ok {
-		return errors.New("invalid enum constraint type")
-	}
-
-	allowed := ec.Values()
+	allowed := c.Values()
 	if slices.Contains(allowed, s) {
 		return nil
 	}
@@ -526,20 +477,14 @@ func checkEnum(val any, c schema.Constraint) error {
 	return constraintFail("value %s not in enum [%s]", diag.QuoteValue(s), strings.Join(members, " "))
 }
 
-func checkPattern(val any, c schema.Constraint) error {
+// checkPattern takes the interface, since [expr.PatternRegexp] would box the concrete type again.
+func checkPattern(val any, c schema.Constraint) *CheckError {
 	s, refused := textOf(val, "string for pattern")
 	if refused != nil {
 		return refused
 	}
 
-	if _, ok := c.(schema.PatternConstraint); !ok {
-		return errors.New("invalid pattern constraint type")
-	}
-
 	pattern := expr.PatternRegexp(c)
-	if pattern == nil {
-		return constraintFail("value %s is judged by a pattern constraint that holds no pattern", diag.QuoteValue(s))
-	}
 	if !pattern.MatchString(s) {
 		// Schema text, so quoted whole; the value is cut.
 		return constraintFail("value %s does not match pattern %s", diag.QuoteValue(s), strconv.Quote(pattern.String()))
@@ -548,7 +493,7 @@ func checkPattern(val any, c schema.Constraint) error {
 }
 
 // checkVector judges a []float64, the stored form, in place: [ListElems] boxes each element.
-func checkVector(val any, c schema.Constraint) error {
+func checkVector(val any, c schema.VectorConstraint) *CheckError {
 	stored, isStored := val.([]float64)
 	var slice []any
 	if !isStored {
@@ -558,38 +503,30 @@ func checkVector(val any, c schema.Constraint) error {
 		}
 	}
 
-	vc, ok := c.(schema.VectorConstraint)
-	if !ok {
-		return errors.New("invalid vector constraint type")
-	}
-
-	expected := vc.Dimension()
+	expected := c.Dimension()
 	if n := len(stored) + len(slice); n != expected {
 		return constraintFail("vector has %d elements, expected %d", n, expected)
 	}
 
 	for i, f := range stored {
-		if !IsFinite(f) {
-			return vectorElement(i, checkFloat(f, vectorElementConstraint))
+		if !isFinite(f) {
+			return refusedAt("vector element", i, checkFloat(f, schema.FloatConstraint{}))
 		}
 	}
 	for i, elem := range slice {
 		if Absent(elem) {
 			return typeMismatch("vector element [%d]: expected float, got null", i)
 		}
-		if err := checkFloat(elem, vectorElementConstraint); err != nil {
-			return vectorElement(i, err)
+		if refused := checkFloat(elem, schema.FloatConstraint{}); refused != nil {
+			return refusedAt("vector element", i, refused)
 		}
 	}
 	return nil
 }
 
-// vectorElement returns err, the Float rule's refusal of element i, naming the element.
-func vectorElement(i int, err error) error {
-	if ce, ok := errors.AsType[*CheckError](err); ok {
-		return &CheckError{Kind: ce.Kind, Msg: fmt.Sprintf("vector element [%d]: %s", i, ce.Msg)}
-	}
-	return fmt.Errorf("vector element [%d]: %w", i, err)
+// refusedAt returns the refusal of element i, naming what the element is and i.
+func refusedAt(what string, i int, refused *CheckError) *CheckError {
+	return &CheckError{Kind: refused.Kind, Msg: fmt.Sprintf("%s [%d]: %s", what, i, refused.Msg)}
 }
 
 // elementKindName renders an element constraint's kind for a diagnostic, an alias as the kind it resolves to.
@@ -597,57 +534,40 @@ func elementKindName(c schema.Constraint) string {
 	return strings.ToLower(schema.ResolveAlias(c).Kind().String())
 }
 
-func checkList(val any, c schema.Constraint) error {
+func checkList(val any, c schema.ListConstraint) *CheckError {
 	slice, ok := toSlice(val)
 	if !ok {
 		return notASlice("list", val)
 	}
 
-	lc, ok := c.(schema.ListConstraint)
-	if !ok {
-		return errors.New("invalid list constraint type")
-	}
-
 	length := int64(len(slice))
-	if minLen, hasMin := lc.MinLen(); hasMin && length < minLen {
+	if minLen, hasMin := c.MinLen(); hasMin && length < minLen {
 		return constraintFail("list length %d is less than minimum %d", length, minLen)
 	}
-	if maxLen, hasMax := lc.MaxLen(); hasMax && length > maxLen {
+	if maxLen, hasMax := c.MaxLen(); hasMax && length > maxLen {
 		return constraintFail("list length %d exceeds maximum %d", length, maxLen)
 	}
 
-	elemConstraint := lc.Element()
+	elemConstraint := c.Element()
 	for i, elem := range slice {
 		// [Check] passes an absent value, for an optional property. No element position is optional.
 		if Absent(elem) {
 			return typeMismatch("element [%d]: expected %s, got null", i, elementKindName(elemConstraint))
 		}
-		if err := Check(elem, elemConstraint); err != nil {
-			if ce, ok := errors.AsType[*CheckError](err); ok {
-				return &CheckError{
-					Kind: ce.Kind,
-					Msg:  fmt.Sprintf("element [%d]: %s", i, ce.Msg),
-				}
-			}
-			return fmt.Errorf("element [%d]: %w", i, err)
+		if refused := check(elem, elemConstraint); refused != nil {
+			return refusedAt("element", i, refused)
 		}
 	}
 
 	return nil
 }
 
-func coerceList(val any, c schema.Constraint) (any, error) {
+func coerceList(val any, elemConstraint schema.Constraint) (any, error) {
 	slice, ok := toSlice(val)
 	if !ok {
 		return nil, notASlice("list", val)
 	}
 
-	lc, ok := c.(schema.ListConstraint)
-	if !ok {
-		return nil, errors.New("invalid list constraint type")
-	}
-
-	elemConstraint := lc.Element()
 	result := make([]any, len(slice))
 	for i, elem := range slice {
 		if Absent(elem) {

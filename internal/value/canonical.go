@@ -17,7 +17,7 @@ import (
 // returned value is val unchanged, so a caller may ignore the error and use it. A Timestamp drops an offset's
 // seconds, and one at a UTC offset of 24 hours or more is refused.
 func Canonical(val any, c schema.Constraint) (any, error) {
-	if c == nil || Absent(val) {
+	if Absent(val) {
 		return val, nil
 	}
 	resolved := schema.ResolveAlias(c)
@@ -30,15 +30,10 @@ func Canonical(val any, c schema.Constraint) (any, error) {
 	case schema.KindDate:
 		return canonicalDate(val)
 	case schema.KindList:
-		lc, ok := resolved.(schema.ListConstraint)
-		if !ok {
-			return val, nil
-		}
-		return canonicalList(val, lc.Element())
+		return canonicalList(val, as[schema.ListConstraint](resolved).Element())
 	case schema.KindString, schema.KindInteger, schema.KindFloat,
 		schema.KindBoolean, schema.KindEnum, schema.KindPattern,
 		schema.KindVector, schema.KindAlias:
-		return val, nil
 	}
 	return val, nil
 }
@@ -173,16 +168,12 @@ func canonicalList(val any, elem schema.Constraint) (any, error) {
 
 // Canonicalizes reports whether c names a kind [Canonical] rewrites.
 func Canonicalizes(c schema.Constraint) bool {
-	if c == nil {
-		return false
-	}
 	resolved := schema.ResolveAlias(c)
 	switch resolved.Kind() {
 	case schema.KindTimestamp, schema.KindUUID, schema.KindDate:
 		return true
 	case schema.KindList:
-		lc, ok := resolved.(schema.ListConstraint)
-		return ok && Canonicalizes(lc.Element())
+		return Canonicalizes(as[schema.ListConstraint](resolved).Element())
 	default:
 		return false
 	}
