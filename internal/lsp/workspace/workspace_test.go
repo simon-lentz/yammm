@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -157,7 +158,11 @@ func TestOpenDocument_AnUnopenedImportOnAShareIsNamedByItsServer(t *testing.T) {
 	s := newSession(t, workspace.Config{})
 	main := s.open(t, filepath.Join(share, "main.yammm"))
 	require.True(t, strings.HasPrefix(main, "file://localhost/"), main)
-	assert.Contains(t, s.URIs(), strings.TrimSuffix(main, "main.yammm")+"lib.yammm")
+	// The import is named by its resolved path, where main's may hold a short name such as RUNNER~1.
+	lib := slices.DeleteFunc(s.URIs(), func(uri string) bool { return uri == main })
+	require.Len(t, lib, 1)
+	assert.True(t, strings.HasPrefix(lib[0], "file://localhost/"), lib[0])
+	assert.True(t, strings.HasSuffix(lib[0], "/project/lib.yammm"), lib[0])
 }
 
 func TestOpenDocument_AnUnsavedDocumentLoads(t *testing.T) {
@@ -200,8 +205,8 @@ func TestOpenDocument_ReportsWhatTheLoaderReports(t *testing.T) {
 		var cfg workspace.Config
 		var opts []schema.Option
 		if tt.configured != "" {
-			cfg.ModuleRoot = dir + tt.configured
-			opts = append(opts, schema.WithModuleRoot(dir+tt.configured))
+			cfg.ModuleRoot = dir + filepath.FromSlash(tt.configured)
+			opts = append(opts, schema.WithModuleRoot(cfg.ModuleRoot))
 		}
 
 		_, err := schema.Load(t.Context(), entry, opts...)
