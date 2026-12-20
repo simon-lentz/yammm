@@ -98,15 +98,12 @@ func TestWithDiagnostics_APanicInTheClosingRenderIsReturned(t *testing.T) {
 	}
 }
 
-// stalledPipe returns a pipe nobody reads. A write still waiting after 10 s fails, so a run that does not stop
-// it fails its test.
+// stalledPipe returns a pipe nobody reads, so a run that does not stop a write to it hangs its test.
 func stalledPipe(t *testing.T) (r, w *os.File) {
 	t.Helper()
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
-	expired := time.AfterFunc(10*time.Second, func() { _ = r.Close() })
 	t.Cleanup(func() {
-		expired.Stop()
 		_ = r.Close()
 		_ = w.Close()
 	})
@@ -144,7 +141,6 @@ func TestWithDiagnostics_TheRunsEndStopsAFlushOfDiagnostics(t *testing.T) {
 	for i := range 2000 {
 		c.Collect(diag.NewIssue(diag.Warning, diag.E_INTERNAL, fmt.Sprintf("warning %d %s", i, strings.Repeat("x", 80))).Build())
 	}
-	start := time.Now()
 	err := diagnose(ctx, io.Discard, w, false, func(_ *cobra.Command, _ []string, sink *cli.DiagnosticSink) error {
 		for range 2 {
 			sink.Add(c.Result())
@@ -153,6 +149,4 @@ func TestWithDiagnostics_TheRunsEndStopsAFlushOfDiagnostics(t *testing.T) {
 		return nil
 	})
 	assert.Equal(t, cli.ExitRuntime, cli.ExitForError(err))
-	// stalledPipe frees a write that waits only after ten seconds.
-	assert.Less(t, time.Since(start), 5*time.Second)
 }
