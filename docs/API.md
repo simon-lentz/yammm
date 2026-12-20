@@ -53,7 +53,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 - **Text.** A type with a display form implements `fmt.Stringer`. `snapshot.TypeRef` also writes its form as JSON text, and no call reads that form back.
 - **Records are handles.** A `Schema`, a `Type`, a `Snapshot` and a `ValidInstance` are handles. `==` compares the records two handles name, so a handle can key a map. `encoding/json` writes a handle as `{}`.
 - **Zero handles.** The zero handle names no record, and `IsZero` reports it. An accessor of a zero `schema` record panics, except on `schema.Sources`. A zero `graph` or `instance` record answers as one that holds nothing.
-- **Exports.** A name is exported only when a consumer outside the module needs it.
+- **Exports.** A package exports its whole model: every concept a consumer reads, and the language's rules over them. `internal/` holds the steps that packages share to do their work, never a fact of the public model. A helper is exported only when a consumer needs it.
 - **Concurrency.** A `Schema`, a `Validator`, a `Graph` and a `Snapshot` are safe for concurrent use. An `instance.SchemaBuilder` is not.
 - **Type identity.** `schema.TypeID` identifies a type, and no lookup in `graph` takes a name. Use `schema.TagForm` to write a name for output.
 
