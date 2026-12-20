@@ -1,0 +1,168 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "parts",
+      "span": {
+        "s": 15,
+        "e": 40
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "Label",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "50"
+        ],
+        "span": {
+          "s": 55,
+          "e": 68
+        }
+      },
+      "span": {
+        "s": 42,
+        "e": 68
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Garage",
+      "name_span": {
+        "s": 75,
+        "e": 81
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 88,
+              "e": 94
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 85,
+            "e": 102
+          }
+        }
+      ],
+      "span": {
+        "s": 70,
+        "e": 104
+      }
+    },
+    {
+      "name": "Car",
+      "name_span": {
+        "s": 111,
+        "e": 114
+      },
+      "extends": [
+        {
+          "qualifier": "parts",
+          "name": "Vehicle",
+          "span": {
+            "s": 123,
+            "e": 136
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Label"
+            ],
+            "span": {
+              "s": 146,
+              "e": 151
+            }
+          },
+          "span": {
+            "s": 140,
+            "e": 151
+          }
+        },
+        {
+          "name": "maker",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "parts.Name"
+            ],
+            "span": {
+              "s": 159,
+              "e": 169
+            }
+          },
+          "span": {
+            "s": 153,
+            "e": 169
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "PARKED",
+          "name_span": {
+            "s": 175,
+            "e": 181
+          },
+          "target": {
+            "name": "Garage",
+            "span": {
+              "s": 182,
+              "e": 188
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 171,
+            "e": 188
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "WHEELS",
+          "name_span": {
+            "s": 194,
+            "e": 200
+          },
+          "target": {
+            "qualifier": "parts",
+            "name": "Wheel",
+            "span": {
+              "s": 208,
+              "e": 219
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 190,
+            "e": 219
+          }
+        }
+      ],
+      "span": {
+        "s": 106,
+        "e": 221
+      }
+    }
+  ]
+}

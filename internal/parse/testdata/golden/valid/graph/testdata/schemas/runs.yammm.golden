@@ -1,0 +1,294 @@
+{
+  "name": "\"runs\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Run",
+      "name_span": {
+        "s": 20,
+        "e": 23
+      },
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 30,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 27,
+            "e": 47
+          }
+        },
+        {
+          "name": "seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 54,
+              "e": 63
+            }
+          },
+          "span": {
+            "s": 49,
+            "e": 63
+          }
+        },
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 69,
+              "e": 73
+            }
+          },
+          "span": {
+            "s": 65,
+            "e": 73
+          }
+        },
+        {
+          "name": "trace",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 81,
+              "e": 85
+            }
+          },
+          "span": {
+            "s": 75,
+            "e": 85
+          }
+        },
+        {
+          "name": "words",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 98,
+                "e": 104
+              }
+            },
+            "span": {
+              "s": 93,
+              "e": 105
+            }
+          },
+          "span": {
+            "s": 87,
+            "e": 105
+          }
+        },
+        {
+          "name": "stamps",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Timestamp",
+              "span": {
+                "s": 119,
+                "e": 128
+              }
+            },
+            "span": {
+              "s": 114,
+              "e": 129
+            }
+          },
+          "span": {
+            "s": 107,
+            "e": 129
+          }
+        },
+        {
+          "name": "days",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Date",
+              "span": {
+                "s": 141,
+                "e": 145
+              }
+            },
+            "span": {
+              "s": 136,
+              "e": 146
+            }
+          },
+          "span": {
+            "s": 131,
+            "e": 146
+          }
+        },
+        {
+          "name": "traces",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "UUID",
+              "span": {
+                "s": 160,
+                "e": 164
+              }
+            },
+            "span": {
+              "s": 155,
+              "e": 165
+            }
+          },
+          "span": {
+            "s": 148,
+            "e": 165
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "PREVIOUS",
+          "name_span": {
+            "s": 171,
+            "e": 179
+          },
+          "target": {
+            "name": "Run",
+            "span": {
+              "s": 187,
+              "e": 190
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "noted",
+              "constraint": {
+                "kind": "Timestamp",
+                "span": {
+                  "s": 201,
+                  "e": 210
+                }
+              },
+              "span": {
+                "s": 195,
+                "e": 210
+              }
+            }
+          ],
+          "span": {
+            "s": 167,
+            "e": 213
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "STEPS",
+          "name_span": {
+            "s": 219,
+            "e": 224
+          },
+          "target": {
+            "name": "Step",
+            "span": {
+              "s": 232,
+              "e": 236
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 215,
+            "e": 236
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 238
+      }
+    },
+    {
+      "name": "Step",
+      "name_span": {
+        "s": 250,
+        "e": 254
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 261,
+              "e": 270
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 258,
+            "e": 278
+          }
+        },
+        {
+          "name": "seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 285,
+              "e": 294
+            }
+          },
+          "span": {
+            "s": 280,
+            "e": 294
+          }
+        }
+      ],
+      "span": {
+        "s": 240,
+        "e": 296
+      }
+    },
+    {
+      "name": "Tag",
+      "name_span": {
+        "s": 303,
+        "e": 306
+      },
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 315,
+              "e": 321
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 310,
+            "e": 329
+          }
+        }
+      ],
+      "span": {
+        "s": 298,
+        "e": 331
+      }
+    }
+  ]
+}

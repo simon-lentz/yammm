@@ -35,45 +35,24 @@ func BuildDocumentSymbols(idx *SymbolIndex, sources *lsputil.Texts) []protocol.D
 	return build(roots)
 }
 
-func SymbolToDocumentSymbol(sym *Symbol, sources *lsputil.Texts) protocol.DocumentSymbol {
-	kind := SymbolKindToLSP(sym.Kind)
-
-	detail := sym.Detail
-	if detail == "" {
-		detail = sym.Kind.String()
-	}
-
-	symRange := lsputil.SpanToProtocolRange(sources, sym.Range)
-	selRange := lsputil.SpanToProtocolRange(sources, sym.Selection)
-
-	return protocol.DocumentSymbol{
-		Name:           sym.Name,
-		Detail:         &detail,
-		Kind:           kind,
-		Range:          symRange,
-		SelectionRange: selRange,
-	}
+// lspKinds holds the protocol's kind of each symbol kind.
+var lspKinds = [...]protocol.SymbolKind{
+	SymbolSchema:      protocol.SymbolKindModule,
+	SymbolImport:      protocol.SymbolKindPackage,
+	SymbolType:        protocol.SymbolKindClass,
+	SymbolDataType:    protocol.SymbolKindTypeParameter,
+	SymbolProperty:    protocol.SymbolKindField,
+	SymbolAssociation: protocol.SymbolKindProperty,
+	SymbolComposition: protocol.SymbolKindProperty,
+	SymbolInvariant:   protocol.SymbolKindEvent,
 }
 
-func SymbolKindToLSP(kind SymbolKind) protocol.SymbolKind {
-	switch kind {
-	case SymbolSchema:
-		return protocol.SymbolKindModule
-	case SymbolImport:
-		return protocol.SymbolKindPackage
-	case SymbolType:
-		return protocol.SymbolKindClass
-	case SymbolDataType:
-		return protocol.SymbolKindTypeParameter
-	case SymbolProperty:
-		return protocol.SymbolKindField
-	case SymbolAssociation:
-		return protocol.SymbolKindProperty
-	case SymbolComposition:
-		return protocol.SymbolKindProperty
-	case SymbolInvariant:
-		return protocol.SymbolKindEvent
-	default:
-		return protocol.SymbolKindVariable
+func SymbolToDocumentSymbol(sym *Symbol, sources *lsputil.Texts) protocol.DocumentSymbol {
+	return protocol.DocumentSymbol{
+		Name:           sym.Name,
+		Detail:         &sym.Detail,
+		Kind:           lspKinds[sym.Kind],
+		Range:          lsputil.SpanToProtocolRange(sources, sym.Range),
+		SelectionRange: lsputil.SpanToProtocolRange(sources, sym.Selection),
 	}
 }

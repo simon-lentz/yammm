@@ -79,7 +79,7 @@ func UpdateMetadata(
 }
 
 func malformed(err error) error {
-	return failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+	return failure(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 }
 
 // headerMember is one member of a header. key and value are the JSON text of its name and its value.

@@ -1,0 +1,82 @@
+{
+  "name": "\"test\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 20,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 33,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 47
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 54,
+              "e": 60
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 49,
+            "e": 69
+          }
+        },
+        {
+          "name": "email",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 77,
+              "e": 83
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 71,
+            "e": 92
+          }
+        },
+        {
+          "name": "role",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 99,
+              "e": 105
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 94,
+            "e": 114
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 116
+      }
+    }
+  ]
+}

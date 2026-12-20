@@ -1,0 +1,105 @@
+{
+	"id": "o1",
+	"name": "north",
+	"f1": true,
+	"f2": false,
+	"tags": [
+		"alpha",
+		"beta"
+	],
+	"matrix": [
+		[
+			1,
+			2
+		],
+		[
+			3
+		]
+	],
+	"vec": [
+		1.5,
+		2.5,
+		3,
+		3
+	],
+	"lines": [
+		{
+			"id": "l1",
+			"qty": 5,
+			"tags": [
+				"t"
+			],
+			"item": [
+				{
+					"id": "i-l1",
+					"sku": "s1"
+				}
+			]
+		},
+		{
+			"id": "l2",
+			"qty": 7,
+			"tags": [
+				"t"
+			],
+			"item": [
+				{
+					"id": "i-l2",
+					"sku": "s2"
+				}
+			]
+		}
+	],
+	"main_line": [
+		{
+			"id": "m1",
+			"qty": 9,
+			"tags": [
+				"t"
+			],
+			"item": [
+				{
+					"id": "i-m1",
+					"sku": "s3"
+				}
+			]
+		}
+	],
+	"alt": [
+		{
+			"id": "a1",
+			"extra": "e1",
+			"label": "L",
+			"at": "t1"
+		}
+	],
+	"stag": [
+		{
+			"id": "st1",
+			"tag": "T",
+			"label": "LS"
+		}
+	],
+	"ntag": [
+		{
+			"id": "nt1",
+			"tag": 7,
+			"label": "LN"
+		}
+	],
+	"placed_by": {
+		"_target_id": "c1"
+	},
+	"customers": [
+		{
+			"_target_id": "c1"
+		},
+		{
+			"_target_id": "c2"
+		}
+	],
+	"region": {
+		"_target_code": "r1",
+		"_target_zone": "z1"
+	}
+}

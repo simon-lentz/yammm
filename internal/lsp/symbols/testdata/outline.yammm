@@ -1,0 +1,35 @@
+// header
+/* The model. */
+schema "Fleet"
+
+import "./parts" as parts
+import "./units"
+
+type ShortName = String[1, 50]
+
+abstract type Entity {
+	id String primary
+}
+
+part type Wheel {
+	size Integer required
+}
+
+type Codes = List<ShortName>
+
+type Car extends Entity {
+	/* 日 😀 */ name ShortName required
+	nick String
+	--> MAKER (_) parts.Maker
+	--> OWNERS (one:many) Person {
+		since Date required
+		note String
+	}
+	--> KNOWS (many) Car
+	*-> WHEELS (many) Wheel
+	*-> SPARE (one) Wheel
+	! "named" name != ""
+}
+
+type Person extends Entity {
+}

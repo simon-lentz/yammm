@@ -2,527 +2,582 @@ package snapshot_test
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
+	"maps"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/schematest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
 
-//nolint:contextcheck // buildSnapshot is a shared test helper that uses context.Background() internally; threading ctx through would cascade to every snapshot test.
-func makeSnapshotBytes(ctx context.Context, t *testing.T, opts ...snapshot.Option) []byte {
+// headerDoc returns a signed document whose header carries the given version and features literal.
+func headerDoc(t *testing.T, s schema.Schema, version int, featuresJSON string) []byte {
 	t.Helper()
-	s := testSchema(t)
-	snap := buildSnapshot(
-		t, s,
-		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}),
-		mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"title": "Acme"}),
-	)
-	data, err := snapshot.Marshal(ctx, snap, opts...)
-	require.NoError(t, err, "Marshal")
-	return data
+	return rehashDocument(t, fmt.Appendf(nil,
+		`{"yammm_snapshot":{"version":%d,"schema_name":"test","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":%s},"types":[{"schema":"test","name":"Person"}],"instances":[{"type":0,"items":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[]}}`,
+		version, schema.StructuralHash(s), schema.StructuralHashVersion, featuresJSON))
 }
 
-func TestUpdateMetadata_HappyPath(t *testing.T) {
-	ctx := context.Background()
-	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"pre": "existing"}))
-
-	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link", "pre": "existing"}))
-	require.NoError(t, err)
-
-	loaded, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-	require.NoError(t, readErr)
-	assert.Equal(t, "link", loaded.Metadata["phase"])
-	assert.Equal(t, "existing", loaded.Metadata["pre"])
-}
-
-func TestUpdateMetadata_Idempotence(t *testing.T) {
-	ctx := context.Background()
-	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v", "phase": "link"}))
-	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
-	require.NoError(t, err)
-
-	out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(header.Metadata))
-	require.NoError(t, readErr)
-	assert.True(t, bytes.Equal(data, out),
-		"idempotent UpdateMetadata should produce byte-identical output")
-}
-
-func TestUpdateMetadata_CrossCheckVsLoadMarshal(t *testing.T) {
-	ctx := context.Background()
-	s := testSchema(t)
-	fixedTime := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
-
-	variants := []struct {
-		name string
-		opts []snapshot.Option
-	}{
-		{"compact", nil},
-		{"indent2sp", []snapshot.Option{snapshot.WithIndent("  ")}},
-		{"indentTab", []snapshot.Option{snapshot.WithIndent("\t")}},
-		{"compact+createdAt", []snapshot.Option{snapshot.WithCreatedAt(fixedTime)}},
-		{"indent2sp+createdAt", []snapshot.Option{snapshot.WithIndent("  "), snapshot.WithCreatedAt(fixedTime)}},
-	}
-
-	newMeta := map[string]string{"phase": "link", "pipeline_completed": "true"}
-
-	for _, v := range variants {
-		t.Run(v.name, func(t *testing.T) {
-			original := makeSnapshotBytes(ctx, t, v.opts...)
-			fast, err := snapshot.UpdateMetadata(ctx, original, yammmtest.ReplaceMetadata(newMeta))
-			require.NoError(t, err)
-
-			loaded, readErr := snapshot.Unmarshal(ctx, original, s)
-			require.NoError(t, readErr)
-			marshalOpts := append([]snapshot.Option{}, v.opts...)
-			marshalOpts = append(marshalOpts, snapshot.WithMetadata(newMeta))
-			slow, readErr2 := snapshot.Marshal(ctx, loaded, marshalOpts...)
-			require.NoError(t, readErr2)
-
-			assert.True(t, bytes.Equal(fast, slow),
-				"fast/slow divergence for %s:\n  fast len=%d\n  slow len=%d",
-				v.name, len(fast), len(slow))
-		})
-	}
-}
-
-func TestUpdateMetadata_IndentPreservation(t *testing.T) {
-	ctx := context.Background()
-	tests := []struct {
-		name   string
-		indent string
-	}{
-		{"compact", ""},
-		{"2-space", "  "},
-		{"tab", "\t"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var opts []snapshot.Option
-			if tc.indent != "" {
-				opts = []snapshot.Option{snapshot.WithIndent(tc.indent)}
-			}
-			data := makeSnapshotBytes(ctx, t, opts...)
-			out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-			require.NoError(t, err)
-
-			if tc.indent == "" {
-				assert.False(t, bytes.Contains(out, []byte("\n")),
-					"compact input must round-trip as compact output")
-			} else {
-				assert.True(t, bytes.Contains(out, []byte("\n"+tc.indent)),
-					"indented output must preserve indent unit %q", tc.indent)
-			}
-		})
-	}
-}
-
-func TestUpdateMetadata_RoundTripBodyBytesVerbatim(t *testing.T) {
-	ctx := context.Background()
-	data := makeSnapshotBytes(ctx, t)
-
-	origOffset := bodyOffsetOf(t, data)
-	origSuffix := data[origOffset:]
-
-	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-	require.NoError(t, err)
-
-	outOffset := bodyOffsetOf(t, out)
-	outSuffix := out[outOffset:]
-	assert.True(t, bytes.Equal(origSuffix, outSuffix),
-		"body suffix must be preserved byte-for-byte")
-}
-
-func TestUpdateMetadata_HashEquivalence(t *testing.T) {
-	ctx := context.Background()
-	s := testSchema(t)
-	data := makeSnapshotBytes(ctx, t)
-
-	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-	require.NoError(t, err)
-
-	_, readErr := snapshot.Unmarshal(ctx, out, s)
-	require.NoError(t, readErr, "Load must accept UpdateMetadata output")
-}
-
-func TestUpdateMetadata_CreatedAtPreserved(t *testing.T) {
-	ctx := context.Background()
-	fixedTime := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
-	data := makeSnapshotBytes(ctx, t, snapshot.WithCreatedAt(fixedTime))
-	origHeader, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
-	require.NoError(t, err)
-	require.NotEmpty(t, origHeader.CreatedAt)
-
-	out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-	require.NoError(t, readErr)
-
-	outHeader, err := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-	require.NoError(t, err)
-	assert.Equal(t, origHeader.CreatedAt, outHeader.CreatedAt,
-		"CreatedAt must be preserved byte-for-byte when no override is provided")
-}
-
-func TestUpdateMetadata_EmptyMetadata(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("populated->nil", func(t *testing.T) {
-		data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(nil))
+// headerSpan returns the bytes of data before and after the header value.
+func headerSpan(t *testing.T, data []byte) (before, after []byte) {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for range 2 {
+		_, err := dec.Token()
 		require.NoError(t, err)
-		header, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-		require.NoError(t, readErr)
-		assert.Empty(t, header.Metadata, "nil newMeta must clear metadata (omitempty)")
-	})
-
-	t.Run("nil->populated", func(t *testing.T) {
-		data := makeSnapshotBytes(ctx, t)
-		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-		require.NoError(t, err)
-		header, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-		require.NoError(t, readErr)
-		assert.Equal(t, "link", header.Metadata["phase"])
-	})
-
-	t.Run("emptyMap->omitted", func(t *testing.T) {
-		data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{}))
-		require.NoError(t, err)
-		header, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-		require.NoError(t, readErr)
-		assert.Empty(t, header.Metadata, "empty map must clear metadata (omitempty)")
-	})
-}
-
-func TestUpdateMetadata_TamperingDetected(t *testing.T) {
-	ctx := context.Background()
-	s := testSchema(t)
-	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-
-	out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-	require.NoError(t, err)
-
-	offset := bodyOffsetOf(t, out) + 10
-	require.Less(t, offset, int64(len(out)), "offset in bounds")
-	out[offset] ^= 0x01
-
-	_, readErr := snapshot.Unmarshal(ctx, out, s)
-	require.Error(t, readErr, "tampered body should fail Load")
-}
-
-func TestUpdateMetadata_MalformedInput(t *testing.T) {
-	ctx := context.Background()
-	cases := []struct {
-		name string
-		data []byte
-	}{
-		{"empty", []byte{}},
-		{"just opening brace", []byte("{")},
-		{"not json", []byte("not a json document at all")},
-		{"missing yammm_snapshot key", []byte(`{"types":["Person"]}`)},
-		{"wrong first key", []byte(`{"types":["Person"],"yammm_snapshot":{}}`)},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := snapshot.UpdateMetadata(ctx, tc.data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
-			require.Error(t, err, "malformed input must produce diagnostics")
-			require.ErrorIs(t, err, diag.E_SNAPSHOT_MALFORMED,
-				"expected E_SNAPSHOT_MALFORMED, got: %v", err)
-		})
+	var header json.RawMessage
+	require.NoError(t, dec.Decode(&header))
+	end := dec.InputOffset()
+	return data[:end-int64(len(header))], data[end:]
+}
+
+// noEdit fails the test when UpdateMetadata runs the edit.
+func noEdit(t *testing.T) func(map[string]string) error {
+	t.Helper()
+	return func(map[string]string) error {
+		assert.Fail(t, "the edit ran on a document UpdateMetadata refuses")
+		return nil
 	}
 }
 
-func TestUpdateMetadata_Cancellation(t *testing.T) {
-	data := makeSnapshotBytes(context.Background(), t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	_, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-	require.Error(t, err)
-	require.ErrorIs(t, err, diag.E_CONTEXT_CANCELLED)
-}
-
-func TestUpdateMetadata_ConcurrentAccess(t *testing.T) {
-	ctx := context.Background()
-	data := makeSnapshotBytes(ctx, t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-
-	// A byte array avoids gosec's G115 on an int-to-rune conversion.
-	workerLabels := []byte{'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'}
-	const N = 8
-	var wg sync.WaitGroup
-	wg.Add(N)
-	errCh := make(chan error, N)
-	for i := range N {
-		go func(idx int) {
-			defer wg.Done()
-			meta := map[string]string{"worker": string(workerLabels[idx : idx+1])}
-			out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(meta))
-			if err != nil {
-				errCh <- err
-				return
-			}
-			if len(out) == 0 {
-				errCh <- assert.AnError
-				return
-			}
-		}(i)
-	}
-	wg.Wait()
-	close(errCh)
-	for err := range errCh {
-		t.Errorf("concurrent worker error: %v", err)
-	}
-}
-
-// The header decode refuses it before any offset is read.
-func TestUpdateMetadata_RefusesADocumentThatEndsAtTheHeader(t *testing.T) {
-	ctx := context.Background()
-	header := fmt.Sprintf(`{"yammm_snapshot":{"version":4,"schema_name":"x","schema_hash":"h","schema_hash_algorithm":%d,"integrity_hash":"","features":[]}`, schema.StructuralHashVersion)
-	_, err := snapshot.UpdateMetadata(ctx, []byte(header+`}`), yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
-	if !errors.Is(err, diag.E_SNAPSHOT_MALFORMED) {
-		t.Errorf("a document with no types key drew %v, want %s", err, diag.E_SNAPSHOT_MALFORMED)
-	}
-}
-
-func TestUpdateMetadata_GoldenCorpus(t *testing.T) {
-	ctx := context.Background()
-	s := testSchema(t)
-
-	dir := goldenDir(t)
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err, "golden dir must exist")
-	require.NotEmpty(t, entries, "golden corpus must have at least one fixture")
-
-	newMeta := map[string]string{"phase": "link"}
-
-	foundAny := false
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ys") {
-			continue
-		}
-		foundAny = true
-		t.Run(e.Name(), func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join(dir, e.Name()))
-			require.NoError(t, err)
-
-			out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(newMeta))
-			require.NoError(t, readErr, "UpdateMetadata on %s", e.Name())
-
-			_, readErr2 := snapshot.Unmarshal(ctx, out, s)
-			require.NoError(t, readErr2, "Load of UpdateMetadata output for %s", e.Name())
-
-			header, headerRes := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-			require.NoError(t, headerRes)
-			assert.Equal(t, "link", header.Metadata["phase"])
-		})
-	}
-	require.True(t, foundAny, "corpus dir must contain at least one .ys fixture")
-}
-
-func TestUpdateMetadata_BestEffortIndent(t *testing.T) {
-	ctx := context.Background()
-	data := makeSnapshotBytes(ctx, t, snapshot.WithIndent("  "))
-	mutated := bytes.Replace(data, []byte("{\n  \"yammm_snapshot\": "), []byte("{ \"yammm_snapshot\": "), 1)
-	require.NotEqual(t, string(data), string(mutated), "mutation must have landed")
-	mutated = rehashDocument(t, mutated)
-
-	out, err := snapshot.UpdateMetadata(ctx, mutated, yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
-	require.NoError(t, err, "best-effort should not fail")
-	_, readErr := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-	require.NoError(t, readErr)
-}
-
-func TestUpdateMetadata_CrossMarshalParityProperty(t *testing.T) {
-	ctx := context.Background()
-	s := testSchema(t)
-	fixedTime := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
-
-	snaps := []struct {
-		name string
-		snap graph.Snapshot
-	}{
-		{"empty", buildSnapshot(t, s)},
-		{"populated", buildSnapshot(
-			t, s,
+// The update equals Marshal(Unmarshal(x)) with the new metadata, so it keeps the indent, the created_at and the
+// body as Marshal writes them. Writing a document's own metadata returns the document.
+func TestUpdateMetadata_WritesWhatMarshalWrites(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "test")
+	stamped := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
+	snaps := map[string]graph.Snapshot{
+		"empty": buildSnapshot(t, s),
+		"populated": buildSnapshot(t, s,
 			mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}),
 			mustValidInstance(t, s, "Person", []any{"p2"}, map[string]any{"name": "Bob"}),
-			mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"title": "Acme"}),
-		)},
+			mustValidInstance(t, s, "Company", []any{"c1"}, map[string]any{"title": "Acme"})),
 	}
-
-	optionVariants := [][]snapshot.Option{
-		nil,
-		{snapshot.WithIndent("  ")},
-		{snapshot.WithIndent("\t")},
-		{snapshot.WithCreatedAt(fixedTime)},
-		{snapshot.WithIndent("  "), snapshot.WithCreatedAt(fixedTime)},
-		{snapshot.WithMetadata(map[string]string{"seed": "value"})},
-		{snapshot.WithIndent("\t"), snapshot.WithMetadata(map[string]string{"seed": "value"})},
+	formats := map[string][]snapshot.Option{
+		"compact":             nil,
+		"two spaces":          {snapshot.WithIndent("  ")},
+		"a tab":               {snapshot.WithIndent("\t")},
+		"compact, stamped":    {snapshot.WithCreatedAt(stamped)},
+		"two spaces, stamped": {snapshot.WithIndent("  "), snapshot.WithCreatedAt(stamped)},
 	}
+	seeds := map[string]map[string]string{"no metadata": nil, "metadata": {"seed": "value"}}
+	metas := map[string]map[string]string{
+		"two keys":  {"phase": "link", "pipeline_completed": "true"},
+		"nil":       nil,
+		"empty map": {},
+		"its own":   nil, // the seed, set per case
+	}
+	for snapName, snap := range snaps {
+		for formatName, format := range formats {
+			for seedName, seed := range seeds {
+				for metaName, meta := range metas {
+					if metaName == "its own" {
+						meta = seed
+					}
+					t.Run(strings.Join([]string{snapName, formatName, seedName, metaName}, "/"), func(t *testing.T) {
+						t.Parallel()
+						data := mustMarshal(t, snap, append(slices.Clip(format), snapshot.WithMetadata(seed))...)
+						out, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(meta))
+						require.NoError(t, err)
 
-	newMeta := map[string]string{"phase": "link", "pipeline_completed": "true"}
+						loaded, err := snapshot.Unmarshal(t.Context(), data, s)
+						require.NoError(t, err)
+						want := mustMarshal(t, loaded, append(slices.Clip(format), snapshot.WithMetadata(meta))...)
+						require.Equal(t, string(want), string(out))
+						if metaName == "its own" {
+							assert.Equal(t, string(data), string(out), "an update to the document's own metadata")
+						}
 
-	for _, sn := range snaps {
-		for optIdx, opts := range optionVariants {
-			label := sn.name + "/opts" + string(rune('0'+optIdx))
-			t.Run(label, func(t *testing.T) {
-				data, err := snapshot.Marshal(ctx, sn.snap, opts...)
-				require.NoError(t, err)
-
-				out, readErr := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(newMeta))
-				require.NoError(t, readErr)
-
-				_, readErr2 := snapshot.Unmarshal(ctx, out, s)
-				require.NoError(t, readErr2)
-
-				header, headerRes := snapshot.ReadHeader(ctx, bytes.NewReader(out))
-				require.NoError(t, headerRes)
-				assert.Equal(t, "link", header.Metadata["phase"])
-				assert.Equal(t, "true", header.Metadata["pipeline_completed"])
-			})
+						_, err = snapshot.Unmarshal(t.Context(), out, s)
+						require.NoError(t, err, "Unmarshal of the update")
+						header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(out))
+						require.NoError(t, err)
+						assert.True(t, maps.Equal(meta, header.Metadata), "metadata %v, want %v", header.Metadata, meta)
+					})
+				}
+			}
 		}
 	}
 }
 
-// bodyOffsetOf returns the offset of the first byte after the yammm_snapshot header value.
-func bodyOffsetOf(t *testing.T, data []byte) int64 {
-	t.Helper()
-	require.GreaterOrEqual(t, len(data), 2)
-	require.Equal(t, byte('{'), data[0])
-	dec := json.NewDecoder(bytes.NewReader(data))
-	_, err := dec.Token() // '{'
+func TestUpdateMetadata_TheNewHashSealsTheBody(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "test")
+	out, err := snapshot.UpdateMetadata(ctx, makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"k": "v"})),
+		yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, err)
-	tok, err := dec.Token() // first key
+	_, err = snapshot.Unmarshal(ctx, out, s)
 	require.NoError(t, err)
-	require.Equal(t, "yammm_snapshot", tok.(string))
-	var headerRaw json.RawMessage
-	require.NoError(t, dec.Decode(&headerRaw))
-	return dec.InputOffset()
+
+	tampered := editOnce(t, out, `"Alice"`, `"Alicf"`)
+	_, err = snapshot.Unmarshal(ctx, tampered, s)
+	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "a body changed after the update")
 }
 
-func goldenDir(t *testing.T) string {
-	t.Helper()
-	wd, err := os.Getwd()
-	require.NoError(t, err)
-	return filepath.Join(wd, "testdata", "updatemetadata")
-}
-
-// A silent drift of the committed fixtures would let TestUpdateMetadata_GoldenCorpus validate stale bytes.
-func TestMain(m *testing.M) {
-	wd, _ := os.Getwd()
-	corpusDir := filepath.Join(wd, "testdata", "updatemetadata")
-	if err := seedCorpus(corpusDir); err != nil {
-		_, _ = os.Stderr.WriteString("seedCorpus: " + err.Error() + "\n")
-		os.Exit(1)
+func TestUpdateMetadata_RefusesMalformedInput(t *testing.T) {
+	t.Parallel()
+	endsAtTheHeader := fmt.Sprintf(`{"yammm_snapshot":{"version":4,"schema_name":"x","schema_hash":"h","schema_hash_algorithm":%d,"integrity_hash":"","features":[]}}`, schema.StructuralHashVersion)
+	for name, data := range map[string]string{
+		"empty":                      "",
+		"an opening brace":           "{",
+		"not JSON":                   "not a json document at all",
+		"no yammm_snapshot member":   `{"types":["Person"]}`,
+		"another first member":       `{"types":["Person"],"yammm_snapshot":{}}`,
+		"no member after the header": endsAtTheHeader,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out, err := snapshot.UpdateMetadata(t.Context(), []byte(data), noEdit(t))
+			require.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED)
+			assert.Nil(t, out)
+		})
 	}
-	os.Exit(m.Run())
 }
 
-// seedCorpus writes each missing golden fixture and returns an error for one that differs from the
-// generator's output.
-func seedCorpus(dir string) error {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
+// UpdateMetadata signs a body it does not read, so it refuses a header it cannot judge the body by.
+func TestUpdateMetadata_RefusesAHeaderItCannotSign(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "test")
+	unknownAlgorithm := fmt.Appendf(nil,
+		`{"yammm_snapshot":{"version":4,"schema_name":"test","schema_hash":%q,"schema_hash_algorithm":99,"integrity_hash":"","features":[]},"types":[{"schema":"test","name":"Person"}],"instances":[{"type":0,"items":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[]}}`,
+		schema.StructuralHash(s))
+	for name, c := range map[string]struct {
+		doc  []byte
+		want diag.Code
+	}{
+		"an unknown version":        {headerDoc(t, s, 5, `[]`), snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION},
+		"null features":             {headerDoc(t, s, 4, `null`), snapshot.E_SNAPSHOT_MALFORMED},
+		"an unrecognized feature":   {headerDoc(t, s, 4, `["nonexistent_feature"]`), snapshot.E_SNAPSHOT_UNSUPPORTED_FEATURE},
+		"an unknown hash algorithm": {unknownAlgorithm, snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out, res := updateIssues(t, c.doc, noEdit(t))
+			assert.Nil(t, out)
+			require.Error(t, diagtest.Err(res))
+			assert.True(t, res.HasCode(c.want), "%s, want %s", res, c.want)
+		})
 	}
-	ctx := context.Background()
+}
 
-	// No *testing.T is available here. The text must match testSchema, or Load refuses the fixtures by schema
-	// hash.
-	s, loadErr := schema.LoadString(context.Background(), `schema "test"
+// UpdateMetadata seals the document under a new hash, so it first checks the stored one.
+func TestUpdateMetadata_RefusesADocumentWhoseHashDoesNotVerify(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
+	member := regexp.MustCompile(`"integrity_hash":"sha256:[0-9a-f]{64}"`)
+	require.Len(t, member.FindAll(data, -1), 1, "the fixture holds no one signed integrity_hash: %s", data)
+	for name, doc := range map[string][]byte{
+		"a body edited after it was sealed": editOnce(t, data, `"Alice"`, `"Alicf"`),
+		"an empty hash":                     member.ReplaceAll(data, []byte(`"integrity_hash":""`)),
+		"a null hash":                       member.ReplaceAll(data, []byte(`"integrity_hash":null`)),
+		"no hash":                           editOnce(t, member.ReplaceAll(data, nil), ",,", ","),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.NotEqual(t, data, doc, "the edit changed nothing")
+			want := map[diag.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
+			vres := verifyIssues(t, doc, s)
+			require.Equal(t, want, errorCodes(vres), "Verify; the fixture holds another fault")
+
+			out, res := updateIssues(t, doc, noEdit(t))
+			assert.Nil(t, out)
+			require.Equal(t, 1, res.Len(), res.String())
+			require.Equal(t, want, errorCodes(res))
+			got, verified := slices.Collect(res.Issues())[0], slices.Collect(vres.Errors())[0]
+			assert.Equal(t, verified.Message(), got.Message(), "UpdateMetadata and Verify report one message")
+			assert.Equal(t, verified.Details(), got.Details(), "UpdateMetadata and Verify report one set of details")
+		})
+	}
+}
+
+func TestUpdateMetadata_UpdatesASealedBodyItDoesNotDecode(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "test")
+	data := makeSnapshotBytes(t)
+	edited := editOnce(t, data, `"name":"Alice"`, `"nickname":"Alice"`)
+	sealed := rehashDocument(t, edited)
+	_, before := loadIssues(t, sealed, s)
+	require.Error(t, diagtest.Err(before), "Unmarshal accepted the fixture; it tests nothing")
+
+	out, err := snapshot.UpdateMetadata(ctx, sealed, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	require.NoError(t, err)
+	_, after := loadIssues(t, out, s)
+	assert.Equal(t, errorCodes(before), errorCodes(after), "Unmarshal of the update")
+}
+
+// The schema name is null, the key of an undeclared member is escaped, and no value is in canonical form.
+func TestUpdateMetadata_KeepsEveryOtherHeaderMemberAsWritten(t *testing.T) {
+	t.Parallel()
+	hash := schema.StructuralHash(loadSchema(t, "test"))
+	const body = `"types":[{"schema":"test","name":"Person"}],"instances":[],"diagnostics":{"duplicates":[],"unresolved":[]}}`
+	stated := strings.NewReplacer("HASH", hash, "ALGORITHM", strconv.Itoa(schema.StructuralHashVersion))
+	for name, c := range map[string]struct {
+		in, want  string
+		createdAt time.Time
+	}{
+		"compact": {
+			createdAt: time.Date(2026, 1, 1, 10, 0, 0, 120000000, time.UTC),
+			in: `{"yammm_snapshot":{"b\u002d1" : {"x": 1.50, "y":[ ]},"attestation":{"values": false,"associations":null},"features":[ ],` +
+				`"metadata":{"old":"x"},"a":"<>","integrity_hash":"","schema_hash_algorithm":ALGORITHM,"schema_hash":"HASH","created_at":"2026-01-01T12:00:00.120\u002b02:00","schema_name":null,"version":4},` + body,
+			want: `{"yammm_snapshot":{"version":4,"schema_name":null,"schema_hash":"HASH","schema_hash_algorithm":ALGORITHM,"integrity_hash":"","features":[ ],` +
+				`"created_at":"2026-01-01T12:00:00.120\u002b02:00","metadata":{"k":"v"},"attestation":{"values": false,"associations":null},"b\u002d1":{"x": 1.50, "y":[ ]},"a":"<>"},` + body,
+		},
+		"indented": {
+			in: "{\n \"yammm_snapshot\": {\n  \"later\": {\n   \"x\": 1\n  },\n  \"version\": 4,\n  \"schema_hash\": \"HASH\",\n  \"schema_hash_algorithm\": ALGORITHM,\n  \"integrity_hash\": \"\",\n  \"features\": []\n }," + body,
+			want: "{\n \"yammm_snapshot\": {\n  \"version\": 4,\n  \"schema_hash\": \"HASH\",\n  \"schema_hash_algorithm\": ALGORITHM,\n  \"integrity_hash\": \"\",\n  \"features\": [],\n  \"metadata\": {\n   \"k\": \"v\"\n  }," +
+				"\n  \"later\": {\n   \"x\": 1\n  }\n }," + body,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			doc := rehashDocument(t, []byte(stated.Replace(c.in)))
+			want := rehashDocument(t, []byte(stated.Replace(c.want)))
+			out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(out))
+			header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(out))
+			require.NoError(t, err)
+			assert.True(t, c.createdAt.Equal(header.CreatedAt), "created_at reads as %s", header.CreatedAt)
+		})
+	}
+}
+
+func TestUpdateMetadata_GivesTheEditTheMetadataTheHeaderHolds(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	bare := makeSnapshotBytes(t)
+	null := rehashDocument(t, editOnce(t, bare, `"features":[]`, `"features":[],"metadata":null`))
+	for name, c := range map[string]struct {
+		doc  []byte
+		want map[string]string
+	}{
+		"no metadata":   {bare, map[string]string{}},
+		"null metadata": {null, map[string]string{}},
+		"two keys":      {makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"a": "1", "b": "2"})), map[string]string{"a": "1", "b": "2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var got map[string]string
+			out, err := snapshot.UpdateMetadata(ctx, c.doc, func(meta map[string]string) error {
+				got = maps.Clone(meta)
+				meta["added"] = "yes"
+				delete(meta, "a")
+				return nil
+			})
+			require.NoError(t, err)
+			require.NotNil(t, got, "the edit received a nil map")
+			assert.Equal(t, c.want, got, "the metadata the edit received")
+			header, err := snapshot.ReadHeader(ctx, bytes.NewReader(out))
+			require.NoError(t, err)
+			want := maps.Clone(c.want)
+			delete(want, "a")
+			want["added"] = "yes"
+			assert.Equal(t, want, header.Metadata, "the metadata the update holds")
+		})
+	}
+}
+
+func TestUpdateMetadata_ReturnsTheEditsError(t *testing.T) {
+	t.Parallel()
+	refusal := errors.New("no such phase")
+	out, err := snapshot.UpdateMetadata(t.Context(), makeSnapshotBytes(t), func(map[string]string) error { return refusal })
+	assert.Nil(t, out)
+	assert.True(t, err == refusal, "UpdateMetadata returned %v, want the edit's error unwrapped", err) //nolint:errorlint,testifylint // the edit's error is returned unwrapped
+}
+
+func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "test")
+	compact := string(makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"old": "x"})))
+	indented := string(makeSnapshotBytes(t, snapshot.WithIndent("  "), snapshot.WithMetadata(map[string]string{"old": "x"})))
+	for name, edited := range map[string]string{
+		"whitespace before the document": " \n\t" + compact,
+		"whitespace around the header": editOnce(t, editOnce(t, compact, `{"yammm_snapshot":{`, "{ \"yammm_snapshot\" :\n {"),
+			`},"types":`, "} ,\"types\":"),
+		"whitespace inside the header":                       editOnce(t, compact, `"version":4,`, `"version" : 4 , `),
+		"whitespace after the document":                      compact + "\n ",
+		"an indented header that starts on the brace's line": editOnce(t, indented, "{\n  \"yammm_snapshot\": ", "{ \"yammm_snapshot\": "),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			doc := rehashDocument(t, edited)
+			_, err := snapshot.Unmarshal(ctx, doc, s)
+			require.NoError(t, err, "the readers refuse the fixture")
+
+			out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
+			require.NoError(t, err)
+			_, err = snapshot.Unmarshal(ctx, out, s)
+			require.NoError(t, err, "Unmarshal of the update")
+			header, err := snapshot.ReadHeader(ctx, bytes.NewReader(out))
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"stage": "done"}, header.Metadata)
+			before, after := headerSpan(t, doc)
+			outBefore, outAfter := headerSpan(t, out)
+			assert.Equal(t, string(before), string(outBefore), "the bytes before the header")
+			assert.Equal(t, string(after), string(outAfter), "the bytes after the header")
+		})
+	}
+}
+
+// A header past [snapshot.MaxHeaderSize], which ReadHeader refuses, is updated and keeps its created_at. An
+// indent may hold a line feed of its own.
+func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "test")
+	// A lead byte is hashed, so the hash alone may differ from Marshal's.
+	header := func(doc []byte) string {
+		header, _, _ := bytes.Cut(doc, []byte(`"types"`))
+		return string(integrityHashValue.ReplaceAll(header, nil))
+	}
+	for _, indent := range []string{"\t", "  ", "\n", "\n\t", "\t\n", "\r\n", " \n "} {
+		t.Run(strconv.Quote(indent), func(t *testing.T) {
+			t.Parallel()
+			data := makeSnapshotBytes(t, snapshot.WithIndent(indent))
+			loaded, err := snapshot.Unmarshal(t.Context(), data, s)
+			require.NoError(t, err)
+			want := mustMarshal(t, loaded, snapshot.WithIndent(indent))
+			for _, lead := range []string{"", " ", "\n"} {
+				got, err := snapshot.UpdateMetadata(t.Context(), rehashDocument(t, append([]byte(lead), data...)), yammmtest.ReplaceMetadata(nil))
+				require.NoError(t, err, "lead %q", lead)
+				if lead == "" {
+					assert.Equal(t, string(want), string(got), "UpdateMetadata differs from Marshal(Unmarshal(x))")
+				}
+				assert.Equal(t, header(want), header(got[len(lead):]), "lead %q: the header Marshal writes", lead)
+			}
+		})
+	}
+}
+
+func TestUpdateMetadata_UpdatesAHeaderPastMaxHeaderSize(t *testing.T) {
+	t.Parallel()
+	// The race detector multiplies the cost of scanning the 16 MiB header.
+	raceskip.Skip(t)
+	ctx := t.Context()
+	stamped := time.Date(2026, 8, 17, 14, 0, 0, 123456789, time.FixedZone("", 2*60*60))
+	big := strings.Repeat("x", snapshot.MaxHeaderSize)
+	data := makeSnapshotBytes(t, snapshot.WithCreatedAt(stamped), snapshot.WithMetadata(map[string]string{"big": big}))
+	spaced := editOnce(t, data, `},"types":`, `} ,"types":`)
+	spaced = rehashDocument(t, spaced)
+	_, err := snapshot.ReadHeader(ctx, bytes.NewReader(spaced))
+	require.Error(t, err, "ReadHeader accepted a header past MaxHeaderSize; the fixture tests nothing")
+
+	out, err := snapshot.UpdateMetadata(ctx, spaced, yammmtest.ReplaceMetadata(map[string]string{"big": big, "stage": "done"}))
+	require.NoError(t, err)
+	info, err := snapshot.Stat(ctx, out)
+	require.NoError(t, err)
+	assert.True(t, info.CreatedAt.Equal(stamped), "created_at %s, want %s", info.CreatedAt, stamped)
+	assert.Equal(t, []string{"big", "stage"}, slices.Sorted(maps.Keys(info.Metadata)))
+	assert.Equal(t, sha256.Sum256([]byte(big)), sha256.Sum256([]byte(info.Metadata["big"])), "the big value is not whole")
+	assert.Contains(t, string(out), `"created_at":"2026-08-17T14:00:00.123456789+02:00"`)
+}
+
+// Under the race detector the calls also prove that they share the input without a write to it.
+func TestUpdateMetadata_ConcurrentCallsShareTheirInput(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	data := makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"k": "v"}))
+	kept := bytes.Clone(data)
+	const n = 8
+	outs, errs := make([][]byte, n), make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			outs[i], errs[i] = snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"worker": strconv.Itoa(i)}))
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, kept, data, "a call wrote to its input")
+	for i := range n {
+		require.NoError(t, errs[i], "worker %d", i)
+		header, err := snapshot.ReadHeader(ctx, bytes.NewReader(outs[i]))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"worker": strconv.Itoa(i)}, header.Metadata, "worker %d", i)
+	}
+}
+
+// On success the output must read as a header.
+func FuzzUpdateMetadata(f *testing.F) {
+	for _, opts := range [][]snapshot.Option{
+		nil,
+		{snapshot.WithMetadata(map[string]string{"k": "v"})},
+		{snapshot.WithIndent("  ")},
+		{snapshot.WithIndent("  "), snapshot.WithMetadata(map[string]string{"k": "v", "phase": "link"})},
+	} {
+		f.Add(fuzzSeed(f, opts...), "phase", "link")
+	}
+	f.Fuzz(func(t *testing.T, data []byte, metaKey, metaVal string) {
+		out, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{metaKey: metaVal}))
+		if err != nil {
+			return
+		}
+		header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(out))
+		require.NoError(t, err, "the update does not read")
+		require.NotNil(t, header)
+	})
+}
+
+func fuzzSeed(tb testing.TB, opts ...snapshot.Option) []byte {
+	tb.Helper()
+	s, err := schema.LoadString(tb.Context(), `schema "test"
 
 type Person {
 	id String primary
 	name String required
-	--> EMPLOYER (one) Company
-}
-
-type Company {
-	id String primary
-	title String required
 }
 `, "test.yammm")
-	if loadErr != nil {
-		return loadErr
-	}
-
-	valid, validateErr := instance.NewValidator(s).ValidateOne(ctx, "Person", instance.RawInstance{
-		Properties: map[string]any{"id": "p1", "name": "Alice"},
-	})
-	if validateErr != nil {
-		return validateErr
-	}
+	require.NoError(tb, err)
 	g := graph.New(s)
-	if err := g.Add(ctx, valid); err != nil {
-		return err
-	}
-	snap := g.Snapshot()
-
-	fixtures := []struct {
-		name string
-		opts []snapshot.Option
-	}{
-		{"compact.ys", nil},
-		{"indent2sp.ys", []snapshot.Option{snapshot.WithIndent("  ")}},
-		{"indentTab.ys", []snapshot.Option{snapshot.WithIndent("\t")}},
-		{"metadata.ys", []snapshot.Option{snapshot.WithMetadata(map[string]string{"seed": "corpus"})}},
-	}
-	for _, f := range fixtures {
-		data, readErr := snapshot.Marshal(ctx, snap, f.opts...)
-		if readErr != nil {
-			return readErr
-		}
-		path := filepath.Join(dir, f.name)
-		committed, err := os.ReadFile(path)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			if err := os.WriteFile(path, data, 0o600); err != nil {
-				return err
-			}
-		case err != nil:
-			return err
-		case !bytes.Equal(committed, data):
-			return fmt.Errorf("fixture drift: %s no longer matches the generator output; delete the file to regenerate or fix the generator", path)
-		}
-	}
-	return nil
+	require.NoError(tb, g.Add(tb.Context(), schematest.Valid(tb, s, "Person", map[string]any{"id": "p1", "name": "Alice"})))
+	data, err := snapshot.Marshal(tb.Context(), g.Snapshot(), opts...)
+	require.NoError(tb, err)
+	return data
 }
 
-// integrityHashValue matches the first integrity_hash member, compact or indented, and holds its value's
-// text.
-var integrityHashValue = regexp.MustCompile(`"integrity_hash":\s*"([^"]*)"`)
+// With the check off, UpdateMetadata seals a body it did not verify under a new hash.
+func TestUpdateMetadata_WithIntegrityCheckFalseSealsAnUnverifiedBody(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "test")
+	edited := editOnce(t, makeSnapshotBytes(t), `"Alice"`, `"Alicf"`)
+	_, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "UpdateMetadata checking the hash")
 
-// rehashDocument recomputes a hand-edited document's integrity hash so every read path accepts the edited
-// bytes.
-func rehashDocument(t *testing.T, data []byte) []byte {
-	t.Helper()
-	at := integrityHashValue.FindSubmatchIndex(data)
-	if at == nil {
-		t.Fatal("rehashDocument: no integrity_hash value found")
-	}
-	start, end := at[2], at[3]
+	out, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
+	require.NoError(t, err)
+	assert.NoError(t, snapshot.Verify(ctx, out, s), "the new hash seals the edited body")
+}
 
-	canon := append(append([]byte{}, data[:start]...), data[end:]...)
-	sum := sha256.Sum256(canon)
-	newVal := fmt.Sprintf("sha256:%x", sum)
+// created_at is kept from the document, and metadata comes from the call and replaces what the document held.
+func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "test")
+	snap := buildSnapshot(t, s,
+		mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
 
-	out := append(append(append([]byte{}, data[:start]...), newVal...), data[end:]...)
-	return out
+	t.Run("holds with neither created_at nor metadata", func(t *testing.T) {
+		t.Parallel()
+		data := mustMarshal(t, snap)
+
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(nil))
+		require.NoError(t, readErr)
+
+		loaded, readErr := snapshot.Unmarshal(t.Context(), data, s)
+		require.NoError(t, readErr)
+		remarshalled := mustMarshal(t, loaded)
+
+		assert.Equal(t, remarshalled, updated)
+	})
+
+	t.Run("diverges once the document carries created_at", func(t *testing.T) {
+		t.Parallel()
+		stamped, readErr := snapshot.Marshal(t.Context(), snap,
+			snapshot.WithCreatedAt(time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)))
+		require.NoError(t, readErr)
+
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), stamped, yammmtest.ReplaceMetadata(nil))
+		require.NoError(t, readErr)
+
+		loaded, readErr := snapshot.Unmarshal(t.Context(), stamped, s)
+		require.NoError(t, readErr)
+		remarshalled := mustMarshal(t, loaded)
+
+		assert.False(t, bytes.Equal(updated, remarshalled), "the two agreed on a document carrying created_at — the "+
+			"contract's stated condition is stricter than it needs to be")
+		assert.Contains(t, string(updated), "created_at")
+		assert.False(t, bytes.Contains(remarshalled, []byte("created_at")), "Marshal reproduced created_at without WithCreatedAt")
+	})
+
+	// The document's own metadata is not the condition: UpdateMetadata replaces it with newMeta either way.
+	t.Run("holds on a document carrying metadata when newMeta is empty", func(t *testing.T) {
+		t.Parallel()
+		withMeta, readErr := snapshot.Marshal(t.Context(), snap,
+			snapshot.WithMetadata(map[string]string{"pipeline": "done"}))
+		require.NoError(t, readErr)
+
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), withMeta, yammmtest.ReplaceMetadata(nil))
+		require.NoError(t, readErr)
+		assert.False(t, bytes.Contains(updated, []byte("metadata")), "UpdateMetadata kept the input's metadata; it replaces the map wholesale")
+
+		loaded, readErr := snapshot.Unmarshal(t.Context(), withMeta, s)
+		require.NoError(t, readErr)
+		remarshalled := mustMarshal(t, loaded)
+
+		assert.Equal(t, remarshalled, updated)
+	})
+
+	// The subtests above hold the compact shape alone, and a separate mechanism reuses the indent.
+	t.Run("holds at every supported indent", func(t *testing.T) {
+		t.Parallel()
+		for _, indent := range []string{"  ", "\t", "    "} {
+			data := mustMarshal(t, snap, snapshot.WithIndent(indent))
+			updated, readErr := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(nil))
+			require.NoError(t, readErr, indent)
+			loaded, readErr := snapshot.Unmarshal(t.Context(), data, s)
+			require.NoError(t, readErr, indent)
+			remarshalled := mustMarshal(t, loaded, snapshot.WithIndent(indent))
+			assert.Equal(t, remarshalled, updated, indent)
+		}
+	})
+
+	// The call is the condition: a document carrying no metadata diverges too.
+	t.Run("diverges once newMeta is non-empty", func(t *testing.T) {
+		t.Parallel()
+		data := mustMarshal(t, snap)
+
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{"pipeline": "done"}))
+		require.NoError(t, readErr)
+		assert.Contains(t, string(updated), "metadata")
+
+		loaded, readErr := snapshot.Unmarshal(t.Context(), data, s)
+		require.NoError(t, readErr)
+		remarshalled := mustMarshal(t, loaded)
+
+		assert.False(t, bytes.Equal(updated, remarshalled), "the two agreed although the call wrote metadata a re-marshal cannot reproduce")
+	})
+}
+
+func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := loadSchema(t, "wiretest")
+	snap := buildWireTestSnapshot(t, s, float64(2), []any{float64(1)})
+
+	// Marshal writes the healed form, so the int shape is put back by hand and the document sealed again.
+	written := mustMarshal(t, snap)
+	require.Contains(t, string(written), `"reading":2.0`)
+	intShaped := rehashDocument(t, editOnce(t, written, `"reading":2.0`, `"reading":2`))
+	require.Contains(t, string(intShaped), `"reading":2,`)
+
+	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
+	require.NoError(t, readErr)
+
+	loaded, readErr := snapshot.Unmarshal(ctx, intShaped, s)
+	require.NoError(t, readErr)
+	healed := mustMarshal(t, loaded)
+
+	assert.Contains(t, string(updated), `"reading":2,`)
+	assert.Contains(t, string(healed), `"reading":2.0`)
 }

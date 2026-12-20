@@ -1,150 +1,175 @@
-package diag
+package diag_test
 
 import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/gittree"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+
+	// These register their own codes with diag when imported, as the packages the other tests use do.
+	_ "github.com/simon-lentz/yammm/internal/clicode"
+	_ "github.com/simon-lentz/yammm/neo4j"
+	_ "github.com/simon-lentz/yammm/schema/cypher"
+	_ "github.com/simon-lentz/yammm/snapshot"
 )
 
-func TestCode_String(t *testing.T) {
-	tests := []struct {
-		code Code
-		want string
-	}{
-		{E_INTERNAL, "E_INTERNAL"},
-		{E_SYNTAX, "E_SYNTAX"},
-		{E_IMPORT_CYCLE, "E_IMPORT_CYCLE"},
-		{E_TYPE_MISMATCH, "E_TYPE_MISMATCH"},
-		{E_DUPLICATE_PK, "E_DUPLICATE_PK"},
-	}
+func TestCode(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "E_INTERNAL", diag.E_INTERNAL.String())
+	assert.Equal(t, "E_INTERNAL", diag.E_INTERNAL.Error())
+	assert.False(t, diag.E_INTERNAL.IsZero())
+	assert.True(t, diag.Code{}.IsZero())
+}
 
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
-			if got := tt.code.String(); got != tt.want {
-				t.Errorf("Code.String() = %q; want %q", got, tt.want)
-			}
-		})
+func TestNewCode_Panics(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "diag.NewCode: empty code value", func() { diag.NewCode("") })
+	assert.PanicsWithValue(t, "diag: duplicate code E_INTERNAL", func() { diag.NewCode("E_INTERNAL") })
+}
+
+func registeredCodes() []string {
+	var names []string
+	for _, code := range diag.AllCodes() {
+		names = append(names, code.String())
+	}
+	return names
+}
+
+// A code renamed or removed leaves its name behind in godoc and in Markdown.
+func TestModuleCitesRegisteredCodes(t *testing.T) {
+	t.Parallel()
+	// The module is read on one goroutine, and the detector multiplies each read.
+	raceskip.Skip(t)
+	n := doclint.AssertCitedCodesExist(t, "..", doclint.CodeRules{
+		Codes: registeredCodes(),
+		Exclude: []string{
+			// Trigger queries are what a user might type, not claims about yammm.
+			"claude-plugin/skills/*/evals/*.md",
+		},
+		// NewCode's example registers a code, so it names one diag does not hold.
+		Placeholders: []string{"E_MY_ERROR"},
+	})
+	// A walk that stops reaching the source or the documents fails.
+	assert.GreaterOrEqual(t, n.Comments, 200, "the code names read in Go comments")
+	assert.GreaterOrEqual(t, n.Markdown, 380, "the code names read in Markdown")
+}
+
+// The other direction, a documented name that is no registered code, is [TestModuleCitesRegisteredCodes]'s.
+func TestRegisteredCodesDocumented(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"../claude-plugin/skills/yammm/references/diagnostics.md", "../docs/SPEC.md"} {
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		documented := regexp.MustCompile(`\w+`).FindAllString(string(content), -1)
+		slices.Sort(documented)
+		for _, code := range registeredCodes() {
+			_, found := slices.BinarySearch(documented, code)
+			assert.True(t, found, "%s documents %s", path, code)
+		}
 	}
 }
 
-func TestCode_IsZero(t *testing.T) {
-	tests := []struct {
-		name string
-		code Code
-		want bool
-	}{
-		{"zero value", Code{}, true},
-		{"valid code", E_DUPLICATE_TYPE, false},
-		{"sentinel code", E_INTERNAL, false},
+// Each exported E_* or W_* variable of the module holds the code of its own name, declared or re-exported. The
+// codes the source declares are the registered ones, so this package's tests link every package that holds one.
+func TestCodeVariablesHoldTheirOwnNames(t *testing.T) {
+	t.Parallel()
+	declared, reexported := codeVariables(t, "..")
+
+	var names []string
+	for variable, code := range declared {
+		names = append(names, code)
+		if _, name, _ := strings.Cut(variable, "."); isCodeVariable(name) {
+			assert.Equal(t, name, code, "the code %s holds", variable)
+		}
+	}
+	for variable, source := range reexported {
+		_, name, _ := strings.Cut(variable, ".")
+		assert.Equal(t, name, declared[source], "the code %s takes from %s", variable, source)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.code.IsZero(); got != tt.want {
-				t.Errorf("Code.IsZero() = %v; want %v", got, tt.want)
-			}
-		})
-	}
+	slices.Sort(names)
+	assert.Equal(t, registeredCodes(), names, "the registered codes and the declared ones")
 }
 
-func TestAllCodes_Uniqueness(t *testing.T) {
-	codes := AllCodes()
-	seen := make(map[string]Code)
-
-	for _, c := range codes {
-		str := c.String()
-		if str == "" {
-			t.Error("found code with empty string")
+// codeVariables reads the package-level variables of the module's source under root, named package.Variable:
+// the code each NewCode call declares, and the variable each other E_* or W_* variable takes its code from.
+func codeVariables(t *testing.T, root string) (declared, reexported map[string]string) {
+	t.Helper()
+	files, err := gittree.Files(root)
+	require.NoError(t, err)
+	declared, reexported = make(map[string]string), make(map[string]string)
+	fset := token.NewFileSet()
+	for _, rel := range files {
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") || strings.Contains(rel, "testdata/") {
 			continue
 		}
-		if prev, ok := seen[str]; ok {
-			t.Errorf("duplicate code string %q (%v and %v)", str, prev, c)
-		}
-		seen[str] = c
-	}
-
-	if len(seen) != len(codes) {
-		t.Errorf("unique codes: %d, total codes: %d", len(seen), len(codes))
-	}
-}
-
-func TestAllCodes_NoZeroValues(t *testing.T) {
-	for _, c := range AllCodes() {
-		if c.IsZero() {
-			t.Errorf("AllCodes() contains zero-value code")
-		}
-	}
-}
-
-// Every E_* or W_* variable code.go declares is registered under its own name.
-func TestAllCodes_MatchesDefinedCodes(t *testing.T) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "code.go", nil, 0)
-	if err != nil {
-		t.Fatalf("failed to parse code.go: %v", err)
-	}
-
-	definedCodes := make(map[string]bool)
-	ast.Inspect(f, func(n ast.Node) bool {
-		genDecl, ok := n.(*ast.GenDecl)
-		if !ok || genDecl.Tok != token.VAR {
-			return true
-		}
-
-		for _, spec := range genDecl.Specs {
-			valueSpec, ok := spec.(*ast.ValueSpec)
-			if !ok {
+		f, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(rel)), nil, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		for _, d := range f.Decls {
+			decl, ok := d.(*ast.GenDecl)
+			if !ok || decl.Tok != token.VAR {
 				continue
 			}
-			for _, name := range valueSpec.Names {
-				if !name.IsExported() {
+			for _, s := range decl.Specs {
+				spec, ok := s.(*ast.ValueSpec)
+				if !ok || len(spec.Names) != 1 || len(spec.Values) != 1 {
 					continue
 				}
-				if strings.HasPrefix(name.Name, "E_") || strings.HasPrefix(name.Name, "W_") {
-					definedCodes[name.Name] = true
+				variable := f.Name.Name + "." + spec.Names[0].Name
+				if code, ok := newCodeArgument(spec.Values[0]); ok {
+					declared[variable] = code
+				} else if isCodeVariable(spec.Names[0].Name) {
+					reexported[variable] = selectorText(spec.Values[0])
 				}
 			}
 		}
-		return true
-	})
-
-	if len(definedCodes) == 0 {
-		t.Fatal("no E_* or W_* variables found in code.go")
 	}
-
-	registeredMap := make(map[string]bool)
-	for _, c := range AllCodes() {
-		str := c.String()
-		if registeredMap[str] {
-			t.Errorf("registry contains duplicate: %s", str)
-		}
-		registeredMap[str] = true
-	}
-
-	for name := range definedCodes {
-		if !registeredMap[name] {
-			t.Errorf("diagnostic code variable %s defined in code.go but missing from AllCodes()", name)
-		}
-	}
-
-	t.Logf("found %d E_*/W_* definitions in code.go, %d total registered codes", len(definedCodes), len(registeredMap))
+	return declared, reexported
 }
 
-func TestNewCodeDuplicatePanics(t *testing.T) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("expected panic from duplicate NewCode, got none")
-		}
-		msg, ok := r.(string)
-		if !ok {
-			t.Fatalf("expected string panic, got %T: %v", r, r)
-		}
-		if !strings.Contains(msg, "duplicate code") {
-			t.Errorf("panic message %q does not mention 'duplicate code'", msg)
-		}
-	}()
-	NewCode("E_INTERNAL")
+func isCodeVariable(name string) bool {
+	return strings.HasPrefix(name, "E_") || strings.HasPrefix(name, "W_")
+}
+
+// newCodeArgument returns the string a NewCode or diag.NewCode call takes.
+func newCodeArgument(e ast.Expr) (string, bool) {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return "", false
+	}
+	if id, ok := call.Fun.(*ast.Ident); (!ok || id.Name != "NewCode") && selectorText(call.Fun) != "diag.NewCode" {
+		return "", false
+	}
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok {
+		return "", false
+	}
+	code, err := strconv.Unquote(lit.Value)
+	return code, err == nil
+}
+
+// selectorText returns pkg.Name for that selector, and "" for any other expression.
+func selectorText(e ast.Expr) string {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	if pkg, ok := sel.X.(*ast.Ident); ok {
+		return pkg.Name + "." + sel.Sel.Name
+	}
+	return ""
 }

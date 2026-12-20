@@ -1,5 +1,0 @@
-schema
-
-type Alpha {
-	id String primary
-}

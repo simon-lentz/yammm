@@ -91,49 +91,26 @@ func (c *canonicalizer) keyPositions(id schema.TypeID) []keyPosition {
 	return c.byKeyType[id]
 }
 
-// key rewrites k under the key constraints of id. A component its constraint cannot render stays as it is.
-func (c *canonicalizer) key(id schema.TypeID, k immutable.Key) immutable.Key {
-	if c.inactive || k.Len() == 0 {
-		return k
-	}
-	var out []any
-	for _, pos := range c.keyPositions(id) {
-		if pos.index >= k.Len() {
-			break
-		}
-		canonical, err := value.Canonical(k.At(pos.index).Any(), pos.prop.Constraint())
-		if err != nil {
-			continue
-		}
-		if out == nil {
-			out = k.Clone()
-		}
-		out[pos.index] = canonical
-	}
-	if out == nil {
-		return k
-	}
-	return immutable.WrapKey(out)
-}
-
 // address renders a [FormatKey] address as the index holds it. A key with no canonicalizing position, or one
-// [ParseKey] refuses, is returned as spelled.
+// [ParseKey] refuses, is returned as spelled, and so is a component its constraint cannot render.
 func (c *canonicalizer) address(id schema.TypeID, key string) string {
-	if c.inactive || len(c.keyPositions(id)) == 0 {
+	positions := c.keyPositions(id)
+	if len(positions) == 0 {
 		return key
 	}
 	components, err := ParseKey(key)
 	if err != nil {
 		return key
 	}
-	return c.key(id, immutable.WrapKey(components)).String()
-}
-
-func (c *canonicalizer) properties(id schema.TypeID, props immutable.Properties) immutable.Properties {
-	if c.inactive {
-		return props
+	for _, pos := range positions {
+		if pos.index >= len(components) {
+			break
+		}
+		if canonical, err := value.Canonical(components[pos.index], pos.prop.Constraint()); err == nil {
+			components[pos.index] = canonical
+		}
 	}
-	return apply(props, c.typeProps(id))
+	return FormatKey(components...)
 }
 
 // apply rewrites the properties named by ps. A value its constraint cannot render stays as it is, since a
@@ -150,15 +127,9 @@ func apply(props immutable.Properties, ps []schema.Property) immutable.Propertie
 		if m == nil {
 			m = props.Clone()
 		}
-		raw := m[p.Name()]
-		if raw == nil {
-			continue
+		if canonical, err := value.Canonical(m[p.Name()], p.Constraint()); err == nil {
+			m[p.Name()] = canonical
 		}
-		canonical, err := value.Canonical(raw, p.Constraint())
-		if err != nil {
-			continue
-		}
-		m[p.Name()] = canonical
 	}
 	if m == nil {
 		return props
@@ -172,7 +143,7 @@ func (c *canonicalizer) instance(ip snapparts.Instance) snapparts.Instance {
 	if c.inactive {
 		return ip
 	}
-	ip.Properties = c.properties(ip.TypeID, ip.Properties)
+	ip.Properties = apply(ip.Properties, c.typeProps(ip.TypeID))
 
 	if len(ip.Composed) > 0 {
 		composed := make(map[string][]snapparts.Instance, len(ip.Composed))
@@ -193,9 +164,6 @@ func (c *canonicalizer) instance(ip snapparts.Instance) snapparts.Instance {
 func (c *canonicalizer) edgeProperties(source schema.TypeID, relation string, props immutable.Properties) immutable.Properties {
 	if props.Len() == 0 {
 		return immutable.Properties{}
-	}
-	if c.inactive {
-		return props
 	}
 	return apply(props, c.edgeProps(source, relation))
 }

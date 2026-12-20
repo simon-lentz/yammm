@@ -14,7 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-// handleFormatting ignores params.Options, since the format is canonical.
+// handleFormatting reads no formatting options, since the format is canonical.
 func handleFormatting(ws Resolver, logger *slog.Logger) jrpc2.Handler {
 	return formattingHandler(ws, logger, format.Source)
 }

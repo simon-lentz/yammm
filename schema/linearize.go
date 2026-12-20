@@ -105,7 +105,7 @@ func (c *completer) reportInheritCycle(group []Type, order map[Type]int) {
 			}
 		}
 	}
-	c.errorfRelated(anchor.Span(), diag.E_INHERIT_CYCLE, related,
+	c.errorfRelated(anchor.Span(), E_INHERIT_CYCLE, related,
 		"inheritance cycle detected: %s", strings.Join(names, " -> "))
 }
 
@@ -141,12 +141,12 @@ func (c *completer) completeTypes() {
 				if c.referenceDeferred(ref) {
 					return
 				}
-				c.errorf(ref.Span(), diag.E_UNKNOWN_TYPE,
+				c.errorf(ref.Span(), E_UNKNOWN_TYPE,
 					"unknown type %q in extends clause of type %q", ref.String(), c.typeRef(t))
 				return
 			}
 			if !typekind.Extends(t.kind(), resolved.kind()) {
-				c.errorf(ref.Span(), diag.E_INVALID_SUPERTYPE,
+				c.errorf(ref.Span(), E_INVALID_SUPERTYPE,
 					"%s %q extends %s %q: a supertype is abstract or of the subtype's own kind",
 					typeKindName(t), c.typeRef(t), typeKindName(resolved), ref.String())
 			}
@@ -208,7 +208,7 @@ func (c *completer) completeTypes() {
 				if !isPrimaryKeyAllowed(p.Constraint()) {
 					// An inherited primary was reported where it is declared.
 					if i < ownPropCount {
-						c.errorf(p.Span(), diag.E_INVALID_PRIMARY_KEY_TYPE,
+						c.errorf(p.Span(), E_INVALID_PRIMARY_KEY_TYPE,
 							"property %q: %s cannot be used as a primary key (allowed: String, UUID, Date, Timestamp)",
 							p.Name(), ResolveAlias(p.Constraint()).Kind())
 					}
@@ -360,7 +360,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 				disjoint := func(a, b Property) bool { return shapesDisjoint(a.Constraint(), b.Constraint()) }
 				if d1, d2, ok := firstNewPair(decls, disjoint, above); ok && open {
 					c.conflictedProperties[p] = true
-					c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, []diag.RelatedInfo{
+					c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, []diag.RelatedInfo{
 						{Span: p.Span(), Message: "the type's own definition"},
 						{Span: d1.Span(), Message: "inherited definition it cannot narrow with the other"},
 						{Span: d2.Span(), Message: "inherited definition it cannot narrow with the other"},
@@ -373,7 +373,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 			for _, d := range wider {
 				related = append(related, diag.RelatedInfo{Span: d.Span(), Message: "inherited definition it does not narrow"})
 			}
-			c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, related,
+			c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, related,
 				"type %q declares property %q, which does not narrow its definition from %s",
 				c.typeRef(t), p.Name(), c.scopeRef(wider[0]))
 			continue
@@ -400,7 +400,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 		for j, e := range decls {
 			related[j] = diag.RelatedInfo{Span: e.Span(), Message: "definition declared here"}
 		}
-		c.errorfRelated(t.Span(), diag.E_PROPERTY_CONFLICT, related,
+		c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, related,
 			"type %q inherits definitions of property %q from %s and %s, and neither narrows the other",
 			c.typeRef(t), p.Name(), c.scopeRef(d), c.scopeRef(apart))
 	}
@@ -744,7 +744,7 @@ func (c *completer) reportAnnotationDisagreement(
 		return
 	}
 	reported[key] = true
-	c.errorfRelated(t.Span(), diag.E_INVALID_ANNOTATION, []diag.RelatedInfo{
+	c.errorfRelated(t.Span(), E_INVALID_ANNOTATION, []diag.RelatedInfo{
 		{Span: a.Span(), Message: "annotation declared here"},
 		{Span: otherSpan, Message: otherLabel},
 	}, "%s", msg)
@@ -862,7 +862,7 @@ func (c *completer) flushShadowedAnnotations() {
 			"re-declaration of property %q drops annotation(s) %s inherited from %s; re-state them on this declaration to keep them",
 			g.own.Name(), strings.Join(display, ", "), c.typeRef(g.from),
 		)
-		c.collector.Collect(diag.NewIssue(diag.Warning, diag.W_ANNOTATION_SHADOWED, msg).
+		c.collector.Collect(diag.NewIssue(diag.Warning, W_ANNOTATION_SHADOWED, msg).
 			WithSpan(g.own.Span()).WithRelated(related...).Build())
 	}
 }
@@ -949,7 +949,7 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 				related = append(related, diag.RelatedInfo{Span: d.Span(), Message: "conflicting definition declared here"})
 			}
 		}
-		c.errorfRelated(t.Span(), diag.E_INVARIANT_CONFLICT, related,
+		c.errorfRelated(t.Span(), E_INVARIANT_CONFLICT, related,
 			"type %q inherits definitions of invariant %q with different expressions, %q and %q; expressions are compared structurally",
 			c.typeRef(t), name, a.Expression(), b.Expression())
 	}
@@ -1302,7 +1302,7 @@ func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 	// at most one of the two is t's own.
 	own := slices.IndexFunc(members[:2], func(r Relation) bool { return r.OwnerID() == t.ID() })
 	if own < 0 {
-		c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, relatedOf(members, labels),
+		c.errorfRelated(t.Span(), E_RELATION_COLLISION, relatedOf(members, labels),
 			"type %q inherits conflicting definitions of relation %q from %s and %s",
 			c.typeRef(t), cl.survivor.Name(), c.typeIDRef(cl.survivor.OwnerID()), c.typeIDRef(cl.rivals[0].OwnerID()))
 		return
@@ -1312,7 +1312,7 @@ func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 		labels[0], labels[1] = labels[1], labels[0]
 	}
 	labels[0] = "the type's own definition"
-	c.errorfRelated(t.Span(), diag.E_RELATION_COLLISION, relatedOf(members, labels),
+	c.errorfRelated(t.Span(), E_RELATION_COLLISION, relatedOf(members, labels),
 		"type %q declares relation %q, which conflicts with its definition from %s",
 		c.typeRef(t), members[0].Name(), c.typeIDRef(members[1].OwnerID()))
 }

@@ -1,0 +1,24 @@
+[
+  {
+    "Name": "dup_decl_test__Publisher_name_idx",
+    "Kind": 1,
+    "Label": "dup_decl_test__Publisher",
+    "Properties": [
+      "name"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE INDEX `dup_decl_test__Publisher_name_idx` IF NOT EXISTS FOR (n:`dup_decl_test__Publisher`) ON (n.`name`)"
+  },
+  {
+    "Name": "dup_decl_test__Publisher_name_fulltext_idx",
+    "Kind": 3,
+    "Label": "dup_decl_test__Publisher",
+    "Properties": [
+      "name"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE FULLTEXT INDEX `dup_decl_test__Publisher_name_fulltext_idx` IF NOT EXISTS FOR (n:`dup_decl_test__Publisher`) ON EACH [n.`name`]"
+  }
+]

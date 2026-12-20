@@ -1,0 +1,37 @@
+{
+  "name": "\"attwire\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "types": [
+    {
+      "name": "Thing",
+      "name_span": {
+        "s": 23,
+        "e": 28
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 35,
+              "e": 41
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 32,
+            "e": 49
+          }
+        }
+      ],
+      "span": {
+        "s": 18,
+        "e": 51
+      }
+    }
+  ]
+}

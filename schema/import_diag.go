@@ -75,13 +75,13 @@ func declarationDetails(b *diag.IssueBuilder, imp *importDecl) *diag.IssueBuilde
 }
 
 func importResolveIssue(root, origin, message string, imp *importDecl) diag.Issue {
-	return resolutionIssue(diag.E_IMPORT_RESOLVE, root, origin, message, imp)
+	return resolutionIssue(E_IMPORT_RESOLVE, root, origin, message, imp)
 }
 
 // importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text. No root takes such a path,
 // so the message offers none.
 func importPathRefusedIssue(root, origin string, imp *importDecl, err error) diag.Issue {
-	return resolutionIssueWith(diag.E_IMPORT_RESOLVE, root, origin,
+	return resolutionIssueWith(E_IMPORT_RESOLVE, root, origin,
 		fmt.Sprintf("cannot resolve import %q: %v", imp.Path, err), imp, rootClause)
 }
 
@@ -100,22 +100,22 @@ func (r linkRefusal) reason() string {
 func pathEscapeIssue(root, origin string, imp *importDecl, escape *pathEscapeError) diag.Issue {
 	switch escape.link {
 	case linkAbsolute, linkTooMany:
-		return resolutionIssueWith(diag.E_PATH_ESCAPE, root, origin,
+		return resolutionIssueWith(E_PATH_ESCAPE, root, origin,
 			fmt.Sprintf("import %q is refused: %s", imp.Path, escape.link.reason()), imp, rootClause)
 	case linkOutward:
-		return resolutionIssue(diag.E_PATH_ESCAPE, root, origin,
+		return resolutionIssue(E_PATH_ESCAPE, root, origin,
 			fmt.Sprintf("import %q is refused: %s", imp.Path, escape.link.reason()), imp)
 	}
 	which := "module root"
 	if origin == diag.ModuleRootSynthetic {
 		which = "synthetic root"
 	}
-	return resolutionIssue(diag.E_PATH_ESCAPE, root, origin,
+	return resolutionIssue(E_PATH_ESCAPE, root, origin,
 		fmt.Sprintf("import %q escapes the %s", imp.Path, which), imp)
 }
 
 func importCycleIssue(root, origin string, imp *importDecl) diag.Issue {
-	return resolutionIssue(diag.E_IMPORT_CYCLE, root, origin,
+	return resolutionIssue(E_IMPORT_CYCLE, root, origin,
 		fmt.Sprintf("import %q closes an import cycle", imp.Path), imp)
 }
 
@@ -127,7 +127,7 @@ func (l *loader) loaderRoot() (root, origin string) {
 }
 
 func duplicateImportIssue(first, second *importDecl, sourceID location.SourceID) diag.Issue {
-	b := diag.NewIssue(diag.Error, diag.E_DUPLICATE_IMPORT,
+	b := diag.NewIssue(diag.Error, E_DUPLICATE_IMPORT,
 		fmt.Sprintf("schema %q imported multiple times", sourceID.String())).
 		WithSpan(second.Span).
 		WithDetail(diag.DetailKeyImportPath, second.Path).

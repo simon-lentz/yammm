@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
@@ -30,7 +31,7 @@ func BuildSnapshot(tb testing.TB, s schema.Schema, instances ...instance.ValidIn
 			tb.Fatalf("BuildSnapshot: instance %d was refused: %v", i, err)
 		}
 		for issue := range re.Result.Issues() {
-			if issue.Code() != diag.E_DUPLICATE_PK {
+			if issue.Code() != graph.E_DUPLICATE_PK {
 				tb.Fatalf("BuildSnapshot: instance %d was refused: %v", i, err)
 			}
 		}

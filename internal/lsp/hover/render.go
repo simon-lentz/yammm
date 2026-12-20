@@ -15,43 +15,30 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 )
 
-// RenderSymbol returns Markdown hover content for sym, or "" for an unknown kind or a symbol without its
-// data. A type's hover names source as the place it is declared, and no place when source is "".
+// RenderSymbol returns Markdown hover content for sym, or "" for a symbol other than the schema that the load
+// gave no data. A type's hover names source as the place it is declared, and no place when source is "".
 func RenderSymbol(sym *symbols.Symbol, source string) string {
-	switch sym.Kind {
-	case symbols.SymbolSchema:
-		return renderSchema(sym)
-	case symbols.SymbolImport:
-		return renderImport(sym)
-	case symbols.SymbolType:
-		return renderType(sym, source)
-	case symbols.SymbolDataType:
-		return renderDataType(sym)
-	case symbols.SymbolProperty:
-		return renderProperty(sym)
-	case symbols.SymbolAssociation, symbols.SymbolComposition:
-		return renderRelation(sym)
-	case symbols.SymbolInvariant:
-		return renderInvariant(sym)
-	default:
-		return ""
+	if sym.Kind == symbols.SymbolSchema {
+		return "**schema** " + codeSpan(sym.Name) + "\n"
 	}
+	switch data := sym.Data.(type) {
+	case schema.Import:
+		return renderImport(data)
+	case schema.Type:
+		return renderType(data, source)
+	case schema.DataType:
+		return renderDataType(sym.Name, data)
+	case schema.Property:
+		return renderProperty(qualified(sym), data)
+	case schema.Relation:
+		return renderRelation(qualified(sym), data)
+	case schema.Invariant:
+		return renderInvariant(data)
+	}
+	return ""
 }
 
-func renderSchema(sym *symbols.Symbol) string {
-	var b strings.Builder
-	b.WriteString("**schema** ")
-	b.WriteString(codeSpan(sym.Name))
-	b.WriteString("\n")
-	return b.String()
-}
-
-func renderImport(sym *symbols.Symbol) string {
-	imp, ok := sym.Data.(schema.Import)
-	if !ok {
-		return ""
-	}
-
+func renderImport(imp schema.Import) string {
 	var b strings.Builder
 	b.WriteString("**import** ")
 	b.WriteString(codeSpan(imp.Path()))
@@ -65,12 +52,7 @@ func renderImport(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-func renderType(sym *symbols.Symbol, source string) string {
-	t, ok := sym.Data.(schema.Type)
-	if !ok {
-		return ""
-	}
-
+func renderType(t schema.Type, source string) string {
 	var b strings.Builder
 
 	b.WriteString("**")
@@ -123,15 +105,10 @@ func renderType(sym *symbols.Symbol, source string) string {
 	return b.String()
 }
 
-func renderDataType(sym *symbols.Symbol) string {
-	dt, ok := sym.Data.(schema.DataType)
-	if !ok {
-		return ""
-	}
-
+func renderDataType(name string, dt schema.DataType) string {
 	var b strings.Builder
 	b.WriteString("**datatype** ")
-	b.WriteString(codeSpan(sym.Name))
+	b.WriteString(codeSpan(name))
 	b.WriteString(" = ")
 	b.WriteString(codeSpan(dt.Constraint().String()))
 	b.WriteString("\n")
@@ -144,16 +121,11 @@ func renderDataType(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-func renderProperty(sym *symbols.Symbol) string {
-	p, ok := sym.Data.(schema.Property)
-	if !ok {
-		return ""
-	}
-
+func renderProperty(name string, p schema.Property) string {
 	var b strings.Builder
 
 	b.WriteString("**property** ")
-	b.WriteString(codeSpan(qualified(sym)))
+	b.WriteString(codeSpan(name))
 	b.WriteString("\n\n")
 
 	if c := p.Constraint(); c != nil {
@@ -178,12 +150,7 @@ func renderProperty(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-func renderRelation(sym *symbols.Symbol) string {
-	r, ok := sym.Data.(schema.Relation)
-	if !ok {
-		return ""
-	}
-
+func renderRelation(name string, r schema.Relation) string {
 	var b strings.Builder
 
 	kind := "association"
@@ -196,7 +163,7 @@ func renderRelation(sym *symbols.Symbol) string {
 	b.WriteString("**")
 	b.WriteString(kind)
 	b.WriteString("** ")
-	b.WriteString(codeSpan(qualified(sym)))
+	b.WriteString(codeSpan(name))
 	b.WriteString("\n\n")
 
 	mult := parse.Multiplicity(r.IsOptional(), r.IsMany())
@@ -230,12 +197,7 @@ func renderRelation(sym *symbols.Symbol) string {
 	return b.String()
 }
 
-func renderInvariant(sym *symbols.Symbol) string {
-	inv, ok := sym.Data.(schema.Invariant)
-	if !ok {
-		return ""
-	}
-
+func renderInvariant(inv schema.Invariant) string {
 	var b strings.Builder
 
 	b.WriteString("**invariant** ")
@@ -264,12 +226,9 @@ func docMarkdown(doc string) string {
 }
 
 // relativeSourcePath returns sourceID's path under moduleRoot as "./" and a slash-separated path, or the
-// identity when it lies outside the root. The root is compared as an identity, so a root spelled in another
-// Unicode form or through a link still holds its files.
+// identity when there is no root or it lies outside it. The root is compared as an identity, so a root spelled
+// in another Unicode form or through a link still holds its files.
 func relativeSourcePath(sourceID location.SourceID, moduleRoot string) string {
-	if moduleRoot == "" {
-		return sourceID.String()
-	}
 	root, err := location.SourceIDFromPath(moduleRoot)
 	if err != nil {
 		return sourceID.String()

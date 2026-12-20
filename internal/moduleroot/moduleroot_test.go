@@ -333,7 +333,7 @@ func TestIssue_Shape(t *testing.T) {
 	if issue.Severity() != diag.Error {
 		t.Errorf("severity = %v, want Error: a marker is user content, reported as an invalid schema is", issue.Severity())
 	}
-	if issue.Code() != diag.E_LOAD_MODULE_ROOT_MALFORMED {
+	if issue.Code() != MalformedMarker {
 		t.Errorf("code = %v, want E_LOAD_MODULE_ROOT_MALFORMED", issue.Code())
 	}
 	details := map[string]string{}
@@ -355,7 +355,7 @@ func TestIssue_Shape(t *testing.T) {
 	if other.Severity() != diag.Fatal {
 		t.Errorf("severity = %v for a read error, want Fatal", other.Severity())
 	}
-	if other.Code() != diag.E_LOAD_IO_FAILURE {
+	if other.Code() != LoadIOFailure {
 		t.Errorf("code = %v for a read error, want E_LOAD_IO_FAILURE", other.Code())
 	}
 }

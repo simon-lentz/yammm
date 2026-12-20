@@ -141,7 +141,7 @@ func TestDocumentedModuleRootDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := schema.Load(t.Context(), entry)
-	if !errors.Is(err, diag.E_LOAD_MODULE_ROOT_MALFORMED) {
+	if !errors.Is(err, schema.E_LOAD_MODULE_ROOT_MALFORMED) {
 		t.Fatalf("Load under a malformed marker = %v, want E_LOAD_MODULE_ROOT_MALFORMED", err)
 	}
 	re, _ := errors.AsType[*diag.ResultError](err)

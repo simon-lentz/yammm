@@ -1,0 +1,116 @@
+{
+  "name": "\"teams\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Team",
+      "name_span": {
+        "s": 21,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 35,
+              "e": 41
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 32,
+            "e": 49
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 59,
+              "e": 65
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 54,
+            "e": 74
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 76
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 83,
+        "e": 89
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 99,
+              "e": 105
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 96,
+            "e": 113
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 123,
+              "e": 129
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 118,
+            "e": 138
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TEAM",
+          "name_span": {
+            "s": 147,
+            "e": 151
+          },
+          "target": {
+            "name": "Team",
+            "span": {
+              "s": 158,
+              "e": 162
+            }
+          },
+          "span": {
+            "s": 143,
+            "e": 162
+          }
+        }
+      ],
+      "span": {
+        "s": 78,
+        "e": 164
+      }
+    }
+  ]
+}

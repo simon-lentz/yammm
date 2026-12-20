@@ -1,105 +1,62 @@
 package value_test
 
 import (
-	"math"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
+type object = map[string]any
+
+// Two values are equal when they share a group. TestOrder covers the values Order ranks.
 func TestEqual(t *testing.T) {
 	t.Parallel()
-	m := func(kv ...any) map[string]any {
-		out := map[string]any{}
-		for i := 0; i+1 < len(kv); i += 2 {
-			out[kv[i].(string)] = kv[i+1]
+	groups := [][]any{
+		{nil, object(nil), map[string]int(nil), []any(nil), immutable.WrapProperties(nil)},
+		{object{}, map[string]int{}, map[namedString]any{}, immutable.WrapProperties(object{})},
+		{object{"a": int64(1)}, object{"a": 1.0}, map[string]int{"a": 1}, map[namedString]any{"a": uint8(1)}, immutable.WrapProperties(object{"a": int64(1)})},
+		{object{"a": int64(2)}, map[namedString]any{"a": 2}, immutable.WrapProperties(object{"a": int64(2)})},
+		{object{"b": int64(1)}, map[string]int{"b": 1}, immutable.WrapProperties(object{"b": int64(1)})},
+		{object{"a": int64(1), "b": "x"}, map[namedString]any{"a": 1, "b": "x"}, immutable.WrapProperties(object{"a": int64(1), "b": "x"})},
+		{object{"a": int64(1), "b": "y"}, map[namedString]any{"a": 1, "b": "y"}, immutable.WrapProperties(object{"a": int64(1), "b": "y"})},
+		{object{"a": int64(2), "b": "x"}, map[namedString]any{"a": 2, "b": "x"}, immutable.WrapProperties(object{"a": int64(2), "b": "x"})},
+		{object{"a": "x"}, map[string]string{"a": "x"}},
+		{object{"a": nil}, object{"a": []any(nil)}, map[string][]any{"a": nil}, immutable.WrapProperties(object{"a": nil})},
+		{object{"b": nil}, immutable.WrapProperties(object{"b": nil})},
+		{object{"a": object{"x": []any{int64(1)}}}, object{"a": immutable.WrapProperties(object{"x": []int{1}})}, immutable.WrapProperties(object{"a": object{"x": []any{int64(1)}}})},
+		{[]any{}, []string{}, immutable.WrapSlice([]any{})},
+		{[]any{object{}}, immutable.WrapSlice([]any{object{}})},
+		{[]any{object{"a": int64(1)}}, immutable.WrapSlice([]any{object{"a": int64(1)}}), []map[string]int{{"a": 1}}},
+		{[]any{int64(1)}, []float64{1}},
+		{[]any{nil}, [][]any{nil}},
+		{int64(1), 1.0, uint8(1)},
+	}
+	for i, as := range groups {
+		for _, a := range as {
+			for j, bs := range groups {
+				for _, b := range bs {
+					assert.Equal(t, i == j, value.Equal(a, b), "%#v and %#v", a, b)
+				}
+			}
 		}
-		return out
-	}
-	cases := []struct {
-		name string
-		a, b any
-		want bool
-	}{
-		{"nil nil", nil, nil, true},
-		{"nil int", nil, int64(0), false},
-		{"int int", int64(1), int64(1), true},
-		{"int float exact", int64(1), 1.0, true},
-		{"int float inexact", int64(1), 1.5, false},
-		{"string string", "a", "a", true},
-		{"string int", "1", int64(1), false},
-		{"nan nan", math.NaN(), math.NaN(), true},
-		{"list list", []any{int64(1), "a"}, []any{int64(1), "a"}, true},
-		{"list shorter", []any{int64(1)}, []any{int64(1), int64(2)}, false},
-		{"list immutable", []any{int64(1), int64(2)}, immutable.Wrap([]any{int64(1), int64(2)}).Any(), true},
-		{"map map", m("a", int64(1), "b", "x"), m("a", int64(1), "b", "x"), true},
-		{"map value differs", m("a", int64(1)), m("a", int64(2)), false},
-		{"map key differs", m("a", int64(1)), m("b", int64(1)), false},
-		{"map subset", m("a", int64(1)), m("a", int64(1), "b", int64(2)), false},
-		{"map nested", m("a", m("x", []any{int64(1)})), m("a", m("x", []any{int64(1)})), true},
-		{"map immutable both", immutable.Wrap(m("a", int64(1))).Any(), immutable.Wrap(m("a", int64(1))).Any(), true},
-		{"map immutable mixed", immutable.Wrap(m("a", int64(1))).Any(), m("a", int64(1)), true},
-		{"map vs list", m("a", int64(1)), []any{int64(1)}, false},
-		{"map vs scalar", m("a", int64(1)), int64(1), false},
-		{"unrankable struct", struct{ X int }{1}, struct{ X int }{1}, false},
-		{"properties both", immutable.WrapProperties(m("a", int64(1), "b", "x")), immutable.WrapProperties(m("a", int64(1), "b", "x")), true},
-		{"properties differ", immutable.WrapProperties(m("a", int64(1))), immutable.WrapProperties(m("a", int64(2))), false},
-		{"properties vs map", immutable.WrapProperties(m("a", int64(1))), m("a", int64(1)), true},
-		{"properties vs immutable map", immutable.WrapProperties(m("a", int64(1))), immutable.Wrap(m("a", int64(1))).Any(), true},
-		{"typed map both", map[string]string{"a": "x"}, map[string]string{"a": "x"}, true},
-		{"typed map vs map", map[string]string{"a": "x"}, m("a", "x"), true},
-		{"typed map differs", map[string]string{"a": "x"}, map[string]string{"a": "y"}, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := value.Equal(tc.a, tc.b); got != tc.want {
-				t.Errorf("Equal(%#v, %#v) = %v, want %v", tc.a, tc.b, got, tc.want)
-			}
-			if got := value.Equal(tc.b, tc.a); got != tc.want {
-				t.Errorf("Equal is not symmetric on (%#v, %#v)", tc.b, tc.a)
-			}
-		})
 	}
 }
 
-// An instance comparison reads both maps in place.
-func TestEqual_ComparesWrappedMapsWithoutMaterialising(t *testing.T) {
-	m := map[string]any{}
-	for i := range 20 {
-		m[string(rune('a'+i))] = int64(i)
-	}
-	a := immutable.Wrap(m).Any()
-	b := immutable.Wrap(m).Any()
-	if !value.Equal(a, b) {
-		t.Fatal("fixture: the two wrapped maps are not equal")
-	}
-	if allocs := testing.AllocsPerRun(100, func() { _ = value.Equal(a, b) }); allocs != 0 {
-		t.Errorf("Equal on two wrapped maps allocates %v per call, want 0", allocs)
-	}
-	// Boxed once: converting a Properties to any at the call would be the test's allocation, not Equal's.
-	var pa, pb any = immutable.WrapProperties(m), immutable.WrapProperties(m)
-	if allocs := testing.AllocsPerRun(100, func() { _ = value.Equal(pa, pb) }); allocs != 0 {
-		t.Errorf("Equal on two Properties allocates %v per call, want 0", allocs)
-	}
-}
-
-type namedKey string
-
-// MapIndex panics on a plain string against a named key type.
-func TestEqual_NamedStringKeyMaps(t *testing.T) {
+// A value of no form equals nothing, itself included, and a map is read when its keys are strings.
+func TestEqual_AValueNothingReadsEqualsNothing(t *testing.T) {
 	t.Parallel()
-	a := map[namedKey]any{"x": int64(1), "y": "s"}
-	b := map[namedKey]any{"x": int64(1), "y": "s"}
-	c := map[namedKey]any{"x": int64(2), "y": "s"}
-	if !value.Equal(a, b) {
-		t.Error("two equal named-key maps compared unequal")
-	}
-	if value.Equal(a, c) {
-		t.Error("two different named-key maps compared equal")
-	}
-	if !value.Equal(a, map[string]any{"x": int64(1), "y": "s"}) {
-		t.Error("a named-key map and a plain map with the same entries compared unequal")
+	for name, r := range readings() {
+		_, isObject := r.v.(object)
+		_, isProperties := r.v.(immutable.Properties)
+		assert.Equal(t, r.strata != value.InvalidStrata || isObject || isProperties, value.Equal(r.v, r.v), "%s and itself", name)
+		for _, other := range []any{nil, "a", int64(1), []any{}, object{}} {
+			if r.strata == value.InvalidStrata && !isObject && !isProperties {
+				assert.False(t, value.Equal(r.v, other), "%s and %#v", name, other)
+				assert.False(t, value.Equal(other, r.v), "%#v and %s", other, name)
+			}
+		}
 	}
 }

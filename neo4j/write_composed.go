@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,9 +32,8 @@ func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.
 			}
 			visited[id] = true
 			partIDs = append(partIDs, id)
-			if target, ok := s.TypeByID(id); ok {
-				walk(target)
-			}
+			target, _ := s.TypeByID(id)
+			walk(target)
 		}
 	}
 	walk(rootType)
@@ -71,12 +71,12 @@ func quotedUnion(names []string) string {
 }
 
 // buildCompositionCreateQuery renders the create for one (parent, relation, part) group. A root parent is
-// matched on its primary keys, and a part parent on its own composed key.
-func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relName, partLabel string, parentByCK bool) string {
+// matched on its primary keys, parentKeys, and a part parent, which gives none, on its own composed key.
+func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relName, partLabel string) string {
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MATCH (p:")
-	if parentByCK {
+	if len(parentKeys) == 0 {
 		b.WriteString(mapping.QuoteIdentifier(parentLabel))
 		fmt.Fprintf(&b, " {%s: row.parent_ck}", mapping.QuoteIdentifier(mapping.ComposedKeyProp))
 	} else {
@@ -89,216 +89,152 @@ func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relNam
 	return b.String()
 }
 
-type composedGroupKey struct {
+type createGroupKey struct {
 	depth       int
 	parentLabel string
 	relName     string
 	partLabel   string
-	parentByCK  bool
 }
 
+// createGroup holds one create statement's rows. parentKeys is empty below depth 1.
 type createGroup struct {
-	key  composedGroupKey
-	rows []map[string]any
+	parentKeys []string
+	rows       []map[string]any
 }
 
 // composedQueries builds the CompositionReplace and CompositionCreate phases. Every instance of a root type
 // that declares compositions gets a replace row, so a write with no children still deletes stale ones.
-func composedQueries(ctx context.Context, result graph.Snapshot, shapes *graphShape, cfg *config) ([]NodeQuery, error) {
-	s := result.Schema()
+func composedQueries(
+	ctx context.Context,
+	snap graph.Snapshot,
+	shapes *graphShape,
+	keyRows map[schema.TypeID][]map[string]any,
+	chunkSize int,
+) ([]NodeQuery, error) {
+	s := snap.Schema()
 	order := typeorder.New(s)
-	var replace []NodeQuery
+	var queries []NodeQuery
+	add := func(kind NodeQueryKind, stmt string, rows []map[string]any) {
+		for _, chunk := range chunkSlice(rows, chunkSize) {
+			queries = append(queries, NodeQuery{Statement: stmt, Params: map[string]any{"rows": chunk}, Kind: kind})
+		}
+	}
+	creates := make(map[createGroupKey]*createGroup)
 
-	groups := make(map[composedGroupKey]*createGroup)
-
-	for _, typeID := range result.Types() {
+	for _, typeID := range snap.Types() {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("composed queries: %w", err)
 		}
-		rootType, ok := s.TypeByID(typeID)
-		if !ok {
-			continue
-		}
+		rootType, _ := s.TypeByID(typeID)
 		relNames, partIDs := compositionClosure(s, order, rootType)
 		if len(relNames) == 0 {
 			continue
 		}
 
-		rootShape := shapes.types[typeID]
 		partLabels := make([]string, len(partIDs))
 		for i, id := range partIDs {
 			partLabels[i] = shapes.types[id].label
 		}
+		rootShape := shapes.types[typeID]
+		add(CompositionReplace, buildCompositionReplaceQuery(rootShape.label, rootShape.primaryKeys, relNames, partLabels), keyRows[typeID])
 
-		instances := slices.Collect(result.InstancesOf(typeID))
-		var replaceRows []map[string]any
-		where := fmt.Sprintf("type %q", schema.TagForm(s, typeID))
-		for _, inst := range instances {
-			keyProps, err := extractKeyProps(inst.Properties(), &rootShape, where)
-			if err != nil {
+		i := 0
+		for root := range snap.InstancesOf(typeID) {
+			if err := collectCreateRows(s, shapes, rootType, root, keyRows[typeID][i], creates); err != nil {
 				return nil, err
 			}
-			row := make(map[string]any, len(keyProps))
-			for k, v := range keyProps {
-				row[batchKeyParamPrefix+k] = v
-			}
-			replaceRows = append(replaceRows, row)
-
-			if err := collectCreateRows(s, shapes, &rootShape, rootType, inst, keyProps, groups); err != nil {
-				return nil, err
-			}
-		}
-
-		stmt := buildCompositionReplaceQuery(rootShape.label, rootShape.primaryKeys, relNames, partLabels)
-		for _, chunk := range chunkSlice(replaceRows, cfg.nodeChunkSize) {
-			replace = append(replace, NodeQuery{
-				Statement: stmt,
-				Params:    map[string]any{"rows": chunk},
-				Kind:      CompositionReplace,
-			})
+			i++
 		}
 	}
 
 	// Depth first, since a parent must exist before its children.
-	keys := make([]composedGroupKey, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	slices.SortFunc(keys, func(a, b composedGroupKey) int {
-		if v := cmp.Compare(a.depth, b.depth); v != 0 {
-			return v
-		}
-		if v := cmp.Compare(a.parentLabel, b.parentLabel); v != 0 {
-			return v
-		}
-		if v := cmp.Compare(a.relName, b.relName); v != 0 {
-			return v
-		}
-		return cmp.Compare(a.partLabel, b.partLabel)
+	keys := slices.SortedFunc(maps.Keys(creates), func(a, b createGroupKey) int {
+		return cmp.Or(
+			cmp.Compare(a.depth, b.depth),
+			cmp.Compare(a.parentLabel, b.parentLabel),
+			cmp.Compare(a.relName, b.relName),
+			cmp.Compare(a.partLabel, b.partLabel),
+		)
 	})
-
-	var creates []NodeQuery
 	for _, k := range keys {
-		g := groups[k]
-		var parentKeys []string
-		if !k.parentByCK {
-			// A depth-1 group's rows carry the root's key names in a bookkeeping entry.
-			pk, ok := g.rows[0]["_parent_keys"].([]string)
-			if !ok {
-				return nil, fmt.Errorf("depth-1 create group %s/%s lost its parent key names", k.parentLabel, k.relName)
-			}
-			parentKeys = pk
-		}
-		stmt := buildCompositionCreateQuery(k.parentLabel, parentKeys, k.relName, k.partLabel, k.parentByCK)
-		for _, chunk := range chunkSlice(g.rows, cfg.nodeChunkSize) {
-			// The bookkeeping entry must not reach the driver.
-			for _, row := range chunk {
-				delete(row, "_parent_keys")
-			}
-			creates = append(creates, NodeQuery{
-				Statement: stmt,
-				Params:    map[string]any{"rows": chunk},
-				Kind:      CompositionCreate,
-			})
-		}
+		g := creates[k]
+		add(CompositionCreate, buildCompositionCreateQuery(k.parentLabel, g.parentKeys, k.relName, k.partLabel), g.rows)
 	}
-
-	return append(replace, creates...), nil
+	return queries, nil
 }
 
 // collectCreateRows walks one root's composition tree, appending a create row per child into its group.
+// rootKeyRow holds the entries a row matches the root by.
 func collectCreateRows(
 	s schema.Schema,
 	shapes *graphShape,
-	rootShape *nodeShape,
 	rootType schema.Type,
 	root graph.Instance,
-	rootKeyProps map[string]any,
-	groups map[composedGroupKey]*createGroup,
+	rootKeyRow map[string]any,
+	groups map[createGroupKey]*createGroup,
 ) error {
+	rootShape := shapes.types[rootType.ID()]
 	rootKeyValues := root.PrimaryKey().Clone()
 
-	var walk func(parent graph.Instance, parentType schema.Type, path []composedStep, depth int) error
-	walk = func(parent graph.Instance, parentType schema.Type, path []composedStep, depth int) error {
-		// Below the root, a row matches its parent by the parent's own composed key.
-		var parentCK string
-		if depth > 1 {
-			var err error
-			if parentCK, err = composedKey(rootShape.label, rootKeyValues, path); err != nil {
-				return fmt.Errorf("composed parent %s: %w", parentType.Name(), err)
-			}
-		}
+	// Below the root, a row matches its parent by the parent's own composed key.
+	var walk func(parent graph.Instance, parentType schema.Type, parentCK string, path []any) error
+	walk = func(parent graph.Instance, parentType schema.Type, parentCK string, path []any) error {
 		for _, relName := range parent.ComposedRelations() {
-			rel, ok := parentType.Relation(relName)
-			if !ok || rel.Kind() != schema.RelationComposition {
-				return fmt.Errorf("instance of %s carries composed children under %q, which the schema does not declare as a composition", parentType.Name(), relName)
-			}
-			partType, ok := s.TypeByID(rel.TargetID())
-			if !ok {
-				return fmt.Errorf("composition %q: target %s not in schema", relName, rel.TargetID())
-			}
-			partShape := shapes.types[rel.TargetID()]
+			rel, _ := parentType.Relation(relName)
+			partType, _ := s.TypeByID(rel.TargetID())
+			partLabel := shapes.types[rel.TargetID()].label
 
-			i := -1
+			key := createGroupKey{
+				depth:       len(path) + 1,
+				parentLabel: shapes.types[parentType.ID()].label,
+				relName:     relName,
+				partLabel:   partLabel,
+			}
+			group := groups[key]
+			if group == nil {
+				group = &createGroup{}
+				if len(path) == 0 {
+					group.parentKeys = rootShape.primaryKeys
+				}
+				groups[key] = group
+			}
+
+			i := 0
 			for child := range parent.Composed(relName) {
-				i++
 				// A (one) slot's child needs no key or index. A keyless (many) child's position is no stable
 				// identity across writes, which the replace phase makes safe.
-				var keyOrIndex any
+				segment := []any{relName}
 				switch {
 				case !rel.IsMany():
-					keyOrIndex = nil
-				case partType.HasPrimaryKey() && child.PrimaryKey().Len() > 0:
-					keyOrIndex = child.PrimaryKey().Clone()
+				case child.PrimaryKey().Len() > 0:
+					segment = append(segment, child.PrimaryKey().Clone())
 				default:
-					keyOrIndex = i
+					segment = append(segment, i)
 				}
-				childPath := append(slices.Clip(path), composedStep{relation: relName, keyOrIndex: keyOrIndex})
-				ck, err := composedKey(rootShape.label, rootKeyValues, childPath)
-				if err != nil {
-					return fmt.Errorf("composition %q child %d: %w", relName, i, err)
-				}
+				i++
+				childPath := append(slices.Clip(path), segment)
+				ck := composedKey(rootShape.label, rootKeyValues, childPath)
 
-				props, err := propsToParamMap(child.Properties(), partType)
+				props, err := driverProps(child.Properties(), partType.Property)
 				if err != nil {
-					return fmt.Errorf("part %s: %w", partShape.label, err)
-				}
-				if props == nil {
-					props = make(map[string]any, 1)
+					return fmt.Errorf("part %s: %w", partLabel, err)
 				}
 				props[mapping.ComposedKeyProp] = ck
 
 				row := map[string]any{"props": props}
-				key := composedGroupKey{
-					depth:     depth,
-					relName:   relName,
-					partLabel: partShape.label,
-				}
-				if depth == 1 {
-					key.parentLabel = rootShape.label
-					for k, v := range rootKeyProps {
-						row[batchKeyParamPrefix+k] = v
-					}
-					row["_parent_keys"] = rootShape.primaryKeys
+				if len(path) == 0 {
+					maps.Copy(row, rootKeyRow)
 				} else {
-					key.parentLabel = shapes.types[parent.TypeID()].label
-					key.parentByCK = true
 					row["parent_ck"] = parentCK
 				}
+				group.rows = append(group.rows, row)
 
-				g := groups[key]
-				if g == nil {
-					g = &createGroup{key: key}
-					groups[key] = g
-				}
-				g.rows = append(g.rows, row)
-
-				if err := walk(child, partType, childPath, depth+1); err != nil {
+				if err := walk(child, partType, ck, childPath); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
 	}
-	return walk(root, rootType, nil, 1)
+	return walk(root, rootType, "", nil)
 }

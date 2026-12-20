@@ -9,18 +9,14 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 )
 
-// AtPosition returns the definition location for the symbol at the given position, or nil when there is none
-// or snapshot is nil. char counts UTF-16 code units.
+// AtPosition returns the definition location for the symbol at the given position, or nil when there is none.
+// char counts UTF-16 code units.
 func AtPosition(
 	snapshot *analysis.Snapshot,
 	doc *docstate.Snapshot,
 	line, char int,
 	logger *slog.Logger,
 ) *protocol.Location {
-	if snapshot == nil {
-		return nil
-	}
-
 	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	if idx == nil {
 		logger.Debug("no symbol index for source", "source", snapshot.EntrySourceID)

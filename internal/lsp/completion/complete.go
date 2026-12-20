@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
 	"github.com/simon-lentz/yammm/internal/annotation"
@@ -40,12 +39,8 @@ var BuiltinTypes = []string{
 }
 
 // Complete returns completion items for the given position, or nil where none apply. char counts UTF-16 code
-// units. The context is read from doc, and the names on offer from snapshot, which may be nil.
+// units. The context is read from doc, and the names on offer from snapshot.
 func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char int, logger *slog.Logger) []protocol.CompletionItem {
-	var entry location.SourceID
-	if snapshot != nil {
-		entry = snapshot.EntrySourceID
-	}
 	ctx, ann := DetectContext(doc.Text, textOffset(doc.Text, line, char))
 
 	logger.Debug("completion context", "context", ctx)
@@ -60,11 +55,11 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	case EdgeBody:
 		items = EdgeBodyCompletions()
 	case Extends:
-		items = TypeCompletions(snapshot, entry, supertypeOf(snapshot, ann))
+		items = TypeCompletions(snapshot, supertypeOf(snapshot, ann))
 	case PropertyType:
-		items = PropertyTypeCompletions(snapshot, entry)
+		items = PropertyTypeCompletions(snapshot)
 	case RelationTarget:
-		items = TypeCompletions(snapshot, entry, targetOf(ann))
+		items = TypeCompletions(snapshot, targetOf(ann))
 	case ImportPath:
 		items = ImportCompletions()
 	case AnnotationName:
@@ -76,10 +71,7 @@ func Complete(snapshot *analysis.Snapshot, doc *docstate.Snapshot, line, char in
 	}
 
 	slices.SortFunc(items, func(a, b protocol.CompletionItem) int {
-		if a.SortText != nil && b.SortText != nil {
-			return cmp.Compare(*a.SortText, *b.SortText)
-		}
-		return cmp.Compare(a.Label, b.Label)
+		return cmp.Compare(*a.SortText, *b.SortText)
 	})
 
 	return items
@@ -142,15 +134,13 @@ func EdgeBodyCompletions() []protocol.CompletionItem {
 }
 
 // TypeCompletions returns the completions of the local and imported types accept takes. The local types are
-// those the entry declares as parsed, so a load that failed still offers them. sourceID is
-// [analysis.Snapshot.EntrySourceID].
-func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, accept func(candidate) bool) []protocol.CompletionItem {
+// those the entry declares as parsed, so a load that failed still offers them.
+func TypeCompletions(snapshot *analysis.Snapshot, accept func(candidate) bool) []protocol.CompletionItem {
 	items := make([]protocol.CompletionItem, 0)
 
-	idx := snapshot.SymbolIndexAt(sourceID)
-	local := symbolsOf(idx)
-	for i := range local {
-		sym := &local[i]
+	syms := entrySymbols(snapshot)
+	for i := range syms {
+		sym := &syms[i]
 		c := candidate{name: sym.Name, kind: sym.TypeKind}
 		if t, ok := sym.Data.(schema.Type); ok {
 			c.loaded = t
@@ -169,33 +159,28 @@ func TypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID, ac
 		})
 	}
 
-	if idx != nil {
-		for i := range idx.Symbols {
-			sym := &idx.Symbols[i]
-			if sym.Kind == symbols.SymbolImport {
-				imp, ok := sym.Data.(schema.Import)
-				if !ok {
-					continue
-				}
+	for i := range syms {
+		imp, ok := syms[i].Data.(schema.Import)
+		if !ok {
+			continue
+		}
 
-				alias := imp.Alias()
-				detail := "Imported type (" + alias + ")"
-				for typ := range imp.Schema().Types() {
-					if !accept(candidate{name: alias + "." + typ.Name(), kind: kindOf(typ), loaded: typ}) {
-						continue
-					}
-					typeName := typ.Name()
-					qualifiedName := alias + "." + typeName
-					sortText := "1_" + qualifiedName // imported types second
-					kind := protocol.CompletionItemKindClass
-					items = append(items, protocol.CompletionItem{
-						Label:    qualifiedName,
-						Kind:     &kind,
-						SortText: &sortText,
-						Detail:   &detail,
-					})
-				}
+		alias := imp.Alias()
+		detail := "Imported type (" + alias + ")"
+		for typ := range imp.Schema().Types() {
+			if !accept(candidate{name: alias + "." + typ.Name(), kind: kindOf(typ), loaded: typ}) {
+				continue
 			}
+			typeName := typ.Name()
+			qualifiedName := alias + "." + typeName
+			sortText := "1_" + qualifiedName // imported types second
+			kind := protocol.CompletionItemKindClass
+			items = append(items, protocol.CompletionItem{
+				Label:    qualifiedName,
+				Kind:     &kind,
+				SortText: &sortText,
+				Detail:   &detail,
+			})
 		}
 	}
 
@@ -214,7 +199,7 @@ type candidate struct {
 // of a kind typekind.Extends takes that is neither the declaring type nor below it.
 func supertypeOf(snapshot *analysis.Snapshot, site Site) func(candidate) bool {
 	var declaring schema.Type
-	if snapshot != nil && !snapshot.Schema.IsZero() && site.declaring != "" {
+	if !snapshot.Schema.IsZero() && site.declaring != "" {
 		declaring, _ = snapshot.Schema.Type(site.declaring)
 	}
 	return func(c candidate) bool {
@@ -236,7 +221,9 @@ func targetOf(site Site) func(candidate) bool {
 	}
 }
 
-func symbolsOf(idx *symbols.SymbolIndex) []symbols.Symbol {
+// entrySymbols returns the symbols of snapshot's entry. A document the resolver refused has no index.
+func entrySymbols(snapshot *analysis.Snapshot) []symbols.Symbol {
+	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	if idx == nil {
 		return nil
 	}
@@ -247,9 +234,8 @@ func kindOf(t schema.Type) typekind.Kind {
 	return typekind.Of(t.IsAbstract(), t.IsPart())
 }
 
-// PropertyTypeCompletions returns completions for property type position. sourceID is
-// [analysis.Snapshot.EntrySourceID].
-func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.SourceID) []protocol.CompletionItem {
+// PropertyTypeCompletions returns completions for property type position.
+func PropertyTypeCompletions(snapshot *analysis.Snapshot) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
 
 	for _, t := range BuiltinTypes {
@@ -263,13 +249,12 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 		})
 	}
 
-	idx := snapshot.SymbolIndexAt(sourceID)
-	local := symbolsOf(idx)
-	for i := range local {
-		if local[i].Kind != symbols.SymbolDataType {
+	syms := entrySymbols(snapshot)
+	for i := range syms {
+		if syms[i].Kind != symbols.SymbolDataType {
 			continue
 		}
-		name := local[i].Name
+		name := syms[i].Name
 		sortText := "1_" + name
 		kind := protocol.CompletionItemKindTypeParameter
 		items = append(items, protocol.CompletionItem{
@@ -280,30 +265,25 @@ func PropertyTypeCompletions(snapshot *analysis.Snapshot, sourceID location.Sour
 		})
 	}
 
-	if idx != nil {
-		for i := range idx.Symbols {
-			sym := &idx.Symbols[i]
-			if sym.Kind == symbols.SymbolImport {
-				imp, ok := sym.Data.(schema.Import)
-				if !ok {
-					continue
-				}
+	for i := range syms {
+		imp, ok := syms[i].Data.(schema.Import)
+		if !ok {
+			continue
+		}
 
-				alias := imp.Alias()
-				detail := "Imported datatype (" + alias + ")"
-				for dt := range imp.Schema().DataTypes() {
-					dtName := dt.Name()
-					qualifiedName := alias + "." + dtName
-					sortText := "2_" + qualifiedName
-					kind := protocol.CompletionItemKindTypeParameter
-					items = append(items, protocol.CompletionItem{
-						Label:    qualifiedName,
-						Kind:     &kind,
-						SortText: &sortText,
-						Detail:   &detail,
-					})
-				}
-			}
+		alias := imp.Alias()
+		detail := "Imported datatype (" + alias + ")"
+		for dt := range imp.Schema().DataTypes() {
+			dtName := dt.Name()
+			qualifiedName := alias + "." + dtName
+			sortText := "2_" + qualifiedName
+			kind := protocol.CompletionItemKindTypeParameter
+			items = append(items, protocol.CompletionItem{
+				Label:    qualifiedName,
+				Kind:     &kind,
+				SortText: &sortText,
+				Detail:   &detail,
+			})
 		}
 	}
 

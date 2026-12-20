@@ -1,0 +1,11 @@
+schema "rl"
+
+abstract type Base {
+	id String primary
+	--> OWNER (one) Company
+	--> PATRON (_:one) Company
+}
+
+type Company {
+	id String primary
+}

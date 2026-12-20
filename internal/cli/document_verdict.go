@@ -56,7 +56,7 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc validat
 					prov:           valid.Provenance(),
 					valid:          valid,
 					installed:      err == nil,
-					graphDuplicate: errors.Is(err, diag.E_DUPLICATE_PK),
+					graphDuplicate: errors.Is(err, graph.E_DUPLICATE_PK),
 				})
 				continue
 			}
@@ -113,9 +113,9 @@ type firstHolder struct {
 }
 
 // explain returns check without each E_UNRESOLVED_REQUIRED whose missing target is a root the document holds
-// and the pipeline refused: the target's own refusal states the cause. A truncated result is returned whole.
+// and the pipeline refused: the target's own refusal states the cause.
 func (v verdict) explain(check diag.Result) diag.Result {
-	if len(v.refused) == 0 || !check.HasCode(diag.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
+	if len(v.refused) == 0 || !check.HasCode(graph.E_UNRESOLVED_REQUIRED) {
 		return check
 	}
 	v.rendered = make(map[string]schema.TypeID)
@@ -126,7 +126,7 @@ func (v verdict) explain(check diag.Result) diag.Result {
 	}
 	collector := diag.NewCollector(diag.NoLimit)
 	for issue := range check.Issues() {
-		if issue.Code() == diag.E_UNRESOLVED_REQUIRED && v.refused[v.missingTarget(issue)] {
+		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && v.refused[v.missingTarget(issue)] {
 			continue
 		}
 		collector.Collect(issue)
@@ -134,15 +134,14 @@ func (v verdict) explain(check diag.Result) diag.Result {
 	return collector.Result()
 }
 
-// withoutMissingTargets returns check without each E_UNRESOLVED_REQUIRED whose reason is target_missing. A
-// truncated check is returned whole, since a filter cannot keep its dropped counts.
+// withoutMissingTargets returns check without each E_UNRESOLVED_REQUIRED whose reason is target_missing.
 func withoutMissingTargets(check diag.Result) diag.Result {
-	if !check.HasCode(diag.E_UNRESOLVED_REQUIRED) || check.LimitReached() {
+	if !check.HasCode(graph.E_UNRESOLVED_REQUIRED) {
 		return check
 	}
 	collector := diag.NewCollector(diag.NoLimit)
 	for issue := range check.Issues() {
-		if issue.Code() == diag.E_UNRESOLVED_REQUIRED && reasonOf(issue) == "target_missing" {
+		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && detailOf(issue, diag.DetailKeyReason) == "target_missing" {
 			continue
 		}
 		collector.Collect(issue)
@@ -150,9 +149,9 @@ func withoutMissingTargets(check diag.Result) diag.Result {
 	return collector.Result()
 }
 
-func reasonOf(issue diag.Issue) string {
+func detailOf(issue diag.Issue, key string) string {
 	for _, d := range issue.Details() {
-		if d.Key == diag.DetailKeyReason {
+		if d.Key == key {
 			return d.Value
 		}
 	}
@@ -162,21 +161,11 @@ func reasonOf(issue diag.Issue) string {
 // missingTarget returns the target an E_UNRESOLVED_REQUIRED names as missing, typed by the relation it is
 // reported under, or the zero key when it names none.
 func (v verdict) missingTarget(issue diag.Issue) heldKey {
-	details := make(map[string]string, len(issue.Details()))
-	for _, d := range issue.Details() {
-		details[d.Key] = d.Value
-	}
-	if details[diag.DetailKeyReason] != "target_missing" {
+	if detailOf(issue, diag.DetailKeyReason) != "target_missing" {
 		return heldKey{}
 	}
-	id, ok := v.rendered[details[diag.DetailKeyType]]
-	if !ok {
-		return heldKey{}
-	}
-	source, _ := v.s.TypeByID(id)
-	rel, ok := source.Relation(details[diag.DetailKeyRelation])
-	if !ok {
-		return heldKey{}
-	}
-	return heldKey{id: rel.TargetID(), key: details[diag.DetailKeyTargetPK]}
+	// The graph names a type of the closure and one of its relations, so both lookups hit.
+	source, _ := v.s.TypeByID(v.rendered[detailOf(issue, diag.DetailKeyType)])
+	rel, _ := source.Relation(detailOf(issue, diag.DetailKeyRelation))
+	return heldKey{id: rel.TargetID(), key: detailOf(issue, diag.DetailKeyTargetPK)}
 }

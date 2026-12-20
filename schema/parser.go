@@ -69,7 +69,7 @@ func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 			decl.RefusedAlias = parse.DerivedAlias(imp.Path)
 		}
 	default: // the derived alias is reserved
-		p.collector.Collect(diag.NewIssue(diag.Error, diag.E_INVALID_ALIAS,
+		p.collector.Collect(diag.NewIssue(diag.Error, E_INVALID_ALIAS,
 			fmt.Sprintf("import alias %q is a reserved keyword; use 'as <alias>' to choose another", parse.DerivedAlias(imp.Path))).
 			WithSpan(imp.Span).Build())
 	}

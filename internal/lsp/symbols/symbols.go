@@ -25,29 +25,6 @@ const (
 	SymbolInvariant
 )
 
-func (k SymbolKind) String() string {
-	switch k {
-	case SymbolSchema:
-		return "Schema"
-	case SymbolImport:
-		return "Import"
-	case SymbolType:
-		return "Type"
-	case SymbolDataType:
-		return "DataType"
-	case SymbolProperty:
-		return "Property"
-	case SymbolAssociation:
-		return "Association"
-	case SymbolComposition:
-		return "Composition"
-	case SymbolInvariant:
-		return "Invariant"
-	default:
-		return "Unknown"
-	}
-}
-
 type Symbol struct {
 	Name      string
 	Kind      SymbolKind
@@ -68,19 +45,6 @@ const (
 	RefDataType                      // a property's datatype
 )
 
-func (k ReferenceKind) String() string {
-	switch k {
-	case RefExtends:
-		return "extends"
-	case RefTarget:
-		return "target"
-	case RefDataType:
-		return "datatype"
-	default:
-		return "unknown"
-	}
-}
-
 type ReferenceSymbol struct {
 	Kind       ReferenceKind
 	Span       location.Span
@@ -93,8 +57,7 @@ type SymbolIndex struct {
 	// Symbols are in preorder, each level by position, and References by position.
 	Symbols    []Symbol
 	References []ReferenceSymbol
-	// nameIndex maps a name to its symbols. It is nil for an index built by hand.
-	nameIndex map[string][]*Symbol
+	nameIndex  map[string][]*Symbol
 }
 
 // node is one symbol and the symbols it encloses.
@@ -176,12 +139,11 @@ func (b *indexer) file(f *parse.File, tokens []parse.Token) []*node {
 // docStart returns the offset of the schema's doc comment, the last one before its header, or of the header.
 func docStart(f *parse.File, tokens []parse.Token) int {
 	start := f.Span.Start.Offset
-	if f.Doc == "" {
-		return start
-	}
-	for _, t := range slices.Backward(tokens) {
-		if t.End <= start && t.Kind == "DOC_COMMENT" {
-			return t.Start
+	if f.Doc != "" {
+		for _, t := range slices.Backward(tokens) {
+			if t.End <= start && t.Kind == "DOC_COMMENT" {
+				return t.Start
+			}
 		}
 	}
 	return start
@@ -203,9 +165,6 @@ func (b *indexer) position(offset int) location.Position {
 
 // text returns the source the span covers.
 func (b *indexer) text(span location.Span) string {
-	if span.Start.Offset < 0 || span.End.Offset > len(b.src) || span.Start.Offset > span.End.Offset {
-		return ""
-	}
 	return string(b.src[span.Start.Offset:span.End.Offset])
 }
 
@@ -365,22 +324,8 @@ func reference(kind ReferenceKind, ref *parse.TypeRef) ReferenceSymbol {
 
 // FindByName returns the symbol of the given name and kind, or nil.
 func (idx *SymbolIndex) FindByName(name string, kind SymbolKind) *Symbol {
-	if idx == nil || len(idx.Symbols) == 0 {
-		return nil
-	}
-
-	if idx.nameIndex != nil {
-		for _, sym := range idx.nameIndex[name] {
-			if sym.Kind == kind {
-				return sym
-			}
-		}
-		return nil
-	}
-
-	for i := range idx.Symbols {
-		sym := &idx.Symbols[i]
-		if sym.Name == name && sym.Kind == kind {
+	for _, sym := range idx.nameIndex[name] {
+		if sym.Kind == kind {
 			return sym
 		}
 	}
@@ -390,10 +335,6 @@ func (idx *SymbolIndex) FindByName(name string, kind SymbolKind) *Symbol {
 // SymbolAtPosition returns the innermost symbol whose Range contains pos, or nil when none does. The schema
 // symbol, whose range is the file, answers only on its name.
 func (idx *SymbolIndex) SymbolAtPosition(pos location.Position) *Symbol {
-	if idx == nil || len(idx.Symbols) == 0 {
-		return nil
-	}
-
 	var best *Symbol
 	for i := range idx.Symbols {
 		sym := &idx.Symbols[i]
@@ -409,10 +350,6 @@ func (idx *SymbolIndex) SymbolAtPosition(pos location.Position) *Symbol {
 }
 
 func (idx *SymbolIndex) ReferenceAtPosition(pos location.Position) *ReferenceSymbol {
-	if idx == nil || len(idx.References) == 0 {
-		return nil
-	}
-
 	for i := range idx.References {
 		ref := &idx.References[i]
 		if ref.Span.Contains(pos) {

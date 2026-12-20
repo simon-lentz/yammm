@@ -68,7 +68,7 @@
 //	        continue
 //	    }
 //	    if err := g.Add(ctx, inst); err != nil {
-//	        // Diagnostic issues (duplicate PK, etc.); errors.Is(err, diag.E_DUPLICATE_PK)
+//	        // Diagnostic issues (duplicate PK, etc.); errors.Is(err, graph.E_DUPLICATE_PK)
 //	    }
 //	}
 //	if err := g.Check(ctx); err != nil {

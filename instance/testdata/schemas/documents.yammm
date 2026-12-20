@@ -1,0 +1,67 @@
+schema "documents"
+
+part type Item {
+	id String primary
+}
+
+part type Line {
+	n String primary
+	qty Integer
+
+	*-> ITEM (_) Item
+}
+
+part type Cell {
+	row String primary
+	col String primary
+}
+
+part type Stamp {
+	at Timestamp primary
+}
+
+part type Note {
+	text String required
+}
+
+part type Parcel {
+	id String primary
+	grams Integer
+
+	// An absent grams makes this an evaluation error.
+	! "next" grams + 1 > 0
+}
+
+type Doc {
+	id String primary
+
+	*-> COVER (_) Line
+	*-> LINES (many) Line
+	*-> CELLS (many) Cell
+	*-> STAMPS (many) Stamp
+	*-> NOTES (many) Note
+	*-> PARCELS (many) Parcel
+
+	--> NEXT (many) Doc
+
+	! "few lines" LINES -> Len < 9
+}
+
+type Book {
+	id String primary
+
+	*-> HEAD (one) Line
+	*-> PAGES (one:many) Line
+}
+
+part type Node {
+	n String primary
+
+	*-> KIDS (many) Node
+}
+
+type Tree {
+	id String primary
+
+	*-> KIDS (many) Node
+}

@@ -1,0 +1,20 @@
+parts kind=4 range=1:0-1:25 selection=1:20-1:25 detail=import "./parts" as parts
+units kind=4 range=2:0-2:16 selection=2:7-2:16 detail=import "./units" as units
+ShortName kind=26 range=4:0-4:30 selection=4:5-4:14 detail=datatype ShortName = String[1, 50]
+Entity kind=5 range=6:0-8:1 selection=6:14-6:20 detail=abstract type Entity
+  id kind=8 range=7:1-7:18 selection=7:1-7:3 detail=id String primary
+Wheel kind=5 range=10:0-12:1 selection=10:10-10:15 detail=part type Wheel
+  size kind=8 range=11:1-11:22 selection=11:1-11:5 detail=size Integer required
+Codes kind=26 range=14:0-14:28 selection=14:5-14:10 detail=datatype Codes = List<ShortName>
+Car kind=5 range=16:0-28:1 selection=16:5-16:8 detail=type Car
+  name kind=8 range=17:12-17:35 selection=17:12-17:16 detail=name ShortName required
+  nick kind=8 range=18:1-18:12 selection=18:1-18:5 detail=nick String
+  MAKER kind=7 range=19:1-19:26 selection=19:5-19:10 detail=--> MAKER (_) parts.Maker
+  OWNERS kind=7 range=20:1-23:2 selection=20:5-20:11 detail=--> OWNERS (one:many) Person
+    since kind=8 range=21:2-21:21 selection=21:2-21:7 detail=since Date required
+    note kind=8 range=22:2-22:13 selection=22:2-22:6 detail=note String
+  KNOWS kind=7 range=24:1-24:21 selection=24:5-24:10 detail=--> KNOWS (many) Car
+  WHEELS kind=7 range=25:1-25:24 selection=25:5-25:11 detail=*-> WHEELS (many) Wheel
+  SPARE kind=7 range=26:1-26:22 selection=26:5-26:10 detail=*-> SPARE (one) Wheel
+  named kind=24 range=27:1-27:21 selection=27:3-27:10 detail=invariant: named
+Person kind=5 range=30:0-31:1 selection=30:5-30:11 detail=type Person

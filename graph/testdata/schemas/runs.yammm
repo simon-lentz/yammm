@@ -1,0 +1,25 @@
+schema "runs"
+
+type Run {
+	at Timestamp primary
+	seen Timestamp
+	day Date
+	trace UUID
+	words List<String>
+	stamps List<Timestamp>
+	days List<Date>
+	traces List<UUID>
+	--> PREVIOUS (many) Run {
+		noted Timestamp
+	}
+	*-> STEPS (many) Step
+}
+
+part type Step {
+	at Timestamp primary
+	seen Timestamp
+}
+
+type Tag {
+	name String primary
+}

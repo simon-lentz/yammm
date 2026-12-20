@@ -1,0 +1,102 @@
+{
+  "name": "\"drop_reason\"",
+  "span": {
+    "s": 64,
+    "e": 84
+  },
+  "types": [
+    {
+      "name": "Target",
+      "name_span": {
+        "s": 91,
+        "e": 97
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 104,
+              "e": 110
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 101,
+            "e": 118
+          }
+        }
+      ],
+      "span": {
+        "s": 86,
+        "e": 120
+      }
+    },
+    {
+      "name": "Source",
+      "name_span": {
+        "s": 127,
+        "e": 133
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 140,
+              "e": 146
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 137,
+            "e": 154
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "LINK",
+          "name_span": {
+            "s": 160,
+            "e": 164
+          },
+          "target": {
+            "name": "Target",
+            "span": {
+              "s": 171,
+              "e": 177
+            }
+          },
+          "props": [
+            {
+              "name": "note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 187,
+                  "e": 193
+                }
+              },
+              "span": {
+                "s": 182,
+                "e": 193
+              }
+            }
+          ],
+          "span": {
+            "s": 156,
+            "e": 196
+          }
+        }
+      ],
+      "span": {
+        "s": 122,
+        "e": 198
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "label": "Named",
+    "kind": 7,
+    "detail": "Type",
+    "sortText": "0_Named"
+  },
+  {
+    "label": "Rim",
+    "kind": 7,
+    "detail": "Type",
+    "sortText": "0_Rim"
+  },
+  {
+    "label": "Wheel",
+    "kind": 7,
+    "detail": "Type",
+    "sortText": "0_Wheel"
+  },
+  {
+    "label": "p.Bolt",
+    "kind": 7,
+    "detail": "Imported type (p)",
+    "sortText": "1_p.Bolt"
+  },
+  {
+    "label": "p.Thing",
+    "kind": 7,
+    "detail": "Imported type (p)",
+    "sortText": "1_p.Thing"
+  }
+]

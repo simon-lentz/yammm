@@ -1,0 +1,232 @@
+{
+  "name": "\"key_text\"",
+  "span": {
+    "s": 0,
+    "e": 17
+  },
+  "types": [
+    {
+      "name": "K",
+      "name_span": {
+        "s": 24,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 32,
+              "e": 36
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 29,
+            "e": 44
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 49,
+              "e": 58
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 46,
+            "e": 66
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TO_M",
+          "name_span": {
+            "s": 72,
+            "e": 76
+          },
+          "target": {
+            "name": "M",
+            "span": {
+              "s": 81,
+              "e": 82
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 68,
+            "e": 82
+          }
+        }
+      ],
+      "span": {
+        "s": 19,
+        "e": 84
+      }
+    },
+    {
+      "name": "M",
+      "name_span": {
+        "s": 91,
+        "e": 92
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 99,
+              "e": 103
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 96,
+            "e": 111
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 116,
+              "e": 125
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 113,
+            "e": 133
+          }
+        }
+      ],
+      "span": {
+        "s": 86,
+        "e": 135
+      }
+    },
+    {
+      "name": "T",
+      "name_span": {
+        "s": 142,
+        "e": 143
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 150,
+              "e": 156
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 147,
+            "e": 164
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TO_K",
+          "name_span": {
+            "s": 170,
+            "e": 174
+          },
+          "target": {
+            "name": "K",
+            "span": {
+              "s": 179,
+              "e": 180
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 166,
+            "e": 180
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "PARTS",
+          "name_span": {
+            "s": 186,
+            "e": 191
+          },
+          "target": {
+            "name": "P",
+            "span": {
+              "s": 201,
+              "e": 202
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 182,
+            "e": 202
+          }
+        }
+      ],
+      "span": {
+        "s": 137,
+        "e": 204
+      }
+    },
+    {
+      "name": "P",
+      "name_span": {
+        "s": 216,
+        "e": 217
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 224,
+              "e": 228
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 221,
+            "e": 236
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 241,
+              "e": 250
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 238,
+            "e": 258
+          }
+        }
+      ],
+      "span": {
+        "s": 206,
+        "e": 260
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+schema "depth"
+
+type Root {
+	id String primary
+	*-> NEXT (_:many) Link
+}
+
+part type Link {
+	code String primary
+	*-> NEXT (_:many) Link
+}

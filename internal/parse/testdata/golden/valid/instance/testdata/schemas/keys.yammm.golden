@@ -1,0 +1,338 @@
+{
+  "name": "\"keys\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "types": [
+    {
+      "name": "Entity",
+      "name_span": {
+        "s": 29,
+        "e": 35
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 42,
+              "e": 48
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 39,
+            "e": 56
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 63,
+              "e": 69
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 58,
+            "e": 78
+          }
+        }
+      ],
+      "span": {
+        "s": 15,
+        "e": 80
+      }
+    },
+    {
+      "name": "Site",
+      "name_span": {
+        "s": 87,
+        "e": 91
+      },
+      "extends": [
+        {
+          "name": "Entity",
+          "span": {
+            "s": 100,
+            "e": 106
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "floors",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 117,
+              "e": 124
+            }
+          },
+          "span": {
+            "s": 110,
+            "e": 124
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"has a floor\"",
+          "expr": "(|| (== (p \"floors\") nil) (\u003e (p \"floors\") 0))",
+          "span": {
+            "s": 126,
+            "e": 169
+          }
+        }
+      ],
+      "span": {
+        "s": 82,
+        "e": 171
+      }
+    },
+    {
+      "name": "Office",
+      "name_span": {
+        "s": 178,
+        "e": 184
+      },
+      "extends": [
+        {
+          "name": "Site",
+          "span": {
+            "s": 193,
+            "e": 197
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "desks",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 207,
+              "e": 214
+            }
+          },
+          "span": {
+            "s": 201,
+            "e": 214
+          }
+        }
+      ],
+      "span": {
+        "s": 173,
+        "e": 216
+      }
+    },
+    {
+      "name": "Account",
+      "name_span": {
+        "s": 223,
+        "e": 230
+      },
+      "props": [
+        {
+          "name": "region",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 241,
+              "e": 247
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 234,
+            "e": 255
+          }
+        },
+        {
+          "name": "opened",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 264,
+              "e": 268
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 257,
+            "e": 276
+          }
+        },
+        {
+          "name": "owner",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 284,
+              "e": 288
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 278,
+            "e": 296
+          }
+        },
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 304,
+              "e": 310
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 298,
+            "e": 319
+          }
+        }
+      ],
+      "span": {
+        "s": 218,
+        "e": 321
+      }
+    },
+    {
+      "name": "Event",
+      "name_span": {
+        "s": 328,
+        "e": 333
+      },
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 340,
+              "e": 349
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 337,
+            "e": 357
+          }
+        },
+        {
+          "name": "seen",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 364,
+              "e": 373
+            }
+          },
+          "span": {
+            "s": 359,
+            "e": 373
+          }
+        },
+        {
+          "name": "all",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Timestamp",
+              "span": {
+                "s": 384,
+                "e": 393
+              }
+            },
+            "span": {
+              "s": 379,
+              "e": 394
+            }
+          },
+          "span": {
+            "s": 375,
+            "e": 394
+          }
+        }
+      ],
+      "span": {
+        "s": 323,
+        "e": 396
+      }
+    },
+    {
+      "name": "Code",
+      "name_span": {
+        "s": 403,
+        "e": 407
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "args": [
+              "1",
+              "3"
+            ],
+            "span": {
+              "s": 416,
+              "e": 428
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 411,
+            "e": 436
+          }
+        }
+      ],
+      "span": {
+        "s": 398,
+        "e": 438
+      }
+    },
+    {
+      "name": "Room",
+      "name_span": {
+        "s": 450,
+        "e": 454
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 463,
+              "e": 469
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 458,
+            "e": 477
+          }
+        }
+      ],
+      "span": {
+        "s": 440,
+        "e": 479
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 142,
+      "e": 169
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package docstate
 import (
 	"cmp"
 	"log/slog"
+	"maps"
 	"slices"
 )
 
@@ -81,13 +82,7 @@ type Opened struct {
 // InOpenOrder returns every open document, first opened first. Of the documents that name one source, an
 // analysis reads the first's text.
 func (d *Overlay) InOpenOrder() []Opened {
-	docs := slices.SortedFunc(func(yield func(*Document) bool) {
-		for _, doc := range d.Open {
-			if !yield(doc) {
-				return
-			}
-		}
-	}, func(a, b *Document) int { return cmp.Compare(a.OpenOrder, b.OpenOrder) })
+	docs := slices.SortedFunc(maps.Values(d.Open), func(a, b *Document) int { return cmp.Compare(a.OpenOrder, b.OpenOrder) })
 	opened := make([]Opened, len(docs))
 	for i, doc := range docs {
 		opened[i] = Opened{URI: doc.URI, Text: doc.Text}

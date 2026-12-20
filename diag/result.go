@@ -41,38 +41,19 @@ func (c *SeverityCounts) addN(sev Severity, n int) {
 	}
 }
 
-// sub decrements the counter for sev. Only the collector's tally of stored issues shrinks.
-func (c *SeverityCounts) sub(sev Severity) {
-	//exhaustive:enforce
-	switch sev {
-	case Fatal:
-		c.Fatal--
-	case Error:
-		c.Errors--
-	case Warning:
-		c.Warnings--
-	case Info:
-		c.Info--
-	case Hint:
-		c.Hints--
-	}
-}
-
-// leastSevere returns the least severe severity with a non-zero count, and whether there is one.
-func (c SeverityCounts) leastSevere() (Severity, bool) {
+// leastSevere returns the least severe severity with a non-zero count. One count must not be zero.
+func (c SeverityCounts) leastSevere() Severity {
 	switch {
 	case c.Hints > 0:
-		return Hint, true
+		return Hint
 	case c.Info > 0:
-		return Info, true
+		return Info
 	case c.Warnings > 0:
-		return Warning, true
+		return Warning
 	case c.Errors > 0:
-		return Error, true
-	case c.Fatal > 0:
-		return Fatal, true
+		return Error
 	default:
-		return Fatal, false
+		return Fatal
 	}
 }
 
@@ -140,13 +121,7 @@ func (c *codeCounts) addN(sev Severity, code Code, n int) {
 func (c *codeCounts) addCounts(o codeCounts) {
 	for sev, m := range o {
 		for code, n := range m {
-			if *c == nil {
-				*c = make(codeCounts)
-			}
-			if (*c)[sev] == nil {
-				(*c)[sev] = make(map[Code]int)
-			}
-			(*c)[sev][code] += n
+			c.addN(sev, code, n)
 		}
 	}
 }
@@ -335,8 +310,8 @@ func (e *ResultError) LogValue() slog.Value {
 // [issueLogMap]'s reason.
 func resultLogAttrs(r Result) []slog.Attr {
 	attrs := make([]slog.Attr, 0, 5)
-	if code, ok := primaryErrorCode(r); ok {
-		attrs = append(attrs, slog.String("code", code))
+	if i := slices.IndexFunc(r.issues, func(issue Issue) bool { return issue.severity.isFailure() }); i >= 0 {
+		attrs = append(attrs, slog.String("code", r.issues[i].code.String()))
 	}
 
 	counts := r.SeverityCounts()
@@ -359,16 +334,6 @@ func resultLogAttrs(r Result) []slog.Attr {
 		issueMaps[i] = issueLogMap(iss)
 	}
 	return append(attrs, slog.Any("issues", issueMaps))
-}
-
-// primaryErrorCode returns the code of the first failure that has one.
-func primaryErrorCode(r Result) (string, bool) {
-	for issue := range r.Errors() {
-		if !issue.Code().IsZero() {
-			return issue.Code().String(), true
-		}
-	}
-	return "", false
 }
 
 // String returns "OK" when the result saw no issue. Otherwise it returns a summary line, which opens with

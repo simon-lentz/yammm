@@ -19,7 +19,7 @@ var warnings []diag.Issue
 s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diag.Issue) {
     warnings = append(warnings, i)
 }))
-if errors.Is(err, diag.E_IMPORT_CYCLE) {
+if errors.Is(err, schema.E_IMPORT_CYCLE) {
     // The load saw this code among its failures.
 }
 if re, ok := errors.AsType[*diag.ResultError](err); ok {
@@ -80,7 +80,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 - A list is a slice of any element type or an `immutable.Slice`. A Go array is not a list.
 - The validator refuses a pointer, nil or not, so pass the value itself. It also refuses a struct other than `time.Time`, a map at a property, and a string that is not valid UTF-8.
 - **Absent is not empty.** nil, a nil slice, a nil map and a nil `immutable` container are read as a member left out. `[]any{}` is an empty list.
-- Every primary-key kind stores text, so each component of a root's stored key is a string.
+- Every primary-key kind stores text, so each component of a key in a `.ys` document is a string.
 - A `List` whose element is a `List` or a `Vector` passes the validator and the `.ys` format. `schema/cypher` and `neo4j` refuse it, since Neo4j has no nested collection type.
 - `neo4j` refuses a `Timestamp` at a UTC offset past 18 hours, which the validator accepts.
 
@@ -213,6 +213,19 @@ Package `snapshot/snapshottest` builds, round-trips and compares snapshots in te
 ## Diagnostics
 
 Package `diag` holds the issues that every other package reports. An `Issue` has a severity, a stable code, a message and a place: a span in a schema, a path in instance data, or both. [SPEC.md](SPEC.md#diagnostics) lists the severities and the codes. Match on codes and details, since message text can change.
+
+A code is a Go variable of the code's own name, in the lowest package that reports it:
+
+| Package | Codes |
+| ------- | ----- |
+| `diag` | `E_INTERNAL` and `E_CONTEXT_CANCELLED`, which every package can report |
+| `schema` | The schema, syntax and import codes |
+| `instance` | The instance codes |
+| `graph` | The graph codes, except `E_GRAPH_UNKNOWN_RELATION` |
+| `snapshot` | The snapshot codes, and `E_GRAPH_UNKNOWN_RELATION` |
+| `schema/cypher`, `neo4j` | The Neo4j codes: `E_NEO4J_INVALID_REMOTE_OBJECT` is in `neo4j`, and the others are in `schema/cypher` |
+
+A package can also report a code that a package it imports declares, as `snapshot.Unmarshal` does with `graph.E_DUPLICATE_PK`.
 
 A `diag.Renderer` writes a failure for a person or as JSON:
 
@@ -493,7 +506,7 @@ A payload another surface produces, such as `gen`'s output or a saved `.ys` file
 - The text of a message, of help and of rendered diagnostics.
 - The order of issues, beyond deterministic for one yammm version.
 
-The golden file `cmd/yammm/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
+The golden file `internal/cli/root/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
 
 ### Post-1.0 policy (future)
 

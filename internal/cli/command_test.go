@@ -1,111 +1,108 @@
-package cli
+package cli_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
 
-// It signals its own process, so it runs alone.
-func TestWithDiagnostics_ASignalFailsTheRunWithExitCode3(t *testing.T) {
-	var stderr bytes.Buffer
-	cmd := jsonCommand(&stderr)
-	err := WithDiagnostics(func(cmd *cobra.Command, _ []string, _ *DiagnosticSink) error {
-		signalSelf(t, syscall.SIGTERM)
-		<-cmd.Context().Done()
-		return nil
-	})(cmd, nil)
-	if code := ExitForError(err); code != ExitRuntime {
-		t.Errorf("exit %d, want %d", code, ExitRuntime)
-	}
-	doc := stderr.String()
-	if !strings.Contains(doc, "terminated signal received") || !strings.Contains(doc, `{"key":"exit_code","value":"3"}`) {
-		t.Errorf("the document does not state the signal with exit code 3:\n%s", doc)
-	}
-}
-
-const blockedRunEnv = "YAMMM_CLI_BLOCKED_RUN"
-
-// The first signal releases the signals, so a second ends a run that reads no context. A child process runs it.
-func TestWithDiagnostics_ASecondSignalEndsARunThatReadsNoContext(t *testing.T) {
-	if _, ok := os.LookupEnv(blockedRunEnv); ok {
-		var stderr bytes.Buffer
-		_ = WithDiagnostics(func(*cobra.Command, []string, *DiagnosticSink) error {
-			fmt.Println("running")
-			time.Sleep(time.Minute)
-			return nil
-		})(jsonCommand(&stderr), nil)
-		return
-	}
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows sends no signal to another process")
-	}
+// The sink's noColor and isTTY parameters are two adjacent bools. Swapped, --no-color turns colour on when
+// stderr is not a terminal, as here.
+func TestWithDiagnostics_NoColorReachesTheRenderer(t *testing.T) {
 	t.Parallel()
-	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1") //nolint:gosec // runs this test binary again
-	child.Env = append(os.Environ(), blockedRunEnv+"=1")
-	out, err := child.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill() })
-	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "running\n" {
-		t.Fatalf("the child's first line = %q, %v", line, err)
-	}
-	if err := child.Process.Signal(syscall.SIGINT); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if err := child.Process.Signal(syscall.SIGINT); err != nil {
-		t.Fatalf("the child did not outlive the first signal: %v", err)
-	}
-	err = child.Wait()
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	if !ok {
-		t.Fatalf("the child exited %v, want death by SIGINT", err)
-	}
-	if ws, ok := exitErr.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGINT {
-		t.Errorf("the child exited %v, want death by SIGINT", err)
+	r := clitest.Run(t, "--no-color", "validate", "testdata/invalid.yammm")
+	assert.Equal(t, cli.ExitValidation, r.Code)
+	assert.Contains(t, r.Stderr, "error[E_UNKNOWN_TYPE]")
+	assert.NotContains(t, r.Stderr, "\x1b[")
+}
+
+func TestWithDiagnostics_AnUnclassifiedFailureExitsRuntime(t *testing.T) {
+	t.Parallel()
+	for _, asJSON := range []bool{false, true} {
+		err := diagnose(t.Context(), io.Discard, io.Discard, asJSON, func(*cobra.Command, []string, *cli.DiagnosticSink) error {
+			return errors.New("disk full")
+		})
+		code, classified := cli.ExitCode(err)
+		assert.Equal(t, cli.ExitRuntime, code, "--json %v", asJSON)
+		assert.True(t, classified, "--json %v", asJSON)
 	}
 }
 
-// returnsWithin returns call's value, and fails t when call has not returned after d.
-func returnsWithin[T any](t *testing.T, d time.Duration, call func() T) T {
-	t.Helper()
-	done := make(chan T, 1)
-	go func() { done <- call() }()
-	select {
-	case v := <-done:
-		return v
-	case <-time.After(d):
-		t.Fatalf("the call outlived %v", d)
-		var zero T
-		return zero
+func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
+	t.Parallel()
+	boom := func(*cobra.Command, []string, *cli.DiagnosticSink) error { panic("index \x1b[31mout of range") }
+
+	t.Run("text", func(t *testing.T) {
+		t.Parallel()
+		var stderr bytes.Buffer
+		err := diagnose(t.Context(), io.Discard, &stderr, false, boom)
+		assert.Equal(t, cli.ExitRuntime, cli.ExitForError(err))
+		message, stack, _ := strings.Cut(stderr.String(), "\n")
+		assert.Equal(t, "error[E_INTERNAL]: internal error: index \u241b[31mout of range", message)
+		assert.True(t, strings.HasPrefix(stack, "goroutine "), stack)
+		assert.Equal(t, 1, strings.Count(stack, "[running]:"), stack)
+		assert.False(t, strings.HasSuffix(stack, "\n\n"), "%q", stack)
+	})
+
+	t.Run("json", func(t *testing.T) {
+		t.Parallel()
+		var stderr bytes.Buffer
+		err := diagnose(t.Context(), io.Discard, &stderr, true, boom)
+		assert.Equal(t, cli.ExitRuntime, cli.ExitForError(err))
+		issues := clitest.Issues(t, stderr.String())
+		require.Len(t, issues, 1)
+		assert.Equal(t, "E_INTERNAL", issues[0].Code)
+		assert.Equal(t, "fatal", issues[0].Severity)
+		assert.Equal(t, "internal error: index \x1b[31mout of range", issues[0].Message)
+		assert.Contains(t, issues[0].Detail(diag.DetailKeyStackTrace), "goroutine ")
+	})
+}
+
+// brokenWriter panics at its first write and counts every write.
+type brokenWriter struct{ writes int }
+
+func (w *brokenWriter) Write(p []byte) (int, error) {
+	w.writes++
+	if w.writes == 1 {
+		panic("render")
+	}
+	return len(p), nil
+}
+
+// The panic leaves the closing render, so its sink is closed and writes nothing more.
+func TestWithDiagnostics_APanicInTheClosingRenderIsReturned(t *testing.T) {
+	t.Parallel()
+	for _, asJSON := range []bool{false, true} {
+		var stderr brokenWriter
+		err := diagnose(t.Context(), io.Discard, &stderr, asJSON, func(_ *cobra.Command, _ []string, sink *cli.DiagnosticSink) error {
+			sink.Add(oneIssue(diag.Warning, diag.E_INTERNAL, "a warning"))
+			return nil
+		})
+		require.EqualError(t, err, "internal error: render", "--json %v", asJSON)
+		assert.Equal(t, cli.ExitRuntime, cli.ExitForError(err), "--json %v", asJSON)
+		assert.Equal(t, 1, stderr.writes, "--json %v", asJSON)
 	}
 }
 
-// stalledPipe returns a pipe the test reads at most a byte of. Closing it at cleanup ends a write left waiting.
+// stalledPipe returns a pipe nobody reads, so a run that does not stop a write to it hangs its test.
 func stalledPipe(t *testing.T) (r, w *os.File) {
 	t.Helper()
 	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = r.Close()
 		_ = w.Close()
@@ -113,45 +110,26 @@ func stalledPipe(t *testing.T) (r, w *os.File) {
 	return r, w
 }
 
-// stopSoon returns a copy of t's context that ends with cause "stopped" 100 ms later.
-func stopSoon(t *testing.T) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithCancelCause(t.Context())
-	time.AfterFunc(100*time.Millisecond, func() { cancel(errors.New("stopped")) })
-	return ctx
-}
-
-// A pipe's write waits until its reader reads, and the run's end stops the wait.
 func TestWithDiagnostics_TheRunsEndStopsAWriteOfStandardOutput(t *testing.T) {
 	t.Parallel()
-	var stderr bytes.Buffer
-	cmd := jsonCommand(&stderr)
 	_, w := stalledPipe(t)
-	cmd.SetOut(NewStdout(w))
-	cmd.SetContext(stopSoon(t))
-	err := returnsWithin(t, 10*time.Second, func() error {
-		return WithDiagnostics(func(cmd *cobra.Command, _ []string, _ *DiagnosticSink) error {
-			_, _ = cmd.OutOrStdout().Write(make([]byte, 1<<20))
-			return nil
-		})(cmd, nil)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	time.AfterFunc(100*time.Millisecond, func() { cancel(errors.New("stopped")) })
+	var stderr bytes.Buffer
+	err := diagnose(ctx, cli.NewStdout(w), &stderr, true, func(cmd *cobra.Command, _ []string, _ *cli.DiagnosticSink) error {
+		_, _ = cmd.OutOrStdout().Write(make([]byte, 1<<20))
+		return nil
 	})
-	if code := ExitForError(err); code != ExitRuntime {
-		t.Errorf("exit %d, want %d", code, ExitRuntime)
-	}
-	want := `"code":"E_CONTEXT_CANCELLED","message":"write standard output: stopped"`
-	if !strings.Contains(stderr.String(), want) || strings.Contains(stderr.String(), "E_COMMAND_FAILED") {
-		t.Errorf("the document does not state the stopped write alone:\n%s", stderr.String())
-	}
+	assert.Equal(t, cli.ExitRuntime, cli.ExitForError(err))
+	assert.Equal(t, []clitest.Issue{{
+		Severity: "fatal", Code: "E_CONTEXT_CANCELLED", Message: "write standard output: stopped",
+	}}, clitest.Issues(t, stderr.String()))
 }
 
 // A text flush to a stream nobody reads is abandoned at the run's end, and the sink writes nothing more.
 func TestWithDiagnostics_TheRunsEndStopsAFlushOfDiagnostics(t *testing.T) {
 	t.Parallel()
 	r, w := stalledPipe(t)
-	cmd := jsonCommand(w)
-	if err := cmd.Flags().Set("json", "false"); err != nil {
-		t.Fatal(err)
-	}
 	// The run ends once the flush is writing: a flush that starts after the end writes directly.
 	ctx, cancel := context.WithCancelCause(t.Context())
 	go func() {
@@ -159,19 +137,16 @@ func TestWithDiagnostics_TheRunsEndStopsAFlushOfDiagnostics(t *testing.T) {
 			cancel(errors.New("stopped"))
 		}
 	}()
-	cmd.SetContext(ctx)
 	c := diag.NewCollector(diag.NoLimit)
 	for i := range 2000 {
 		c.Collect(diag.NewIssue(diag.Warning, diag.E_INTERNAL, fmt.Sprintf("warning %d %s", i, strings.Repeat("x", 80))).Build())
 	}
-	err := returnsWithin(t, 10*time.Second, func() error {
-		return WithDiagnostics(func(_ *cobra.Command, _ []string, sink *DiagnosticSink) error {
+	err := diagnose(ctx, io.Discard, w, false, func(_ *cobra.Command, _ []string, sink *cli.DiagnosticSink) error {
+		for range 2 {
 			sink.Add(c.Result())
 			sink.Flush()
-			return nil
-		})(cmd, nil)
+		}
+		return nil
 	})
-	if code := ExitForError(err); code != ExitRuntime {
-		t.Errorf("exit %d, want %d", code, ExitRuntime)
-	}
+	assert.Equal(t, cli.ExitRuntime, cli.ExitForError(err))
 }

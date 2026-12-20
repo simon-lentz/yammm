@@ -1,0 +1,22 @@
+// The entry schema reaches this one through base alone, so it holds no alias for it.
+schema "deep"
+
+part type Part {
+	name String primary
+	density Float
+}
+
+type Probe {
+	id String primary
+	reading Float
+}
+
+type Marker {
+	id String primary
+}
+
+type Beacon {
+	id String primary
+	power Float
+	--> LINK (_) Beacon
+}

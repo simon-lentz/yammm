@@ -242,7 +242,7 @@
         },
         {
           "msg": "\"totals stay in range\"",
-          "expr": "(\u0026\u0026 (\u003e= (p \"total\") 0) (\u003c= (p \"total\") 1e+06))",
+          "expr": "(\u0026\u0026 (\u003e= (p \"total\") 0.0) (\u003c= (p \"total\") 1000000.0))",
           "span": {
             "s": 1064,
             "e": 1123
@@ -258,7 +258,7 @@
         },
         {
           "msg": "\"subtotal is not negative\"",
-          "expr": "(\u003e= (p \"subtotal\") 0)",
+          "expr": "(\u003e= (p \"subtotal\") 0.0)",
           "span": {
             "s": 1239,
             "e": 1283

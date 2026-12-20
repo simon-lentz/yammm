@@ -65,7 +65,7 @@ type DocumentManager interface {
 	OpenMarkdownDocument(uri string, version int, text string)
 	ChangeDocument(uri string, version int, text string)
 	CloseDocument(uri string)
-	FileChanged(uri string, changeType protocol.UInteger)
+	FileChanged(uri string)
 }
 
 // Server is the YAMMM language server.
@@ -152,31 +152,21 @@ func (s *Server) run(r io.Reader, w io.WriteCloser) error {
 	s.inputMu.Unlock()
 
 	srv.Start(input)
-	waited := make(chan error, 1)
-	go func() { waited <- srv.Wait() }()
+	waited := make(chan struct{})
+	go func() {
+		defer close(waited)
+		srv.WaitStatus()
+	}()
+	// jrpc2 stops only at the input's end, whose fault inputErr returns.
+	<-input.ended
 	select {
-	case err := <-waited:
-		return sessionResult(input, err)
-	case <-input.ended:
-	}
-	select {
-	case err := <-waited:
-		return sessionResult(input, err)
+	case <-waited:
 	case <-input.expired:
 		// jrpc2 holds its lock while a write to a client that stopped reading blocks, so its own end may
 		// never come.
 		s.logger.Warn("the client did not take the server's output within the bound")
-		return sessionResult(input, nil)
 	}
-}
-
-// sessionResult prefers the input's own fault to jrpc2's view of it: once the bound passed, jrpc2 may not yet
-// have read the fault.
-func sessionResult(input *stoppableChannel, err error) error {
-	if end := input.inputErr(); end != nil {
-		return end
-	}
-	if err != nil {
+	if err := input.inputErr(); err != nil {
 		return err
 	}
 	if input.exitedWithoutShutdown() {
@@ -221,12 +211,10 @@ func (s *Server) withMiddleware(method string, h jrpc2.Handler) jrpc2.Handler {
 				s.logger.Error("request handler panicked", slog.String("method", method),
 					slog.Any("panic", p), slog.String("stack", string(debug.Stack())))
 				result, err = nil, &jrpc2.Error{Code: jrpc2.InternalError, Message: jrpc2.InternalError.String()}
-				if gate != nil {
-					gate.fail(errHandlerPanicked)
-				}
+				gate.fail(errHandlerPanicked)
 			}
 		}()
-		if id := req.ID(); id != "" && gate != nil {
+		if id := req.ID(); id != "" {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithCancel(ctx)
 			defer cancel()
@@ -262,7 +250,7 @@ func errRequestCancelled() error {
 	return &jrpc2.Error{Code: requestCancelledCode, Message: "request cancelled"}
 }
 
-// gate returns the session gate of the session that runs, or nil.
+// gate returns the session gate of the session that runs. Every handler runs in one.
 func (s *Server) gate() *stoppableChannel {
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()

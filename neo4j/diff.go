@@ -91,28 +91,18 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 	collector := diag.NewCollector(diag.NoLimit)
 	checkRemote(collector, constraints, indexes)
 	desired, err := c.Constraints(s, cypher.WithWarnings(cfg.warnings))
-	if err != nil {
-		return Plan{}, withFailures(collector, err)
+	var desiredIndexes []cypher.Index
+	if err == nil {
+		desiredIndexes, err = c.Indexes(s)
 	}
-	desiredIndexes, err := c.Indexes(s)
-	if err != nil {
-		return Plan{}, withFailures(collector, err)
+	// Past checkConfig, a generator's one error is its diagnostics.
+	if re, ok := errors.AsType[*diag.ResultError](err); ok {
+		collector.Merge(re.Result)
 	}
 	if err := collector.Err(); err != nil {
 		return Plan{}, err
 	}
 	return diff(c, desired, desiredIndexes, constraints, indexes, c.Ownership(s)), nil
-}
-
-// withFailures returns the failures of collector and err as one error. An err that holds no
-// [diag.ResultError] is returned as it is.
-func withFailures(collector *diag.Collector, err error) error {
-	re, ok := errors.AsType[*diag.ResultError](err)
-	if !ok {
-		return err
-	}
-	collector.Merge(re.Result)
-	return collector.Err()
 }
 
 // checkRemote reports each remote row a plan cannot be made from, one [E_NEO4J_INVALID_REMOTE_OBJECT] per
@@ -187,10 +177,6 @@ func reportsNoPropertyType(rc RemoteConstraint) bool {
 	return strings.HasSuffix(strings.ToUpper(rc.Type), "_PROPERTY_TYPE") && rc.PropertyType == ""
 }
 
-type owner interface {
-	Lookup(entityType string, labelsOrTypes []string) (string, bool)
-}
-
 // diff settles both sides in one fixed point, since either side's drop can remove what the other side
 // matched.
 func diff(
@@ -199,7 +185,7 @@ func diff(
 	desiredIndexes []cypher.Index,
 	actualConstraints []RemoteConstraint,
 	actualIndexes []RemoteIndex,
-	owned owner,
+	owned *cypher.Ownership,
 ) Plan {
 	// The plan must not depend on the order of the rows.
 	actualConstraints = slices.SortedFunc(slices.Values(actualConstraints), func(x, y RemoteConstraint) int { return cmp.Compare(x.Name, y.Name) })
@@ -260,7 +246,7 @@ type constraintSide struct {
 
 // pairConstraints pairs desired constraints with the owned, declarable remote ones. A pair whose backing index
 // does not serve queries and will not on its own drifts, since only the constraint's drop removes that index.
-func pairConstraints(c cypher.Config, desired []cypher.Constraint, actual []RemoteConstraint, indexes []RemoteIndex, owned owner) constraintSide {
+func pairConstraints(c cypher.Config, desired []cypher.Constraint, actual []RemoteConstraint, indexes []RemoteIndex, owned *cypher.Ownership) constraintSide {
 	side := constraintSide{actual: actual, backing: make(map[string]RemoteIndex)}
 	for _, ri := range indexes {
 		if ri.OwningConstraint != "" {

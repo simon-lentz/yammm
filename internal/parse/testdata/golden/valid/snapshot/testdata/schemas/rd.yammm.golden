@@ -1,0 +1,303 @@
+{
+  "name": "\"rd\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 18,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 32,
+              "e": 38
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 29,
+            "e": 46
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 48
+      }
+    },
+    {
+      "name": "Office",
+      "name_span": {
+        "s": 55,
+        "e": 61
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 68,
+              "e": 74
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 65,
+            "e": 82
+          }
+        }
+      ],
+      "span": {
+        "s": 50,
+        "e": 84
+      }
+    },
+    {
+      "name": "Event",
+      "name_span": {
+        "s": 91,
+        "e": 96
+      },
+      "props": [
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 103,
+              "e": 112
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 100,
+            "e": 120
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "HOST",
+          "name_span": {
+            "s": 126,
+            "e": 130
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 139,
+              "e": 146
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 122,
+            "e": 146
+          }
+        }
+      ],
+      "span": {
+        "s": 86,
+        "e": 148
+      }
+    },
+    {
+      "name": "Base",
+      "name_span": {
+        "s": 164,
+        "e": 168
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 175,
+              "e": 181
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 172,
+            "e": 189
+          }
+        }
+      ],
+      "span": {
+        "s": 150,
+        "e": 191
+      }
+    },
+    {
+      "name": "Tag",
+      "name_span": {
+        "s": 203,
+        "e": 206
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 216,
+              "e": 222
+            }
+          },
+          "span": {
+            "s": 210,
+            "e": 222
+          }
+        }
+      ],
+      "span": {
+        "s": 193,
+        "e": 224
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 231,
+        "e": 237
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 244,
+              "e": 250
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 241,
+            "e": 258
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "WORKS_AT",
+          "name_span": {
+            "s": 264,
+            "e": 272
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 281,
+              "e": 288
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 260,
+            "e": 288
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "BOSS",
+          "name_span": {
+            "s": 294,
+            "e": 298
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 309,
+              "e": 315
+            }
+          },
+          "span": {
+            "s": 290,
+            "e": 315
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "KNOWS",
+          "name_span": {
+            "s": 321,
+            "e": 326
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 336,
+              "e": 342
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 317,
+            "e": 342
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "FRIENDS",
+          "name_span": {
+            "s": 348,
+            "e": 355
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 367,
+              "e": 373
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 344,
+            "e": 373
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "TAGS",
+          "name_span": {
+            "s": 379,
+            "e": 383
+          },
+          "target": {
+            "name": "Tag",
+            "span": {
+              "s": 391,
+              "e": 394
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 375,
+            "e": 394
+          }
+        }
+      ],
+      "span": {
+        "s": 226,
+        "e": 396
+      }
+    }
+  ]
+}

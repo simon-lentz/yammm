@@ -50,10 +50,6 @@ func (t *Texts) ContentBySource(id location.SourceID) ([]byte, bool) {
 	return t.registry.ContentBySource(id)
 }
 
-func (t *Texts) LineStartByte(id location.SourceID, line int) (int, bool) {
-	return t.registry.LineStartByte(id, line)
-}
-
 func (t *Texts) PositionAt(id location.SourceID, byteOffset int) location.Position {
 	return t.registry.PositionAt(id, byteOffset)
 }

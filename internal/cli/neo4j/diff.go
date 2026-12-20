@@ -314,11 +314,11 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 // matches on identity as well as name, so a blocker can appear nowhere else in the report.
 func printBlockers(w io.Writer, prefix string, b neo4j.Blockers) {
 	for _, c := range b.Constraints {
-		reportLine(w, "%s%s %q on %s(%s)", prefix, blockerKind(c.Type, "constraint"), c.Name,
+		reportLine(w, "%s%s constraint %q on %s(%s)", prefix, c.Type, c.Name,
 			labelList(c.EntityType, c.LabelsOrTypes), strings.Join(c.Properties, ", "))
 	}
 	for _, i := range b.Indexes {
-		line := fmt.Sprintf("%s%s %q on %s(%s)", prefix, blockerKind(i.Type, "index"), i.Name,
+		line := fmt.Sprintf("%s%s index %q on %s(%s)", prefix, i.Type, i.Name,
 			labelList(i.EntityType, i.LabelsOrTypes), strings.Join(i.Properties, ", "))
 		if i.OwningConstraint != "" {
 			line += fmt.Sprintf(", which backs constraint %q: drop the constraint", i.OwningConstraint)
@@ -331,11 +331,4 @@ func printBlockers(w io.Writer, prefix string, b neo4j.Blockers) {
 // server's and could act on the terminal.
 func reportLine(w io.Writer, format string, args ...any) {
 	fmt.Fprintln(w, termtext.String(fmt.Sprintf(format, args...)))
-}
-
-func blockerKind(typ, noun string) string {
-	if typ == "" {
-		return noun
-	}
-	return typ + " " + noun
 }

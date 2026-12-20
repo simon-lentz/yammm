@@ -1,0 +1,250 @@
+{
+  "name": "\"people\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "types": [
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 22,
+        "e": 29
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 36,
+              "e": 42
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 33,
+            "e": 50
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 57,
+              "e": 63
+            }
+          },
+          "span": {
+            "s": 52,
+            "e": 63
+          }
+        }
+      ],
+      "span": {
+        "s": 17,
+        "e": 65
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 72,
+        "e": 78
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 85,
+              "e": 91
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 82,
+            "e": 99
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 106,
+              "e": 112
+            }
+          },
+          "span": {
+            "s": 101,
+            "e": 112
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 118,
+            "e": 126
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 133,
+              "e": 140
+            }
+          },
+          "props": [
+            {
+              "name": "role",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 150,
+                  "e": 156
+                }
+              },
+              "span": {
+                "s": 145,
+                "e": 156
+              }
+            },
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Integer",
+                "span": {
+                  "s": 165,
+                  "e": 172
+                }
+              },
+              "span": {
+                "s": 159,
+                "e": 172
+              }
+            }
+          ],
+          "span": {
+            "s": 114,
+            "e": 175
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CLIENTS",
+          "name_span": {
+            "s": 181,
+            "e": 188
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 196,
+              "e": 203
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 177,
+            "e": 203
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "MENTORS",
+          "name_span": {
+            "s": 209,
+            "e": 216
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 224,
+              "e": 230
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 205,
+            "e": 230
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "NOTES",
+          "name_span": {
+            "s": 236,
+            "e": 241
+          },
+          "target": {
+            "name": "Note",
+            "span": {
+              "s": 249,
+              "e": 253
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 232,
+            "e": 253
+          }
+        }
+      ],
+      "span": {
+        "s": 67,
+        "e": 255
+      }
+    },
+    {
+      "name": "Note",
+      "name_span": {
+        "s": 267,
+        "e": 271
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 278,
+              "e": 284
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 275,
+            "e": 292
+          }
+        },
+        {
+          "name": "body",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 299,
+              "e": 305
+            }
+          },
+          "span": {
+            "s": 294,
+            "e": 305
+          }
+        }
+      ],
+      "span": {
+        "s": 257,
+        "e": 307
+      }
+    }
+  ]
+}

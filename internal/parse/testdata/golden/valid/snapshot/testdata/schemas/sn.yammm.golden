@@ -1,0 +1,131 @@
+{
+  "name": "\"sn\"",
+  "span": {
+    "s": 0,
+    "e": 11
+  },
+  "types": [
+    {
+      "name": "U",
+      "name_span": {
+        "s": 18,
+        "e": 19
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 26,
+              "e": 32
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 23,
+            "e": 40
+          }
+        }
+      ],
+      "span": {
+        "s": 13,
+        "e": 42
+      }
+    },
+    {
+      "name": "T",
+      "name_span": {
+        "s": 49,
+        "e": 50
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 57,
+              "e": 63
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 54,
+            "e": 71
+          }
+        },
+        {
+          "name": "s",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 75,
+              "e": 81
+            }
+          },
+          "span": {
+            "s": 73,
+            "e": 81
+          }
+        },
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 85,
+              "e": 92
+            }
+          },
+          "span": {
+            "s": 83,
+            "e": 92
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TO_U",
+          "name_span": {
+            "s": 98,
+            "e": 102
+          },
+          "target": {
+            "name": "U",
+            "span": {
+              "s": 111,
+              "e": 112
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "w",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 117,
+                  "e": 123
+                }
+              },
+              "span": {
+                "s": 115,
+                "e": 123
+              }
+            }
+          ],
+          "span": {
+            "s": 94,
+            "e": 125
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 127
+      }
+    }
+  ]
+}

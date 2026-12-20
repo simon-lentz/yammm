@@ -1,0 +1,36 @@
+schema "keys"
+
+abstract type Entity {
+	id String primary
+	name String required
+}
+
+type Site extends Entity {
+	floors Integer
+	! "has a floor" floors == nil || floors > 0
+}
+
+type Office extends Site {
+	desks Integer
+}
+
+type Account {
+	region String primary
+	opened Date primary
+	owner UUID primary
+	label String required
+}
+
+type Event {
+	at Timestamp primary
+	seen Timestamp
+	all List<Timestamp>
+}
+
+type Code {
+	code String[1, 3] primary
+}
+
+part type Room {
+	code String primary
+}

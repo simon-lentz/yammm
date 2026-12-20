@@ -1,0 +1,86 @@
+{
+  "name": "\"parts\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "datatypes": [
+    {
+      "name": "Name",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "50"
+        ],
+        "span": {
+          "s": 28,
+          "e": 41
+        }
+      },
+      "span": {
+        "s": 16,
+        "e": 41
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Vehicle",
+      "name_span": {
+        "s": 57,
+        "e": 64
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 71,
+              "e": 77
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 68,
+            "e": 85
+          }
+        }
+      ],
+      "span": {
+        "s": 43,
+        "e": 87
+      }
+    },
+    {
+      "name": "Wheel",
+      "name_span": {
+        "s": 94,
+        "e": 99
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 106,
+              "e": 112
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 103,
+            "e": 120
+          }
+        }
+      ],
+      "span": {
+        "s": 89,
+        "e": 122
+      }
+    }
+  ]
+}

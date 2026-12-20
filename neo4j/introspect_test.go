@@ -1,176 +1,140 @@
-package neo4j
+package neo4j_test
 
 import (
-	"strings"
+	"math"
 	"testing"
-
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/neo4j"
 )
 
-func TestParseConstraints_Uniqueness(t *testing.T) {
+// The blockers of a create can be a LOOKUP index, a backing index or an object of any other kind, so neither
+// query filters its rows.
+func TestShowQueries(t *testing.T) {
 	t.Parallel()
-	records := []map[string]any{
+	assert.Equal(t, "SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement", neo4j.ShowConstraints)
+	assert.Equal(t, "SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint", neo4j.ShowIndexes)
+}
+
+func TestParseConstraints(t *testing.T) {
+	t.Parallel()
+	got, err := neo4j.ParseConstraints([]object{
 		{
-			"name":            "book_catalog__Publisher_publisher_id_unique",
-			"type":            "UNIQUENESS",
-			"entityType":      "NODE",
-			"labelsOrTypes":   []any{"book_catalog__Publisher"},
-			"properties":      []any{"publisher_id"},
-			"propertyType":    nil,
-			"createStatement": "CREATE CONSTRAINT book_catalog__Publisher_publisher_id_unique IF NOT EXISTS FOR (n:book_catalog__Publisher) REQUIRE n.publisher_id IS UNIQUE",
+			"name": "c1", "type": "NODE_PROPERTY_TYPE", "entityType": "NODE", "labelsOrTypes": []any{"app__T"},
+			"properties": []any{"a", "b"}, "propertyType": "STRING", "createStatement": "CREATE CONSTRAINT c1",
 		},
-	}
-
-	constraints, err := ParseConstraints(records)
-	require.NoError(t, err)
-
-	want := []RemoteConstraint{{
-		Name:            "book_catalog__Publisher_publisher_id_unique",
-		Type:            "UNIQUENESS",
-		EntityType:      "NODE",
-		LabelsOrTypes:   []string{"book_catalog__Publisher"},
-		Properties:      []string{"publisher_id"},
-		CreateStatement: "CREATE CONSTRAINT book_catalog__Publisher_publisher_id_unique IF NOT EXISTS FOR (n:book_catalog__Publisher) REQUIRE n.publisher_id IS UNIQUE",
-	}}
-	yammmtest.Diff(t, want, constraints)
-}
-
-func TestParseConstraints_TypeConstraint(t *testing.T) {
-	t.Parallel()
-	records := []map[string]any{
-		{
-			"name":            "book_catalog__Publisher_name_type",
-			"type":            "NODE_PROPERTY_TYPE",
-			"entityType":      "NODE",
-			"labelsOrTypes":   []any{"book_catalog__Publisher"},
-			"properties":      []any{"name"},
-			"propertyType":    "STRING",
-			"createStatement": "CREATE CONSTRAINT ...",
-		},
-	}
-
-	constraints, err := ParseConstraints(records)
-	require.NoError(t, err)
-	assert.Equal(t, "STRING", constraints[0].PropertyType)
-}
-
-func TestParseConstraints_APropertyTypeRecordWithNoPropertyTypeIsRefused(t *testing.T) {
-	t.Parallel()
-	for _, typ := range []string{"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"} {
-		for _, propertyType := range []any{nil, "", 5} {
-			rec := map[string]any{
-				"name": "some_constraint", "type": typ, "entityType": "NODE",
-				"labelsOrTypes": []any{"SomeLabel"}, "properties": []any{"prop"},
-			}
-			if propertyType != nil {
-				rec["propertyType"] = propertyType
-			}
-			_, err := ParseConstraints([]map[string]any{rec})
-			if err == nil || !strings.Contains(err.Error(), `property type constraint "some_constraint" reports no propertyType`) {
-				t.Errorf("type %q, propertyType %#v: error %v, want the refusal", typ, propertyType, err)
-			}
-		}
-	}
-	constraints, err := ParseConstraints([]map[string]any{{"name": "u", "type": "UNIQUENESS"}})
-	require.NoError(t, err)
-	assert.Empty(t, constraints[0].PropertyType)
-}
-
-func TestParseConstraints_MissingName(t *testing.T) {
-	t.Parallel()
-	records := []map[string]any{
-		{"type": "UNIQUENESS"},
-	}
-
-	_, err := ParseConstraints(records)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing constraint name")
-}
-
-func TestParseConstraints_MultipleConstraints(t *testing.T) {
-	t.Parallel()
-	records := []map[string]any{
-		{"name": "c1", "type": "UNIQUENESS", "entityType": "NODE", "labelsOrTypes": []any{"A"}, "properties": []any{"id"}},
-		{"name": "c2", "type": "NODE_PROPERTY_EXISTENCE", "entityType": "NODE", "labelsOrTypes": []any{"A"}, "properties": []any{"name"}},
-		{"name": "c3", "type": "NODE_PROPERTY_TYPE", "entityType": "NODE", "labelsOrTypes": []any{"A"}, "properties": []any{"name"}, "propertyType": "STRING"},
-	}
-
-	constraints, err := ParseConstraints(records)
-	require.NoError(t, err)
-	assert.Len(t, constraints, 3)
-}
-
-func TestParseConstraints_Empty(t *testing.T) {
-	t.Parallel()
-	constraints, err := ParseConstraints(nil)
-	require.NoError(t, err)
-	assert.Empty(t, constraints)
-}
-
-func TestParseIndexes_Basic(t *testing.T) {
-	t.Parallel()
-	records := []map[string]any{
-		{
-			"name":          "idx_publisher_name",
-			"type":          "RANGE",
-			"entityType":    "NODE",
-			"labelsOrTypes": []any{"book_catalog__Publisher"},
-			"properties":    []any{"name"},
-		},
-	}
-
-	indexes, err := ParseIndexes(records)
-	require.NoError(t, err)
-	require.Len(t, indexes, 1)
-	assert.Equal(t, "idx_publisher_name", indexes[0].Name)
-	assert.Equal(t, "RANGE", indexes[0].Type)
-}
-
-func TestParseIndexes_ReadsEveryColumn(t *testing.T) {
-	t.Parallel()
-	indexes, err := ParseIndexes([]map[string]any{{
-		"name":             "rel_since",
-		"type":             "RANGE",
-		"entityType":       "RELATIONSHIP",
-		"labelsOrTypes":    []any{"EMPLOYS"},
-		"properties":       []any{"since"},
-		"options":          map[string]any{"indexProvider": "range-1.0"},
-		"state":            "ONLINE",
-		"owningConstraint": "c",
-	}})
-	require.NoError(t, err)
-	yammmtest.Diff(t, []RemoteIndex{{
-		Name:             "rel_since",
-		Type:             "RANGE",
-		EntityType:       "RELATIONSHIP",
-		LabelsOrTypes:    []string{"EMPLOYS"},
-		Properties:       []string{"since"},
-		Options:          map[string]any{"indexProvider": "range-1.0"},
-		State:            "ONLINE",
-		OwningConstraint: "c",
-	}}, indexes)
-}
-
-func TestParseConstraints_ReadsAnUnexpectedShapeAsAbsent(t *testing.T) {
-	t.Parallel()
-	constraints, err := ParseConstraints([]map[string]any{
-		{"name": "a", "type": 7, "labelsOrTypes": []any{"A", 3}},
-		{"name": "b", "type": "UNIQUENESS"},
+		{"name": "c2", "type": "UNIQUENESS", "propertyType": nil},
+		{"name": "c3", "type": 7, "labelsOrTypes": []any{"A", 3}, "properties": "a"},
 	})
 	require.NoError(t, err)
-	yammmtest.Diff(t, []RemoteConstraint{
-		{Name: "a", LabelsOrTypes: []string{"A"}},
-		{Name: "b", Type: "UNIQUENESS"},
-	}, constraints)
-	if constraints[1].LabelsOrTypes != nil || constraints[1].Properties != nil {
-		t.Errorf("missing list columns read as %#v and %#v, want nil", constraints[1].LabelsOrTypes, constraints[1].Properties)
+	yammmtest.Diff(t, []neo4j.RemoteConstraint{
+		{
+			Name: "c1", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"},
+			Properties: []string{"a", "b"}, PropertyType: "STRING", CreateStatement: "CREATE CONSTRAINT c1",
+		},
+		{Name: "c2", Type: "UNIQUENESS"},
+		{Name: "c3", LabelsOrTypes: []string{"A"}},
+	}, got)
+
+	none, err := neo4j.ParseConstraints(nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
+func TestParseConstraints_RefusesARecordItCannotRead(t *testing.T) {
+	t.Parallel()
+	_, err := neo4j.ParseConstraints([]object{{"name": "c"}, {"type": "UNIQUENESS"}})
+	require.EqualError(t, err, "record 1: missing constraint name")
+	for _, typ := range []string{"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"} {
+		for _, propertyType := range []any{nil, "", 5} {
+			_, err := neo4j.ParseConstraints([]object{{"name": "c", "type": typ, "propertyType": propertyType}})
+			require.EqualError(t, err, `record 0: property type constraint "c" reports no propertyType`)
+		}
 	}
 }
 
-func TestShowConstraints(t *testing.T) {
+// The result shares nothing with the records. A POINT index reports its bounds as lists.
+func TestParseIndexes(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement", ShowConstraints)
+	records := func() []object {
+		return []object{
+			{
+				"name": "i1", "type": "VECTOR", "entityType": "NODE", "labelsOrTypes": []any{"app__T"}, "properties": []any{"v"},
+				"options": object{"indexConfig": object{"vector.dimensions": int64(768), "bounds": []any{-100.0, object{"x": 1}}}},
+				"state":   "ONLINE", "owningConstraint": "c",
+			},
+			{"name": "i2"},
+			{"name": "i3", "labelsOrTypes": "A", "options": "none", "state": 1},
+		}
+	}
+	given := records()
+	got, err := neo4j.ParseIndexes(given)
+	require.NoError(t, err)
+	config := given[0]["options"].(object)["indexConfig"].(object)
+	bounds := config["bounds"].([]any)
+	bounds[0], bounds[1].(object)["x"], config["vector.dimensions"] = 5.0, 2, int64(1)
+	yammmtest.Diff(t, []neo4j.RemoteIndex{
+		{
+			Name: "i1", Type: "VECTOR", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"v"},
+			Options: records()[0]["options"].(object), State: "ONLINE", OwningConstraint: "c",
+		},
+		{Name: "i2"},
+		{Name: "i3"},
+	}, got)
+
+	_, err = neo4j.ParseIndexes([]object{{"name": "i"}, {"type": "RANGE"}})
+	require.EqualError(t, err, "record 1: missing index name")
+}
+
+func TestRemoteIndex_VectorSettings(t *testing.T) {
+	t.Parallel()
+	set := neo4j.RemoteIndex{Options: vectorOptions(768, "COSINE")}
+	dimensions, ok := set.VectorDimensions()
+	assert.True(t, ok)
+	assert.Equal(t, 768, dimensions)
+	similarity, ok := set.VectorSimilarity()
+	assert.True(t, ok)
+	assert.Equal(t, "COSINE", similarity)
+
+	for _, options := range []object{nil, {}, {"indexConfig": "not a map"}, {"indexConfig": object{"vector.dimensions": nil}}} {
+		index := neo4j.RemoteIndex{Options: options}
+		_, ok := index.VectorDimensions()
+		assert.False(t, ok, "%v", options)
+		_, ok = index.VectorSimilarity()
+		assert.False(t, ok, "%v", options)
+	}
+}
+
+// A truncated or wrapped dimension could compare equal to the declared one.
+func TestRemoteIndex_VectorDimensions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		held any
+		want int
+		ok   bool
+	}{
+		{768, 768, true},
+		{float64(768), 768, true},
+		{-math.Exp2(63), math.MinInt64, true},
+		{768.9, 0, false},
+		{math.Exp2(63), 0, false},
+		{math.Exp2(64), 0, false},
+		{-math.Exp2(64), 0, false},
+		{math.NaN(), 0, false},
+		{"768", 0, false},
+	} {
+		got, ok := neo4j.RemoteIndex{Options: object{"indexConfig": object{"vector.dimensions": tc.held}}}.VectorDimensions()
+		assert.Equal(t, tc.ok, ok, "%v", tc.held)
+		assert.Equal(t, tc.want, got, "%v", tc.held)
+	}
+}
+
+func TestRemoteIndex_IsOnline(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]bool{"": true, "ONLINE": true, "online": true, "POPULATING": false, "FAILED": false} {
+		assert.Equal(t, want, neo4j.RemoteIndex{State: state}.IsOnline(), state)
+	}
 }

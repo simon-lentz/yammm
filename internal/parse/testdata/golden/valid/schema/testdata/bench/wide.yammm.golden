@@ -672,7 +672,7 @@
       "invariants": [
         {
           "msg": "\"utilisation stays within the unit interval\"",
-          "expr": "(\u0026\u0026 (\u003e= (p \"utilisation\") 0) (\u003c= (p \"utilisation\") 1))",
+          "expr": "(\u0026\u0026 (\u003e= (p \"utilisation\") 0.0) (\u003c= (p \"utilisation\") 1.0))",
           "span": {
             "s": 1436,
             "e": 1523
@@ -1038,7 +1038,7 @@
         },
         {
           "msg": "\"distance is positive\"",
-          "expr": "(\u003e (p \"distance_km\") 0)",
+          "expr": "(\u003e (p \"distance_km\") 0.0)",
           "span": {
             "s": 2216,
             "e": 2258
@@ -1386,7 +1386,7 @@
         },
         {
           "msg": "\"declared value is not negative\"",
-          "expr": "(\u003e= (p \"declared_value\") 0)",
+          "expr": "(\u003e= (p \"declared_value\") 0.0)",
           "span": {
             "s": 3092,
             "e": 3148
@@ -1394,7 +1394,7 @@
         },
         {
           "msg": "\"weight is positive\"",
-          "expr": "(\u003e (p \"weight_kg\") 0)",
+          "expr": "(\u003e (p \"weight_kg\") 0.0)",
           "span": {
             "s": 3150,
             "e": 3188
@@ -1504,7 +1504,7 @@
       "invariants": [
         {
           "msg": "\"a parcel weighs something\"",
-          "expr": "(\u003e (p \"weight_kg\") 0)",
+          "expr": "(\u003e (p \"weight_kg\") 0.0)",
           "span": {
             "s": 3386,
             "e": 3431
@@ -1900,7 +1900,7 @@
       "invariants": [
         {
           "msg": "\"the minimum is not below the base rate\"",
-          "expr": "(\u003e= (p \"minimum\") 0)",
+          "expr": "(\u003e= (p \"minimum\") 0.0)",
           "span": {
             "s": 4166,
             "e": 4223
@@ -1908,7 +1908,7 @@
         },
         {
           "msg": "\"the surcharge is a fraction\"",
-          "expr": "(\u0026\u0026 (\u003e= (p \"surcharge\") 0) (\u003c= (p \"surcharge\") 1))",
+          "expr": "(\u0026\u0026 (\u003e= (p \"surcharge\") 0.0) (\u003c= (p \"surcharge\") 1.0))",
           "span": {
             "s": 4225,
             "e": 4293
@@ -1916,7 +1916,7 @@
         },
         {
           "msg": "\"rates are not negative\"",
-          "expr": "(\u0026\u0026 (\u003e= (p \"per_kg\") 0) (\u003e= (p \"per_km\") 0))",
+          "expr": "(\u0026\u0026 (\u003e= (p \"per_kg\") 0.0) (\u003e= (p \"per_km\") 0.0))",
           "span": {
             "s": 4295,
             "e": 4352

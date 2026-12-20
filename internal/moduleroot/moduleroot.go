@@ -24,6 +24,12 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
+// The codes [Issue] raises, which package schema exports under their own names.
+var (
+	LoadIOFailure   = diag.NewCode("E_LOAD_IO_FAILURE")
+	MalformedMarker = diag.NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
+)
+
 // Marker is the name of the file that marks its directory as a module root.
 const Marker = "yammm.mod"
 
@@ -201,9 +207,9 @@ func Issue(err error) diag.Issue {
 		if id, err := location.SourceIDFromPath(root); err == nil {
 			root = id.String()
 		}
-		return diag.NewIssue(diag.Error, diag.E_LOAD_MODULE_ROOT_MALFORMED, malformed.Error()).
+		return diag.NewIssue(diag.Error, MalformedMarker, malformed.Error()).
 			WithDetail(diag.DetailKeyModuleRoot, root).
 			WithDetail(diag.DetailKeyModuleRootOrigin, diag.ModuleRootDiscovered).Build()
 	}
-	return diag.NewIssue(diag.Fatal, diag.E_LOAD_IO_FAILURE, err.Error()).Build()
+	return diag.NewIssue(diag.Fatal, LoadIOFailure, err.Error()).Build()
 }

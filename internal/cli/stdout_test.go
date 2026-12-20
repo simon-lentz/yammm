@@ -1,44 +1,46 @@
-package cli
+package cli_test
 
 import (
 	"bytes"
 	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/cli"
 )
 
 func TestStdout_KeepsTheFirstWriteError(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	ok := NewStdout(&buf)
-	if _, err := ok.Write([]byte("x")); err != nil || ok.Err() != nil || buf.String() != "x" {
-		t.Fatalf("a good write: err %v, Err %v, wrote %q", err, ok.Err(), buf.String())
-	}
+	good := cli.NewStdout(&buf)
+	_, err := good.Write([]byte("x"))
+	require.NoError(t, err)
+	require.NoError(t, good.Err())
+	assert.Equal(t, "x", buf.String())
 
-	first := errors.New("first")
-	w := &switchingWriter{errs: []error{first, nil}}
-	s := NewStdout(w)
-	if _, err := s.Write([]byte("a")); !errors.Is(err, first) {
-		t.Errorf("first write = %v, want %v", err, first)
+	w := &failingOnce{err: errors.New("first")}
+	failed := cli.NewStdout(w)
+	for range 2 {
+		_, err := failed.Write([]byte("a"))
+		require.ErrorIs(t, err, w.err)
+		assert.Equal(t, 1, w.calls)
 	}
-	if _, err := s.Write([]byte("b")); !errors.Is(err, first) || w.calls != 1 {
-		t.Errorf("a write after a failure = %v after %d calls, want the first error and no call", err, w.calls)
-	}
-	err := s.Err()
-	if code, _ := ExitCode(err); code != ExitRuntime || !errors.Is(err, first) {
-		t.Errorf("Err() = %v (exit %d), want exit %d and the first error", err, code, ExitRuntime)
-	}
+	require.ErrorIs(t, failed.Err(), w.err)
+	assert.Equal(t, cli.ExitRuntime, cli.ExitForError(failed.Err()))
 }
 
-type switchingWriter struct {
-	errs  []error
+// failingOnce is a writer whose first write fails with err and whose later writes succeed.
+type failingOnce struct {
+	err   error
 	calls int
 }
 
-func (w *switchingWriter) Write(p []byte) (int, error) {
-	err := w.errs[w.calls]
+func (w *failingOnce) Write(p []byte) (int, error) {
 	w.calls++
-	if err != nil {
-		return 0, err
+	if w.calls == 1 {
+		return 0, w.err
 	}
 	return len(p), nil
 }

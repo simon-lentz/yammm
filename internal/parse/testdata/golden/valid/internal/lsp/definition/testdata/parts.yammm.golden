@@ -1,0 +1,60 @@
+{
+  "name": "\"parts\"",
+  "doc": "Parts of 😀 cars.",
+  "span": {
+    "s": 26,
+    "e": 40
+  },
+  "types": [
+    {
+      "name": "Part",
+      "name_span": {
+        "s": 56,
+        "e": 60
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 67,
+              "e": 73
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 64,
+            "e": 81
+          }
+        }
+      ],
+      "span": {
+        "s": 42,
+        "e": 83
+      }
+    },
+    {
+      "name": "Wheel",
+      "name_span": {
+        "s": 101,
+        "e": 106
+      },
+      "doc": "😀",
+      "extends": [
+        {
+          "name": "Part",
+          "span": {
+            "s": 115,
+            "e": 119
+          }
+        }
+      ],
+      "span": {
+        "s": 96,
+        "e": 123
+      }
+    }
+  ]
+}

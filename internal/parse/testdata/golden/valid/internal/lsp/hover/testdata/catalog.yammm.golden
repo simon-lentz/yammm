@@ -1,0 +1,359 @@
+{
+  "name": "\"catalog\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "parts",
+      "span": {
+        "s": 18,
+        "e": 43
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "Label",
+      "doc": "A short label.",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "50"
+        ],
+        "span": {
+          "s": 79,
+          "e": 92
+        }
+      },
+      "span": {
+        "s": 66,
+        "e": 92
+      }
+    },
+    {
+      "name": "Grade",
+      "constraint": {
+        "kind": "Enum",
+        "args": [
+          "\"x`y\"",
+          "\"z\""
+        ],
+        "span": {
+          "s": 107,
+          "e": 123
+        }
+      },
+      "span": {
+        "s": 94,
+        "e": 123
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 265,
+        "e": 269
+      },
+      "abstract": true,
+      "doc": "A thing that is sold.\n\nSee [Spec] and [Item], a ~~b~~ \u0026amp; $5.\n\n# Usage\n\n\tcode | here\n\n[Spec]: https://example.com/a b",
+      "props": [
+        {
+          "name": "sku",
+          "doc": "The stock number.",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 302,
+              "e": 308
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 298,
+            "e": 316
+          }
+        },
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Label"
+            ],
+            "span": {
+              "s": 324,
+              "e": 329
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 318,
+            "e": 338
+          }
+        },
+        {
+          "name": "grade",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Grade"
+            ],
+            "span": {
+              "s": 346,
+              "e": 351
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "span": {
+                "s": 352,
+                "e": 358
+              }
+            }
+          ],
+          "span": {
+            "s": 340,
+            "e": 358
+          }
+        },
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 365,
+              "e": 371
+            }
+          },
+          "span": {
+            "s": 360,
+            "e": 371
+          }
+        }
+      ],
+      "span": {
+        "s": 251,
+        "e": 373
+      }
+    },
+    {
+      "name": "Car",
+      "name_span": {
+        "s": 380,
+        "e": 383
+      },
+      "extends": [
+        {
+          "name": "Item",
+          "span": {
+            "s": 392,
+            "e": 396
+          }
+        },
+        {
+          "qualifier": "parts",
+          "name": "Asset",
+          "span": {
+            "s": 398,
+            "e": 409
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "built",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 419,
+              "e": 423
+            }
+          },
+          "span": {
+            "s": 413,
+            "e": 423
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "DRIVER",
+          "name_span": {
+            "s": 448,
+            "e": 454
+          },
+          "doc": "The driver.",
+          "target": {
+            "name": "Driver",
+            "span": {
+              "s": 455,
+              "e": 461
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 472,
+                  "e": 476
+                }
+              },
+              "span": {
+                "s": 466,
+                "e": 476
+              }
+            }
+          ],
+          "span": {
+            "s": 444,
+            "e": 479
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "OWNERS",
+          "name_span": {
+            "s": 485,
+            "e": 491
+          },
+          "target": {
+            "name": "Driver",
+            "span": {
+              "s": 503,
+              "e": 509
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 481,
+            "e": 509
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "WHEELS",
+          "name_span": {
+            "s": 515,
+            "e": 521
+          },
+          "target": {
+            "qualifier": "parts",
+            "name": "Wheel",
+            "span": {
+              "s": 529,
+              "e": 540
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 511,
+            "e": 540
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"has a label\"",
+          "doc": "A car has a label.",
+          "expr": "(\u0026\u0026 (!= (p \"label\") \"\") (!= (p \"label\") \"```\"))",
+          "span": {
+            "s": 568,
+            "e": 613
+          }
+        }
+      ],
+      "span": {
+        "s": 375,
+        "e": 615
+      }
+    },
+    {
+      "name": "Driver",
+      "name_span": {
+        "s": 622,
+        "e": 628
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 635,
+              "e": 641
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 632,
+            "e": 649
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "NEXT",
+          "name_span": {
+            "s": 655,
+            "e": 659
+          },
+          "target": {
+            "name": "Driver",
+            "span": {
+              "s": 666,
+              "e": 672
+            }
+          },
+          "span": {
+            "s": 651,
+            "e": 672
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "HELPERS",
+          "name_span": {
+            "s": 678,
+            "e": 685
+          },
+          "target": {
+            "name": "Driver",
+            "span": {
+              "s": 693,
+              "e": 699
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 674,
+            "e": 699
+          }
+        }
+      ],
+      "span": {
+        "s": 617,
+        "e": 701
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 584,
+      "e": 613
+    }
+  ]
+}

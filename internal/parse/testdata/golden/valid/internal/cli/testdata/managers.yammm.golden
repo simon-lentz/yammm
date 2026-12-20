@@ -1,0 +1,73 @@
+{
+  "name": "\"managers\"",
+  "span": {
+    "s": 0,
+    "e": 17
+  },
+  "types": [
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 24,
+        "e": 30
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 40,
+              "e": 46
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 37,
+            "e": 54
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 64,
+              "e": 70
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 59,
+            "e": 79
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "MANAGER",
+          "name_span": {
+            "s": 88,
+            "e": 95
+          },
+          "target": {
+            "name": "Person",
+            "span": {
+              "s": 102,
+              "e": 108
+            }
+          },
+          "span": {
+            "s": 84,
+            "e": 108
+          }
+        }
+      ],
+      "span": {
+        "s": 19,
+        "e": 110
+      }
+    }
+  ]
+}

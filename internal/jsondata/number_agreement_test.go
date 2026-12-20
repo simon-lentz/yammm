@@ -170,7 +170,7 @@ func ysReader(ctx context.Context, t *testing.T, s schema.Schema, ys []byte, pro
 		return snapshot.Unmarshal(ctx, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error), snapshot.WithWarnings(warn))
 	})
 	for issue := range lres.Issues() {
-		if issue.Code() != diag.E_TYPE_MISMATCH {
+		if issue.Code() != instance.E_TYPE_MISMATCH {
 			t.Fatalf(".ys load drew %s, want at most E_TYPE_MISMATCH", lres)
 		}
 	}

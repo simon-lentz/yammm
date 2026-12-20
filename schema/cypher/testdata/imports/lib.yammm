@@ -1,0 +1,9 @@
+schema "lib"
+
+type Place {
+	id String primary
+}
+
+abstract type Contact {
+	--> KNOWS (_:many) Place
+}

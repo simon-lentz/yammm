@@ -3,7 +3,6 @@ package instance
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"iter"
 	"maps"
@@ -65,7 +64,7 @@ func (v *Validator) validateEdgeData(
 	relPath path.Path,
 ) ValidEdgeData {
 	if rel.IsMany() {
-		arr, ok := toSliceOfAny(rawValue)
+		arr, ok := value.ListElems(rawValue)
 		if !ok {
 			collector.Collect(shapeMismatch(rel, "edge "+rel.Name()+": expected array, got "+kindOf(rawValue),
 				"array", kindOf(rawValue), prov, relPath))
@@ -87,7 +86,7 @@ func (v *Validator) validateEdgeData(
 			}
 			key := target.targetKey.String()
 			if first, repeated := listedAt[key]; repeated {
-				issue := diag.NewIssue(diag.Error, diag.E_DUPLICATE_EDGE,
+				issue := diag.NewIssue(diag.Error, E_DUPLICATE_EDGE,
 					fmt.Sprintf("edge %s: target key %s listed at indices %d and %d", rel.Name(), diag.CutValue(key), first, i)).
 					WithDetails(pathRelation(rel.Name(), rel.FieldName())...).
 					WithDetail(diag.DetailKeyTargetPK, key)
@@ -119,7 +118,7 @@ func (v *Validator) validateEdgeData(
 
 // shapeMismatch is the E_EDGE_SHAPE_MISMATCH for a value of shape got where expected is wanted.
 func shapeMismatch(rel schema.Relation, message, expected, got string, prov Provenance, at path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Error, diag.E_EDGE_SHAPE_MISMATCH, message).
+	issue := diag.NewIssue(diag.Error, E_EDGE_SHAPE_MISMATCH, message).
 		WithDetails(expectedGot(expected, got)...).
 		WithDetails(pathRelation(rel.Name(), rel.FieldName())...)
 	return diagbuild.PlaceAt(issue, prov, at).Build()
@@ -128,7 +127,7 @@ func shapeMismatch(rel schema.Relation, message, expected, got string, prov Prov
 // unknownEdgeField is the E_UNKNOWN_EDGE_FIELD for a key of the edge object at targetPath that names no
 // member of rel.
 func unknownEdgeField(rel schema.Relation, name string, prov Provenance, targetPath path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_EDGE_FIELD, "unknown field in edge object: "+diag.QuoteValue(name)).
+	issue := diag.NewIssue(diag.Error, E_UNKNOWN_EDGE_FIELD, "unknown field in edge object: "+diag.QuoteValue(name)).
 		WithDetails(relationField(rel.Name(), name)...)
 	return diagbuild.PlaceAt(issue, prov, targetPath.Key(name)).Build()
 }
@@ -138,13 +137,13 @@ func unknownEdgeField(rel schema.Relation, name string, prov Provenance, targetP
 func missingTargetFields(rel schema.Relation, expected, present []string, prov Provenance, targetPath path.Path) diag.Issue {
 	all := strings.Join(expected, ", ")
 	if len(present) == 0 {
-		issue := diag.NewIssue(diag.Error, diag.E_MISSING_FK_TARGET, "missing FK field(s): "+all).
+		issue := diag.NewIssue(diag.Error, E_MISSING_FK_TARGET, "missing FK field(s): "+all).
 			WithDetail(diag.DetailKeyRelation, rel.Name()).
 			WithDetail(diag.DetailKeyExpected, all)
 		return diagbuild.PlaceAt(issue, prov, targetPath).Build()
 	}
 	missing := slices.DeleteFunc(slices.Clone(expected), func(f string) bool { return slices.Contains(present, f) })
-	issue := diag.NewIssue(diag.Error, diag.E_PARTIAL_COMPOSITE_FK, "incomplete composite FK: missing "+strings.Join(missing, ", ")).
+	issue := diag.NewIssue(diag.Error, E_PARTIAL_COMPOSITE_FK, "incomplete composite FK: missing "+strings.Join(missing, ", ")).
 		WithDetail(diag.DetailKeyRelation, rel.Name()).
 		WithDetails(expectedGot(all, strings.Join(present, ", "))...)
 	return diagbuild.PlaceAt(issue, prov, targetPath).Build()
@@ -157,30 +156,6 @@ func targetKeyFields(pks []schema.Property) []string {
 		fields[i] = fkPrefix + pk.Name()
 	}
 	return fields
-}
-
-// checkIssue classifies an error of [checkValueRecovering]: a recovered panic is a Fatal E_INTERNAL with its
-// stack, and any other is E_CONSTRAINT_FAIL or E_TYPE_MISMATCH.
-func checkIssue(err error, message string) *diag.IssueBuilder {
-	if internalErr, ok := errors.AsType[*internalError](err); ok {
-		return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
-			WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
-	}
-	code := diag.E_TYPE_MISMATCH
-	if checkErr, ok := errors.AsType[*value.CheckError](err); ok && checkErr.Kind == value.KindConstraintFail {
-		code = diag.E_CONSTRAINT_FAIL
-	}
-	return diag.NewIssue(diag.Error, code, message+": "+err.Error())
-}
-
-// coercionIssue classifies an error of [coerceValueRecovering]: a recovered panic is a Fatal E_INTERNAL with
-// its stack, and any other is E_TYPE_MISMATCH.
-func coercionIssue(err error, message string) *diag.IssueBuilder {
-	if internalErr, ok := errors.AsType[*internalError](err); ok {
-		return diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
-			WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
-	}
-	return diag.NewIssue(diag.Error, diag.E_TYPE_MISMATCH, message+": coercion error: "+err.Error())
 }
 
 // validateEdgeTarget validates one edge object at targetPath, and returns nil when it fails. A target-key
@@ -241,7 +216,7 @@ func (v *Validator) validateEdgeTarget(
 			expectedType := strings.ToLower(schema.ResolveAlias(pk.Constraint()).Kind().String())
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_TYPE_MISMATCH,
+				E_TYPE_MISMATCH,
 				fmt.Sprintf("FK field %q: expected %s, got null", fkFieldName, expectedType),
 			).WithDetails(relationField(rel.Name(), fkFieldName)...).
 				WithDetails(expectedGot(expectedType, "null")...)
@@ -250,32 +225,18 @@ func (v *Validator) validateEdgeTarget(
 			continue
 		}
 
-		// A Fatal ends the target, as it ends the instance for a property.
-		if err := checkValueRecovering(val, pk.Constraint()); err != nil {
+		stored, err := storedValue(val, pk.Constraint())
+		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("FK field %q", fkFieldName)).
 				WithDetails(relationField(rel.Name(), fkFieldName)...)
 			diagbuild.PlaceAt(issue, prov, fkPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
+			targetCollector.Collect(issue.Build())
+			if isInternal(err) {
 				return nil
 			}
 			continue
 		}
-
-		coercedVal, err := coerceValueRecovering(val, pk.Constraint())
-		if err != nil {
-			issue := coercionIssue(err, fmt.Sprintf("FK field %q", fkFieldName)).
-				WithDetails(relationField(rel.Name(), fkFieldName)...)
-			diagbuild.PlaceAt(issue, prov, fkPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
-				return nil
-			}
-			continue
-		}
-		pkComponents = append(pkComponents, coercedVal)
+		pkComponents = append(pkComponents, stored)
 	}
 
 	expectedCount := len(allExpectedFKFields)
@@ -298,35 +259,19 @@ func (v *Validator) validateEdgeTarget(
 			continue
 		}
 		present[prop.Name()] = true
-		propPath := targetPath.Key(prop.Name())
-
-		if err := checkValueRecovering(fieldVal, prop.Constraint()); err != nil {
+		stored, err := storedValue(fieldVal, prop.Constraint())
+		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("edge property %q", prop.Name())).
 				WithDetail(diag.DetailKeyRelation, rel.Name()).
 				WithDetail(diag.DetailKeyProperty, prop.Name())
-			diagbuild.PlaceAt(issue, prov, propPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
+			diagbuild.PlaceAt(issue, prov, targetPath.Key(prop.Name()))
+			targetCollector.Collect(issue.Build())
+			if isInternal(err) {
 				return nil
 			}
 			continue
 		}
-
-		coercedVal, err := coerceValueRecovering(fieldVal, prop.Constraint())
-		if err != nil {
-			issue := coercionIssue(err, fmt.Sprintf("edge property %q", prop.Name())).
-				WithDetail(diag.DetailKeyRelation, rel.Name()).
-				WithDetail(diag.DetailKeyProperty, prop.Name())
-			diagbuild.PlaceAt(issue, prov, propPath)
-			built := issue.Build()
-			targetCollector.Collect(built)
-			if built.Severity() == diag.Fatal {
-				return nil
-			}
-			continue
-		}
-		edgeProps[prop.Name()] = coercedVal
+		edgeProps[prop.Name()] = stored
 	}
 
 	// A value that failed its check is present, so it is not also missing.
@@ -334,7 +279,7 @@ func (v *Validator) validateEdgeTarget(
 		if prop.IsRequired() && !present[prop.Name()] {
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_MISSING_REQUIRED,
+				E_MISSING_REQUIRED,
 				fmt.Sprintf("missing required edge property %q", prop.Name()),
 			).WithDetail(diag.DetailKeyRelation, rel.Name()).
 				WithDetail(diag.DetailKeyProperty, prop.Name())
@@ -397,11 +342,6 @@ func kindOf(v any) string {
 		return "number"
 	}
 	return reflect.TypeOf(v).String()
-}
-
-// toSliceOfAny reads a []any, an [immutable.Slice] or a typed slice, under [value.ListElems]'s rules.
-func toSliceOfAny(val any) ([]any, bool) {
-	return value.ListElems(val)
 }
 
 // toMapOfAny reads a map[string]any, an [immutable.Properties] or a typed map with string keys. A nil map is

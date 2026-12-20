@@ -4,11 +4,7 @@ import "slices"
 
 type TextDocumentSyncKind = Integer
 
-const (
-	TextDocumentSyncKindNone        TextDocumentSyncKind = 0
-	TextDocumentSyncKindFull        TextDocumentSyncKind = 1
-	TextDocumentSyncKindIncremental TextDocumentSyncKind = 2
-)
+const TextDocumentSyncKindFull TextDocumentSyncKind = 1
 
 type TextDocumentSyncOptions struct {
 	OpenClose *bool                 `json:"openClose,omitempty"`

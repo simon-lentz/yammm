@@ -1,0 +1,14 @@
+[
+  {
+    "label": "cosine",
+    "kind": 12,
+    "detail": "vector similarity function",
+    "sortText": "0_cosine"
+  },
+  {
+    "label": "euclidean",
+    "kind": 12,
+    "detail": "vector similarity function",
+    "sortText": "0_euclidean"
+  }
+]

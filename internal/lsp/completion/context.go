@@ -25,13 +25,13 @@ const (
 	AnnotationArgs                // inside an annotation's argument list
 )
 
-// Site is what DetectContext recovers about the context. An annotation context sets the annotation head, and
-// an Extends or RelationTarget context the relation's kind and the declaring type's name and kind, each zero
-// where the text does not state it.
+// Site is what DetectContext recovers about the context, each field zero where the text does not state it.
 type Site struct {
+	// In an annotation's head or arguments.
 	placement annotation.Placement
-	name      string
+	name      string // in the arguments alone
 
+	// At a supertype or a relation's target.
 	relation      typekind.Relation
 	declaring     string
 	declaringKind typekind.Kind
@@ -47,7 +47,6 @@ type scope struct {
 // DetectContext returns the context of the cursor at byte offset in text and the [Site] it read. It reads the
 // tokens the parser reads, so a brace, keyword or "@" in a comment or literal counts for nothing.
 func DetectContext(text string, offset int) (Context, Site) {
-	offset = min(max(offset, 0), len(text))
 	toks := parse.Lex(text)
 	if inCommentOrLiteral(toks, text, offset) {
 		return None, Site{}
@@ -316,12 +315,12 @@ func annotationAt(stmt []parse.Token, typing *parse.Token, offset int) (Context,
 	rest := stmt[at+1:]
 	switch {
 	case len(rest) == 0:
-		site, end := Site{placement: placement}, offset
+		end := offset
 		if typing != nil {
-			site.name, end = typing.Value[:offset-typing.Start], typing.Start
+			end = typing.Start
 		}
 		if stmt[at].End == end {
-			return AnnotationName, site, true
+			return AnnotationName, Site{placement: placement}, true
 		}
 	case len(rest) >= 2 && isWord(rest[0].Kind) && rest[0].Start == stmt[at].End && rest[1].Kind == "LPAR":
 		if !slices.ContainsFunc(rest, func(t parse.Token) bool { return t.Kind == "RPAR" }) {

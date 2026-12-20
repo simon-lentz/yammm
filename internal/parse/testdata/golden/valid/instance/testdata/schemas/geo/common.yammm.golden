@@ -1,0 +1,228 @@
+{
+  "name": "\"common\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "imports": [
+    {
+      "path": "\"base.yammm\"",
+      "alias": "base",
+      "span": {
+        "s": 17,
+        "e": 44
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Located",
+      "name_span": {
+        "s": 60,
+        "e": 67
+      },
+      "abstract": true,
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "IN_REGION",
+          "name_span": {
+            "s": 75,
+            "e": 84
+          },
+          "target": {
+            "name": "Region",
+            "span": {
+              "s": 89,
+              "e": 95
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 71,
+            "e": 95
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "HOLDS",
+          "name_span": {
+            "s": 101,
+            "e": 106
+          },
+          "target": {
+            "name": "Item",
+            "span": {
+              "s": 114,
+              "e": 118
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 97,
+            "e": 118
+          }
+        }
+      ],
+      "span": {
+        "s": 46,
+        "e": 120
+      }
+    },
+    {
+      "name": "Region",
+      "name_span": {
+        "s": 127,
+        "e": 133
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 140,
+              "e": 146
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 137,
+            "e": 154
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 161,
+              "e": 167
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 156,
+            "e": 176
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "IN_BASIN",
+          "name_span": {
+            "s": 183,
+            "e": 191
+          },
+          "target": {
+            "qualifier": "base",
+            "name": "Basin",
+            "span": {
+              "s": 196,
+              "e": 206
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 179,
+            "e": 206
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "CELLS",
+          "name_span": {
+            "s": 212,
+            "e": 217
+          },
+          "target": {
+            "qualifier": "base",
+            "name": "Cell",
+            "span": {
+              "s": 225,
+              "e": 234
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 208,
+            "e": 234
+          }
+        }
+      ],
+      "span": {
+        "s": 122,
+        "e": 236
+      }
+    },
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 248,
+        "e": 252
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "sku",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 260,
+              "e": 266
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 256,
+            "e": 274
+          }
+        }
+      ],
+      "span": {
+        "s": 238,
+        "e": 276
+      }
+    },
+    {
+      "name": "Box",
+      "name_span": {
+        "s": 283,
+        "e": 286
+      },
+      "extends": [
+        {
+          "name": "Located",
+          "span": {
+            "s": 295,
+            "e": 302
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 309,
+              "e": 315
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 306,
+            "e": 323
+          }
+        }
+      ],
+      "span": {
+        "s": 278,
+        "e": 325
+      }
+    }
+  ]
+}

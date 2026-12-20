@@ -1,90 +1,83 @@
-package cypher
+package cypher_test
 
 import (
-	"strings"
+	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []struct{ name, want string }{
-		{"book_catalog__Publisher", "`book_catalog__Publisher`"},
-		{"MATCH", "`MATCH`"},
-		{"a`b", "`a``b`"},
-	} {
-		if got := QuoteIdentifier(tt.name); got != tt.want {
-			t.Errorf("QuoteIdentifier(%q) = %q, want %q", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestCheckIdentifiers_NoCollision(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	if err := (Config{}).CheckIdentifiers(s); err != nil {
-		t.Errorf("CheckIdentifiers returned errors for non-colliding schema: %v", err)
-	}
+	assert.Equal(t, "`book_catalog__Publisher`", cypher.QuoteIdentifier("book_catalog__Publisher"))
+	assert.Equal(t, "`MATCH`", cypher.QuoteIdentifier("MATCH"))
+	assert.Equal(t, "`a``b`", cypher.QuoteIdentifier("a`b"))
 }
 
 // The label takes the name of the schema that declares the type.
 func TestConfig_Label(t *testing.T) {
 	t.Parallel()
-	s := loadSchema(t, "multiple_types.yammm")
-	widget, ok := s.Type("Widget")
-	if !ok {
-		t.Fatal("no type Widget")
-	}
+	place, ok := loadFixture(t, "imports/main").ResolveTypeName("lib.Place")
+	require.True(t, ok)
+	assert.Equal(t, "lib__Place", cypher.Config{}.Label(place))
+	assert.Equal(t, "lib_Place", cypher.Config{LabelSeparator: "_"}.Label(place))
+	assert.Equal(t, "app_lib__Place", cypher.Config{LabelPrefix: "app_"}.Label(place))
+}
+
+// Schema "a__B" writes a__B__C for its type C, which schema "a" writes for its type B__C. Each generator
+// returns the refusal CheckIdentifiers does, and a setting's break is reported once, whatever the number of types.
+func TestConfig_ARefusedIdentifierStopsEveryGenerator(t *testing.T) {
+	t.Parallel()
+	two := "\n\ntype C {\n\tid String primary\n\tmatch String required @index\n}\n\ntype D {\n\tid String primary\n}\n"
 	for _, tc := range []struct {
-		c    Config
-		want string
+		c              cypher.Config
+		schemaName     string
+		message        string
+		reason, atName string
 	}{
-		{Config{}, "multi_test__Widget"},
-		{Config{LabelSeparator: "_"}, "multi_test_Widget"},
-		{Config{LabelPrefix: "app_"}, "app_multi_test__Widget"},
+		{
+			cypher.Config{},
+			"a__B",
+			`schema "a__B" composes no node label: the separator "__" occurs in the name or runs into it from the name's end, so the label reads two ways`,
+			`the separator "__" occurs in the name or runs into it from the name's end, so the label reads two ways`, "a__B",
+		},
+		{
+			cypher.Config{LabelPrefix: "9"},
+			"g",
+			`label prefix "9" and separator "__" compose no node label: the prefix is not an ASCII letter or underscore followed by ASCII letters, digits and underscores`,
+			"the prefix is not an ASCII letter or underscore followed by ASCII letters, digits and underscores", "",
+		},
+		{
+			cypher.Config{LabelSeparator: "-"},
+			"g",
+			`label prefix "" and separator "-" compose no node label: the separator is not ASCII letters, digits and underscores`,
+			"the separator is not ASCII letters, digits and underscores", "",
+		},
 	} {
-		if got := tc.c.Label(widget); got != tc.want {
-			t.Errorf("%+v.Label(Widget) = %q, want %q", tc.c, got, tc.want)
+		s := loadString(t, "schema \""+tc.schemaName+"\""+two)
+		want := tc.c.CheckIdentifiers(s)
+		issues := slices.Collect(diagtest.Failures(t, want).Issues())
+		require.Len(t, issues, 1)
+		assert.Equal(t, cypher.E_NEO4J_INVALID_IDENTIFIER, issues[0].Code())
+		assert.Equal(t, tc.message, issues[0].Message())
+		details := []diag.Detail{{Key: diag.DetailKeyFormat, Value: "neo4j"}, {Key: diag.DetailKeyDetail, Value: tc.reason}}
+		if tc.atName != "" {
+			details = append(details, diag.Detail{Key: diag.DetailKeySchemaName, Value: tc.atName})
 		}
-	}
-}
+		assert.ElementsMatch(t, details, issues[0].Details())
 
-func TestConstraints_ALabelSettingIsReportedOnce(t *testing.T) {
-	t.Parallel()
-
-	s := loadInline(t, "schema \"g\"\n\ntype T {\n\tid String primary\n}\n\ntype U {\n\tid String primary\n}\n")
-	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-		return Config{LabelSeparator: "-"}.Constraints(s, WithWarnings(warn))
-	})
-	if got := result.CodeCounts(diag.Error)[E_NEO4J_INVALID_IDENTIFIER]; got != 1 {
-		t.Errorf("%d E_NEO4J_INVALID_IDENTIFIER issues, want one for the separator:\n%s", got, result)
-	}
-}
-
-// Schema "a__B" writes a__B__C for its type C, which schema "a" writes for its type B__C. Every emitter
-// refuses the property match too, so one that judged on after CheckIdentifiers would report it.
-func TestGenerators_RefuseALabelThatDoesNotDecode(t *testing.T) {
-	t.Parallel()
-
-	s := loadInline(t, "schema \"a__B\"\n\ntype C {\n\tid String primary\n\tmatch String required @index\n}\n")
-	want := diagtest.Failures(t, Config{}.CheckIdentifiers(s))
-	if diagtest.Err(want) == nil || !strings.Contains(want.String(), `schema "a__B" composes no node label`) {
-		t.Fatalf("CheckIdentifiers = %v, want the schema refused", want)
-	}
-	constraints, cResult := diagtest.Capture(t, func(warn func(diag.Issue)) ([]Constraint, error) {
-		return Config{}.Constraints(s, WithWarnings(warn))
-	})
-	indexes, iResult := diagtest.Issues(t, func() ([]Index, error) {
-		return Config{}.Indexes(s)
-	})
-	if constraints != nil || indexes != nil {
-		t.Errorf("Constraints = %v, Indexes = %v, want nil for a refused schema", constraints, indexes)
-	}
-	for _, got := range []diag.Result{cResult, iResult} {
-		if got.String() != want.String() {
-			t.Errorf("a generator's result =\n%s\nwant CheckIdentifiers' alone =\n%s", got, want)
-		}
+		constraints, err := tc.c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) {
+			t.Errorf("Constraints judged on past the refusal: %v", is)
+		}))
+		assert.Nil(t, constraints)
+		assert.Equal(t, want, err)
+		indexes, err := tc.c.Indexes(s)
+		assert.Nil(t, indexes)
+		assert.Equal(t, want, err)
 	}
 }

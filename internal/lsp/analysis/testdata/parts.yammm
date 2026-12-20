@@ -1,0 +1,11 @@
+schema "parts"
+
+type Name = String[1, 50]
+
+abstract type Vehicle {
+	id String primary
+}
+
+type Wheel {
+	id String primary
+}

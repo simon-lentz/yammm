@@ -1,0 +1,9 @@
+schema "base"
+
+type Basin {
+	id String primary
+}
+
+part type Cell {
+	id String primary
+}

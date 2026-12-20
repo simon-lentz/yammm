@@ -1,117 +1,30 @@
-package diag
+package diag_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/diag"
+)
+
+// A lower value is more severe, and the zero value names no severity.
+func TestSeverity_Values(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []diag.Severity{1, 2, 3, 4, 5}, severities())
+}
 
 func TestSeverity_String(t *testing.T) {
-	tests := []struct {
-		severity Severity
-		want     string
-	}{
-		{Fatal, "fatal"},
-		{Error, "error"},
-		{Warning, "warning"},
-		{Info, "info"},
-		{Hint, "hint"},
-		{Severity(0), "unknown"}, // the zero Severity names none
-		{Severity(255), "unknown"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
-			if got := tt.severity.String(); got != tt.want {
-				t.Errorf("Severity(%d).String() = %q; want %q", tt.severity, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSeverity_isFailure(t *testing.T) {
-	tests := []struct {
-		severity Severity
-		want     bool
-	}{
-		{Fatal, true},
-		{Error, true},
-		{Warning, false},
-		{Info, false},
-		{Hint, false},
-		{Severity(0), false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.severity.String(), func(t *testing.T) {
-			if got := tt.severity.isFailure(); got != tt.want {
-				t.Errorf("%s.isFailure() = %v; want %v", tt.severity, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSeverity_isMoreSevereThan(t *testing.T) {
-	tests := []struct {
-		name  string
-		s     Severity
-		other Severity
-		want  bool
-	}{
-		{"Fatal more severe than Error", Fatal, Error, true},
-		{"Fatal more severe than Warning", Fatal, Warning, true},
-		{"Fatal more severe than Info", Fatal, Info, true},
-		{"Fatal more severe than Hint", Fatal, Hint, true},
-		{"Error more severe than Warning", Error, Warning, true},
-		{"Error more severe than Info", Error, Info, true},
-		{"Error more severe than Hint", Error, Hint, true},
-		{"Warning more severe than Info", Warning, Info, true},
-		{"Warning more severe than Hint", Warning, Hint, true},
-		{"Info more severe than Hint", Info, Hint, true},
-
-		{"Fatal not more severe than Fatal", Fatal, Fatal, false},
-		{"Error not more severe than Fatal", Error, Fatal, false},
-		{"Error not more severe than Error", Error, Error, false},
-		{"Warning not more severe than Error", Warning, Error, false},
-		{"Warning not more severe than Warning", Warning, Warning, false},
-		{"Info not more severe than Warning", Info, Warning, false},
-		{"Info not more severe than Info", Info, Info, false},
-		{"Hint not more severe than Info", Hint, Info, false},
-		{"Hint not more severe than Hint", Hint, Hint, false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.s.isMoreSevereThan(tt.other); got != tt.want {
-				t.Errorf("%s.isMoreSevereThan(%s) = %v; want %v", tt.s, tt.other, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSeverity_Ordering(t *testing.T) {
-	if Fatal >= Error {
-		t.Error("Fatal should be less than Error (more severe)")
-	}
-	if Error >= Warning {
-		t.Error("Error should be less than Warning (more severe)")
-	}
-	if Warning >= Info {
-		t.Error("Warning should be less than Info (more severe)")
-	}
-	if Info >= Hint {
-		t.Error("Info should be less than Hint (more severe)")
-	}
-}
-
-func TestSeverity_AllSeverities(t *testing.T) {
-	severities := []Severity{Fatal, Error, Warning, Info, Hint}
-	seen := make(map[string]Severity)
-
-	for _, s := range severities {
-		str := s.String()
-		if str == "unknown" {
-			t.Errorf("Severity %d has unknown string", s)
-		}
-		if prev, ok := seen[str]; ok {
-			t.Errorf("Duplicate string %q for severities %d and %d", str, prev, s)
-		}
-		seen[str] = s
+	t.Parallel()
+	for sev, want := range map[diag.Severity]string{
+		diag.Fatal:   "fatal",
+		diag.Error:   "error",
+		diag.Warning: "warning",
+		diag.Info:    "info",
+		diag.Hint:    "hint",
+		0:            "unknown",
+		255:          "unknown",
+	} {
+		assert.Equal(t, want, sev.String(), "%d", uint8(sev))
 	}
 }

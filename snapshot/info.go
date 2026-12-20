@@ -98,12 +98,12 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 
 	sd := newStreamDecoder(data, schema.Schema{}, newConfig(nil))
 	if err := checkDocument(data); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 
 	if err := sd.decodeHeader(); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 	if sd.collector.HasErrors() {
@@ -112,7 +112,7 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 
 	groups, diags, err := sd.decodeSections()
 	if err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 	integrityStatus, err := sd.validateBody(ctx, groups, diags)
@@ -167,7 +167,7 @@ func readHeader(r io.Reader) (*Header, error) {
 
 	if err := sd.decodeHeader(); err != nil {
 		if lr.readErr != nil {
-			sd.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_SNAPSHOT_IO,
+			sd.collector.Collect(diag.NewIssue(diag.Fatal, E_SNAPSHOT_IO,
 				"read header: "+lr.readErr.Error()).
 				WithDetail(diag.DetailKeyDetail, lr.readErr.Error()).
 				Build())
@@ -177,14 +177,14 @@ func readHeader(r io.Reader) (*Header, error) {
 		if lr.exceeded {
 			msg = fmt.Sprintf("header exceeded MaxHeaderSize (%d bytes)", MaxHeaderSize)
 		}
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, msg).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, msg).Build())
 		return nil, sd.collector.Err()
 	}
 	if sd.collector.HasErrors() {
 		return nil, sd.collector.Err()
 	}
 	if err := checkText(read.Bytes()[:sd.typesEnd]); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 

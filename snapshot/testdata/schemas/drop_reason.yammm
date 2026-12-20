@@ -1,0 +1,13 @@
+// A required association lets a graph hold an "absent" record.
+schema "drop_reason"
+
+type Target {
+	id String primary
+}
+
+type Source {
+	id String primary
+	--> LINK (one) Target {
+		note String
+	}
+}

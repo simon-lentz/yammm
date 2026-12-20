@@ -18,7 +18,7 @@ import (
 
 // Marshal writes snap as a .ys document. The same snapshot and options always give the same bytes. It takes
 // [WithIndent], [WithCreatedAt] and [WithMetadata], and refuses a provenance source name or path that is not
-// valid UTF-8 with [diag.E_SNAPSHOT_MALFORMED]. It panics if snap is zero.
+// valid UTF-8 with [E_SNAPSHOT_MALFORMED]. It panics if snap is zero.
 func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, error) {
 	if snap.IsZero() {
 		panic("snapshot.Marshal: zero Snapshot")
@@ -313,10 +313,11 @@ func marshalDiagnostics(view *writerView, s schema.Schema, tt *typeTable) (diagW
 		case graph.ReasonAbsent, graph.ReasonEmpty:
 			uw.TargetKey = nil
 		default:
-			key, err := parseTargetKey(u.TargetKey())
+			// The graph writes a key graph.ParseKey reads, so a failure is the writer's own invariant broken.
+			key, err := graph.ParseKey(u.TargetKey())
 			if err != nil {
-				return diagWire{}, fmt.Errorf("unresolved record %s[%s].%s: %w",
-					tt.ref(sourceID), diag.CutValue(u.Source().PrimaryKey().String()), u.Relation(), err)
+				return diagWire{}, fmt.Errorf("unresolved record %s[%s].%s: target key %s: graph.ParseKey: %w",
+					tt.ref(sourceID), diag.CutValue(u.Source().PrimaryKey().String()), u.Relation(), diag.CutValue(u.TargetKey()), err)
 			}
 			uw.TargetKey = key
 			var rel schema.Relation
@@ -407,24 +408,11 @@ func assembleIndented(headerJSON, typesJSON, instancesJSON, diagJSON []byte, ind
 	return b
 }
 
-// parseTargetKey parses an unresolved record's target key, and gives nil for the keyless forms "" and "[]". A
-// failure is the writer's own invariant broken, since the graph writes a key [graph.ParseKey] reads.
-func parseTargetKey(keyStr string) ([]any, error) {
-	if keyStr == "" || keyStr == "[]" {
-		return nil, nil
-	}
-	values, err := graph.ParseKey(keyStr)
-	if err != nil {
-		return nil, fmt.Errorf("target key %s: graph.ParseKey: %w", diag.CutValue(keyStr), err)
-	}
-	return values, nil
-}
-
 // marshalFatalErr reports a marshal failure. Invalid provenance text is the caller's to correct, and any
 // other failure is a broken invariant of the snapshot.
 func marshalFatalErr(section string, err error) error {
 	if errors.Is(err, errInvalidProvenance) {
-		return failure(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
+		return failure(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
 	}
 	return failure(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
 		fmt.Sprintf("snapshot.Marshal: failed to serialize %s: %v", section, err)).Build())

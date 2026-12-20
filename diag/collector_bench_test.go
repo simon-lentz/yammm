@@ -1,19 +1,23 @@
-package diag
+package diag_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/simon-lentz/yammm/diag"
+)
 
 // A small limit fed a severity cycle, so almost every Collect is an eviction or a rejection.
 func BenchmarkCollector_Saturated(b *testing.B) {
-	sevs := []Severity{Warning, Error, Warning, Fatal, Error, Warning, Info, Error}
-	issues := make([]Issue, len(sevs))
+	sevs := []diag.Severity{diag.Warning, diag.Error, diag.Warning, diag.Fatal, diag.Error, diag.Warning, diag.Info, diag.Error}
+	cycle := make([]diag.Issue, len(sevs))
 	for i, sev := range sevs {
-		issues[i] = NewIssue(sev, E_INTERNAL, "bench").Build()
+		cycle[i] = build(sev, diag.E_INTERNAL, "bench")
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		c := NewCollector(8)
+		c := diag.NewCollector(8)
 		for i := range 64 {
-			c.Collect(issues[i%len(issues)])
+			c.Collect(cycle[i%len(cycle)])
 		}
 	}
 }

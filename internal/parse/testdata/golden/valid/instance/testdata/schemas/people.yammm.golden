@@ -1,0 +1,394 @@
+{
+  "name": "\"people\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "datatypes": [
+    {
+      "name": "Code",
+      "constraint": {
+        "kind": "String",
+        "span": {
+          "s": 29,
+          "e": 35
+        }
+      },
+      "span": {
+        "s": 17,
+        "e": 35
+      }
+    },
+    {
+      "name": "Grade",
+      "constraint": {
+        "kind": "Integer",
+        "args": [
+          "0",
+          "5"
+        ],
+        "span": {
+          "s": 50,
+          "e": 63
+        }
+      },
+      "span": {
+        "s": 37,
+        "e": 63
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Company",
+      "name_span": {
+        "s": 70,
+        "e": 77
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Code"
+            ],
+            "span": {
+              "s": 84,
+              "e": 88
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 81,
+            "e": 96
+          }
+        }
+      ],
+      "span": {
+        "s": 65,
+        "e": 98
+      }
+    },
+    {
+      "name": "Site",
+      "name_span": {
+        "s": 105,
+        "e": 109
+      },
+      "props": [
+        {
+          "name": "region",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 120,
+              "e": 126
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 113,
+            "e": 134
+          }
+        },
+        {
+          "name": "number",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 143,
+              "e": 149
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 136,
+            "e": 157
+          }
+        }
+      ],
+      "span": {
+        "s": 100,
+        "e": 159
+      }
+    },
+    {
+      "name": "Asset",
+      "name_span": {
+        "s": 166,
+        "e": 171
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 178,
+              "e": 182
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 175,
+            "e": 190
+          }
+        }
+      ],
+      "span": {
+        "s": 161,
+        "e": 192
+      }
+    },
+    {
+      "name": "Person",
+      "name_span": {
+        "s": 199,
+        "e": 205
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 212,
+              "e": 218
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 209,
+            "e": 226
+          }
+        },
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 233,
+              "e": 239
+            }
+          },
+          "span": {
+            "s": 228,
+            "e": 239
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "BACKUP",
+          "name_span": {
+            "s": 246,
+            "e": 252
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 257,
+              "e": 264
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 242,
+            "e": 264
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "LEAD",
+          "name_span": {
+            "s": 270,
+            "e": 274
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 281,
+              "e": 288
+            }
+          },
+          "span": {
+            "s": 266,
+            "e": 288
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CLIENTS",
+          "name_span": {
+            "s": 294,
+            "e": 301
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 309,
+              "e": 316
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 290,
+            "e": 316
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "PARTNERS",
+          "name_span": {
+            "s": 322,
+            "e": 330
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 342,
+              "e": 349
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 318,
+            "e": 349
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "SITE",
+          "name_span": {
+            "s": 355,
+            "e": 359
+          },
+          "target": {
+            "name": "Site",
+            "span": {
+              "s": 364,
+              "e": 368
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 351,
+            "e": 368
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "EMPLOYER",
+          "name_span": {
+            "s": 374,
+            "e": 382
+          },
+          "target": {
+            "name": "Company",
+            "span": {
+              "s": 387,
+              "e": 394
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "role",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 404,
+                  "e": 410
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 399,
+                "e": 419
+              }
+            },
+            {
+              "name": "grade",
+              "constraint": {
+                "kind": "Alias",
+                "args": [
+                  "Grade"
+                ],
+                "span": {
+                  "s": 428,
+                  "e": 433
+                }
+              },
+              "span": {
+                "s": 422,
+                "e": 433
+              }
+            },
+            {
+              "name": "note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 441,
+                  "e": 447
+                }
+              },
+              "span": {
+                "s": 436,
+                "e": 447
+              }
+            }
+          ],
+          "span": {
+            "s": 370,
+            "e": 450
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "ASSETS",
+          "name_span": {
+            "s": 456,
+            "e": 462
+          },
+          "target": {
+            "name": "Asset",
+            "span": {
+              "s": 470,
+              "e": 475
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 486,
+                  "e": 492
+                }
+              },
+              "span": {
+                "s": 480,
+                "e": 492
+              }
+            }
+          ],
+          "span": {
+            "s": 452,
+            "e": 495
+          }
+        }
+      ],
+      "span": {
+        "s": 194,
+        "e": 497
+      }
+    }
+  ]
+}

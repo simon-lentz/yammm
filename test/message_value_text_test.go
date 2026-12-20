@@ -144,7 +144,7 @@ func TestMessages_RepeatAValueCutToItsHead(t *testing.T) {
 		})
 		refused := false
 		for issue := range r.Issues() {
-			refused = refused || issue.Code() == diag.E_SNAPSHOT_MALFORMED
+			refused = refused || issue.Code() == snapshot.E_SNAPSHOT_MALFORMED
 		}
 		assert.True(t, refused, "snapshot.Load of a string spelled %.20q drew no E_SNAPSHOT_MALFORMED: %.200s", spelled, r)
 		c.result("snapshot.Load", r)

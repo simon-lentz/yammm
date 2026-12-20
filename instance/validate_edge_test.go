@@ -1,973 +1,327 @@
 package instance_test
 
 import (
-	"fmt"
+	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// fkSchema has a Person(id) whose "employer" relation targets Company(id).
-func fkSchema(t *testing.T, optional, many bool) schema.Schema {
-	t.Helper()
-	multiplicity := "one"
-	switch {
-	case optional && many:
-		multiplicity = "many"
-	case optional:
-		multiplicity = "_:one"
-	case many:
-		multiplicity = "one:many"
-	}
-	return mustLoad(t, fmt.Sprintf(`schema "test"
-
-type Company {
-	id String primary
-}
-
-type Person {
-	id String primary
-	--> EMPLOYER (%s) Company
-}
-`, multiplicity))
-}
-
-// compositeFKSchema has a Person(id) whose optional "enrollment" relation targets Enrollment(region,
-// studentId).
-func compositeFKSchema(t *testing.T) schema.Schema {
-	t.Helper()
-	return mustLoad(t, `schema "test"
-
-type Enrollment {
-	region String primary
-	studentId String primary
-}
-
-type Person {
-	id String primary
-	--> ENROLLMENT (_:one) Enrollment
-}
-`)
-}
-
-// issueProjection renders each issue's code, severity and details, and leaves out its message.
-func issueProjection(result diag.Result) []map[string]any {
-	out := make([]map[string]any, 0)
-	for issue := range result.Issues() {
-		details := make([]map[string]string, 0, len(issue.Details()))
-		for _, d := range issue.Details() {
-			details = append(details, map[string]string{"Key": d.Key, "Value": d.Value})
-		}
-		out = append(out, map[string]any{
-			"Code":     issue.Code().String(),
-			"Severity": issue.Severity().String(),
-			"Details":  details,
-		})
-	}
-	return out
-}
-
-func TestValidateEdges_SingleFK(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": map[string]any{"_target_id": "42"},
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	require.True(t, ok)
-	require.False(t, edge.IsZero())
-	assert.Len(t, slices.Collect(edge.Targets()), 1)
-	assert.Equal(t, `["42"]`, slices.Collect(edge.Targets())[0].TargetKey().String())
-}
-
-func TestValidateEdges_Many(t *testing.T) {
-	s := fkSchema(t, true, true)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": []any{
-				map[string]any{"_target_id": "10"},
-				map[string]any{"_target_id": "20"},
-				map[string]any{"_target_id": "30"},
-			},
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	require.True(t, ok)
-	require.False(t, edge.IsZero())
-	assert.Len(t, slices.Collect(edge.Targets()), 3)
-}
-
-func TestValidateEdges_Optional_Nil(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	assert.False(t, ok)
-	assert.True(t, edge.IsZero())
-}
-
-func TestValidateEdges_Required_Absent(t *testing.T) {
-	s := fkSchema(t, false, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	assert.False(t, ok)
-	assert.True(t, edge.IsZero())
-}
-
-func TestValidateEdges_ShapeMismatch_ArrayForSingle(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": []any{map[string]any{"_target_id": "42"}},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "expected object")
-}
-
-func TestValidateEdges_ShapeMismatch_ObjectForMany(t *testing.T) {
-	s := fkSchema(t, true, true)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": map[string]any{"_target_id": "10"},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "expected array")
-}
-
-func TestValidateEdges_MissingFK(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": map[string]any{},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "_target_id")
-}
-
-func TestValidateEdges_UnknownField(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": map[string]any{
-				"_target_id":    "42",
-				"unknown_field": "value",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "unknown field")
-}
-
-func TestValidateEdges_EdgePropertyValidation(t *testing.T) {
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), `schema "test"
-type Company {
-    id String primary
-}
-type Person {
-    id String primary
-    --> EMPLOYER (_) Company {
-        role String required
-    }
-}`, "test.yammm", schema.WithWarnings(warn))
-	})
-	require.NoError(t, diagtest.Err(result), "schema: %s", result)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": map[string]any{
-				"_target_id": "42",
-				"role":       "engineer",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	require.NoError(t, diagtest.Err(result))
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	require.True(t, ok)
-	require.False(t, edge.IsZero())
-	assert.Len(t, slices.Collect(edge.Targets()), 1)
-
-	roleVal, ok := slices.Collect(edge.Targets())[0].Properties().Get("role")
-	require.True(t, ok)
-	role, ok := roleVal.AsString()
-	require.True(t, ok)
-	assert.Equal(t, "engineer", role)
-}
-
-func TestValidateEdges_MissingRequiredEdgeProperty(t *testing.T) {
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), `schema "test"
-type Company {
-    id String primary
-}
-type Person {
-    id String primary
-    --> EMPLOYER (_) Company {
-        role String required
-    }
-}`, "test.yammm", schema.WithWarnings(warn))
-	})
-	require.NoError(t, diagtest.Err(result), "schema: %s", result)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": map[string]any{
-				"_target_id": "42",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "missing required edge property")
-}
-
-func TestValidateEdges_EdgePropertyInvalid(t *testing.T) {
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
-		return schema.LoadString(t.Context(), `schema "test"
-type Company {
-    id String primary
-}
-type Person {
-    id String primary
-    --> EMPLOYER (_) Company {
-        rating Integer required
-    }
-}`, "test.yammm", schema.WithWarnings(warn))
-	})
-	require.NoError(t, diagtest.Err(result), "schema: %s", result)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": map[string]any{
-				"_target_id": "42",
-				"rating":     "not an integer",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "rating")
-}
-
-func TestValidateEdges_FKTypeMismatch(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": map[string]any{
-				"_target_id": int64(999),
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "_target_id")
-}
-
-func TestValidateEdges_EmptyTargetInElement(t *testing.T) {
-	s := fkSchema(t, true, true)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": []any{
-				"not an object",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "expected object for edge target")
-}
-
-func TestValidateEdges_OptionalEdgeWithEmptyArray(t *testing.T) {
-	s := fkSchema(t, true, true)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": []any{},
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	require.True(t, ok)
-	require.False(t, edge.IsZero())
-	assert.True(t, edge.IsEmpty())
-}
-
-func TestValidateEdges_RequiredEdgeWithEmptyArray(t *testing.T) {
-	s := fkSchema(t, false, true)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": []any{},
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("EMPLOYER")
-	require.True(t, ok)
-	require.False(t, edge.IsZero())
-	assert.True(t, edge.IsEmpty())
-}
-
-func TestValidateEdges_CompositeFK(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region":    "us-east",
-				"_target_studentId": "12345",
-			},
-		},
-	}
-
-	valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-	require.NoError(t, err)
-	require.False(t, valid.IsZero())
-
-	edge, ok := valid.Edge("ENROLLMENT")
-	require.True(t, ok)
-	require.False(t, edge.IsZero())
-	assert.Len(t, slices.Collect(edge.Targets()), 1)
-	assert.Equal(t, 2, slices.Collect(edge.Targets())[0].TargetKey().Len())
-}
-
-func TestValidateEdges_PartialCompositeFK(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region": "us-east",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-	assert.Contains(t, result.String(), "incomplete composite FK")
-}
-
-func TestValidateEdges_FKFieldCase(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	t.Run("wrong_case_fails", func(t *testing.T) {
-		validator := instance.NewValidator(s)
-
-		raw := instance.RawInstance{
-			Properties: map[string]any{
-				"id":       "1",
-				"employer": map[string]any{"_Target_id": "42"},
-			},
-		}
-
-		valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-			return validator.ValidateOne(t.Context(), "Person", raw)
-		})
-
-		assert.True(t, valid.IsZero(), "Should fail: _Target_id != _target_id (case-sensitive)")
-		require.Error(t, diagtest.Err(result))
-		assert.Contains(t, result.String(), "missing FK field")
-	})
-
-	t.Run("correct_case_succeeds", func(t *testing.T) {
-		validator := instance.NewValidator(s)
-
-		raw := instance.RawInstance{
-			Properties: map[string]any{
-				"id":       "1",
-				"employer": map[string]any{"_target_id": "42"},
-			},
-		}
-
-		valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-		require.NoError(t, err)
-		require.False(t, valid.IsZero(), "Should succeed: exact case match")
-	})
-}
-
-func TestValidateEdges_FKDiagnosticDetails_MissingAll(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id":       "1",
-			"employer": map[string]any{"weight": 5},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	yammmtest.GoldenJSON(t, "edge_diag_fk_missing_all", issueProjection(result))
-}
-
-func TestValidateEdges_FKDiagnosticDetails_Partial(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region": "US",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	yammmtest.GoldenJSON(t, "edge_diag_fk_partial", issueProjection(result))
-}
-
-func TestValidateEdges_SingleFK_NullValue(t *testing.T) {
-	s := fkSchema(t, true, false)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"employer": map[string]any{
-				"_target_id": nil,
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	assert.Contains(t, result.String(), "null")
-	yammmtest.GoldenJSON(t, "edge_diag_single_fk_null", issueProjection(result))
-}
-
-func TestValidateEdges_CompositeFK_OneNullOneValid(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region":    nil,
-				"_target_studentId": "12345",
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	assert.Contains(t, result.String(), "_target_region")
-	yammmtest.GoldenJSON(t, "edge_diag_composite_one_null_one_valid", issueProjection(result))
-}
-
-func TestValidateEdges_CompositeFK_OneNullOneMissing(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region": nil,
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	assert.Contains(t, result.String(), "_target_region")
-	yammmtest.GoldenJSON(t, "edge_diag_composite_one_null_one_missing", issueProjection(result))
-}
-
-func TestValidateEdges_CompositeFK_OneNullOneInvalidType(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region":    nil,
-				"_target_studentId": int64(999),
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	yammmtest.GoldenJSON(t, "edge_diag_composite_both_invalid", issueProjection(result))
-}
-
-func TestValidateEdges_CompositeFK_OneInvalidOneMissing(t *testing.T) {
-	s := compositeFKSchema(t)
-
-	validator := instance.NewValidator(s)
-
-	raw := instance.RawInstance{
-		Properties: map[string]any{
-			"id": "1",
-			"enrollment": map[string]any{
-				"_target_region": 12345,
-			},
-		},
-	}
-
-	valid, result := diagtest.Issues(t, func() (instance.ValidInstance, error) {
-		return validator.ValidateOne(t.Context(), "Person", raw)
-	})
-
-	assert.True(t, valid.IsZero())
-	require.Error(t, diagtest.Err(result))
-
-	yammmtest.GoldenJSON(t, "edge_diag_composite_one_invalid_one_missing", issueProjection(result))
-}
-
-func TestValidateEdges_MultiplicityMatrix(t *testing.T) {
-	testCases := []struct {
-		name          string
-		optional      bool
-		many          bool
-		input         any
-		expectSuccess bool
-		expectEdges   int
-		description   string
+// Whether a required association is present is graph.Graph.Check's to judge.
+func TestValidateOne_AnAssociationTakesTheShapeOfItsMultiplicity(t *testing.T) {
+	t.Parallel()
+	v := instance.NewValidator(loadSchema(t, "people"))
+	for _, c := range []struct {
+		relation, field string
+		many            bool
 	}{
-		{
-			name:          "optional_one_absent",
-			optional:      true,
-			many:          false,
-			input:         nil,
-			expectSuccess: true,
-			expectEdges:   0,
-			description:   "(optional x one) absent edge is valid",
-		},
-		{
-			name:          "optional_one_present",
-			optional:      true,
-			many:          false,
-			input:         map[string]any{"_target_id": "1"},
-			expectSuccess: true,
-			expectEdges:   1,
-			description:   "(optional x one) present edge is valid",
-		},
-		{
-			name:          "optional_one_wrong_shape",
-			optional:      true,
-			many:          false,
-			input:         []any{map[string]any{"_target_id": "1"}},
-			expectSuccess: false,
-			description:   "(optional x one) array shape fails",
-		},
-
-		{
-			name:          "required_one_absent",
-			optional:      false,
-			many:          false,
-			input:         nil,
-			expectSuccess: true,
-			expectEdges:   0,
-			description:   "(required x one) absent passes validation (enforced at graph.Check)",
-		},
-		{
-			name:          "required_one_present",
-			optional:      false,
-			many:          false,
-			input:         map[string]any{"_target_id": "1"},
-			expectSuccess: true,
-			expectEdges:   1,
-			description:   "(required x one) present edge is valid",
-		},
-		{
-			name:          "required_one_wrong_shape",
-			optional:      false,
-			many:          false,
-			input:         []any{map[string]any{"_target_id": "1"}},
-			expectSuccess: false,
-			description:   "(required x one) array shape fails",
-		},
-
-		{
-			name:          "optional_many_absent",
-			optional:      true,
-			many:          true,
-			input:         nil,
-			expectSuccess: true,
-			expectEdges:   0,
-			description:   "(optional x many) absent edge is valid",
-		},
-		{
-			name:          "optional_many_empty",
-			optional:      true,
-			many:          true,
-			input:         []any{},
-			expectSuccess: true,
-			expectEdges:   0,
-			description:   "(optional x many) empty array is valid",
-		},
-		{
-			name:          "optional_many_single",
-			optional:      true,
-			many:          true,
-			input:         []any{map[string]any{"_target_id": "1"}},
-			expectSuccess: true,
-			expectEdges:   1,
-			description:   "(optional x many) single element is valid",
-		},
-		{
-			name:          "optional_many_multiple",
-			optional:      true,
-			many:          true,
-			input:         []any{map[string]any{"_target_id": "1"}, map[string]any{"_target_id": "2"}},
-			expectSuccess: true,
-			expectEdges:   2,
-			description:   "(optional x many) multiple elements are valid",
-		},
-		{
-			name:          "optional_many_wrong_shape",
-			optional:      true,
-			many:          true,
-			input:         map[string]any{"_target_id": "1"},
-			expectSuccess: false,
-			description:   "(optional x many) object shape fails",
-		},
-
-		{
-			name:          "required_many_absent",
-			optional:      false,
-			many:          true,
-			input:         nil,
-			expectSuccess: true,
-			expectEdges:   0,
-			description:   "(required x many) absent passes validation (enforced at graph.Check)",
-		},
-		{
-			name:          "required_many_empty",
-			optional:      false,
-			many:          true,
-			input:         []any{},
-			expectSuccess: true,
-			expectEdges:   0,
-			description:   "(required x many) empty passes validation (enforced at graph.Check)",
-		},
-		{
-			name:          "required_many_single",
-			optional:      false,
-			many:          true,
-			input:         []any{map[string]any{"_target_id": "1"}},
-			expectSuccess: true,
-			expectEdges:   1,
-			description:   "(required x many) single element is valid",
-		},
-		{
-			name:          "required_many_multiple",
-			optional:      false,
-			many:          true,
-			input:         []any{map[string]any{"_target_id": "1"}, map[string]any{"_target_id": "2"}, map[string]any{"_target_id": "3"}},
-			expectSuccess: true,
-			expectEdges:   3,
-			description:   "(required x many) multiple elements are valid",
-		},
-		{
-			name:          "required_many_wrong_shape",
-			optional:      false,
-			many:          true,
-			input:         map[string]any{"_target_id": "1"},
-			expectSuccess: false,
-			description:   "(required x many) object shape fails",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := fkSchema(t, tc.optional, tc.many)
-
-			validator := instance.NewValidator(s)
-
-			props := map[string]any{"id": "1"}
-			if tc.input != nil {
-				props["employer"] = tc.input
+		{"BACKUP", "backup", false},
+		{"LEAD", "lead", false},
+		{"CLIENTS", "clients", true},
+		{"PARTNERS", "partners", true},
+	} {
+		t.Run(c.relation, func(t *testing.T) {
+			t.Parallel()
+			accept := func(input any, want []string) {
+				t.Helper()
+				inst, issues := outcome(t, v, "Person", object{"id": "p", c.field: input})
+				require.Empty(t, issues)
+				assert.Equal(t, want, targetsOf(inst, c.relation))
 			}
-
-			raw := instance.RawInstance{
-				Properties: props,
+			refuse := func(input any, expected, got string) {
+				t.Helper()
+				wantOutcome(t, v, "Person", object{"id": "p", c.field: input},
+					"E_EDGE_SHAPE_MISMATCH $."+c.field+": edge "+c.relation+": expected "+expected+", got "+got+
+						" {expected="+expected+", got="+got+", relation="+c.relation+", json_field="+c.field+"}")
 			}
-
-			valid, err := validator.ValidateOne(t.Context(), "Person", raw)
-
-			if tc.expectSuccess {
-				require.NoError(t, err, "%s: should succeed but got failure", tc.description)
-				require.False(t, valid.IsZero(), "%s: should have valid instance", tc.description)
-
-				edge, ok := valid.Edge("EMPLOYER")
-				if tc.expectEdges > 0 {
-					require.True(t, ok, "%s: should have edge", tc.description)
-					assert.Len(t, slices.Collect(edge.Targets()), tc.expectEdges, "%s: edge count", tc.description)
-				} else if ok {
-					assert.Empty(t, slices.Collect(edge.Targets()), "%s: should have 0 targets", tc.description)
-				}
+			inst, issues := outcome(t, v, "Person", object{"id": "p"})
+			require.Empty(t, issues)
+			assert.Nil(t, targetsOf(inst, c.relation))
+			accept(nil, nil)
+			if c.many {
+				accept([]any{}, []string{})
+				accept([]any{to("c1")}, []string{`["c1"]`})
+				accept([]any{to("c3"), to("c1"), to("c2")}, []string{`["c3"]`, `["c1"]`, `["c2"]`})
+				refuse(to("c1"), "array", "object")
 			} else {
-				assert.True(t, valid.IsZero(), "%s: should fail but got valid", tc.description)
-				require.Error(t, err, "%s: should have failure", tc.description)
+				accept(to("c1"), []string{`["c1"]`})
+				refuse([]any{to("c1")}, "object", "array")
+				refuse([]any{to("c1"), to("c2")}, "object", "array")
 			}
 		})
 	}
 }
 
-func TestValidateEdges_DataTypeEdgeProperty(t *testing.T) {
-	s, err := schema.LoadString(t.Context(), `schema "geo"
-type StateCode = String [2, 2]
-type State {
-    code StateCode primary
+func TestValidateOne_AnEdgeObjectHoldsItsTargetsKey(t *testing.T) {
+	t.Parallel()
+	v := instance.NewValidator(loadSchema(t, "people"))
+	for name, c := range map[string]struct {
+		field string
+		edge  object
+		want  []string
+	}{
+		"no field of a one-property key": {"lead", object{}, []string{
+			"E_MISSING_FK_TARGET $.lead: missing FK field(s): _target_id {relation=LEAD, expected=_target_id}",
+		}},
+		"no field of a two-property key": {"site", object{}, []string{
+			"E_MISSING_FK_TARGET $.site: missing FK field(s): _target_region, _target_number {relation=SITE, expected=_target_region, _target_number}",
+		}},
+		"one field of two": {"site", object{"_target_region": "us"}, []string{
+			"E_PARTIAL_COMPOSITE_FK $.site: incomplete composite FK: missing _target_number {relation=SITE, expected=_target_region, _target_number, got=_target_region}",
+		}},
+		// A null names the kind under the key's alias.
+		"a null field": {"lead", object{"_target_id": nil}, []string{
+			`E_TYPE_MISMATCH $.lead._target_id: FK field "_target_id": expected string, got null {relation=LEAD, field=_target_id, expected=string, got=null}`,
+		}},
+		"a field of another kind": {"lead", object{"_target_id": int64(999)}, []string{
+			`E_TYPE_MISMATCH $.lead._target_id: FK field "_target_id": expected string, got int64 {relation=LEAD, field=_target_id}`,
+		}},
+		"a null field beside a sound one": {"site", object{"_target_region": nil, "_target_number": "1"}, []string{
+			`E_TYPE_MISMATCH $.site._target_region: FK field "_target_region": expected string, got null {relation=SITE, field=_target_region, expected=string, got=null}`,
+		}},
+		// A refused field is present, so only the other is missing.
+		"a null field beside a missing one": {"site", object{"_target_region": nil}, []string{
+			"E_PARTIAL_COMPOSITE_FK $.site: incomplete composite FK: missing _target_number {relation=SITE, expected=_target_region, _target_number, got=_target_region}",
+			`E_TYPE_MISMATCH $.site._target_region: FK field "_target_region": expected string, got null {relation=SITE, field=_target_region, expected=string, got=null}`,
+		}},
+		"a refused field beside a missing one": {"site", object{"_target_region": 5}, []string{
+			"E_PARTIAL_COMPOSITE_FK $.site: incomplete composite FK: missing _target_number {relation=SITE, expected=_target_region, _target_number, got=_target_region}",
+			`E_TYPE_MISMATCH $.site._target_region: FK field "_target_region": expected string, got int {relation=SITE, field=_target_region}`,
+		}},
+		"two refused fields": {"site", object{"_target_region": nil, "_target_number": 5}, []string{
+			`E_TYPE_MISMATCH $.site._target_number: FK field "_target_number": expected string, got int {relation=SITE, field=_target_number}`,
+			`E_TYPE_MISMATCH $.site._target_region: FK field "_target_region": expected string, got null {relation=SITE, field=_target_region, expected=string, got=null}`,
+		}},
+		"a field in another case": {"lead", object{"_Target_ID": "c1"}, []string{
+			"E_MISSING_FK_TARGET $.lead: missing FK field(s): _target_id {relation=LEAD, expected=_target_id}",
+			`E_UNKNOWN_EDGE_FIELD $.lead._Target_ID: unknown field in edge object: "_Target_ID" {relation=LEAD, field=_Target_ID}`,
+		}},
+		"a misspelled field": {"lead", object{"_target_di": "c1"}, []string{
+			"E_MISSING_FK_TARGET $.lead: missing FK field(s): _target_id {relation=LEAD, expected=_target_id}",
+			`E_UNKNOWN_EDGE_FIELD $.lead._target_di: unknown field in edge object: "_target_di" {relation=LEAD, field=_target_di}`,
+		}},
+		"a field the target's key has not": {"lead", object{"_target_id": "c1", "_target_bogus": "z"}, []string{
+			`E_UNKNOWN_EDGE_FIELD $.lead._target_bogus: unknown field in edge object: "_target_bogus" {relation=LEAD, field=_target_bogus}`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wantOutcome(t, v, "Person", object{"id": "p", c.field: c.edge}, c.want...)
+		})
+	}
+
+	inst, issues := outcome(t, v, "Person", object{"id": "p", "site": object{"_target_number": "7", "_target_region": "us"}})
+	require.Empty(t, issues)
+	assert.Equal(t, []string{`["us","7"]`}, targetsOf(inst, "SITE"), "the key is in the order of the target's declaration")
 }
-type County {
-    fips String primary
-    --> IN_STATE (one) State {
-        code_tag StateCode
-    }
-}`, "test.yammm")
-	require.NoError(t, err, "schema: %s", err)
 
-	validator := instance.NewValidator(s)
+func TestValidateOne_AnEdgeObjectHoldsItsProperties(t *testing.T) {
+	t.Parallel()
+	v := instance.NewValidator(loadSchema(t, "people"))
+	job := func(over object) object {
+		return object{"id": "p", "employer": with(object{"_target_id": "c1", "role": "dev"}, over)}
+	}
+	const missingRole = `E_MISSING_REQUIRED $.employer: missing required edge property "role" {relation=EMPLOYER, property=role}`
 
-	t.Run("valid value passes", func(t *testing.T) {
-		raw := instance.RawInstance{
-			Properties: map[string]any{
-				"fips": "06001",
-				"in_state": map[string]any{
-					"_target_code": "CA",
-					"code_tag":     "CA",
-				},
-			},
-		}
-		valid, err := validator.ValidateOne(t.Context(), "County", raw)
-		require.NoError(t, err, "valid DataType edge-property value must validate: %s", err)
-		require.False(t, valid.IsZero())
+	inst, issues := outcome(t, v, "Person", job(object{"grade": int8(3), "note": nil}))
+	require.Empty(t, issues)
+	edge, _ := inst.Edge("EMPLOYER")
+	targets := slices.Collect(edge.Targets())
+	require.Len(t, targets, 1)
+	assert.Equal(t, object{"role": "dev", "grade": int64(3)}, targets[0].Properties().Clone(), "a null property is left out")
 
-		edge, ok := valid.Edge("IN_STATE")
-		require.True(t, ok)
-		tagVal, ok := slices.Collect(edge.Targets())[0].Properties().Get("code_tag")
-		require.True(t, ok)
-		tag, ok := tagVal.AsString()
-		require.True(t, ok)
-		assert.Equal(t, "CA", tag)
-	})
+	wantOutcome(t, v, "Person", object{"id": "p", "employer": to("c1")}, missingRole)
+	wantOutcome(t, v, "Person", job(object{"role": nil}), missingRole)
+	// A refused value is present, so it is not missing too.
+	wantOutcome(t, v, "Person", job(object{"role": 42}),
+		`E_TYPE_MISMATCH $.employer.role: edge property "role": expected string, got int {relation=EMPLOYER, property=role}`)
+	wantOutcome(t, v, "Person", job(object{"grade": 6}),
+		`E_CONSTRAINT_FAIL $.employer.grade: edge property "grade": integer 6 exceeds maximum 5 {relation=EMPLOYER, property=grade}`)
+	wantOutcome(t, v, "Person", object{"id": "p", "employer": object{"_target_id": "c1", "Role": "dev"}},
+		missingRole,
+		`E_UNKNOWN_EDGE_FIELD $.employer.Role: unknown field in edge object: "Role" {relation=EMPLOYER, field=Role}`)
+}
 
-	t.Run("constraint-violating value fails", func(t *testing.T) {
-		raw := instance.RawInstance{
-			Properties: map[string]any{
-				"fips": "06001",
-				"in_state": map[string]any{
-					"_target_code": "CA",
-					"code_tag":     "C",
-				},
-			},
-		}
-		valid, err := validator.ValidateOne(t.Context(), "County", raw)
-		assert.True(t, valid.IsZero())
-		require.Error(t, err)
-		require.ErrorIs(t, err, diag.E_CONSTRAINT_FAIL,
-			"want E_CONSTRAINT_FAIL, got: %s", err)
-	})
+// The issue kept under a limit is the first in the fields' sorted order on every run.
+func TestValidateOne_UnknownEdgeFieldsAreReportedInSortedOrder(t *testing.T) {
+	t.Parallel()
+	s := loadSchema(t, "people")
+	all, one := instance.NewValidator(s), instance.NewValidator(s, instance.WithIssueLimit(1))
+	lead := object{"_target_id": "c1"}
+	var want []string
+	for _, name := range []string{"aa", "bb", "yy", "zz"} {
+		lead[name] = 1
+		want = append(want, `E_UNKNOWN_EDGE_FIELD $.lead.`+name+`: unknown field in edge object: "`+name+`" {relation=LEAD, field=`+name+`}`)
+	}
+	for range 20 {
+		wantOutcome(t, all, "Person", object{"id": "p", "lead": lead}, want...)
+		wantOutcome(t, one, "Person", object{"id": "p", "lead": lead}, want[0])
+	}
+}
+
+const (
+	assetUpper = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+	assetLower = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+	otherAsset = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
+)
+
+// Two listings of one target may state other edge properties, so a repeat is refused, once each.
+func TestValidateOne_ARepeatedTargetIsRefused(t *testing.T) {
+	t.Parallel()
+	v := instance.NewValidator(loadSchema(t, "people"))
+	repeat := func(first, at string) string {
+		const key = `["` + assetLower + `"]`
+		return "E_DUPLICATE_EDGE $.assets[" + at + "]: edge ASSETS: target key " + diag.CutValue(key) + " listed at indices " + first + " and " + at +
+			" {relation=ASSETS, json_field=assets, target_pk=" + key + "}"
+	}
+	mismatch := func(at string) string {
+		return "E_TYPE_MISMATCH $.assets[" + at + `].since: edge property "since": expected string, got int {relation=ASSETS, property=since}`
+	}
+	refused := object{"_target_id": assetUpper, "since": 2020}
+	for name, c := range map[string]struct {
+		assets []any
+		want   []string
+	}{
+		"listed twice alike":                      {[]any{to(assetLower), to(otherAsset), to(assetLower)}, []string{repeat("0", "2")}},
+		"listed twice with other edge properties": {[]any{object{"_target_id": assetLower, "since": "2020"}, object{"_target_id": assetLower, "since": "2021"}}, []string{repeat("0", "1")}},
+		"two spellings of one UUID":               {[]any{to(assetUpper), to(assetLower)}, []string{repeat("0", "1")}},
+		"listed three times":                      {[]any{to(assetLower), to(assetLower), to(assetUpper)}, []string{repeat("0", "1"), repeat("0", "2")}},
+		// A refused listing is compared with no other, and the two around it still are.
+		"refused, then sound":      {[]any{refused, to(assetLower)}, []string{mismatch("0")}},
+		"sound, then refused":      {[]any{to(assetLower), refused}, []string{mismatch("1")}},
+		"refused between a repeat": {[]any{to(assetLower), refused, to(assetLower)}, []string{mismatch("1"), repeat("0", "2")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wantOutcome(t, v, "Person", object{"id": "p", "assets": c.assets}, c.want...)
+		})
+	}
+
+	inst, issues := outcome(t, v, "Person", object{"id": "p", "assets": []any{to(otherAsset), to(assetUpper)}})
+	require.Empty(t, issues)
+	assert.Equal(t, []string{`["` + otherAsset + `"]`, `["` + assetLower + `"]`}, targetsOf(inst, "ASSETS"))
+}
+
+// A consumer reads the two shapes from the details and parses no message.
+func TestValidateOne_AShapeMismatchNamesTheShapeItGot(t *testing.T) {
+	t.Parallel()
+	type (
+		text  string
+		flag  bool
+		count int32
+		ratio float32
+	)
+	v := instance.NewValidator(loadSchema(t, "people"))
+	for _, c := range []struct {
+		input any
+		want  string
+	}{
+		{"x", "string"},
+		{text("x"), "string"},
+		{true, "boolean"},
+		{flag(true), "boolean"},
+		{42, "number"},
+		{uint8(42), "number"},
+		{1.5, "number"},
+		{count(42), "number"},
+		{ratio(1.5), "number"},
+		{json.Number("42"), "number"},
+		{json.Number("+5"), "json.Number"},
+		{json.Number(""), "json.Number"},
+		{[]string{"x"}, "array"},
+		{immutable.WrapSlice([]any{"x"}), "array"},
+		{map[int]any{1: "c"}, "map[int]interface {}"},
+		{time.Time{}, "time.Time"},
+		{new(any), "*interface {}"},
+	} {
+		wantOutcome(t, v, "Person", object{"id": "p", "lead": c.input},
+			"E_EDGE_SHAPE_MISMATCH $.lead: edge LEAD: expected object, got "+c.want+" {expected=object, got="+c.want+", relation=LEAD, json_field=lead}")
+	}
+	for _, c := range []struct {
+		input any
+		want  string
+	}{
+		{map[text]string{"a": "b"}, "object"},
+		{immutable.WrapProperties(to("c1")), "object"},
+		{[2]any{}, "[2]interface {}"},
+	} {
+		wantOutcome(t, v, "Person", object{"id": "p", "clients": c.input},
+			"E_EDGE_SHAPE_MISMATCH $.clients: edge CLIENTS: expected array, got "+c.want+" {expected=array, got="+c.want+", relation=CLIENTS, json_field=clients}")
+	}
+	wantOutcome(t, v, "Person", object{"id": "p", "clients": []any{to("c1"), "c2", nil}},
+		"E_EDGE_SHAPE_MISMATCH $.clients[1]: expected object for edge target, got string {expected=object, got=string, relation=CLIENTS, json_field=clients}",
+		"E_EDGE_SHAPE_MISMATCH $.clients[2]: expected object for edge target, got null {expected=object, got=null, relation=CLIENTS, json_field=clients}")
+}
+
+func TestValidateOne_AnEdgeReadsEveryContainerOfObjects(t *testing.T) {
+	t.Parallel()
+	type name string
+	v := instance.NewValidator(loadSchema(t, "people"))
+	for _, lead := range []any{
+		to("c1"),
+		map[string]string{"_target_id": "c1"},
+		map[name]any{"_target_id": "c1"},
+		immutable.WrapProperties(to("c1")),
+	} {
+		inst, issues := outcome(t, v, "Person", object{"id": "p", "lead": lead})
+		require.Empty(t, issues, "%T", lead)
+		assert.Equal(t, []string{`["c1"]`}, targetsOf(inst, "LEAD"), "%T", lead)
+	}
+	for _, clients := range []any{
+		[]any{to("c1"), to("c2")},
+		[]object{to("c1"), to("c2")},
+		immutable.WrapSlice([]any{to("c1"), to("c2")}),
+	} {
+		inst, issues := outcome(t, v, "Person", object{"id": "p", "clients": clients})
+		require.Empty(t, issues, "%T", clients)
+		assert.Equal(t, []string{`["c1"]`, `["c2"]`}, targetsOf(inst, "CLIENTS"), "%T", clients)
+	}
+	// An unknown field is refused by its name, and its value is never read.
+	unread := object{"_target_id": "c1", "junk": map[int]any{0: []any{"x"}}}
+	for _, lead := range []any{unread, immutable.WrapProperties(unread)} {
+		wantOutcome(t, v, "Person", object{"id": "p", "lead": lead},
+			`E_UNKNOWN_EDGE_FIELD $.lead.junk: unknown field in edge object: "junk" {relation=LEAD, field=junk}`)
+	}
+}
+
+func TestValidateOne_AResolvedTargetKeyIsNotJudged(t *testing.T) {
+	t.Parallel()
+	v := instance.NewValidator(loadSchema(t, "people"))
+	asset := func(since any) object {
+		return object{"id": "p", "assets": []any{object{"_target_id": value.Resolved{Value: "no uuid"}, "since": since}}}
+	}
+	inst, issues := outcome(t, v, "Person", asset("2020"))
+	require.Empty(t, issues)
+	assert.Equal(t, []string{`["no uuid"]`}, targetsOf(inst, "ASSETS"))
+	wantOutcome(t, v, "Person", asset(5),
+		`E_TYPE_MISMATCH $.assets[0].since: edge property "since": expected string, got int {relation=ASSETS, property=since}`)
+}
+
+// A relation's target is the type its declaring schema names. The entry knows no alias for base, and declares
+// a Region of its own under another key.
+func TestValidateOne_AnEdgesTargetIsResolvedWhereItIsDeclared(t *testing.T) {
+	t.Parallel()
+	v := instance.NewValidator(loadGeo(t))
+
+	inst, issues := outcome(t, v, "common.Region", object{"id": "r", "name": "n", "in_basin": to("b")})
+	require.Empty(t, issues)
+	assert.Equal(t, []string{`["b"]`}, targetsOf(inst, "IN_BASIN"))
+
+	for typeName, props := range map[string]object{"City": {"code": "c"}, "common.Box": {"id": "b"}} {
+		inst, issues := outcome(t, v, typeName, with(props, object{"in_region": to("r")}))
+		require.Empty(t, issues)
+		assert.Equal(t, []string{`["r"]`}, targetsOf(inst, "IN_REGION"), typeName)
+		_, err := v.ValidateOne(t.Context(), typeName, instance.RawInstance{Properties: with(props, object{"in_region": object{"_target_code": "r"}})})
+		require.ErrorIs(t, err, instance.E_MISSING_FK_TARGET, typeName)
+		assert.Equal(t, 2, diagtest.Failures(t, err).Len(), typeName)
+	}
 }

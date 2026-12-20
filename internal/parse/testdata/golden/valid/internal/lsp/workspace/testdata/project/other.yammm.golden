@@ -1,0 +1,37 @@
+{
+  "name": "\"other\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Other",
+      "name_span": {
+        "s": 21,
+        "e": 26
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 33,
+              "e": 39
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 30,
+            "e": 47
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 49
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+schema "lib"
+
+type A {
+	id String primary
+}

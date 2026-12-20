@@ -113,7 +113,7 @@ func (v *Validator) ValidateOne(ctx context.Context, typeName string, raw RawIns
 
 	typ, found := v.schema.ResolveTypeName(typeName)
 	if !found {
-		return ValidInstance{}, resultErr(createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), raw.Provenance))
+		return ValidInstance{}, resultErr(createErrorResult(E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), raw.Provenance))
 	}
 	inst, res := v.validateComposedInstance(ctx, typeName, typ, raw, diagbuild.Base(raw.Provenance), false, 0)
 	// A cancelled row reports no partial finding here too.
@@ -174,21 +174,6 @@ func keepInternalErrors(res diag.Result) diag.Result {
 	return c.Result()
 }
 
-// internalIssue is the Fatal E_INTERNAL an internalError becomes, with its stack.
-func internalIssue(internalErr *internalError, prov Provenance, base path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Fatal, diag.E_INTERNAL, internalErr.Error()).
-		WithDetail(diag.DetailKeyStackTrace, internalErr.Stack)
-	diagbuild.PlaceAt(issue, prov, base)
-	return issue.Build()
-}
-
-func firstProvenance(raws []RawInstance) Provenance {
-	if len(raws) > 0 {
-		return raws[0].Provenance
-	}
-	return Provenance{}
-}
-
 // validateComposedBatch validates raw children of rel's target type at depth, each at its base path, and
 // hands collect each child's result. A cancellation stops the batch, and the entry above reports it.
 func (v *Validator) validateComposedBatch(
@@ -236,11 +221,15 @@ func typeNotFound(typeName string) string {
 
 // batchProvenance places a failure of the whole batch: the rows' source at its root, and no row.
 func batchProvenance(raws []RawInstance) Provenance {
-	return NewProvenance(firstProvenance(raws).SourceName(), path.Root, location.Span{})
+	var source string
+	if len(raws) > 0 {
+		source = raws[0].Provenance.SourceName()
+	}
+	return NewProvenance(source, path.Root, location.Span{})
 }
 
 func typeResolutionResultForBatch(typeName string, raws []RawInstance) diag.Result {
-	return createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), batchProvenance(raws))
+	return createErrorResult(E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), batchProvenance(raws))
 }
 
 // validateComposedInstance validates one instance at base, its location in the input document. typeName is
@@ -257,9 +246,9 @@ func (v *Validator) validateComposedInstance(ctx context.Context, typeName strin
 func instantiationRefusal(typ schema.Type, typeName string, allowPartType bool, prov Provenance) (diag.Result, bool) {
 	switch {
 	case typ.IsAbstract():
-		return createErrorResult(diag.E_ABSTRACT_TYPE, fmt.Sprintf("cannot instantiate abstract type %q", typeName), prov), true
+		return createErrorResult(E_ABSTRACT_TYPE, fmt.Sprintf("cannot instantiate abstract type %q", typeName), prov), true
 	case !allowPartType && typ.IsPart():
-		return createErrorResult(diag.E_PART_TYPE_DIRECT, fmt.Sprintf("part type %q cannot be instantiated directly", typeName), prov), true
+		return createErrorResult(E_PART_TYPE_DIRECT, fmt.Sprintf("part type %q cannot be instantiated directly", typeName), prov), true
 	}
 	return diag.Result{}, false
 }
@@ -278,54 +267,31 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 	validatedProps := make(map[string]any)
 	for prop := range typ.AllProperties() {
 		rawValue := raw.Properties[prop.Name()]
-		if value.Absent(rawValue) && prop.IsRequired() {
-			issue := diag.NewIssue(
-				diag.Error,
-				diag.E_MISSING_REQUIRED,
-				fmt.Sprintf("missing required property %q", prop.Name()),
-			).WithDetails(typeProp(typeName, prop.Name())...)
-			diagbuild.PlaceAt(issue, prov, base)
-			collector.Collect(issue.Build())
-			continue
-		}
-
 		if value.Absent(rawValue) {
+			if prop.IsRequired() {
+				issue := diag.NewIssue(
+					diag.Error,
+					E_MISSING_REQUIRED,
+					fmt.Sprintf("missing required property %q", prop.Name()),
+				).WithDetails(typeProp(typeName, prop.Name())...)
+				diagbuild.PlaceAt(issue, prov, base)
+				collector.Collect(issue.Build())
+			}
 			continue
 		}
 
-		propPath := base.Key(prop.Name())
-
-		if err := checkValueRecovering(rawValue, prop.Constraint()); err != nil {
+		stored, err := storedValue(rawValue, prop.Constraint())
+		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("property %q", prop.Name())).
 				WithDetails(typeProp(typeName, prop.Name())...)
-			diagbuild.PlaceAt(issue, prov, propPath)
-			built := issue.Build()
-			collector.Collect(built)
-			if built.Severity() == diag.Fatal {
-				cancelled(ctx, collector, prov, base)
-				return ValidInstance{}, collector.Result()
-			}
-			continue
-		}
-
-		coercedValue, err := coerceValueRecovering(rawValue, prop.Constraint())
-		if err != nil {
-			if internalErr, ok := errors.AsType[*internalError](err); ok {
-				collector.Collect(internalIssue(internalErr, prov, base))
-				cancelled(ctx, collector, prov, base)
-				return ValidInstance{}, collector.Result()
-			}
-			issue := diag.NewIssue(
-				diag.Error,
-				diag.E_TYPE_MISMATCH,
-				fmt.Sprintf("property %q: coercion error: %s", prop.Name(), err.Error()),
-			).WithDetails(typeProp(typeName, prop.Name())...)
-			diagbuild.PlaceAt(issue, prov, propPath)
+			diagbuild.PlaceAt(issue, prov, base.Key(prop.Name()))
 			collector.Collect(issue.Build())
+			if isInternal(err) {
+				break
+			}
 			continue
 		}
-
-		validatedProps[prop.Name()] = coercedValue
+		validatedProps[prop.Name()] = stored
 	}
 
 	if cancelled(ctx, collector, prov, base) {
@@ -335,7 +301,10 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 		return ValidInstance{}, collector.Result()
 	}
 
-	pkComponents := v.extractPrimaryKey(typ, validatedProps)
+	var pkComponents []any
+	for pk := range typ.PrimaryKeys() {
+		pkComponents = append(pkComponents, validatedProps[pk.Name()])
+	}
 
 	beforeEdges := collector.ErrorCount()
 	edges := v.validateEdges(ctx, typ, raw.Properties, collector, prov, base)
@@ -373,7 +342,7 @@ func (v *Validator) validateProperties(ctx context.Context, typ schema.Type, typ
 
 	if err := v.evaluateInvariants(ctx, typ, typeName, validInstance, collector, prov, base); err != nil {
 		if internalErr, ok := errors.AsType[*internalError](err); ok {
-			collector.Collect(internalIssue(internalErr, prov, base))
+			collector.Collect(diagbuild.PlaceAt(internalErr.issue(), prov, base).Build())
 		} else {
 			cancelled(ctx, collector, prov, base)
 		}
@@ -402,7 +371,7 @@ func checkUnknownFields(typ schema.Type, typeName string, props map[string]any, 
 
 // unknownField is the E_UNKNOWN_FIELD for a key of the instance at base that names no member of its type.
 func unknownField(typeName, name string, prov Provenance, base path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, "unknown field "+diag.QuoteValue(name)).
+	issue := diag.NewIssue(diag.Error, E_UNKNOWN_FIELD, "unknown field "+diag.QuoteValue(name)).
 		WithDetails(typeField(typeName, name)...)
 	return diagbuild.PlaceAt(issue, prov, base.Key(name)).Build()
 }
@@ -427,55 +396,35 @@ func (v *Validator) invariantScope(inst ValidInstance) map[string]any {
 	typ := inst.typ
 
 	for rel := range typ.AllAssociations() {
-		var keys []any
+		keys := []any{}
 		for t := range inst.edges[rel.Name()].Targets() {
 			keys = append(keys, keyValue(t.TargetKey()))
 		}
-		if len(keys) == 0 && !rel.IsMany() {
-			continue
-		}
-		if keys == nil {
-			keys = []any{}
-		}
 		slices.SortFunc(keys, keyOrder)
-		scope[rel.Name()] = relationValue(rel, keys)
+		setRelation(scope, rel, keys)
 	}
 
 	for rel := range typ.AllCompositions() {
 		children := inst.composed[rel.Name()]
-		if len(children) == 0 && !rel.IsMany() {
-			continue
+		scopes := make([]any, 0, len(children))
+		for _, child := range children {
+			scopes = append(scopes, v.scopeOf(child))
 		}
-		scope[rel.Name()] = v.composedScopeValue(rel, children)
+		setRelation(scope, rel, scopes)
 	}
 
 	return scope
 }
 
-// composedScopeValue returns the one child's scope, or the list of them for a (many) composition.
-func (v *Validator) composedScopeValue(rel schema.Relation, children []ValidInstance) any {
-	scopes := make([]any, 0, len(children))
-	for _, child := range children {
-		scopes = append(scopes, v.scopeOf(child))
+// setRelation gives scope a (many) relation's entries, or a (one) relation's only entry. A (one) relation
+// with no entry is left out, so an expression reads it as nil.
+func setRelation(scope map[string]any, rel schema.Relation, entries []any) {
+	switch {
+	case rel.IsMany():
+		scope[rel.Name()] = entries
+	case len(entries) > 0:
+		scope[rel.Name()] = entries[0]
 	}
-	if rel.IsMany() {
-		return scopes
-	}
-	if len(scopes) == 0 {
-		return nil
-	}
-	return scopes[0]
-}
-
-// relationValue returns a (one) relation's only entry, or nil, so `WORKS_AT != nil` tests presence.
-func relationValue(rel schema.Relation, entries []any) any {
-	if rel.IsMany() {
-		return entries
-	}
-	if len(entries) == 0 {
-		return nil
-	}
-	return entries[0]
 }
 
 // keyOrder orders two target keys as the DSL's Sort does. It panics only on a defect, which the invariant
@@ -511,7 +460,7 @@ func (v *Validator) evaluateInvariants(
 ) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = wrapPanicValue(r, kindInvariantPanic)
+			err = recovered("invariant evaluation", r)
 		}
 	}()
 
@@ -530,7 +479,7 @@ func (v *Validator) evaluateInvariants(
 		if err != nil {
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_EVAL_ERROR,
+				E_EVAL_ERROR,
 				fmt.Sprintf("invariant %q: %v", inv.Name(), err),
 			).WithDetail(diag.DetailKeyType, typeName).
 				WithDetail(diag.DetailKeyInvariant, inv.Name())
@@ -542,7 +491,7 @@ func (v *Validator) evaluateInvariants(
 		if !result {
 			issue := diag.NewIssue(
 				diag.Error,
-				diag.E_INVARIANT_FAIL,
+				E_INVARIANT_FAIL,
 				inv.Name(),
 			).WithDetail(diag.DetailKeyType, typeName).
 				WithDetail(diag.DetailKeyInvariant, inv.Name())
@@ -552,21 +501,6 @@ func (v *Validator) evaluateInvariants(
 	}
 
 	return nil
-}
-
-// extractPrimaryKey skips an absent component, which the property pass already reported.
-func (v *Validator) extractPrimaryKey(typ schema.Type, props map[string]any) []any {
-	var pkComponents []any
-
-	for pk := range typ.PrimaryKeys() {
-		val, ok := props[pk.Name()]
-		if !ok || val == nil {
-			continue
-		}
-		pkComponents = append(pkComponents, val)
-	}
-
-	return pkComponents
 }
 
 // PrimaryKeyOf returns the type and primary key raw would have as a root instance of typeName, whether or not
@@ -585,17 +519,14 @@ func (v *Validator) PrimaryKeyOf(typeName string, raw RawInstance) (schema.TypeI
 	var components []any
 	for pk := range typ.PrimaryKeys() {
 		val := raw.Properties[pk.Name()]
-		if value.Absent(val) || checkValueRecovering(val, pk.Constraint()) != nil {
+		if value.Absent(val) {
 			return schema.TypeID{}, immutable.Key{}, false
 		}
-		coerced, err := coerceValueRecovering(val, pk.Constraint())
+		stored, err := storedValue(val, pk.Constraint())
 		if err != nil {
 			return schema.TypeID{}, immutable.Key{}, false
 		}
-		components = append(components, coerced)
-	}
-	if len(components) == 0 {
-		return schema.TypeID{}, immutable.Key{}, false
+		components = append(components, stored)
 	}
 	return typ.ID(), immutable.WrapKey(components), true
 }

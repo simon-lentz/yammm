@@ -1,0 +1,21 @@
+Fleet kind=2 range=1:0-35:0 selection=2:7-2:14 detail=schema "Fleet"
+  parts kind=4 range=4:0-4:25 selection=4:20-4:25 detail=import "./parts" as parts
+  units kind=4 range=5:0-5:16 selection=5:7-5:16 detail=import "./units" as units
+  ShortName kind=26 range=7:0-7:30 selection=7:5-7:14 detail=datatype ShortName = String[1, 50]
+  Entity kind=5 range=9:0-11:1 selection=9:14-9:20 detail=abstract type Entity
+    id kind=8 range=10:1-10:18 selection=10:1-10:3 detail=id String primary
+  Wheel kind=5 range=13:0-15:1 selection=13:10-13:15 detail=part type Wheel
+    size kind=8 range=14:1-14:22 selection=14:1-14:5 detail=size Integer required
+  Codes kind=26 range=17:0-17:28 selection=17:5-17:10 detail=datatype Codes = List<ShortName>
+  Car kind=5 range=19:0-31:1 selection=19:5-19:8 detail=type Car
+    name kind=8 range=20:12-20:35 selection=20:12-20:16 detail=name ShortName required
+    nick kind=8 range=21:1-21:12 selection=21:1-21:5 detail=nick String
+    MAKER kind=7 range=22:1-22:26 selection=22:5-22:10 detail=--> MAKER (_) parts.Maker
+    OWNERS kind=7 range=23:1-26:2 selection=23:5-23:11 detail=--> OWNERS (one:many) Person
+      since kind=8 range=24:2-24:21 selection=24:2-24:7 detail=since Date required
+      note kind=8 range=25:2-25:13 selection=25:2-25:6 detail=note String
+    KNOWS kind=7 range=27:1-27:21 selection=27:5-27:10 detail=--> KNOWS (many) Car
+    WHEELS kind=7 range=28:1-28:24 selection=28:5-28:11 detail=*-> WHEELS (many) Wheel
+    SPARE kind=7 range=29:1-29:22 selection=29:5-29:10 detail=*-> SPARE (one) Wheel
+    named kind=24 range=30:1-30:21 selection=30:3-30:10 detail=invariant: named
+  Person kind=5 range=33:0-34:1 selection=33:5-33:11 detail=type Person

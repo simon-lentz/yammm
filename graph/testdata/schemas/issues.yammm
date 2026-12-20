@@ -1,0 +1,29 @@
+schema "issues"
+
+type Issuer {
+	id String primary
+	name String
+}
+
+type Page {
+	id String primary
+}
+
+abstract type Entry {
+	id String primary
+	title String
+	--> ISSUED_BY (many) Issuer {
+		role String
+	}
+}
+
+type Issue extends Entry {
+	--> LISTED_ON (one:many) Page
+	--> LEAD (_:one) Issuer
+	--> HOME (one) Page
+	*-> NOTES (many) Note
+}
+
+part type Note {
+	id String primary
+}

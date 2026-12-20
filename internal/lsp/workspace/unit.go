@@ -13,7 +13,7 @@ import (
 
 // Unit is one analysed text: a .yammm document, or one code block of a markdown document.
 type Unit struct {
-	Snapshot  *analysis.Snapshot // nil for a block no analysis has
+	Snapshot  *analysis.Snapshot
 	Doc       *docstate.Snapshot
 	LocalLine int // the position in Doc's text
 	LocalChar int
@@ -39,14 +39,6 @@ func (r *BlockRemap) RemapRange(rng protocol.Range) protocol.Range {
 		Start: protocol.Position{Line: lsputil.ToUInteger(startLine), Character: lsputil.ToUInteger(startChar)},
 		End:   protocol.Position{Line: lsputil.ToUInteger(endLine), Character: lsputil.ToUInteger(endChar)},
 	}
-}
-
-func (r *BlockRemap) RemapRangePtr(rng *protocol.Range) *protocol.Range {
-	if rng == nil {
-		return nil
-	}
-	remapped := r.RemapRange(*rng)
-	return &remapped
 }
 
 // RemapDocumentSymbolRanges returns docSymbols with every range at any depth in the markdown document's
@@ -77,7 +69,7 @@ func (w *Workspace) ResolveUnit(ctx context.Context, uri string, line, char int)
 			return nil
 		}
 		blockPos := mdSnap.MarkdownPositionToBlock(line, char)
-		if blockPos == nil || blockPos.BlockIndex >= len(mdSnap.Snapshots) {
+		if blockPos == nil {
 			return nil
 		}
 		return &Unit{
@@ -106,9 +98,6 @@ func (w *Workspace) ResolveAllUnits(ctx context.Context, uri string) []Unit {
 		}
 		var units []Unit
 		for i, snapshot := range mdSnap.Snapshots {
-			if snapshot == nil || i >= len(mdSnap.Blocks) {
-				continue
-			}
 			units = append(units, Unit{
 				Snapshot: snapshot,
 				Doc:      BuildBlockDocumentSnapshot(mdSnap, mdSnap.Blocks[i]),

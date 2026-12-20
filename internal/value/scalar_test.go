@@ -1,84 +1,66 @@
-package value
+package value_test
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
-	"time"
-	"unsafe"
 
-	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/value"
 )
 
-type (
-	namedText   string
-	namedInt    int16
-	namedFloat  float32
-	selfMarshal string
-)
-
-func (selfMarshal) MarshalJSON() ([]byte, error) { return []byte(`"spelled"`), nil }
-
-func TestScalar_ReadsTheOneForm(t *testing.T) {
+func TestAbsent(t *testing.T) {
 	t.Parallel()
-	type selfPointer *selfPointer
-	text := "a"
-	ptrText := &text
-	var held any = json.Number("5")
-	number := json.Number("0x1p4")
-	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
-	id := uuid.MustParse("12345678-1234-1234-1234-123456789abc")
-	var nilMap map[int]string
-	var nilSlice []string
-	var nilPtr *string
-	var self selfPointer
-	self = &self
-	for _, c := range []struct {
-		name string
-		in   any
-		want any
-		ok   bool
-	}{
-		{"nil", nil, nil, true},
-		{"a string", "a", "a", true},
-		{"a named string", namedText("a"), "a", true},
-		{"a self-spelling named string is its base value", selfMarshal("a"), "a", true},
-		{"a pointer to a string", ptrText, nil, false},
-		{"a pointer to a pointer to a string", &ptrText, nil, false},
-		{"a nil pointer", nilPtr, nil, false},
-		{"a pointer to an interface holding a json.Number", &held, nil, false},
-		{"an empty json.Number is no number literal", json.Number(""), nil, false},
-		{"a json.Number spelled with a sign '+' is no number literal", json.Number("+5"), nil, false},
-		{"a json.Number with leading zeros is no number literal", json.Number("007"), nil, false},
-		{"a pointer to a json.Number", &number, nil, false},
-		{"a nil unsafe.Pointer", unsafe.Pointer(nil), nil, false},
-		{"a named int", namedInt(-3), int64(-3), true},
-		{"a uint8", uint8(7), uint64(7), true},
-		{"a uintptr", uintptr(9), uint64(9), true},
-		{"a named float32 keeps its width", namedFloat(0.1), float32(0.1), true},
-		{"a bool", true, true, true},
-		{"a json.Number", json.Number("1e400"), json.Number("1e400"), true},
-		{"a time", now, now, true},
-		{"a pointer to a time", &now, nil, false},
-		{"a uuid", id, id, true},
-		{"a pointer to a uuid", &id, nil, false},
-		{"a nil map keyed by an integer", nilMap, nil, true},
-		{"a nil slice", nilSlice, nil, true},
-		{"a struct", struct{ S string }{"a"}, nil, false},
-		{"an array", [1]string{"a"}, nil, false},
-		{"a map keyed by an integer", map[int]string{1: "a"}, nil, false},
-		{"a raw slice", []string{"a"}, nil, false},
-		{"a pointer to a slice", &[]string{"a"}, nil, false},
-		{"a pointer to a nil slice", &nilSlice, nil, false},
-		{"a complex number", complex(1, 2), nil, false},
-		{"a channel", make(chan int), nil, false},
-		{"a nil channel", (chan int)(nil), nil, false},
-		{"a nil function", (func())(nil), nil, false},
-		{"a pointer that points to itself", self, nil, false},
-	} {
-		got, ok := Scalar(c.in)
-		if ok != c.ok || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: Scalar = %#v, %v; want %#v, %v", c.name, got, ok, c.want, c.ok)
-		}
+	for name, r := range readings() {
+		assert.Equal(t, r.strata == value.NilStrata, value.Absent(r.v), name)
 	}
+}
+
+func TestScalar(t *testing.T) {
+	t.Parallel()
+	for name, r := range readings() {
+		got, ok := value.Scalar(r.v)
+		assert.Equal(t, r.scalar, got, name)
+		assert.Equal(t, r.scalar != nil || r.strata == value.NilStrata, ok, name)
+	}
+}
+
+// Each property of each row is read through these, so none of them allocates.
+func TestReaders_AllocateNothing(t *testing.T) {
+	raceskip.Skip(t)
+	s := "x"
+	m := map[string]any{"a": int64(1), "b": "x", "c": 2.5}
+	var (
+		str, namedStr, i, namedI, f, u, b any = s, namedString("x"), int64(1000), namedInt(1000), 2.5, uint16(1000), true
+		n, pointer                        any = json.Number("12"), &s
+		slice, props                      any = immutable.WrapSlice([]any{"a", "b"}), immutable.WrapProperties(m)
+		otherSlice, otherProps            any = immutable.WrapSlice([]any{"a", "b"}), immutable.WrapProperties(m)
+	)
+	for name, read := range map[string]func(){
+		"Absent of an int64":           func() { _ = value.Absent(i) },
+		"Absent of a uint16":           func() { _ = value.Absent(u) },
+		"Absent of a float64":          func() { _ = value.Absent(f) },
+		"Absent of a string":           func() { _ = value.Absent(str) },
+		"Absent of a bool":             func() { _ = value.Absent(b) },
+		"Absent of a pointer":          func() { _ = value.Absent(pointer) },
+		"GetInt64 of an int64":         func() { _, _ = value.GetInt64(i) },
+		"GetInt64 of a named int":      func() { _, _ = value.GetInt64(namedI) },
+		"GetInt64 of a literal":        func() { _, _ = value.GetInt64(n) },
+		"GetInt64 of a pointer":        func() { _, _ = value.GetInt64(pointer) },
+		"GetFloat64 of a float64":      func() { _, _ = value.GetFloat64(f) },
+		"GetFloat64 of a literal":      func() { _, _ = value.GetFloat64(n) },
+		"Order of two named ints":      func() { _, _ = value.Order(namedI, namedI) },
+		"Order of two bools":           func() { _, _ = value.Order(b, b) },
+		"Order of a literal and float": func() { _, _ = value.Order(n, f) },
+		"Order of two uint16s":         func() { _, _ = value.Order(u, u) },
+		"Equal of two named strings":   func() { _ = value.Equal(namedStr, namedStr) },
+		"Equal of two pointers":        func() { _ = value.Equal(pointer, pointer) },
+		"Equal of two Properties":      func() { _ = value.Equal(props, otherProps) },
+	} {
+		assert.Zero(t, testing.AllocsPerRun(100, read), name)
+	}
+	assert.True(t, value.Equal(props, otherProps))
+	assert.True(t, value.Equal(slice, otherSlice))
 }

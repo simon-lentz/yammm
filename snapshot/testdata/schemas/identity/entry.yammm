@@ -1,0 +1,34 @@
+schema "geo"
+
+import "base.yammm" as base
+
+part type Part {
+	name String primary
+	weight Float
+	*-> SEGMENTS (many) Segment
+}
+
+part type Segment {
+	id String primary
+	span Float
+}
+
+type Anchor {
+	id String primary
+	depth Float
+}
+
+type Site {
+	id String primary
+	*-> PARTS (many) Part
+	*-> MAIN (_:one) Part
+	*-> IMPORTED (many) base.Part
+}
+
+// Beacon is declared here, in base and in deep. The entry schema names the
+// first two, and their tags differ; it cannot name deep's, which base alone
+// imports, so deep's holds a root by its identity alone.
+type Beacon {
+	id String primary
+	power Float
+}

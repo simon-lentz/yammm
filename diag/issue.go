@@ -138,9 +138,7 @@ func issueLogMap(i Issue) map[string]any {
 	m := map[string]any{
 		"severity": i.severity.String(),
 		"message":  i.message,
-	}
-	if !i.code.IsZero() {
-		m["code"] = i.code.String()
+		"code":     i.code.String(),
 	}
 	if i.sourceName != "" {
 		m["source_name"] = i.sourceName

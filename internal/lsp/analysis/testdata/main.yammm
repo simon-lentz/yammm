@@ -1,0 +1,16 @@
+schema "main"
+
+import "./parts" as parts
+
+type Label = String[1, 50]
+
+type Garage {
+	id String primary
+}
+
+type Car extends parts.Vehicle {
+	label Label
+	maker parts.Name
+	--> PARKED Garage
+	--> WHEELS (many) parts.Wheel
+}

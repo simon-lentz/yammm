@@ -2,14 +2,11 @@ package workspace
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
@@ -56,12 +53,7 @@ type Workspace struct {
 	pub publisher
 }
 
-// NewWorkspace creates a workspace. A nil logger means [slog.Default].
 func NewWorkspace(logger *slog.Logger, cfg Config) *Workspace {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	// Each analysis judges the root.
 	if cfg.ModuleRoot != "" {
 		cfg.ModuleRoot = filepath.Clean(cfg.ModuleRoot)
@@ -218,8 +210,8 @@ type documentAnalysis struct {
 	err          error
 }
 
-// analyzeDocument analyzes the document's current text. It reports false when the document is not open, its
-// URI is invalid or analyzeCtx was cancelled.
+// analyzeDocument analyzes the document's current text. It reports false when the document is not open or
+// analyzeCtx was cancelled.
 func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (documentAnalysis, bool) {
 	w.mu.Lock()
 	doc, ok := w.docs.Open[uri]
@@ -232,10 +224,7 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 	w.mu.Unlock()
 
 	// Resolved outside the lock, since this reads the disk.
-	open, entry, resolveErr, ok := w.resolveOpen(opened, uri)
-	if !ok {
-		return documentAnalysis{}, false
-	}
+	open, entry, resolveErr := resolveOpen(opened, uri)
 
 	// The analyzer never discovers a root. A path that does not resolve and a failed discovery are document
 	// diagnostics, as the command line reports them.
@@ -264,10 +253,9 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 	return run, true
 }
 
-// resolveOpen resolves each open document's URI and returns them in open order, with the document at entryURI
-// and its own refusal. A refused document has the zero identity, and false means entryURI is no open document
-// or no file URI.
-func (w *Workspace) resolveOpen(opened []docstate.Opened, entryURI string) (open []analysis.Document, entry analysis.Document, entryErr error, ok bool) {
+// resolveOpen resolves each open document's URI and returns them in open order, with the document at entryURI,
+// one of them, and its own refusal. A refused document has the zero identity.
+func resolveOpen(opened []docstate.Opened, entryURI string) (open []analysis.Document, entry analysis.Document, entryErr error) {
 	open = make([]analysis.Document, 0, len(opened))
 	for _, o := range opened {
 		doc := analysis.Document{URI: o.URI, Text: []byte(o.Text)}
@@ -276,19 +264,11 @@ func (w *Workspace) resolveOpen(opened []docstate.Opened, entryURI string) (open
 			doc.ID, doc.Key, err = location.ResolveSourcePath(path)
 		}
 		if o.URI == entryURI {
-			if path == "" {
-				w.logger.Warn(
-					"failed to parse document URI for analysis",
-					slog.String("uri", entryURI),
-					slog.Any("error", fmt.Errorf("invalid document URI: %w", err)),
-				)
-				return nil, analysis.Document{}, nil, false
-			}
-			entry, entryErr, ok = doc, err, true
+			entry, entryErr = doc, err
 		}
 		open = append(open, doc)
 	}
-	return open, entry, entryErr, ok
+	return open, entry, entryErr
 }
 
 // publishDocumentAnalysis accepts run and publishes it when it is current. It reports whether the document is
@@ -411,7 +391,7 @@ func (w *Workspace) versionsLocked() map[string]int {
 // FileChanged schedules the analyses a change of the file or directory at uri may affect: every open document
 // for a module-root marker, and otherwise every entry that read it, read through it, or found no schema, which
 // a missing file may explain.
-func (w *Workspace) FileChanged(uri string, _ protocol.UInteger) {
+func (w *Workspace) FileChanged(uri string) {
 	path, err := lsputil.URIToPath(uri)
 	if err != nil {
 		return

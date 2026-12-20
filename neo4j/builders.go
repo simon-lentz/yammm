@@ -25,18 +25,18 @@ const MatchedRowsColumn = "matched_rows"
 
 const returnMatchedRows = "RETURN count(*) AS " + MatchedRowsColumn
 
-// buildBatchNodeMergeQuery renders the UNWIND-batched node MERGE. Its parameter shape, with update_props
-// required on every row when keys is [immutableKeys]:
+// buildBatchNodeMergeQuery renders the UNWIND-batched node MERGE. A row of a label with write-once properties
+// holds update_props, the props a later MERGE may rewrite, which only ON MATCH reads:
 //
 //	{rows: [{key_<key_1>: v, props: map, [update_props: map]}, ...]}
-func buildBatchNodeMergeQuery(label string, keyNames []string, keys keyMutability) string {
+func buildBatchNodeMergeQuery(label string, keyNames []string, writeOnce bool) string {
 	var b strings.Builder
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MERGE (n:")
 	writeKeyPattern(&b, label, keyNames, batchKeyParamPrefix)
 	b.WriteString(")")
 
-	if keys == immutableKeys {
+	if writeOnce {
 		b.WriteString("\nON CREATE SET n += row.props")
 		b.WriteString("\nON MATCH SET n += row.update_props")
 	} else {

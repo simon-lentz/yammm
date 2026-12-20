@@ -1,0 +1,33 @@
+schema "rev"
+
+type Audit {
+	id String primary
+}
+
+type Company {
+	id String primary
+	code String
+	region String
+}
+
+part type Badge {
+	code String primary
+}
+
+part type Note {
+	code String primary
+}
+
+type Office {
+	id String primary
+}
+
+type Person {
+	id String primary
+	nickname String
+	--> WORKS_AT (_:one) Company {
+		since Integer
+	}
+	--> MENTORS (_:many) Person
+	*-> BADGES (many) Badge
+}

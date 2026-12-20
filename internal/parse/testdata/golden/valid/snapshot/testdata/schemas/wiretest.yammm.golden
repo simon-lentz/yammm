@@ -1,0 +1,256 @@
+{
+  "name": "\"wiretest\"",
+  "span": {
+    "s": 42,
+    "e": 59
+  },
+  "datatypes": [
+    {
+      "name": "Scale",
+      "constraint": {
+        "kind": "Float",
+        "args": [
+          "0.0",
+          "100.0"
+        ],
+        "span": {
+          "s": 74,
+          "e": 91
+        }
+      },
+      "span": {
+        "s": 61,
+        "e": 91
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Station",
+      "name_span": {
+        "s": 98,
+        "e": 105
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 112,
+              "e": 118
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 109,
+            "e": 126
+          }
+        }
+      ],
+      "span": {
+        "s": 93,
+        "e": 128
+      }
+    },
+    {
+      "name": "Part",
+      "name_span": {
+        "s": 140,
+        "e": 144
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 153,
+              "e": 159
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 148,
+            "e": 167
+          }
+        },
+        {
+          "name": "weight",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 176,
+              "e": 181
+            }
+          },
+          "span": {
+            "s": 169,
+            "e": 181
+          }
+        }
+      ],
+      "span": {
+        "s": 130,
+        "e": 183
+      }
+    },
+    {
+      "name": "Sensor",
+      "name_span": {
+        "s": 190,
+        "e": 196
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 203,
+              "e": 209
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 200,
+            "e": 217
+          }
+        },
+        {
+          "name": "reading",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 227,
+              "e": 232
+            }
+          },
+          "span": {
+            "s": 219,
+            "e": 232
+          }
+        },
+        {
+          "name": "scale",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Scale"
+            ],
+            "span": {
+              "s": 240,
+              "e": 245
+            }
+          },
+          "span": {
+            "s": 234,
+            "e": 245
+          }
+        },
+        {
+          "name": "samples",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Float",
+              "span": {
+                "s": 260,
+                "e": 265
+              }
+            },
+            "span": {
+              "s": 255,
+              "e": 266
+            }
+          },
+          "span": {
+            "s": 247,
+            "e": 266
+          }
+        },
+        {
+          "name": "embedding",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "3"
+            ],
+            "span": {
+              "s": 278,
+              "e": 287
+            }
+          },
+          "span": {
+            "s": 268,
+            "e": 287
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FEED",
+          "name_span": {
+            "s": 293,
+            "e": 297
+          },
+          "target": {
+            "name": "Station",
+            "span": {
+              "s": 302,
+              "e": 309
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "gain",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 319,
+                  "e": 324
+                }
+              },
+              "span": {
+                "s": 314,
+                "e": 324
+              }
+            }
+          ],
+          "span": {
+            "s": 289,
+            "e": 327
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "PARTS",
+          "name_span": {
+            "s": 333,
+            "e": 338
+          },
+          "target": {
+            "name": "Part",
+            "span": {
+              "s": 346,
+              "e": 350
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 329,
+            "e": 350
+          }
+        }
+      ],
+      "span": {
+        "s": 185,
+        "e": 352
+      }
+    }
+  ]
+}

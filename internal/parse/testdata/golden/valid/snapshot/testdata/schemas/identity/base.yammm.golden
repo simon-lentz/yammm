@@ -1,0 +1,236 @@
+{
+  "name": "\"base\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"deep.yammm\"",
+      "alias": "deep",
+      "span": {
+        "s": 15,
+        "e": 42
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Part",
+      "name_span": {
+        "s": 54,
+        "e": 58
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 67,
+              "e": 73
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 62,
+            "e": 81
+          }
+        },
+        {
+          "name": "mass",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 88,
+              "e": 93
+            }
+          },
+          "span": {
+            "s": 83,
+            "e": 93
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "DEEP",
+          "name_span": {
+            "s": 99,
+            "e": 103
+          },
+          "target": {
+            "qualifier": "deep",
+            "name": "Part",
+            "span": {
+              "s": 111,
+              "e": 120
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 95,
+            "e": 120
+          }
+        }
+      ],
+      "span": {
+        "s": 44,
+        "e": 122
+      }
+    },
+    {
+      "name": "Basin",
+      "name_span": {
+        "s": 129,
+        "e": 134
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 141,
+              "e": 147
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 138,
+            "e": 155
+          }
+        },
+        {
+          "name": "area",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 162,
+              "e": 167
+            }
+          },
+          "span": {
+            "s": 157,
+            "e": 167
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "NEAR",
+          "name_span": {
+            "s": 173,
+            "e": 177
+          },
+          "target": {
+            "name": "Basin",
+            "span": {
+              "s": 182,
+              "e": 187
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "strength",
+              "constraint": {
+                "kind": "Float",
+                "span": {
+                  "s": 201,
+                  "e": 206
+                }
+              },
+              "span": {
+                "s": 192,
+                "e": 206
+              }
+            }
+          ],
+          "span": {
+            "s": 169,
+            "e": 209
+          }
+        }
+      ],
+      "span": {
+        "s": 124,
+        "e": 211
+      }
+    },
+    {
+      "name": "Marker",
+      "name_span": {
+        "s": 442,
+        "e": 448
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 455,
+              "e": 461
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 452,
+            "e": 469
+          }
+        }
+      ],
+      "span": {
+        "s": 437,
+        "e": 471
+      }
+    },
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 826,
+        "e": 832
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 839,
+              "e": 845
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 836,
+            "e": 853
+          }
+        },
+        {
+          "name": "power",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 861,
+              "e": 866
+            }
+          },
+          "span": {
+            "s": 855,
+            "e": 866
+          }
+        }
+      ],
+      "span": {
+        "s": 821,
+        "e": 868
+      }
+    }
+  ]
+}

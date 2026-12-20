@@ -1,0 +1,76 @@
+{
+  "name": "\"parts\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Asset",
+      "name_span": {
+        "s": 30,
+        "e": 35
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "owner",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 45,
+              "e": 51
+            }
+          },
+          "span": {
+            "s": 39,
+            "e": 51
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 53
+      }
+    },
+    {
+      "name": "Wheel",
+      "name_span": {
+        "s": 80,
+        "e": 85
+      },
+      "part": true,
+      "doc": "A wheel.",
+      "extends": [
+        {
+          "name": "Asset",
+          "span": {
+            "s": 94,
+            "e": 99
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 106,
+              "e": 112
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 103,
+            "e": 120
+          }
+        }
+      ],
+      "span": {
+        "s": 70,
+        "e": 122
+      }
+    }
+  ]
+}

@@ -1,0 +1,277 @@
+{
+  "name": "\"temporaltest\"",
+  "span": {
+    "s": 56,
+    "e": 77
+  },
+  "datatypes": [
+    {
+      "name": "EventTime",
+      "constraint": {
+        "kind": "Timestamp",
+        "span": {
+          "s": 96,
+          "e": 105
+        }
+      },
+      "span": {
+        "s": 79,
+        "e": 105
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Station",
+      "name_span": {
+        "s": 112,
+        "e": 119
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 126,
+              "e": 132
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 123,
+            "e": 140
+          }
+        }
+      ],
+      "span": {
+        "s": 107,
+        "e": 142
+      }
+    },
+    {
+      "name": "Reading",
+      "name_span": {
+        "s": 154,
+        "e": 161
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 170,
+              "e": 176
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 165,
+            "e": 184
+          }
+        },
+        {
+          "name": "taken_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 195,
+              "e": 204
+            }
+          },
+          "span": {
+            "s": 186,
+            "e": 204
+          }
+        }
+      ],
+      "span": {
+        "s": 144,
+        "e": 206
+      }
+    },
+    {
+      "name": "Sensor",
+      "name_span": {
+        "s": 213,
+        "e": 219
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 226,
+              "e": 232
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 223,
+            "e": 240
+          }
+        },
+        {
+          "name": "created_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 253,
+              "e": 262
+            }
+          },
+          "span": {
+            "s": 242,
+            "e": 262
+          }
+        },
+        {
+          "name": "logged_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 274,
+              "e": 283
+            }
+          },
+          "span": {
+            "s": 264,
+            "e": 283
+          }
+        },
+        {
+          "name": "aliased",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "EventTime"
+            ],
+            "span": {
+              "s": 293,
+              "e": 302
+            }
+          },
+          "span": {
+            "s": 285,
+            "e": 302
+          }
+        },
+        {
+          "name": "run_id",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 311,
+              "e": 315
+            }
+          },
+          "span": {
+            "s": 304,
+            "e": 315
+          }
+        },
+        {
+          "name": "installed",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 327,
+              "e": 331
+            }
+          },
+          "span": {
+            "s": 317,
+            "e": 331
+          }
+        },
+        {
+          "name": "samples",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Timestamp",
+              "span": {
+                "s": 346,
+                "e": 355
+              }
+            },
+            "span": {
+              "s": 341,
+              "e": 356
+            }
+          },
+          "span": {
+            "s": 333,
+            "e": 356
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "FEED",
+          "name_span": {
+            "s": 362,
+            "e": 366
+          },
+          "target": {
+            "name": "Station",
+            "span": {
+              "s": 371,
+              "e": 378
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "seen_at",
+              "constraint": {
+                "kind": "Timestamp",
+                "span": {
+                  "s": 391,
+                  "e": 400
+                }
+              },
+              "span": {
+                "s": 383,
+                "e": 400
+              }
+            }
+          ],
+          "span": {
+            "s": 358,
+            "e": 403
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "READINGS",
+          "name_span": {
+            "s": 409,
+            "e": 417
+          },
+          "target": {
+            "name": "Reading",
+            "span": {
+              "s": 425,
+              "e": 432
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 405,
+            "e": 432
+          }
+        }
+      ],
+      "span": {
+        "s": 208,
+        "e": 434
+      }
+    }
+  ]
+}

@@ -134,7 +134,7 @@ func (sd *streamDecoder) resolveTypeTable() {
 		firstRow[i] = i
 		if first, dup := seen[e]; dup {
 			firstRow[i] = first
-			sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+			sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("types table rows %d and %d carry one identity %s", first, i, sd.duplicateEntryText(e))).Build())
 			continue
 		}
@@ -153,12 +153,21 @@ func (sd *streamDecoder) resolveTypeTable() {
 			sd.tableIDs[i] = t.ID()
 			continue
 		}
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_UNKNOWN_TYPE,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNKNOWN_TYPE,
 			fmt.Sprintf("types table row %d names %s, which the import closure does not declare",
 				i, sd.entryText(e))).
 			WithDetail(diag.DetailKeyType, TypeRef(e).String()).
 			Build())
 	}
+}
+
+// typeAt returns the type at a row of the types table, or false on a read without a schema. A read with one
+// stops before the body when a row resolves to no type.
+func (sd *streamDecoder) typeAt(row int) (schema.Type, bool) {
+	if sd.schema.IsZero() {
+		return schema.Type{}, false
+	}
+	return sd.schema.TypeByID(sd.tableIDs[row])
 }
 
 // rowAt resolves a nullable row reference without reporting it.
@@ -176,11 +185,11 @@ func (sd *streamDecoder) requireRow(row *int, position func() string) (int, bool
 		return r, true
 	}
 	if row == nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 			position()+" carries no types-table row").Build())
 		return 0, false
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, diag.E_SNAPSHOT_MALFORMED,
+	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("%s references types table row %d, which holds %d rows",
 			position(), *row, len(sd.typeTable))).Build())
 	return 0, false
@@ -220,7 +229,7 @@ func (sd *streamDecoder) rowWritten(row int) bool {
 	if row < 0 || row >= len(sd.typeTable) {
 		return false
 	}
-	return row >= len(sd.tableIDs) || sd.tableIDs[row].IsZero()
+	return sd.tableIDs[row].IsZero()
 }
 
 // entryText renders a row the schema does not resolve: the schema name whole when the import closure holds

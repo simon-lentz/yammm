@@ -1,0 +1,56 @@
+schema "store"
+
+abstract type Tracked {
+    first_seen Timestamp required @writeOnce
+}
+
+// A batch row holds an entry named update_props of its own.
+type Entry extends Tracked {
+    region       String primary
+    update_props String primary
+    origin       String @writeOnce
+    note         String
+}
+
+// The own declaration drops the inherited annotation.
+type Reading extends Tracked {
+    at         Timestamp primary
+    first_seen Timestamp required
+    value      Float
+}
+
+// The parts nest three deep: keyed, (one) and keyless.
+type Order {
+    placed Timestamp primary
+    number String    primary
+
+    --> AFTER (_:many) Order
+    --> CITES (_:many) Reading {
+        seen   Timestamp
+        weight Float
+    }
+    *-> SECTIONS (_:many) Section
+    *-> BILL_TO (_:one) Address
+    *-> SHIP_TO (_:one) Address
+}
+
+part type Section {
+    title String primary
+    on    Date   primary
+
+    *-> SUMMARY (_:one) Summary
+}
+
+part type Summary {
+    text String required
+
+    *-> MARKS (_:many) Mark
+}
+
+part type Mark {
+    mark Integer required
+}
+
+part type Address {
+    line String primary
+}

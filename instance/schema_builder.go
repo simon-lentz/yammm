@@ -39,7 +39,7 @@ func BuilderFor(s schema.Schema, typeName string) (*SchemaBuilder, error) {
 	}
 	typ, found := s.ResolveTypeName(typeName)
 	if !found {
-		return nil, resultErr(createErrorResult(diag.E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), Provenance{}))
+		return nil, resultErr(createErrorResult(E_INSTANCE_TYPE_NOT_FOUND, typeNotFound(typeName), Provenance{}))
 	}
 	if res, refused := instantiationRefusal(typ, typeName, true, Provenance{}); refused {
 		return nil, resultErr(res)
@@ -202,7 +202,7 @@ func (b *SchemaBuilder) record(callerPC uintptr, issue diag.Issue) {
 
 // otherKind is the E_UNKNOWN_FIELD for a name the type declares as the other kind of member.
 func (b *SchemaBuilder) otherKind(name, why string) diag.Issue {
-	issue := diag.NewIssue(diag.Error, diag.E_UNKNOWN_FIELD, diag.QuoteValue(name)+" "+why).
+	issue := diag.NewIssue(diag.Error, E_UNKNOWN_FIELD, diag.QuoteValue(name)+" "+why).
 		WithDetails(typeField(b.typeName, name)...)
 	return diagbuild.PlaceAt(issue, Provenance{}, path.Root.Key(name)).Build()
 }

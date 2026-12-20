@@ -249,7 +249,7 @@
         },
         {
           "msg": "\"positive_price\"",
-          "expr": "(\u003e= (p \"price\") 0)",
+          "expr": "(\u003e= (p \"price\") 0.0)",
           "span": {
             "s": 749,
             "e": 780

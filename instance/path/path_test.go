@@ -1,298 +1,75 @@
-package path
+package path_test
 
 import (
+	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/instance/path"
 )
 
-func TestRoot(t *testing.T) {
-	if got, want := Root.String(), "$"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-// The text may be one the methods would spell another way, or empty.
-func TestPath_KeepsItsTextAsWritten(t *testing.T) {
-	for _, text := range []string{"", "$", "$.a", `$["a"]`, "$[ 0 ]", "not a path", "$\xff"} {
-		if got, want := Path(text).String(), text; got != want {
-			t.Errorf("got %v, want %v", got, want)
-		}
-	}
-	if got, want := Path(`$["a"]`).Key("b").String(), `$["a"].b`; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-	if got, want := Path("").Key("b").String(), ".b"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestPath_Index(t *testing.T) {
-	tests := []struct {
-		name     string
-		build    func() Path
-		expected string
+func TestPath_AppendsASegmentToTheTextItHolds(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		got  path.Path
+		want string
 	}{
-		{
-			name:     "single index",
-			build:    func() Path { return Root.Index(0) },
-			expected: "$[0]",
-		},
-		{
-			name:     "nested index",
-			build:    func() Path { return Root.Index(0).Index(1) },
-			expected: "$[0][1]",
-		},
-		{
-			name:     "large index",
-			build:    func() Path { return Root.Index(1000000) },
-			expected: "$[1000000]",
-		},
+		{path.Root, "$"},
+		{"", ""},
+		{"$[ 0 ]", "$[ 0 ]"},
+		{path.Root.Index(0).Index(1000000), "$[0][1000000]"},
+		{path.Root.Key("data").Key("users").Index(0).Key("profile"), "$.data.users[0].profile"},
+		{path.Path(`$["a"]`).Key("b"), `$["a"].b`},
+		{path.Path("").Key("b"), ".b"},
+	} {
+		assert.Equal(t, row.want, row.got.String())
 	}
+	assert.PanicsWithValue(t, "path.Path.Index: negative index -1; the grammar spells none", func() { path.Root.Index(-1) })
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			b := tt.build()
-			if got, want := b.String(), tt.expected; got != want {
-				t.Errorf("got %v, want %v", got, want)
-			}
-		})
+func TestPath_SpellsAKey(t *testing.T) {
+	t.Parallel()
+	for key, want := range map[string]string{
+		"name":                   ".name",
+		"_private":               "._private",
+		"firstName1":             ".firstName1",
+		"1st":                    `["1st"]`,
+		"":                       `[""]`,
+		"a.b":                    `["a.b"]`,
+		"my-key":                 `["my-key"]`,
+		"with spaces":            `["with spaces"]`,
+		"日本語":                    `["日本語"]`,
+		`say "hello"`:            `["say \"hello\""]`,
+		`path\to`:                `["path\\to"]`,
+		"\n\r\t\b\f":             `["\n\r\t\b\f"]`,
+		"\x00\x1f":               `["\u0000\u001f"]`,
+		"a\xffb":                 `["a�b"]`,
+		strings.Repeat("a", 999): "." + strings.Repeat("a", 999),
+	} {
+		assert.Equal(t, "$"+want, path.Root.Key(key).String())
 	}
 }
 
-func TestPath_Key(t *testing.T) {
-	tests := []struct {
-		name     string
-		key      string
-		expected string
-	}{
-		{
-			name:     "simple identifier",
-			key:      "name",
-			expected: "$.name",
-		},
-		{
-			name:     "underscore prefix",
-			key:      "_private",
-			expected: "$._private",
-		},
-		{
-			name:     "with digits",
-			key:      "item1",
-			expected: "$.item1",
-		},
-		{
-			name:     "camelCase",
-			key:      "firstName",
-			expected: "$.firstName",
-		},
-		{
-			name:     "with spaces",
-			key:      "with spaces",
-			expected: `$["with spaces"]`,
-		},
-		{
-			name:     "starts with digit",
-			key:      "1st",
-			expected: `$["1st"]`,
-		},
-		{
-			name:     "empty key",
-			key:      "",
-			expected: `$[""]`,
-		},
-		{
-			name:     "special characters",
-			key:      "a.b.c",
-			expected: `$["a.b.c"]`,
-		},
-		{
-			name:     "with quotes",
-			key:      `say "hello"`,
-			expected: `$["say \"hello\""]`,
-		},
-		{
-			name:     "with backslash",
-			key:      `path\to\file`,
-			expected: `$["path\\to\\file"]`,
-		},
-		{
-			name:     "with newline",
-			key:      "line1\nline2",
-			expected: `$["line1\nline2"]`,
-		},
-		{
-			name:     "with tab",
-			key:      "col1\tcol2",
-			expected: `$["col1\tcol2"]`,
-		},
-		{
-			name:     "unicode",
-			key:      "日本語",
-			expected: `$["日本語"]`,
-		},
-		{
-			name:     "hyphen",
-			key:      "my-key",
-			expected: `$["my-key"]`,
-		},
-		{
-			name:     "invalid UTF-8 is written as U+FFFD, as the grammar reads it",
-			key:      "a\xffb",
-			expected: "$[\"a\uFFFDb\"]",
-		},
+var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// A key stands as it is when it is an identifier, and as a JSON string of it otherwise.
+func FuzzPath_Key(f *testing.F) {
+	for _, key := range []string{"name", "", "1st", "name\n", "with \"quotes\" and \\", "\xffkey", "\x01\x7f", "🎉"} {
+		f.Add(key)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			b := Root.Key(tt.key)
-			if got, want := b.String(), tt.expected; got != want {
-				t.Errorf("got %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-// refusesNegativeIndex names the refusal in Path.Index's panic message.
-const refusesNegativeIndex = "Index: negative index"
-
-// wantPanic asserts that call panics with a string message naming what.
-func wantPanic(t *testing.T, what string, call func()) {
-	t.Helper()
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Errorf("no panic; want a refusal naming %q", what)
+	f.Fuzz(func(t *testing.T, key string) {
+		text, _ := strings.CutPrefix(path.Root.Key(key).String(), "$")
+		if identifier.MatchString(key) {
+			require.Equal(t, "."+key, text)
 			return
 		}
-		msg, ok := r.(string)
-		if !ok {
-			t.Errorf("panic value is %T; want a string", r)
-			return
-		}
-		if !strings.Contains(msg, what) {
-			t.Errorf("panic message %q does not name %q", msg, what)
-		}
-	}()
-	call()
-}
-
-func TestPath_IndexRefusesANegativeIndex(t *testing.T) {
-	wantPanic(t, refusesNegativeIndex, func() { _ = Root.Index(-1) })
-}
-
-func TestPath_Chaining(t *testing.T) {
-	tests := []struct {
-		name     string
-		build    func() Path
-		expected string
-	}{
-		{
-			name: "key then index",
-			build: func() Path {
-				return Root.Key("items").Index(0)
-			},
-			expected: "$.items[0]",
-		},
-		{
-			name: "index then key",
-			build: func() Path {
-				return Root.Index(0).Key("name")
-			},
-			expected: "$[0].name",
-		},
-		{
-			name: "complex path",
-			build: func() Path {
-				return Root.Key("data").Key("users").Index(0).Key("profile").Key("address")
-			},
-			expected: "$.data.users[0].profile.address",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			b := tt.build()
-			if got, want := b.String(), tt.expected; got != want {
-				t.Errorf("got %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-func TestPath_Immutability(t *testing.T) {
-	root := Root
-	child1 := root.Key("a")
-	child2 := root.Key("b")
-
-	if got, want := root.String(), "$"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-	if got, want := child1.String(), "$.a"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-	if got, want := child2.String(), "$.b"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-
-	grandchild := child1.Index(0)
-	if got, want := child1.String(), "$.a"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-	if got, want := grandchild.String(), "$.a[0]"; got != want {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestPath_EdgeCases(t *testing.T) {
-	t.Run("control characters", func(t *testing.T) {
-		b := Root.Key("\x00\x01\x1f")
-		s := b.String()
-		if !strings.Contains(s, `\u0000`) {
-			t.Errorf("%q does not contain %q", s, `\u0000`)
-		}
-		if !strings.Contains(s, `\u0001`) {
-			t.Errorf("%q does not contain %q", s, `\u0001`)
-		}
-		if !strings.Contains(s, `\u001f`) {
-			t.Errorf("%q does not contain %q", s, `\u001f`)
-		}
-	})
-
-	t.Run("a lone control character", func(t *testing.T) {
-		if got, want := Root.Key("\x1f").String(), `$["\u001f"]`; got != want {
-			t.Errorf("got %v, want %v", got, want)
-		}
-	})
-
-	t.Run("carriage return", func(t *testing.T) {
-		b := Root.Key("a\rb")
-		if got, want := b.String(), `$["a\rb"]`; got != want {
-			t.Errorf("got %v, want %v", got, want)
-		}
-	})
-
-	t.Run("backspace escape", func(t *testing.T) {
-		b := Root.Key("a\bb")
-		if got, want := b.String(), `$["a\bb"]`; got != want {
-			t.Errorf("got %v, want %v", got, want)
-		}
-	})
-
-	t.Run("form feed escape", func(t *testing.T) {
-		b := Root.Key("a\fb")
-		if got, want := b.String(), `$["a\fb"]`; got != want {
-			t.Errorf("got %v, want %v", got, want)
-		}
-	})
-
-	t.Run("very long key", func(t *testing.T) {
-		longKey := make([]byte, 10000)
-		for i := range longKey {
-			longKey[i] = 'a'
-		}
-		b := Root.Key(string(longKey))
-		if got := len(b.String()); got != 10002 {
-			t.Errorf("len = %d, want %d", got, 10002)
-		}
+		var keys []string
+		require.NoError(t, json.Unmarshal([]byte(text), &keys), text)
+		// A conversion to runes writes each byte of invalid UTF-8 as U+FFFD.
+		require.Equal(t, []string{string([]rune(key))}, keys, text)
 	})
 }

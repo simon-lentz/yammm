@@ -212,9 +212,7 @@ func isCall(m *jrpc2.ParsedRequest) bool {
 // than null, or no method that is a non-empty string.
 func isResponse(bits []byte) bool {
 	var m map[string]json.RawMessage
-	if json.Unmarshal(bits, &m) != nil {
-		return false
-	}
+	_ = json.Unmarshal(bits, &m) //nolint:errcheck // jrpc2's parse read an ID or a method from them, so they are an object
 	var method string
 	_ = json.Unmarshal(m["method"], &method) //nolint:errcheck // a method that is no string is empty, as in jrpc2
 	var e *jrpc2.Error
@@ -388,12 +386,7 @@ func (c *stoppableChannel) refuse(bits []byte, code jrpc2.Code, msg string) {
 // failCall hands jrpc2 an error answer to the server's request id, which jrpc2 gives that request and does not
 // answer.
 func (c *stoppableChannel) failCall(id string, code jrpc2.Code, msg string) {
-	bits, err := encodeError(id, code, msg)
-	if err != nil {
-		c.logger.Error("encode a failed call's answer", slog.Any("error", err))
-		return
-	}
-	c.forward(frame{bits: bits})
+	c.forward(frame{bits: encodeError(id, code, msg)})
 }
 
 func (c *stoppableChannel) forward(f frame) {
@@ -414,28 +407,24 @@ type errorResponse struct {
 }
 
 // encodeError returns an error response under id, "" for a null ID.
-func encodeError(id string, code jrpc2.Code, msg string) ([]byte, error) {
+func encodeError(id string, code jrpc2.Code, msg string) []byte {
 	raw := json.RawMessage("null")
 	if id != "" {
 		raw = json.RawMessage(id)
 	}
-	return json.Marshal(errorResponse{JSONRPC: "2.0", ID: raw, Error: &jrpc2.Error{Code: code, Message: msg}}) //nolint:wrapcheck // the caller logs it
+	bits, _ := json.Marshal(errorResponse{JSONRPC: "2.0", ID: raw, Error: &jrpc2.Error{Code: code, Message: msg}}) //nolint:errchkjson // an ID jrpc2's parse read is valid JSON
+	return bits
 }
 
 // reply queues the gate's refusal under id, "" for a null ID. The refusal holds id open until it is written,
 // unless a message under id holds it already.
 func (c *stoppableChannel) reply(id string, code jrpc2.Code, msg string) {
-	bits, err := encodeError(id, code, msg)
-	if err != nil {
-		c.logger.Error("encode a refusal", slog.Any("error", err))
-		return
-	}
+	r := refusal{bits: encodeError(id, code, msg)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.broken {
 		return
 	}
-	r := refusal{bits: bits}
 	if _, held := c.open[id]; id != "" && !held {
 		c.open[id] = struct{}{}
 		r.hold = id
@@ -586,34 +575,37 @@ func (c *stoppableChannel) Recv() ([]byte, error) {
 			}
 			continue
 		}
-		select {
-		case <-c.arrived:
-		case <-c.done:
-		}
+		<-c.arrived
 	}
 }
 
-// Send writes jrpc2's message and counts each response it carries as an answer. A response's ID leaves the
+// Send writes jrpc2's message, always one object since the gate forwards no batch. A response's ID leaves the
 // open set before the write, so a client that reuses it once answered is not refused.
 func (c *stoppableChannel) Send(msg []byte) error {
 	msg = requestCancelled(msg)
-	resps, calls := outgoing(msg)
-	ids := make([]string, len(resps))
+	var env envelope
+	_ = json.Unmarshal(msg, &env) //nolint:errcheck // jrpc2 encoded it
+	id := ""
+	if !isNullID(env.ID) {
+		id = compactID(env.ID)
+	}
+	answer := id != "" && env.Method == nil
 	c.writer <- struct{}{}
 	c.mu.Lock()
-	for _, id := range calls {
+	switch {
+	case answer:
+		delete(c.open, id)
+		delete(c.cancelled, id)
+	case id != "":
 		c.calls[id] = struct{}{}
-	}
-	for i, r := range resps {
-		ids[i] = r.id
-		delete(c.open, r.id)
-		delete(c.cancelled, r.id)
 	}
 	c.mu.Unlock()
 	err := c.write(msg)
 	<-c.writer
-	c.endInitializing(resps)
-	c.settle(ids)
+	if answer {
+		c.endInitializing(id, len(env.Error) > 0)
+		c.settle(id)
+	}
 	return err
 }
 
@@ -633,61 +625,25 @@ func requestCancelled(msg []byte) []byte {
 	}
 	e["code"] = json.RawMessage(strconv.Itoa(int(requestCancelledCode)))
 	e["message"] = json.RawMessage(`"request cancelled"`)
-	var err error
-	if resp["error"], err = json.Marshal(e); err != nil {
-		return msg
-	}
-	out, err := json.Marshal(resp)
-	if err != nil {
-		return msg
-	}
+	resp["error"], _ = json.Marshal(e) //nolint:errchkjson // each value is valid JSON
+	out, _ := json.Marshal(resp)       //nolint:errchkjson // as above
 	return out
 }
 
 // endInitializing ends initializing once initialize's answer is written, and an error returns the session to
 // uninitialized. The answer is found by its ID, since a message jrpc2 refused before initialize can be
 // answered first.
-func (c *stoppableChannel) endInitializing(resps []response) {
+func (c *stoppableChannel) endInitializing(id string, failed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, r := range resps {
-		if r.id != c.initID {
-			continue
-		}
-		c.state, c.initID = initialized, ""
-		if r.failed {
-			c.state = uninitialized
-		}
-		wake(c.room)
+	if id != c.initID {
 		return
 	}
-}
-
-// response is one response jrpc2's message carries: its ID, compacted, and whether it is an error.
-type response struct {
-	id     string
-	failed bool
-}
-
-// outgoing returns the responses jrpc2's message carries, and the IDs of the requests it carries.
-func outgoing(msg []byte) (resps []response, calls []string) {
-	var one envelope
-	var many []envelope
-	if json.Unmarshal(msg, &one) == nil {
-		many = []envelope{one}
-	} else if json.Unmarshal(msg, &many) != nil {
-		return nil, nil
+	c.state, c.initID = initialized, ""
+	if failed {
+		c.state = uninitialized
 	}
-	for _, env := range many {
-		switch {
-		case isNullID(env.ID):
-		case env.Method == nil:
-			resps = append(resps, response{id: compactID(env.ID), failed: len(env.Error) > 0 && string(env.Error) != "null"})
-		default:
-			calls = append(calls, compactID(env.ID))
-		}
-	}
-	return resps, calls
+	wake(c.room)
 }
 
 // answersCall reports whether id is that of a request the server sent and the client has not answered, and
@@ -700,12 +656,11 @@ func (c *stoppableChannel) answersCall(id string) bool {
 	return ok
 }
 
-func (c *stoppableChannel) settle(ids []string) {
+// settle counts a message jrpc2 took under id as answered.
+func (c *stoppableChannel) settle(id string) {
 	c.mu.Lock()
-	for _, id := range ids {
-		if c.pending[id]--; c.pending[id] <= 0 {
-			delete(c.pending, id)
-		}
+	if c.pending[id]--; c.pending[id] <= 0 {
+		delete(c.pending, id)
 	}
 	c.mu.Unlock()
 	wake(c.answered)
@@ -748,8 +703,6 @@ func firstByte(data []byte) byte {
 // compactID spells an ID as jrpc2 writes it back, so a request and its response meet under one key.
 func compactID(id json.RawMessage) string {
 	var b bytes.Buffer
-	if json.Compact(&b, id) != nil {
-		return string(id)
-	}
+	_ = json.Compact(&b, id) //nolint:errcheck // an ID decoded from a message is valid JSON
 	return b.String()
 }

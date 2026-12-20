@@ -21,21 +21,13 @@ func ToUInteger(n int) protocol.UInteger {
 // code units in the text the client holds, which [Texts] defines, and one in the middle of a surrogate pair
 // gives the rune's start. It returns false when the source or the line is unknown.
 func ByteOffsetFromLSP(sources *Texts, id location.SourceID, line, char int) (int, bool) {
-	if sources == nil {
-		return 0, false
-	}
-
 	// An LSP line is 0-based, and a registry line is 1-based.
 	lineStart, ok := sources.characterOrigin(id, line+1)
 	if !ok {
 		return 0, false
 	}
 
-	content, ok := sources.ContentBySource(id)
-	if !ok {
-		return 0, false
-	}
-
+	content, _ := sources.ContentBySource(id)
 	return UTF16CharToByteOffset(content, lineStart, char), true
 }
 
@@ -116,79 +108,24 @@ func ByteToUTF16Offset(content []byte, lineStart, targetByte int) int {
 	return utf16Units
 }
 
-// SpanToLSPRange converts span to 0-based line and character pairs, the characters in UTF-16 units of the
-// text the client holds, which [Texts] defines. A source or line sources does not hold gives the rune column
-// less one, and an unknown end takes the start's position. It returns false for a nil sources, a zero span
-// and an unknown start.
-func SpanToLSPRange(sources *Texts, span location.Span) (start, end [2]int, ok bool) {
-	if span.IsZero() || !span.Start.IsValid() {
-		return [2]int{}, [2]int{}, false
+// SpanToProtocolRange converts span to the protocol's range, the characters in UTF-16 units of the text the
+// client holds, which [Texts] defines. A line sources does not hold gives the rune column less one. An unknown
+// start is the document's start, and an unknown end the span's start.
+func SpanToProtocolRange(sources *Texts, span location.Span) protocol.Range {
+	start := position(sources, span.Source, span.Start)
+	if !span.End.IsValid() {
+		return protocol.Range{Start: start, End: start}
 	}
-
-	if sources == nil {
-		return [2]int{}, [2]int{}, false
-	}
-
-	content, hasContent := sources.ContentBySource(span.Source)
-
-	startLine := max(span.Start.Line-1, 0)
-	var startChar int
-	if hasContent {
-		lineStartByte, lineOk := sources.characterOrigin(span.Source, span.Start.Line)
-		if lineOk {
-			startChar = ByteToUTF16Offset(content, lineStartByte, span.Start.Offset)
-		} else {
-			startChar = span.Start.Column - 1
-		}
-	} else {
-		startChar = span.Start.Column - 1
-	}
-
-	endLine := startLine
-	endChar := startChar
-	if span.End.IsValid() {
-		endLine = max(span.End.Line-1, 0)
-		if hasContent {
-			lineStartByte, lineOk := sources.characterOrigin(span.Source, span.End.Line)
-			if lineOk {
-				endChar = ByteToUTF16Offset(content, lineStartByte, span.End.Offset)
-			} else {
-				endChar = span.End.Column - 1
-			}
-		} else {
-			endChar = span.End.Column - 1
-		}
-	}
-
-	return [2]int{startLine, startChar}, [2]int{endLine, endChar}, true
+	return protocol.Range{Start: start, End: position(sources, span.Source, span.End)}
 }
 
-// SpanToProtocolRange is [SpanToLSPRange] as a protocol.Range. Where that gives no range, the result is the
-// span's own lines and columns, each less one and at least zero.
-func SpanToProtocolRange(sources *Texts, span location.Span) protocol.Range {
-	start, end, ok := SpanToLSPRange(sources, span)
-	if ok {
-		return protocol.Range{
-			Start: protocol.Position{
-				Line:      ToUInteger(start[0]),
-				Character: ToUInteger(start[1]),
-			},
-			End: protocol.Position{
-				Line:      ToUInteger(end[0]),
-				Character: ToUInteger(end[1]),
-			},
-		}
+func position(sources *Texts, id location.SourceID, pos location.Position) protocol.Position {
+	char := pos.Column - 1
+	if origin, ok := sources.characterOrigin(id, pos.Line); ok {
+		content, _ := sources.ContentBySource(id)
+		char = ByteToUTF16Offset(content, origin, pos.Offset)
 	}
-	return protocol.Range{
-		Start: protocol.Position{
-			Line:      ToUInteger(max(span.Start.Line-1, 0)),
-			Character: ToUInteger(max(span.Start.Column-1, 0)),
-		},
-		End: protocol.Position{
-			Line:      ToUInteger(max(span.End.Line-1, 0)),
-			Character: ToUInteger(max(span.End.Column-1, 0)),
-		},
-	}
+	return protocol.Position{Line: ToUInteger(pos.Line - 1), Character: ToUInteger(char)}
 }
 
 // decodeRune is [utf8.DecodeRune], except that invalid UTF-8 is one [utf8.RuneError] for each maximal subpart

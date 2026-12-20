@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,129 +17,106 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/cli"
+	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
 
-// startOnFIFO starts name with args, each "FIFO" replaced by the path of a new FIFO, and returns the process,
-// its stderr, the FIFO's write end, open once the process holds the FIFO for reading, and the FIFO's path.
-func startOnFIFO(t *testing.T, name string, args ...string) (*exec.Cmd, *bytes.Buffer, *os.File, string) {
+const (
+	validSchema = "../../internal/cli/testdata/valid.yammm"
+	uuidSchema  = "schema \"s\"\n\ntype T {\n\tid UUID primary\n}\n"
+)
+
+// mkfifo returns the path of a new FIFO.
+func mkfifo(t *testing.T) string {
 	t.Helper()
-	fifo := filepath.Join(t.TempDir(), "in.yammm")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join(t.TempDir(), "fifo")
+	require.NoError(t, syscall.Mkfifo(path, 0o600))
+	return path
+}
+
+// withFIFO returns args with each "FIFO" replaced by path.
+func withFIFO(path string, args []string) []string {
 	args = slices.Clone(args)
-	for i, a := range args {
-		if a == "FIFO" {
-			args[i] = fifo
+	for i, arg := range args {
+		if arg == "FIFO" {
+			args[i] = path
 		}
 	}
-	cmd := exec.CommandContext(t.Context(), name, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
-	// A writer's non-blocking open fails with ENXIO until a reader holds the FIFO.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	return args
+}
+
+// openWriter returns fifo's write end once a process holds its read end.
+func openWriter(t *testing.T, fifo string) *os.File {
+	t.Helper()
+	for deadline := time.Now().Add(bound); ; time.Sleep(5 * time.Millisecond) {
+		// A writer's non-blocking open fails with ENXIO until a reader holds the FIFO.
 		w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		if err == nil {
 			t.Cleanup(func() { _ = w.Close() })
-			return cmd, &stderr, w, fifo
+			return w
 		}
-		if !errors.Is(err, syscall.ENXIO) || time.Now().After(deadline) {
-			t.Fatalf("open the FIFO's write end: %v", err)
-		}
-		time.Sleep(5 * time.Millisecond)
+		require.ErrorIs(t, err, syscall.ENXIO)
+		require.True(t, time.Now().Before(deadline), "no process opened the FIFO")
 	}
 }
 
-// waitSignaled waits for cmd and reports whether a signal sig ended it.
-func waitSignaled(t *testing.T, cmd *exec.Cmd, sig syscall.Signal) bool {
+// assertStopped checks that cmd exited 3 and that its document holds the signal and the cancellation of what.
+func assertStopped(t *testing.T, cmd *exec.Cmd, stderr *bytes.Buffer, sig syscall.Signal, what string) {
 	t.Helper()
-	err := cmd.Wait()
-	exitErr, ok := errors.AsType[*exec.ExitError](err)
-	if !ok {
-		return false
+	assert.Equal(t, cli.ExitRuntime, cmd.ProcessState.ExitCode(), stderr)
+	type failure struct{ Code, Message, Exit string }
+	var got []failure
+	for _, issue := range clitest.Issues(t, stderr.String()) {
+		got = append(got, failure{issue.Code, issue.Message, issue.Detail("exit_code")})
 	}
-	ws, ok := exitErr.Sys().(syscall.WaitStatus)
-	return ok && ws.Signaled() && ws.Signal() == sig
-}
-
-const fifoSchema = "schema \"s\"\n\ntype T {\n\tid UUID primary\n}\n"
-
-// waitExit waits for cmd and fails the test when it outlives bound.
-func waitExit(t *testing.T, cmd *exec.Cmd, bound time.Duration) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(bound):
-		t.Fatalf("the process outlived %v", bound)
-	}
-}
-
-// stopDocument returns the issues of a run sig stopped in what: one cancellation and the signal.
-func stopDocument(sig syscall.Signal, what string) []string {
 	received := sig.String() + " signal received"
-	return []string{
-		"E_COMMAND_FAILED " + received + " exit_code=3",
-		"E_CONTEXT_CANCELLED " + what + ": " + received + " exit_code=",
-	}
+	assert.ElementsMatch(t, []failure{
+		{"E_CONTEXT_CANCELLED", what + ": " + received, ""},
+		{"E_COMMAND_FAILED", received, "3"},
+	}, got)
 }
 
-// checkStopped waits for cmd, which sig stopped, and checks it exits 3 with the issues want.
-func checkStopped(t *testing.T, cmd *exec.Cmd, stderr *bytes.Buffer, want []string) {
+// assertKilled checks that sig ended the process whose Wait returned err.
+func assertKilled(t *testing.T, err error, sig syscall.Signal) {
 	t.Helper()
-	waitExit(t, cmd, 10*time.Second)
-	if code := cmd.ProcessState.ExitCode(); code != cli.ExitRuntime {
-		t.Errorf("%v, want exit %d\n%s", cmd.ProcessState, cli.ExitRuntime, stderr)
-	}
-	var got []string
-	for _, iss := range decodeDocument(t, stderr.String()).Issues {
-		exit, _ := iss.detail("exit_code")
-		got = append(got, iss.Code+" "+iss.Message+" exit_code="+exit)
-	}
-	slices.Sort(got)
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("the document's issues (-want +got):\n%s", diff)
-	}
+	ended, ok := errors.AsType[*exec.ExitError](err)
+	require.True(t, ok, "%v", err)
+	status, ok := ended.Sys().(syscall.WaitStatus)
+	require.True(t, ok)
+	assert.True(t, status.Signaled(), "%v", err)
+	assert.Equal(t, sig, status.Signal())
 }
 
-// stopFixtures writes a schema, a data file and a snapshot of them, and returns their paths.
-func stopFixtures(t *testing.T) (schema, data, snap string) {
+// many returns the text of n items, each written by format, which takes the item's index.
+func many(n int, before, format, sep, after string) string {
+	items := make([]string, n)
+	for i := range items {
+		items[i] = fmt.Sprintf(format, i)
+	}
+	return before + strings.Join(items, sep) + after
+}
+
+// bigSchema writes a schema whose formatted or generated text fills any pipe's buffer.
+func bigSchema(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	schema, data, snap = filepath.Join(dir, "s.yammm"), filepath.Join(dir, "d.json"), filepath.Join(dir, "s.ys")
-	if err := os.WriteFile(schema, []byte(fifoSchema), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(data, []byte(`{"T": [{"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8"}]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.CommandContext(t.Context(), "yammm", "snapshot", "save", schema, data, "-o", snap).CombinedOutput(); err != nil {
-		t.Fatalf("snapshot save: %v\n%s", err, out)
-	}
-	return schema, data, snap
+	return clitest.WriteFile(t, "big.yammm", many(3000, "schema \"big\"\n", "\ntype T%d {\n\tid String primary\n\tname String required\n}\n", "", ""))
 }
 
 // A run a signal stops while it waits to read an operand writes its document and exits 3.
 func TestRun_ASignalStopsARunWaitingOnItsOperand(t *testing.T) {
 	t.Parallel()
-	schema, data, snap := stopFixtures(t)
+	schema := clitest.WriteFile(t, "s.yammm", uuidSchema)
+	data := clitest.WriteFile(t, "d.json", `{"T": [{"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8"}]}`)
+	out := filepath.Join(t.TempDir(), "out.ys")
 	for _, args := range [][]string{
 		{"fmt", "FIFO"},
 		{"fmt", schema, "FIFO", schema},
 		{"check", schema, "FIFO"},
 		{"check", schema, data, "FIFO"},
-		{"snapshot", "save", schema, data, "--into", "FIFO", "-o", snap + ".out"},
+		{"snapshot", "save", schema, data, "--into", "FIFO", "-o", out},
 		{"snapshot", "verify", schema, "FIFO"},
 		{"snapshot", "info", "FIFO"},
 		{"snapshot", "info", "--header-only", "FIFO"},
@@ -146,148 +124,87 @@ func TestRun_ASignalStopsARunWaitingOnItsOperand(t *testing.T) {
 		for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 			t.Run(strings.Join(args, " ")+"/"+sig.String(), func(t *testing.T) {
 				t.Parallel()
-				cmd, stderr, _, fifo := startOnFIFO(t, "yammm", append([]string{"--json"}, args...)...)
-				if err := cmd.Process.Signal(sig); err != nil {
-					t.Fatal(err)
-				}
-				checkStopped(t, cmd, stderr, stopDocument(sig, "read "+fifo))
+				fifo := mkfifo(t)
+				cmd := yammm(t, append([]string{"--json"}, withFIFO(fifo, args)...)...)
+				var stderr bytes.Buffer
+				cmd.Stderr = &stderr
+				ended := start(t, cmd)
+				openWriter(t, fifo)
+				require.NoError(t, cmd.Process.Signal(sig))
+				_ = wait(t, ended, 10*time.Second)
+				assertStopped(t, cmd, &stderr, sig, "read "+fifo)
 			})
 		}
-	}
-}
-
-// bigSchema writes a schema whose formatted or generated text fills any pipe's buffer.
-func bigSchema(t *testing.T) string {
-	t.Helper()
-	var b strings.Builder
-	b.WriteString("schema \"big\"\n")
-	for i := range 3000 {
-		fmt.Fprintf(&b, "\ntype T%d {\n\tid String primary\n\tname String required\n}\n", i)
-	}
-	path := filepath.Join(t.TempDir(), "big.yammm")
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// A run a signal stops while its write of standard output waits on a reader writes its document and exits 3.
-func TestRun_ASignalStopsAWriteOfStandardOutput(t *testing.T) {
-	t.Parallel()
-	big := bigSchema(t)
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	cmd := exec.CommandContext(t.Context(), "yammm", "--json", "fmt", big)
-	var stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = w, &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
-	// A byte read means the run is writing, so its signals are installed; nothing reads after it.
-	if _, err := r.Read(make([]byte, 1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	checkStopped(t, cmd, &stderr, stopDocument(syscall.SIGTERM, "write standard output"))
-}
-
-// bigData writes data of schema s's type T whose snapshot fills any pipe's buffer.
-func bigData(t *testing.T) string {
-	t.Helper()
-	var b strings.Builder
-	b.WriteString(`{"T": [`)
-	for i := range 5000 {
-		if i > 0 {
-			b.WriteString(",")
-		}
-		fmt.Fprintf(&b, `{"id": "00000000-0000-4000-8000-%012d"}`, i)
-	}
-	b.WriteString("]}")
-	path := filepath.Join(t.TempDir(), "big.json")
-	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// A run a signal stops while its write through a FIFO waits on the reader writes its document and exits 3.
-func TestRun_ASignalStopsAWriteThroughAFIFO(t *testing.T) {
-	t.Parallel()
-	schema, _, _ := stopFixtures(t)
-	big, data := bigSchema(t), bigData(t)
-	for _, args := range [][]string{
-		{"gen", "--to", "md", "-o", "FIFO", big},
-		{"snapshot", "save", schema, data, "-o", "FIFO"},
-	} {
-		t.Run(strings.Join(args[:2], " "), func(t *testing.T) {
-			t.Parallel()
-			fifo := filepath.Join(t.TempDir(), "out")
-			if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			rfd, err := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer syscall.Close(rfd)
-			args = slices.Clone(args)
-			args[slices.Index(args, "FIFO")] = fifo
-			cmd := exec.CommandContext(t.Context(), "yammm", append([]string{"--json"}, args...)...) //nolint:gosec // the tests name the command
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = cmd.Process.Kill() })
-			// A byte read means the run is writing, so its signals are installed; nothing reads after it.
-			deadline := time.Now().Add(30 * time.Second)
-			for {
-				n, err := syscall.Read(rfd, make([]byte, 1))
-				if n == 1 {
-					break
-				}
-				if (err != nil && !errors.Is(err, syscall.EAGAIN)) || time.Now().After(deadline) {
-					t.Fatalf("read the FIFO: %d, %v\n%s", n, err, &stderr)
-				}
-				time.Sleep(5 * time.Millisecond)
-			}
-			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			checkStopped(t, cmd, &stderr, stopDocument(syscall.SIGTERM, "write "+fifo))
-		})
 	}
 }
 
 // A text document states a stopped read, and the signal after it.
 func TestRun_ATextDocumentStatesAStoppedRead(t *testing.T) {
 	t.Parallel()
-	schema, _, _ := stopFixtures(t)
+	schema := clitest.WriteFile(t, "s.yammm", uuidSchema)
 	for _, args := range [][]string{{"fmt", "FIFO"}, {"fmt", schema, "FIFO", schema}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
-			cmd, stderr, _, fifo := startOnFIFO(t, "yammm", args...)
-			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			waitExit(t, cmd, 10*time.Second)
-			if code := cmd.ProcessState.ExitCode(); code != cli.ExitRuntime {
-				t.Errorf("%v, want exit %d", cmd.ProcessState, cli.ExitRuntime)
-			}
-			for _, want := range []string{"[E_CONTEXT_CANCELLED]: read " + fifo + ": terminated signal received", "error: terminated signal received"} {
-				if !strings.Contains(stderr.String(), want) {
-					t.Errorf("the document does not state %q:\n%s", want, stderr)
-				}
-			}
+			fifo := mkfifo(t)
+			cmd := yammm(t, withFIFO(fifo, args)...)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			ended := start(t, cmd)
+			openWriter(t, fifo)
+			require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+			_ = wait(t, ended, 10*time.Second)
+			assert.Equal(t, cli.ExitRuntime, cmd.ProcessState.ExitCode())
+			assert.Contains(t, stderr.String(), "[E_CONTEXT_CANCELLED]: read "+fifo+": terminated signal received")
+			assert.Contains(t, stderr.String(), "error: terminated signal received")
+		})
+	}
+}
+
+// A run a signal stops while its write of standard output waits on a reader writes its document and exits 3.
+func TestRun_ASignalStopsAWriteOfStandardOutput(t *testing.T) {
+	t.Parallel()
+	r, w := pipe(t)
+	cmd := yammm(t, "--json", "fmt", bigSchema(t))
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = w, &stderr
+	ended := start(t, cmd)
+	require.NoError(t, w.Close()) // so a run that writes nothing ends the read
+	// A byte read means the run is writing, so its signals are installed; nothing reads after it.
+	_, err := r.Read(make([]byte, 1))
+	require.NoError(t, err)
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	_ = wait(t, ended, 10*time.Second)
+	assertStopped(t, cmd, &stderr, syscall.SIGTERM, "write standard output")
+}
+
+// A run a signal stops while its write through a FIFO waits on the reader writes its document and exits 3.
+func TestRun_ASignalStopsAWriteThroughAFIFO(t *testing.T) {
+	t.Parallel()
+	schema := clitest.WriteFile(t, "s.yammm", uuidSchema)
+	data := clitest.WriteFile(t, "big.json", many(5000, `{"T": [`, `{"id": "00000000-0000-4000-8000-%012d"}`, ",", "]}"))
+	for _, args := range [][]string{
+		{"gen", "--to", "md", "-o", "FIFO", bigSchema(t)},
+		{"snapshot", "save", schema, data, "-o", "FIFO"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			t.Parallel()
+			fifo := mkfifo(t)
+			// A non-blocking open of the read end returns before a writer comes.
+			r, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+			require.NoError(t, err)
+			defer r.Close()
+			cmd := yammm(t, append([]string{"--json"}, withFIFO(fifo, args)...)...)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			ended := start(t, cmd)
+			// A byte read means the run is writing, so its signals are installed; nothing reads after it.
+			require.Eventually(t, func() bool {
+				n, _ := r.Read(make([]byte, 1))
+				return n == 1
+			}, bound, 5*time.Millisecond, "the run wrote nothing")
+			require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+			_ = wait(t, ended, 10*time.Second)
+			assertStopped(t, cmd, &stderr, syscall.SIGTERM, "write "+fifo)
 		})
 	}
 }
@@ -299,191 +216,273 @@ func TestRun_ASignalEndsARunWhoseDiagnosticsWaitOnAReader(t *testing.T) {
 	args := []string{"fmt"}
 	for i := range 1000 {
 		path := filepath.Join(dir, fmt.Sprintf("e%d.yammm", i))
-		if err := os.WriteFile(path, []byte("schema \"e\"\n\ntype {\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte("schema \"e\"\n\ntype {\n"), 0o600))
 		args = append(args, path)
 	}
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	cmd := exec.CommandContext(t.Context(), "yammm", args...)
+	r, w := pipe(t)
+	cmd := yammm(t, args...)
 	cmd.Stderr = w
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	ended := start(t, cmd)
+	require.NoError(t, w.Close()) // so a run that writes nothing ends the read
 	// A byte read means the run is flushing, so its signals are installed; nothing reads after it.
-	if _, err := r.Read(make([]byte, 1)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := r.Read(make([]byte, 1))
+	require.NoError(t, err)
 	time.Sleep(200 * time.Millisecond)
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	waitExit(t, cmd, 10*time.Second)
-	if code := cmd.ProcessState.ExitCode(); code != cli.ExitRuntime {
-		t.Errorf("%v, want exit %d", cmd.ProcessState, cli.ExitRuntime)
-	}
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	_ = wait(t, ended, 10*time.Second)
+	assert.Equal(t, cli.ExitRuntime, cmd.ProcessState.ExitCode())
 }
 
 // The signals are released before the document is written, so a signal then takes its default action.
 func TestRun_ASignalWhileTheDocumentIsWrittenEndsTheRunAtOnce(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	schema := filepath.Join(dir, "p.yammm")
-	if err := os.WriteFile(schema, []byte("schema \"p\"\n\ntype P {\n\tid String primary\n\tname String required\n}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var data strings.Builder
-	data.WriteString(`{"P": [`)
-	for i := range 5000 {
-		if i > 0 {
-			data.WriteString(",")
-		}
-		fmt.Fprintf(&data, `{"id": "p%d"}`, i)
-	}
-	data.WriteString("]}")
-	dataPath := filepath.Join(dir, "d.json")
-	if err := os.WriteFile(dataPath, []byte(data.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	cmd := exec.CommandContext(t.Context(), "yammm", "--json", "check", schema, dataPath)
+	data := clitest.WriteFile(t, "d.json", many(5000, `{"Person": [`, `{"id": "p%d"}`, ",", "]}"))
+	_, w := pipe(t)
+	cmd := yammm(t, "--json", "check", validSchema, data)
 	cmd.Stderr = w
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
-	// Nothing reads r, so the document's write blocks once the run has ended.
+	ended := start(t, cmd)
+	// Nothing reads the pipe, so the document's write blocks once the run has ended.
 	time.Sleep(3 * time.Second)
-	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan bool, 1)
-	go func() { done <- waitSignaled(t, cmd, syscall.SIGINT) }()
-	select {
-	case signaled := <-done:
-		if !signaled {
-			t.Errorf("the process did not die of SIGINT: %v", cmd.ProcessState)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the process outlived the signal")
-	}
+	require.NoError(t, cmd.Process.Signal(syscall.SIGINT))
+	assertKilled(t, wait(t, ended, 3*time.Second), syscall.SIGINT)
 }
 
 // help, --version and a completion script take a signal's default action.
 func TestRun_ASignalEndsCobrasOwnOutput(t *testing.T) {
 	t.Parallel()
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, fd := range fds {
-		for _, opt := range []int{syscall.SO_SNDBUF, syscall.SO_RCVBUF} {
-			if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, opt, 1024); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
+	require.NoError(t, err)
 	w, r := os.NewFile(uintptr(fds[0]), "w"), os.NewFile(uintptr(fds[1]), "r")
 	defer r.Close()
-	cmd := exec.CommandContext(t.Context(), "yammm", "completion", "bash")
-	cmd.Stdout = w
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
-	// Nothing reads r, so the script's write blocks.
-	time.Sleep(500 * time.Millisecond)
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan bool, 1)
-	go func() { done <- waitSignaled(t, cmd, syscall.SIGTERM) }()
-	select {
-	case signaled := <-done:
-		if !signaled {
-			t.Errorf("the process did not die of SIGTERM: %v", cmd.ProcessState)
+	defer w.Close()
+	for _, fd := range fds {
+		for _, opt := range []int{syscall.SO_SNDBUF, syscall.SO_RCVBUF} {
+			require.NoError(t, syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, opt, 1024))
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the process outlived the signal")
 	}
+	cmd := yammm(t, "completion", "bash")
+	cmd.Stdout = w
+	ended := start(t, cmd)
+	// Nothing reads the socket, so the script's write blocks.
+	time.Sleep(500 * time.Millisecond)
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	assertKilled(t, wait(t, ended, 3*time.Second), syscall.SIGTERM)
 }
 
 // SIGINT the process starts with ignored stays ignored.
 func TestRun_AnIgnoredInterruptStaysIgnored(t *testing.T) {
 	t.Parallel()
-	yammm, err := exec.LookPath("yammm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd, stderr, w, _ := startOnFIFO(t, "sh", "-c", `trap "" INT; exec "$0" "$@"`, yammm, "--json", "fmt", "FIFO")
-	// The FIFO is held by the exec'd process, after the shell set the disposition.
-	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.WriteString(fifoSchema); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Wait(); err != nil {
-		t.Errorf("exit: %v, want 0\n%s", err, stderr)
-	}
+	path, err := exec.LookPath("yammm")
+	require.NoError(t, err)
+	fifo := mkfifo(t)
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", `trap "" INT; exec "$0" "$@"`, path, "--json", "fmt", fifo)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	ended := start(t, cmd)
+	// The exec'd process holds the FIFO, after the shell set the disposition.
+	w := openWriter(t, fifo)
+	require.NoError(t, cmd.Process.Signal(syscall.SIGINT))
+	_, err = w.WriteString(uuidSchema)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	require.NoError(t, wait(t, ended, bound), stderr.String())
 }
 
 // A closed pipe fails the write of standard output, and the run reports it, where SIGPIPE would end the process.
 func TestRun_AClosedStandardOutputExitsRuntimeWithTheDocument(t *testing.T) {
 	t.Parallel()
+	const message = "write standard output: broken pipe"
 	for _, args := range [][]string{
-		{"--json", "gen", "--to", "md", "testdata/valid.yammm"},
+		{"gen", "--to", "md", validSchema},
+		{"--json", "gen", "--to", "md", validSchema},
 		{"--json", "--help"},
-		{"gen", "--to", "md", "testdata/valid.yammm"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
-			r, w, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := r.Close(); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), "yammm", args...)
+			r, w := pipe(t)
+			require.NoError(t, r.Close())
+			cmd := yammm(t, args...)
 			var stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = w, &stderr
-			err = cmd.Run()
-			_ = w.Close()
-			if code := cmd.ProcessState.ExitCode(); code != cli.ExitRuntime {
-				t.Fatalf("%v, want exit %d\n%s", err, cli.ExitRuntime, stderr.String())
-			}
+			_ = wait(t, start(t, cmd), bound)
+			assert.Equal(t, cli.ExitRuntime, cmd.ProcessState.ExitCode())
 			if args[0] != "--json" {
-				if !strings.Contains(stderr.String(), "error: write standard output: broken pipe") {
-					t.Errorf("stderr does not state the failed write:\n%s", stderr.String())
-				}
+				assert.Equal(t, "error: "+message+"\n", stderr.String())
 				return
 			}
-			doc := decodeDocument(t, stderr.String())
-			if len(doc.Issues) != 1 || doc.Issues[0].Code != "E_COMMAND_FAILED" || !strings.Contains(doc.Issues[0].Message, "write standard output: broken pipe") {
-				t.Errorf("the document must state the failed write: %+v", doc.Issues)
+			want := []clitest.Issue{{Severity: "error", Code: "E_COMMAND_FAILED", Message: message, Details: []clitest.Detail{{Key: "exit_code", Value: "3"}}}}
+			assert.Empty(t, cmp.Diff(want, clitest.Issues(t, stderr.String())))
+		})
+	}
+}
+
+// genMD returns a run of "gen --to md" under --json that writes its payload to out.
+func genMD(t *testing.T, out string) *exec.Cmd {
+	t.Helper()
+	return yammm(t, "gen", "--json", "--to", "md", "-o", out, validSchema)
+}
+
+// assertOutputRefused checks that cmd exited 2 and that the document is the refusal of out alone.
+func assertOutputRefused(t *testing.T, cmd *exec.Cmd, stderr, out string) {
+	t.Helper()
+	assert.Equal(t, cli.ExitUsage, cmd.ProcessState.ExitCode(), stderr)
+	issues := clitest.Issues(t, stderr)
+	require.Len(t, issues, 1)
+	assert.Equal(t, fmt.Sprintf("invalid --output %q: under --json standard error carries the diagnostics document; write the payload to another file", out), issues[0].Message)
+}
+
+// stream returns a new file that stands for a process's stream, and a function that reads it.
+func stream(t *testing.T) (*os.File, func() string) {
+	t.Helper()
+	path := clitest.WriteFile(t, "stream", "")
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	return f, func() string {
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return string(data)
+	}
+}
+
+// A pipe that standard error holds is refused through another descriptor too.
+func TestOutput_StandardErrorsPipeIsRefusedUnderJSON(t *testing.T) {
+	t.Parallel()
+	r, w := pipe(t)
+	cmd := genMD(t, "/dev/fd/3")
+	cmd.Stderr = w
+	cmd.ExtraFiles = []*os.File{w}
+	// The document fits the pipe's buffer, so the process ends before it is read.
+	_ = wait(t, start(t, cmd), bound)
+	require.NoError(t, w.Close())
+	stderr, err := io.ReadAll(r)
+	require.NoError(t, err)
+	assertOutputRefused(t, cmd, string(stderr), "/dev/fd/3")
+}
+
+// Standard error's file is refused by any name that reaches it, a hard link included.
+func TestOutput_StandardErrorsFileIsRefusedUnderJSON(t *testing.T) {
+	t.Parallel()
+	for name, route := range map[string]func(t *testing.T, file string) string{
+		"its name": func(_ *testing.T, file string) string { return file },
+		"a hard link": func(t *testing.T, file string) string {
+			t.Helper()
+			link := filepath.Join(t.TempDir(), "link.md")
+			require.NoError(t, os.Link(file, link))
+			return link
+		},
+		"a descriptor": func(*testing.T, string) string { return "/dev/fd/3" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stderr, read := stream(t)
+			out := route(t, stderr.Name())
+			cmd := genMD(t, out)
+			cmd.Stderr = stderr
+			cmd.ExtraFiles = []*os.File{stderr}
+			_ = wait(t, start(t, cmd), bound)
+			assertOutputRefused(t, cmd, read(), out)
+		})
+	}
+}
+
+// When standard output and standard error share a file, a payload written through standard output lands before
+// the document, as without --output.
+func TestOutput_StandardOutputSharedWithStandardErrorIsWrittenThrough(t *testing.T) {
+	t.Parallel()
+	payload, err := yammm(t, "gen", "--to", "md", validSchema).Output()
+	require.NoError(t, err)
+	for _, out := range []string{"/dev/stdout", "/dev/fd/1"} {
+		streams, read := stream(t)
+		cmd := genMD(t, out)
+		cmd.Stdout, cmd.Stderr = streams, streams
+		require.NoError(t, wait(t, start(t, cmd), bound), read())
+		assert.Equal(t, string(payload)+"{\"issues\":[]}\n", read(), out)
+	}
+}
+
+// Descriptor 3 has its own offset, so the document would overwrite a payload written through it.
+func TestOutput_TheSharedFileIsRefusedByAnyOtherRoute(t *testing.T) {
+	t.Parallel()
+	for _, route := range []string{"/dev/stderr", "/dev/fd/2", "/dev/fd/3", "name"} {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+			streams, read := stream(t)
+			out := route
+			if route == "name" {
+				out = streams.Name()
 			}
+			own, err := os.OpenFile(streams.Name(), os.O_WRONLY, 0)
+			require.NoError(t, err)
+			defer own.Close()
+			cmd := genMD(t, out)
+			cmd.Stdout, cmd.Stderr = streams, streams
+			cmd.ExtraFiles = []*os.File{own}
+			_ = wait(t, start(t, cmd), bound)
+			assertOutputRefused(t, cmd, read(), out)
+		})
+	}
+}
+
+// A terminal or /dev/null is shared by design: only descriptor 2 reaches standard error there.
+func TestOutput_ACharacterDeviceIsNotStandardErrorsFile(t *testing.T) {
+	t.Parallel()
+	// A nil Stderr is the null device.
+	require.NoError(t, genMD(t, "/dev/null").Run())
+}
+
+// A client that stops reading fills the output pipe, and the session gate's write of its refusals then
+// blocks. A signal must still end the process at the bound.
+func TestLSP_ASignalEndsAServerBlockedOnItsOutput(t *testing.T) {
+	t.Parallel()
+	inR, inW := pipe(t)
+	_, outW := pipe(t)
+	cmd := yammm(t, "lsp")
+	var stderr bytes.Buffer
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, &stderr
+	ended := start(t, cmd)
+
+	// Nothing reads the error responses. The writer stops when the server stops reading, so it runs apart
+	// from the test.
+	go func() {
+		for i := range 100000 {
+			if _, err := inW.WriteString(frames(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"no/such/method"}`, i))); err != nil {
+				return
+			}
+		}
+	}()
+	time.Sleep(time.Second)
+
+	signalled := time.Now()
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, wait(t, ended, 20*time.Second), &stderr)
+	assert.GreaterOrEqual(t, time.Since(signalled), 5*time.Second, "the handlers get the whole bound")
+}
+
+// A blocking stdin's read outlives every call, and the process must not wait for it.
+func TestLSP_ASignalEndsABlockingReadAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			t.Parallel()
+			inR, inW := pipe(t)
+			outR, outW := pipe(t)
+			cmd := yammm(t, "lsp")
+			var stderr bytes.Buffer
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, &stderr
+			ended := start(t, cmd)
+
+			// A response proves the server's read is running.
+			_, err := inW.WriteString(frames(`{"jsonrpc":"2.0","id":1,"method":"no/such/method"}`))
+			require.NoError(t, err)
+			require.NoError(t, outR.SetReadDeadline(time.Now().Add(bound)))
+			_, err = outR.Read(make([]byte, 1))
+			require.NoError(t, err)
+
+			signalled := time.Now()
+			require.NoError(t, cmd.Process.Signal(sig))
+			require.NoError(t, wait(t, ended, bound), &stderr)
+			assert.Less(t, time.Since(signalled), 5*time.Second)
 		})
 	}
 }

@@ -1,0 +1,95 @@
+{
+  "name": "\"col\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "types": [
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 19,
+        "e": 23
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 31,
+              "e": 37
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 27,
+            "e": 45
+          }
+        },
+        {
+          "name": "a_b",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 51,
+              "e": 57
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 47,
+            "e": 66
+          }
+        }
+      ],
+      "span": {
+        "s": 14,
+        "e": 68
+      }
+    },
+    {
+      "name": "Item_a",
+      "name_span": {
+        "s": 75,
+        "e": 81
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 88,
+              "e": 94
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 85,
+            "e": 102
+          }
+        },
+        {
+          "name": "b",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 107,
+              "e": 113
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 104,
+            "e": 122
+          }
+        }
+      ],
+      "span": {
+        "s": 70,
+        "e": 124
+      }
+    }
+  ]
+}

@@ -29,7 +29,7 @@ func (c *completer) checkEdgePropertyCaseCollisions(t Type) {
 		for _, p := range r.properties {
 			lower := strings.ToLower(p.Name())
 			if prior, seen := first[lower]; seen {
-				c.errorfRelated(p.Span(), diag.E_CASE_COLLISION,
+				c.errorfRelated(p.Span(), E_CASE_COLLISION,
 					[]diag.RelatedInfo{{Span: prior.Span(), Message: "collides with this declaration"}},
 					"edge property %q on relation %q in type %q collides with %q (case-insensitive)", p.Name(), r.Name(), c.typeRef(t), prior.Name())
 				continue
@@ -64,11 +64,11 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 		for _, p := range group[1:] {
 			switch {
 			case own[p.Origin()]:
-				c.errorfRelated(p.Span(), diag.E_CASE_COLLISION,
+				c.errorfRelated(p.Span(), E_CASE_COLLISION,
 					[]diag.RelatedInfo{{Span: first.Span(), Message: "collides with this declaration"}},
 					"property %q in type %q collides with %q (case-insensitive)", p.Name(), c.typeRef(t), first.Name())
 			case own[first.Origin()]:
-				c.errorfRelated(first.Span(), diag.E_CASE_COLLISION,
+				c.errorfRelated(first.Span(), E_CASE_COLLISION,
 					[]diag.RelatedInfo{{Span: p.Span(), Message: "collides with this declaration"}},
 					"property %q in type %q collides with %q (case-insensitive)", first.Name(), c.typeRef(t), p.Name())
 			case c.aSuperCarries(t, func(s Type) bool {
@@ -78,7 +78,7 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 			}):
 				// Reported at the ancestor that holds both.
 			default:
-				c.errorfRelated(t.Span(), diag.E_CASE_COLLISION,
+				c.errorfRelated(t.Span(), E_CASE_COLLISION,
 					[]diag.RelatedInfo{
 						{Span: first.Span(), Message: "declared here"},
 						{Span: p.Span(), Message: "and here"},
@@ -112,11 +112,11 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 		msg := "relation %q (field: %q) in type %q collides with property %q"
 		switch {
 		case ownRels[r]:
-			c.errorfRelated(r.Span(), diag.E_PROPERTY_RELATION_COLLISION,
+			c.errorfRelated(r.Span(), E_PROPERTY_RELATION_COLLISION,
 				[]diag.RelatedInfo{{Span: prop.Span(), Message: "property declared here"}},
 				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case ownProps[prop.Origin()]:
-			c.errorfRelated(prop.Span(), diag.E_PROPERTY_RELATION_COLLISION,
+			c.errorfRelated(prop.Span(), E_PROPERTY_RELATION_COLLISION,
 				[]diag.RelatedInfo{{Span: r.Span(), Message: "relation declared here"}},
 				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case c.aSuperCarries(t, func(s Type) bool {
@@ -129,7 +129,7 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 		}):
 			// Reported at the ancestor that holds both.
 		default:
-			c.errorfRelated(t.Span(), diag.E_PROPERTY_RELATION_COLLISION,
+			c.errorfRelated(t.Span(), E_PROPERTY_RELATION_COLLISION,
 				[]diag.RelatedInfo{
 					{Span: r.Span(), Message: "relation declared here"},
 					{Span: prop.Span(), Message: "property declared here"},
@@ -184,7 +184,7 @@ func (c *completer) checkRelationCollisions(t Type) {
 		}):
 			continue // reported at the ancestor that holds both
 		}
-		c.errorfRelated(anchor, diag.E_RELATION_COLLISION, related,
+		c.errorfRelated(anchor, E_RELATION_COLLISION, related,
 			"type %q carries an association and a composition both named %q",
 			c.typeRef(t), comp.Name())
 	}
@@ -331,7 +331,7 @@ func (c *completer) reportCompositionCycle(group []Type, links map[Type][]Relati
 			}
 		}
 	}
-	c.errorfRelated(anchor.Span(), diag.E_COMPOSITION_CYCLE, related,
+	c.errorfRelated(anchor.Span(), E_COMPOSITION_CYCLE, related,
 		"composition cycle detected: %s; every composition on it is required, so no instance of %q is finite",
 		strings.Join(names, " -> "), c.typeRef(anchor))
 }
@@ -353,7 +353,7 @@ func (c *completer) validateAssociationTargets() {
 			own := make(map[Relation]bool)
 			for r := range t.Associations() {
 				own[r] = true
-				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
+				c.errorf(r.Span(), E_INVALID_ASSOCIATION_TARGET,
 					"part type %q cannot declare association %q", c.typeRef(t), r.Name())
 			}
 			for r := range t.AllAssociations() {
@@ -363,7 +363,7 @@ func (c *completer) validateAssociationTargets() {
 				if c.aPartAncestorCarries(t, r) {
 					continue
 				}
-				c.errorfRelated(t.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
+				c.errorfRelated(t.Span(), E_INVALID_ASSOCIATION_TARGET,
 					[]diag.RelatedInfo{{Span: r.Span(), Message: "association declared here"}},
 					"part type %q inherits association %q from %s; a part type cannot carry an association",
 					c.typeRef(t), r.Name(), c.typeIDRef(r.OwnerID()))
@@ -379,11 +379,11 @@ func (c *completer) validateAssociationTargets() {
 			}
 			switch {
 			case target.IsPart():
-				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
+				c.errorf(r.Span(), E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target part type %q",
 					r.Name(), c.typeRef(t), c.typeRef(target))
 			default:
-				c.errorf(r.Span(), diag.E_INVALID_ASSOCIATION_TARGET,
+				c.errorf(r.Span(), E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target abstract type %q (associations must reference a concrete type)",
 					r.Name(), c.typeRef(t), c.typeRef(target))
 			}
@@ -410,7 +410,7 @@ func (c *completer) resolveRelationTarget(r Relation, kind string) {
 		if c.referenceDeferred(r.Target()) {
 			return
 		}
-		c.errorf(r.Target().Span(), diag.E_UNKNOWN_TYPE,
+		c.errorf(r.Target().Span(), E_UNKNOWN_TYPE,
 			"type %q referenced in %s %q does not exist",
 			r.Target().String(), kind, r.Name())
 		return
@@ -426,7 +426,7 @@ func (c *completer) validateCompositionTarget(t Type, r Relation) {
 	}
 
 	if !typekind.Targets(typekind.Composition, target.kind()) {
-		c.errorf(r.Span(), diag.E_INVALID_COMPOSITION_TARGET,
+		c.errorf(r.Span(), E_INVALID_COMPOSITION_TARGET,
 			"composition %q in type %q must reference a part type, but %q is not a part",
 			r.Name(), c.typeRef(t), c.typeRef(target))
 	}

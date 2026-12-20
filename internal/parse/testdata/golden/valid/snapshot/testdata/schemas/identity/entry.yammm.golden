@@ -1,0 +1,305 @@
+{
+  "name": "\"geo\"",
+  "span": {
+    "s": 0,
+    "e": 12
+  },
+  "imports": [
+    {
+      "path": "\"base.yammm\"",
+      "alias": "base",
+      "span": {
+        "s": 14,
+        "e": 41
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Part",
+      "name_span": {
+        "s": 53,
+        "e": 57
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 66,
+              "e": 72
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 61,
+            "e": 80
+          }
+        },
+        {
+          "name": "weight",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 89,
+              "e": 94
+            }
+          },
+          "span": {
+            "s": 82,
+            "e": 94
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "SEGMENTS",
+          "name_span": {
+            "s": 100,
+            "e": 108
+          },
+          "target": {
+            "name": "Segment",
+            "span": {
+              "s": 116,
+              "e": 123
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 96,
+            "e": 123
+          }
+        }
+      ],
+      "span": {
+        "s": 43,
+        "e": 125
+      }
+    },
+    {
+      "name": "Segment",
+      "name_span": {
+        "s": 137,
+        "e": 144
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 151,
+              "e": 157
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 148,
+            "e": 165
+          }
+        },
+        {
+          "name": "span",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 172,
+              "e": 177
+            }
+          },
+          "span": {
+            "s": 167,
+            "e": 177
+          }
+        }
+      ],
+      "span": {
+        "s": 127,
+        "e": 179
+      }
+    },
+    {
+      "name": "Anchor",
+      "name_span": {
+        "s": 186,
+        "e": 192
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 199,
+              "e": 205
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 196,
+            "e": 213
+          }
+        },
+        {
+          "name": "depth",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 221,
+              "e": 226
+            }
+          },
+          "span": {
+            "s": 215,
+            "e": 226
+          }
+        }
+      ],
+      "span": {
+        "s": 181,
+        "e": 228
+      }
+    },
+    {
+      "name": "Site",
+      "name_span": {
+        "s": 235,
+        "e": 239
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 246,
+              "e": 252
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 243,
+            "e": 260
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "PARTS",
+          "name_span": {
+            "s": 266,
+            "e": 271
+          },
+          "target": {
+            "name": "Part",
+            "span": {
+              "s": 279,
+              "e": 283
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 262,
+            "e": 283
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "MAIN",
+          "name_span": {
+            "s": 289,
+            "e": 293
+          },
+          "target": {
+            "name": "Part",
+            "span": {
+              "s": 302,
+              "e": 306
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 285,
+            "e": 306
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "IMPORTED",
+          "name_span": {
+            "s": 312,
+            "e": 320
+          },
+          "target": {
+            "qualifier": "base",
+            "name": "Part",
+            "span": {
+              "s": 328,
+              "e": 337
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 308,
+            "e": 337
+          }
+        }
+      ],
+      "span": {
+        "s": 230,
+        "e": 339
+      }
+    },
+    {
+      "name": "Beacon",
+      "name_span": {
+        "s": 557,
+        "e": 563
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 570,
+              "e": 576
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 567,
+            "e": 584
+          }
+        },
+        {
+          "name": "power",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 592,
+              "e": 597
+            }
+          },
+          "span": {
+            "s": 586,
+            "e": 597
+          }
+        }
+      ],
+      "span": {
+        "s": 552,
+        "e": 599
+      }
+    }
+  ]
+}

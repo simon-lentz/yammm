@@ -1,0 +1,7 @@
+schema "text"
+
+type Note {
+	id String primary
+	body String
+	tags List<String>
+}

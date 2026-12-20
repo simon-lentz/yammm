@@ -1,47 +1,32 @@
 package neo4j
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
+
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// coerceScalar returns raw, a value in the form the validator stores, as the driver's value at constraint. It
-// judges the form and an instant's offset, and leaves bounds, members and patterns to the validator.
-func coerceScalar(constraint schema.Constraint, raw any) (any, error) {
-	// The driver packs a nil slice as an empty list, so it must reach the driver as nil.
-	if value.Absent(raw) {
-		//nolint:nilnil // a value that holds none coerces to nil with no error: it is an absent property, not a failure
-		return nil, nil
-	}
-	if constraint == nil {
-		return raw, nil
-	}
-	resolved := schema.ResolveAlias(constraint)
-	// A property type Neo4j cannot store is refused first, whatever the value.
-	if err := nestedCollection(resolved); err != nil {
-		return raw, err
-	}
-	return scalarForm(resolved, raw)
-}
-
-const storedUUIDLen = len("12345678-1234-1234-1234-123456789abc")
-
-// scalarForm is [coerceScalar] at an alias-resolved constraint that is no nested collection. It refuses a
-// nil, so a list element that holds none is refused.
+// scalarForm returns raw, a value in the form the validator stores and no list, as the driver's value at an
+// alias-resolved constraint. It judges the form and an instant's offset and refuses a nil; bounds,
+// members and patterns are the validator's.
 func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 	kind := resolved.Kind()
 	if reflect.ValueOf(raw).Kind() == reflect.Map {
 		// Neo4j stores no map as a property value, so no constraint admits one.
 		return raw, fmt.Errorf("coerce %s: cannot store %T, a map, as a property value", kind, raw)
+	}
+	if n, ok := raw.(json.Number); ok {
+		// A snapshot keeps as its text only a number no int64 or finite float64 holds.
+		return raw, fmt.Errorf("coerce %s: cannot store %s: no driver number holds it", kind, diag.QuoteValue(string(n)))
 	}
 	//exhaustive:enforce
 	switch kind {
@@ -62,10 +47,6 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 		_, offset := t.Zone()
 		if offset < -maxOffsetSeconds || offset > maxOffsetSeconds {
 			return raw, fmt.Errorf("coerce %s: cannot store %s: its UTC offset %s is past the 18 hours the server holds", kind, diag.QuoteValue(v), t.Format("-07:00"))
-		}
-		var buf [len(time.RFC3339Nano)]byte
-		if stored := t.AppendFormat(buf[:0], time.RFC3339Nano); string(stored) != v {
-			return raw, fmt.Errorf("coerce %s: %s is not in its stored form %s", kind, diag.QuoteValue(v), diag.QuoteValue(string(stored)))
 		}
 		return offsetForm(t, offset), nil
 	case schema.KindDate:
@@ -92,12 +73,8 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want string)", kind, raw)
 		}
-		id, ok := value.ParseUUID(s)
-		if !ok {
+		if _, ok := value.ParseUUID(s); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot parse %s as a UUID", kind, diag.QuoteValue(s))
-		}
-		if len(s) != storedUUIDLen || strings.ToLower(s) != s {
-			return raw, fmt.Errorf("coerce %s: %s is not in its stored form %s", kind, diag.QuoteValue(s), diag.QuoteValue(id.String()))
 		}
 		return raw, nil
 	case schema.KindBoolean:
@@ -113,17 +90,12 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 	case schema.KindList:
 		return raw, fmt.Errorf("coerce %s: cannot use %T (want a list)", kind, raw)
 	case schema.KindAlias:
-		return raw, nil
-	default:
-		return raw, fmt.Errorf("coerce: unhandled schema.ConstraintKind %v", kind)
 	}
+	return raw, fmt.Errorf("coerce: unhandled schema.ConstraintKind %v", kind)
 }
 
 // directForm returns the value the validator stores for raw at c, or the validator's refusal.
 func directForm(raw any, c schema.Constraint) (any, error) {
-	if c == nil {
-		return raw, nil
-	}
 	if err := nestedCollection(c); err != nil {
 		return nil, err
 	}
@@ -135,17 +107,14 @@ func directForm(raw any, c schema.Constraint) (any, error) {
 }
 
 // coerceValue returns raw, a value in the form the validator stores, as the driver's value at constraint: the
-// one rule the write path and [CoerceParams] share. A nil constraint passes the value through.
+// one rule the write path and [CoerceParams] share. Both refuse a [nestedCollection] first.
 func coerceValue(constraint schema.Constraint, raw any) (any, error) {
-	if constraint == nil {
-		return raw, nil
-	}
 	var cv any
 	var err error
 	if slice, ok := raw.([]any); ok {
 		cv, err = coerceSlice(slice, constraint)
 	} else {
-		cv, err = coerceScalar(constraint, raw)
+		cv, err = scalarForm(schema.ResolveAlias(constraint), raw)
 	}
 	return cv, markUnrepresentable(err)
 }
@@ -203,6 +172,9 @@ func coerceParam(key string, val any, types ParamTypes) (any, error) {
 		return nil, nil
 	}
 	constraint := types[key]
+	if constraint == nil {
+		return val, nil
+	}
 	held, err := directForm(val, constraint)
 	if err != nil {
 		return nil, fmt.Errorf("param %s: %w", diag.QuoteValue(key), markUnrepresentable(err))

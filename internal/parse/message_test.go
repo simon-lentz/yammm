@@ -1,12 +1,15 @@
-package parse
+package parse_test
 
-import "testing"
+import (
+	"testing"
 
-const invalidNumberWording = `malformed numeric literal "0x10": numeric literals are decimal ` +
-	`(hexadecimal and suffixed forms are not supported)`
+	"github.com/stretchr/testify/assert"
 
-func TestInvalidNumberMessage_WordingIsPinned(t *testing.T) {
-	if got := InvalidNumberMessage("0x10"); got != invalidNumberWording {
-		t.Errorf("InvalidNumberMessage =\n %q\nwant\n %q", got, invalidNumberWording)
-	}
+	"github.com/simon-lentz/yammm/internal/parse"
+)
+
+func TestInvalidNumberMessage(t *testing.T) {
+	assert.Equal(t,
+		`malformed numeric literal "0x10": numeric literals are decimal (hexadecimal and suffixed forms are not supported)`,
+		parse.InvalidNumberMessage("0x10"))
 }

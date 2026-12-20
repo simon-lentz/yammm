@@ -16,25 +16,19 @@ import (
 
 // AtPosition returns the hover for a position in doc, or nil when there is none. char counts UTF-16 code
 // units.
-//
-//nolint:nilnil // LSP protocol: nil result means "no hover info"
 func AtPosition(
 	snapshot *analysis.Snapshot,
 	doc *docstate.Snapshot,
 	line, char int,
-) (*protocol.Hover, error) {
+) *protocol.Hover {
 	// An annotation name is not a symbol, and a symbol lookup would give the enclosing type.
 	if h := annotationHoverAt(doc, line, char); h != nil {
-		return h, nil
-	}
-
-	if snapshot == nil {
-		return nil, nil
+		return h
 	}
 
 	idx := snapshot.SymbolIndexAt(snapshot.EntrySourceID)
 	if idx == nil {
-		return nil, nil
+		return nil
 	}
 
 	internalPos, ok := lsputil.PositionFromLSP(
@@ -44,31 +38,28 @@ func AtPosition(
 		char,
 	)
 	if !ok {
-		return nil, nil
+		return nil
 	}
 
 	ref := idx.ReferenceAtPosition(internalPos)
 	if ref != nil {
 		targetSym := snapshot.ResolveTypeReference(ref, snapshot.EntrySourceID)
 		if targetSym != nil {
-			return BuildHoverForSymbolWithRange(targetSym, snapshot, &ref.Span)
+			return symbolHover(snapshot, targetSym, ref.Span)
 		}
 	}
 
 	sym := idx.SymbolAtPosition(internalPos)
 	if sym == nil {
-		return nil, nil
+		return nil
 	}
 
-	return BuildHoverForSymbolWithRange(sym, snapshot, nil)
+	return symbolHover(snapshot, sym, sym.Selection)
 }
 
 // annotationHoverAt returns the hover for the annotation name under the cursor, or nil. It reads the document
 // text alone, so it needs no loaded schema.
 func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
-	if doc == nil {
-		return nil
-	}
 	lineStart, lineEnd, ok := lsputil.LineBounds(doc.Text, line)
 	if !ok {
 		return nil
@@ -126,75 +117,25 @@ func annotationTokenAt(text string, offset int) (placement annotation.Placement,
 	return 0, "", 0, 0, false
 }
 
-// BuildHoverForSymbolWithRange returns the hover for sym, or nil when sym or snapshot is nil. overrideRange,
-// when not nil, replaces the symbol's own span: a hover on a reference covers the reference.
-//
-//nolint:nilnil // nil result means no hover info for this symbol
-func BuildHoverForSymbolWithRange(
-	sym *symbols.Symbol,
-	snapshot *analysis.Snapshot,
-	overrideRange *location.Span,
-) (*protocol.Hover, error) {
-	if sym == nil || snapshot == nil {
-		return nil, nil
-	}
-
+// symbolHover returns the hover for sym over span, or nil when [RenderSymbol] gives no content.
+func symbolHover(snapshot *analysis.Snapshot, sym *symbols.Symbol, span location.Span) *protocol.Hover {
 	content := RenderSymbol(sym, sourceText(snapshot, sym.SourceID))
 	if content == "" {
-		return nil, nil
+		return nil
 	}
-
-	contentKind := protocol.MarkupKindMarkdown
-
-	rangeSpan := sym.Selection
-	if overrideRange != nil {
-		rangeSpan = *overrideRange
-	}
-
-	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, rangeSpan)
-	if !ok {
-		return &protocol.Hover{
-			Contents: protocol.MarkupContent{
-				Kind:  contentKind,
-				Value: content,
-			},
-			Range: &protocol.Range{
-				Start: protocol.Position{
-					Line:      lsputil.ToUInteger(rangeSpan.Start.Line - 1),
-					Character: lsputil.ToUInteger(rangeSpan.Start.Column - 1),
-				},
-				End: protocol.Position{
-					Line:      lsputil.ToUInteger(rangeSpan.End.Line - 1),
-					Character: lsputil.ToUInteger(rangeSpan.End.Column - 1),
-				},
-			},
-		}, nil
-	}
-
 	return &protocol.Hover{
-		Contents: protocol.MarkupContent{
-			Kind:  contentKind,
-			Value: content,
-		},
-		Range: &protocol.Range{
-			Start: protocol.Position{Line: lsputil.ToUInteger(start[0]), Character: lsputil.ToUInteger(start[1])},
-			End:   protocol.Position{Line: lsputil.ToUInteger(end[0]), Character: lsputil.ToUInteger(end[1])},
-		},
-	}, nil
+		Contents: protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: content},
+		Range:    new(lsputil.SpanToProtocolRange(snapshot.Sources, span)),
+	}
 }
 
 // sourceText returns how a hover names the source id: a file by its path under the module root, and a
 // markdown block by the path of the open document that holds it.
 func sourceText(snapshot *analysis.Snapshot, id location.SourceID) string {
-	if id.IsZero() {
-		return ""
-	}
 	if _, file := snapshot.FileURI(id); !file {
-		if uri, ok := snapshot.DocumentURI(id); ok {
-			if path, err := lsputil.URIToPath(uri); err == nil {
-				return filepath.ToSlash(path)
-			}
-			return uri
+		uri, _ := snapshot.DocumentURI(id)
+		if path, err := lsputil.URIToPath(uri); err == nil {
+			return filepath.ToSlash(path)
 		}
 	}
 	return relativeSourcePath(id, snapshot.Root)

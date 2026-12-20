@@ -1,0 +1,244 @@
+{
+  "name": "\"reval\"",
+  "span": {
+    "s": 45,
+    "e": 59
+  },
+  "types": [
+    {
+      "name": "Target",
+      "name_span": {
+        "s": 66,
+        "e": 72
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 79,
+              "e": 85
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 76,
+            "e": 93
+          }
+        }
+      ],
+      "span": {
+        "s": 61,
+        "e": 95
+      }
+    },
+    {
+      "name": "Item",
+      "name_span": {
+        "s": 107,
+        "e": 111
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "sku",
+          "constraint": {
+            "kind": "Pattern",
+            "args": [
+              "\"^sku-\""
+            ],
+            "span": {
+              "s": 119,
+              "e": 135
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 115,
+            "e": 144
+          }
+        }
+      ],
+      "span": {
+        "s": 97,
+        "e": 146
+      }
+    },
+    {
+      "name": "Thing",
+      "name_span": {
+        "s": 153,
+        "e": 158
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 165,
+              "e": 171
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 162,
+            "e": 179
+          }
+        },
+        {
+          "name": "count",
+          "constraint": {
+            "kind": "Integer",
+            "args": [
+              "1",
+              "10"
+            ],
+            "span": {
+              "s": 187,
+              "e": 201
+            }
+          },
+          "span": {
+            "s": 181,
+            "e": 201
+          }
+        },
+        {
+          "name": "state",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"on\"",
+              "\"off\""
+            ],
+            "span": {
+              "s": 209,
+              "e": 226
+            }
+          },
+          "span": {
+            "s": 203,
+            "e": 226
+          }
+        },
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "Pattern",
+            "args": [
+              "\"^c-\""
+            ],
+            "span": {
+              "s": 233,
+              "e": 247
+            }
+          },
+          "span": {
+            "s": 228,
+            "e": 247
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "LINKS",
+          "name_span": {
+            "s": 254,
+            "e": 259
+          },
+          "target": {
+            "name": "Target",
+            "span": {
+              "s": 269,
+              "e": 275
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 283,
+                  "e": 289
+                }
+              },
+              "span": {
+                "s": 278,
+                "e": 289
+              }
+            }
+          ],
+          "span": {
+            "s": 250,
+            "e": 291
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "OWNER",
+          "name_span": {
+            "s": 297,
+            "e": 302
+          },
+          "target": {
+            "name": "Target",
+            "span": {
+              "s": 309,
+              "e": 315
+            }
+          },
+          "span": {
+            "s": 293,
+            "e": 315
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "ITEMS",
+          "name_span": {
+            "s": 322,
+            "e": 327
+          },
+          "target": {
+            "name": "Item",
+            "span": {
+              "s": 339,
+              "e": 343
+            }
+          },
+          "many": true,
+          "span": {
+            "s": 318,
+            "e": 343
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"id must not be banned\"",
+          "expr": "(!= (p \"id\") \"banned\")",
+          "span": {
+            "s": 346,
+            "e": 386
+          }
+        }
+      ],
+      "span": {
+        "s": 148,
+        "e": 388
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 372,
+      "e": 386
+    }
+  ]
+}

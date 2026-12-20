@@ -93,7 +93,7 @@ func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	}()
 	select {
 	case res := <-done:
-		wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
+		wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 		for issue := range res.Issues() {
 			assert.Equal(t, diag.Fatal, issue.Severity())
 			assert.Contains(t, issue.Message(), "invalid module root")
@@ -137,7 +137,7 @@ func TestLoad_AModuleRootThatCannotBeOpenedIsOneFatal(t *testing.T) {
 		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "the load succeeded")
-	wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
+	wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 	// The root's last two elements name it, since its own base, such as 001, can recur in its parent's.
 	tail := filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
 	for issue := range res.Issues() {
@@ -186,7 +186,7 @@ func TestLoadSourcesWithEntry_AnImportInADirectoryItCannotListIsFatal(t *testing
 				return schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "the load succeeded")
-			wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 			for issue := range res.Issues() {
 				assert.Equal(t, diag.Fatal, issue.Severity(), "%q %s", issue.Message(), sub)
 				assert.Equal(t, 3, issue.Span().Start.Line, "%q %s", issue.Message(), sub)
@@ -212,7 +212,7 @@ func TestLoad_AnImportWhoseFileResolvesToANameNotValidUTF8IsFatal(t *testing.T) 
 		return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "the import loaded")
-	wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
+	wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 	for issue := range res.Issues() {
 		assert.Equal(t, diag.Fatal, issue.Severity())
 		assert.Equal(t, 3, issue.Span().Start.Line, "the declaration")
@@ -249,7 +249,7 @@ func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 			t.Parallel()
 			s, res := diagtest.Capture(t, row.load)
 			require.True(t, s.IsZero(), "the load succeeded")
-			wantCounts(t, res, map[diag.Code]int{diag.E_LOAD_IO_FAILURE: 1})
+			wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 			for issue := range res.Issues() {
 				assert.Contains(t, issue.Message(), row.says, link)
 				assert.Equal(t, 1, strings.Count(issue.Message(), link), "the root once as typed, %s", link)
@@ -333,7 +333,7 @@ func TestLoad_RefusesANonRegularModuleRootMarker(t *testing.T) {
 		})
 		return res
 	})
-	require.True(t, res.HasCode(diag.E_LOAD_MODULE_ROOT_MALFORMED), "a FIFO in place of the marker must be a malformed marker; got %v", res)
+	require.True(t, res.HasCode(schema.E_LOAD_MODULE_ROOT_MALFORMED), "a FIFO in place of the marker must be a malformed marker; got %v", res)
 	assert.Contains(t, diagtest.Err(res).Error(), "not a regular file", "%v", res)
 }
 

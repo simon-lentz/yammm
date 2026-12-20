@@ -1,0 +1,187 @@
+{
+  "name": "\"main\"",
+  "span": {
+    "s": 0,
+    "e": 13
+  },
+  "imports": [
+    {
+      "path": "\"./parts\"",
+      "alias": "parts",
+      "span": {
+        "s": 15,
+        "e": 40
+      }
+    }
+  ],
+  "datatypes": [
+    {
+      "name": "Label",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "50"
+        ],
+        "span": {
+          "s": 55,
+          "e": 68
+        }
+      },
+      "span": {
+        "s": 42,
+        "e": 68
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Axle",
+      "name_span": {
+        "s": 75,
+        "e": 79
+      },
+      "extends": [
+        {
+          "qualifier": "parts",
+          "name": "Wheel",
+          "span": {
+            "s": 88,
+            "e": 99
+          }
+        },
+        {
+          "qualifier": "parts",
+          "name": "Wheel",
+          "span": {
+            "s": 101,
+            "e": 112
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "label",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Label"
+            ],
+            "span": {
+              "s": 122,
+              "e": 127
+            }
+          },
+          "span": {
+            "s": 116,
+            "e": 127
+          }
+        },
+        {
+          "name": "labels",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "Label"
+              ],
+              "span": {
+                "s": 141,
+                "e": 146
+              }
+            },
+            "span": {
+              "s": 136,
+              "e": 147
+            }
+          },
+          "span": {
+            "s": 129,
+            "e": 147
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "PAIR",
+          "name_span": {
+            "s": 153,
+            "e": 157
+          },
+          "target": {
+            "name": "Axle",
+            "span": {
+              "s": 158,
+              "e": 162
+            }
+          },
+          "optional": true,
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 173,
+                  "e": 177
+                }
+              },
+              "span": {
+                "s": 167,
+                "e": 177
+              }
+            }
+          ],
+          "span": {
+            "s": 149,
+            "e": 180
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "WHEELS",
+          "name_span": {
+            "s": 186,
+            "e": 192
+          },
+          "target": {
+            "qualifier": "parts",
+            "name": "Wheel",
+            "span": {
+              "s": 200,
+              "e": 211
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 182,
+            "e": 211
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"named\"",
+          "expr": "(!= (p \"label\") \"\")",
+          "span": {
+            "s": 213,
+            "e": 234
+          }
+        }
+      ],
+      "span": {
+        "s": 70,
+        "e": 236
+      }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 223,
+      "e": 234
+    }
+  ]
+}

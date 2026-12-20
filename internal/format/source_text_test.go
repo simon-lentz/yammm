@@ -11,7 +11,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/format"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -113,7 +112,7 @@ func TestSource_AFormattedSourceTextFaultStillFailsToLoad(t *testing.T) {
 				continue
 			}
 			_, err := schema.LoadString(context.Background(), text, "s.yammm")
-			if !errors.Is(err, diag.E_SYNTAX) {
+			if !errors.Is(err, schema.E_SYNTAX) {
 				t.Errorf("%s: LoadString(%q) reports no E_SYNTAX: %v", row.name, text, err)
 			}
 		}

@@ -173,7 +173,7 @@
         },
         {
           "msg": "\"confidence_valid\"",
-          "expr": "(\u0026\u0026 (\u003e= (p \"confidence\") 0) (\u003c= (p \"confidence\") 1))",
+          "expr": "(\u0026\u0026 (\u003e= (p \"confidence\") 0.0) (\u003c= (p \"confidence\") 1.0))",
           "span": {
             "s": 398,
             "e": 457
@@ -221,7 +221,7 @@
         },
         {
           "msg": "\"grouping\"",
-          "expr": "(\u0026\u0026 (\u003e (p \"count\") 0) (\u003c (p \"confidence\") 1))",
+          "expr": "(\u0026\u0026 (\u003e (p \"count\") 0) (\u003c (p \"confidence\") 1.0))",
           "span": {
             "s": 724,
             "e": 770
@@ -229,7 +229,7 @@
         },
         {
           "msg": "\"ternary_check\"",
-          "expr": "(\u003e (? (p \"active\") (p \"confidence\") 0) 0)",
+          "expr": "(\u003e (? (p \"active\") (p \"confidence\") 0.0) 0.0)",
           "span": {
             "s": 775,
             "e": 828

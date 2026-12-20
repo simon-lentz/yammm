@@ -78,7 +78,7 @@ func TestMessages_NameADeclaredIdentityWhole(t *testing.T) {
 			inst, err := v.ValidateOne(ctx, typeName, instance.RawInstance{Properties: props})
 			require.False(t, inst.IsZero(), err)
 			if err := held.Add(ctx, inst); err != nil {
-				assert.ErrorIs(t, err, diag.E_DUPLICATE_PK)
+				assert.ErrorIs(t, err, graph.E_DUPLICATE_PK)
 			}
 		}
 		data, err := snapshot.Marshal(ctx, held.Snapshot())

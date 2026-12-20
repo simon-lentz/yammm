@@ -1,14 +1,10 @@
 package protocol
 
+// InitializeParams holds the fields of initialize that the server reads.
 type InitializeParams struct {
-	ProcessID             *Integer           `json:"processId"`
-	ClientInfo            *ClientInfo        `json:"clientInfo,omitempty"`
-	RootPath              *string            `json:"rootPath,omitempty"`
-	RootURI               *string            `json:"rootUri"`
-	InitializationOptions any                `json:"initializationOptions,omitempty"`
-	Capabilities          ClientCapabilities `json:"capabilities"`
-	Trace                 *TraceValue        `json:"trace,omitempty"`
-	WorkspaceFolders      []WorkspaceFolder  `json:"workspaceFolders,omitempty"`
+	ClientInfo   *ClientInfo        `json:"clientInfo,omitempty"`
+	RootURI      *string            `json:"rootUri"`
+	Capabilities ClientCapabilities `json:"capabilities"`
 }
 
 type ClientInfo struct {
@@ -29,11 +25,7 @@ type InitializeResultServerInfo struct {
 type InitializedParams struct{}
 
 type SetTraceParams struct {
-	Value TraceValue `json:"value"`
-}
-
-type CancelParams struct {
-	ID IntegerOrString `json:"id"`
+	Value string `json:"value"`
 }
 
 type ClientCapabilities struct {
@@ -41,15 +33,12 @@ type ClientCapabilities struct {
 }
 
 type TextDocumentClientCapabilities struct {
-	Synchronization *TextDocumentSyncClientCapabilities   `json:"synchronization,omitempty"`
-	Hover           *HoverClientCapabilities              `json:"hover,omitempty"`
-	Completion      *CompletionClientCapabilities         `json:"completion,omitempty"`
-	Definition      *DefinitionClientCapabilities         `json:"definition,omitempty"`
-	DocumentSymbol  *DocumentSymbolClientCapabilities     `json:"documentSymbol,omitempty"`
-	Formatting      *DocumentFormattingClientCapabilities `json:"formatting,omitempty"`
+	Hover          *HoverClientCapabilities              `json:"hover,omitempty"`
+	Completion     *CompletionClientCapabilities         `json:"completion,omitempty"`
+	Definition     *DefinitionClientCapabilities         `json:"definition,omitempty"`
+	DocumentSymbol *DocumentSymbolClientCapabilities     `json:"documentSymbol,omitempty"`
+	Formatting     *DocumentFormattingClientCapabilities `json:"formatting,omitempty"`
 }
-
-type TextDocumentSyncClientCapabilities struct{}
 
 type HoverClientCapabilities struct {
 	ContentFormat []MarkupKind `json:"contentFormat,omitempty"`

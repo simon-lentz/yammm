@@ -77,7 +77,7 @@
 //     stores none. Each component agrees with its key property, which is present and not null, in value and
 //     in kind: the integer 1 and the float 1.0 disagree. Each is a scalar that [ParseKey] reads back at the
 //     rendering every writer writes, so a list, a map, a number no int64 or finite float64 holds, 1.0 and a
-//     negative zero are refused. A root's key holds only strings, since every primary-key kind stores text. A
+//     negative zero are refused. Every key holds only strings, since every primary-key kind stores text. A
 //     Timestamp, Date or UUID component that its kind can render is the text its kind stores, in a reference
 //     as in a key. Two roots of one type never share a canonical address.
 //   - Names. Every stored property and edge property name is declared.
@@ -86,8 +86,9 @@
 //     and components the Keys fact admits. An "absent" or "empty" record carries no target key and no edge
 //     properties. A (one) association holds one edge or record at most, and no two of a source's edges and
 //     "target_missing" records under one association name one target.
-//   - References. An edge's source and target and a record's source each name a root. A reference to the
-//     address a root's key properties state, where the key rule refuses its stored key, is that root's break.
+//   - References. An edge's source and target and a record's source each name a root. Where the key rule
+//     refuses a root's stored key, a sound reference to the address its key properties state is that root's
+//     break.
 //   - Records. Every root holds an edge or a record under each required association of its type. An "absent"
 //     or "empty" record stands alone, once, and only under a required association, and an "empty" record only
 //     under a (many) association. A "target_missing" record names a target no root holds.

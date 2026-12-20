@@ -12,7 +12,7 @@ import (
 
 // IssueBuilder builds an [Issue]:
 //
-//	issue := diag.NewIssue(diag.Error, diag.E_DUPLICATE_TYPE, `type "Person" already defined`).
+//	issue := diag.NewIssue(diag.Error, schema.E_DUPLICATE_TYPE, `type "Person" already defined`).
 //	    WithSpan(span).
 //	    WithHint("rename one of the types").
 //	    Build()
@@ -46,13 +46,10 @@ func NewIssue(severity Severity, code Code, message string) *IssueBuilder {
 	}
 }
 
-// FromIssue starts a builder from a copy of issue. It panics on a zero or invalid issue.
+// FromIssue starts a builder from a copy of issue. It panics on a zero issue.
 func FromIssue(issue Issue) *IssueBuilder {
 	if issue.IsZero() {
 		panic("diag.FromIssue: zero-value Issue")
-	}
-	if !issue.IsValid() {
-		panic(fmt.Sprintf("diag.FromIssue: invalid Issue (code=%s)", issue.Code()))
 	}
 	b := &IssueBuilder{
 		issue: Issue{

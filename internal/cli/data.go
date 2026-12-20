@@ -101,7 +101,7 @@ func validateBatch(ctx context.Context, v *instance.Validator, typeName string, 
 // atSourceRoot returns the transform that places an issue at the root of source.
 func atSourceRoot(source location.SourceID) func(diag.Issue) diag.Issue {
 	return func(issue diag.Issue) diag.Issue {
-		return diag.FromIssue(issue).WithSpan(location.Span{}).WithPath(source.String(), path.Root.String()).Build()
+		return diag.FromIssue(issue).WithPath(source.String(), path.Root.String()).Build()
 	}
 }
 
@@ -128,7 +128,7 @@ func buildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc val
 	collector := diag.NewCollector(diag.NoLimit)
 	valids := doc.instances()
 	added := make(map[instance.ValidInstance]error, len(valids))
-	refusals, cancelled := false, false
+	cancelled := false
 	for _, valid := range valids {
 		err := g.Add(ctx, valid)
 		added[valid] = err
@@ -136,13 +136,13 @@ func buildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc val
 			cancelled = true
 			break
 		}
-		refusals = refusals || err != nil
 	}
 	var check diag.Result
 	var dv verdict
 	if !cancelled {
 		check = FailureIssues(g.Check(ctx))
-		if !check.HasCode(diag.E_CONTEXT_CANCELLED) && (refusals || len(valids) < doc.rootCount()) {
+		// When every instance validated, the graph answers for the whole document.
+		if !check.HasCode(diag.E_CONTEXT_CANCELLED) && len(valids) < doc.rootCount() {
 			dv = documentVerdict(s, g, base != nil, doc, added)
 			check = dv.explain(check)
 		}

@@ -1,0 +1,23 @@
+schema "people"
+
+type Company {
+	id String primary
+	name String
+}
+
+type Person {
+	id String primary
+	name String
+	--> EMPLOYER (one) Company {
+		role String
+		since Integer
+	}
+	--> CLIENTS (many) Company
+	--> MENTORS (many) Person
+	*-> NOTES (many) Note
+}
+
+part type Note {
+	id String primary
+	body String
+}

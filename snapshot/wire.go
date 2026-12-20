@@ -85,9 +85,6 @@ func skipValue(dec *json.Decoder, key string) error {
 	return nil
 }
 
-// Derived from currentVersion, so a version bump cannot widen the accept range.
-const minReadableVersion = currentVersion
-
 const (
 	// Version 4 keys the types table by schema name, and version 3 by source path.
 	currentVersion = 4

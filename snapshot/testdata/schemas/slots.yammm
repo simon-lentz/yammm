@@ -1,0 +1,26 @@
+// Every part type has one key, so a child under the wrong slot differs in its identity alone.
+schema "slots"
+
+part type Badge {
+	code String primary
+	*-> STAMPS (many) Stamp
+}
+
+part type Note {
+	code String primary
+}
+
+part type Stamp {
+	code String primary
+}
+
+type Company {
+	id String primary
+}
+
+type Employee {
+	staff_id String primary
+	*-> BADGES (many) Badge
+	*-> NOTE (one) Note
+	--> WORKS_AT (_:one) Company
+}

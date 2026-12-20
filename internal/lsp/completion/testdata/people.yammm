@@ -1,0 +1,25 @@
+schema "people"
+
+import "./parts" as p
+
+type Word = String
+
+abstract type Named {
+	name String
+}
+
+type Person extends Named {
+	id String primary
+}
+
+type Employee extends Person {
+	badge String
+}
+
+part type Wheel {
+	id String primary
+}
+
+part type Rim extends Wheel {
+	size Integer
+}

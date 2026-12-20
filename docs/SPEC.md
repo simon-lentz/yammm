@@ -1877,7 +1877,7 @@ Each diagnostic has a stable code and a severity. [API.md](API.md#diagnostics) d
 
 ### Diagnostic Codes
 
-Codes are stable identifiers for programmatic matching. The Neo4j codes are registered when their package is linked: `neo4j` for `E_NEO4J_INVALID_REMOTE_OBJECT`, and `schema/cypher` for the others. `E_COMMAND_FAILED`, `E_INVALID_TYPE_TAG`, `E_DATA_PARSE` and `W_SNAPSHOT_PATH_EXTENSION` are the `yammm` command's own, and no library call reports them.
+Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnostics) names the Go package that declares each. `E_COMMAND_FAILED`, `E_INVALID_TYPE_TAG`, `E_DATA_PARSE` and `W_SNAPSHOT_PATH_EXTENSION` are the `yammm` command's own, and no library call reports them.
 
 **Sentinel** — internal conditions:
 
@@ -1976,13 +1976,13 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
   - A string holds invalid UTF-8, or a surrogate escape that is half of no pair.
   - `created_at` is not an RFC 3339 time, or states a leap second or the zero time. Every reader judges this.
   - A property name is not declared.
-  - A stored key contradicts its key properties, or a root's stored key holds a component that is not a JSON string.
+  - A stored key contradicts its key properties, or a key holds a component that is not a JSON string.
   - `graph.ParseKey` cannot read back a component of a key or a target key, or a target key has the wrong arity.
   - A `Timestamp`, `Date` or `UUID` component is not the text its kind stores, in a stored key, a target key, a record's source key, or a duplicate's key or conflict key.
   - A reason is undocumented, a record contradicts itself, or a record is one that `Graph.Add` would not derive.
   - A duplicate states no conflict, the wrong conflict, a parent or a relation. A `null` `parent_type`, and a `null` or empty `parent_key` or `relation`, state none, and the next `Marshal` drops the member.
 
-  `snapshot.Stat` reads no kind and compares keys as written. Where a component's text parts two keys that name one address, it draws `E_SNAPSHOT_DANGLING_REFERENCE` for a reference and its root. It draws `E_SNAPSHOT_MALFORMED` for a duplicate's key and its instance's key, or its conflict and its own key.
+  `snapshot.Stat` reads no kind and compares a key's text as written. Where a component's text parts two keys that name one address, it draws `E_SNAPSHOT_DANGLING_REFERENCE` for a reference and its root. It draws `E_SNAPSHOT_MALFORMED` for a duplicate's key and its instance's key, or its conflict and its own key.
 
   `snapshot.Marshal` draws the code for a provenance source name or path that is not valid UTF-8, and `snapshot.UpdateMetadata` for such a metadata key or value
 - `E_SNAPSHOT_UNSUPPORTED_VERSION` — unrecognized format version. A reader of the whole document judges its outer shape, member names and text first
@@ -2006,8 +2006,6 @@ Codes are stable identifiers for programmatic matching. The Neo4j codes are regi
 
 - `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name composes no label, or a label, relationship type or property key holds more than 16,383 characters
 - `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector
-- `E_NEO4J_UNKNOWN_PROPERTY` — an annotation names a property the type does not declare
-- `E_NEO4J_INVALID_INDEX_TARGET` — an index annotation targets an ineligible property
 - `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
 - `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
 - `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted

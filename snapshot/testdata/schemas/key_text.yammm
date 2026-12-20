@@ -1,0 +1,23 @@
+schema "key_text"
+
+type K {
+	id UUID primary
+	at Timestamp primary
+	--> TO_M (_) M
+}
+
+type M {
+	id UUID primary
+	at Timestamp primary
+}
+
+type T {
+	id String primary
+	--> TO_K (_) K
+	*-> PARTS (_:many) P
+}
+
+part type P {
+	id UUID primary
+	at Timestamp primary
+}

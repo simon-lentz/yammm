@@ -11,6 +11,9 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
+// DuplicatePK is the code of [DuplicateRoot], which package graph exports as E_DUPLICATE_PK.
+var DuplicatePK = diag.NewCode("E_DUPLICATE_PK")
+
 // Provenance is an [github.com/simon-lentz/yammm/instance.Provenance], which
 // this package cannot import.
 type Provenance interface {
@@ -50,7 +53,7 @@ func Related(p Provenance, message string) (diag.RelatedInfo, bool) {
 // DuplicateRoot is the E_DUPLICATE_PK for a root at p whose key the root at
 // first holds.
 func DuplicateRoot(typeName, key string, p, first Provenance) diag.Issue {
-	b := Place(diag.NewIssue(diag.Error, diag.E_DUPLICATE_PK,
+	b := Place(diag.NewIssue(diag.Error, DuplicatePK,
 		fmt.Sprintf("duplicate primary key %s for type %q", diag.CutValue(key), typeName)), p).
 		WithDetail(diag.DetailKeyType, typeName).
 		WithDetail(diag.DetailKeyPK, key)

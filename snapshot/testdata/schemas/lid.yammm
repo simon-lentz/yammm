@@ -1,0 +1,10 @@
+schema "lid"
+
+type Company {
+	id String primary
+}
+
+type Person {
+	id String primary
+	--> EMPLOYER (one) Company
+}

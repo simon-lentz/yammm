@@ -1,0 +1,27 @@
+// A canonicalizing kind stands in every wire position.
+schema "temporaltest"
+
+type EventTime = Timestamp
+
+type Station {
+	id String primary
+}
+
+part type Reading {
+	name String primary
+	taken_at Timestamp
+}
+
+type Sensor {
+	id String primary
+	created_at Timestamp
+	logged_at Timestamp
+	aliased EventTime
+	run_id UUID
+	installed Date
+	samples List<Timestamp>
+	--> FEED (_) Station {
+		seen_at Timestamp
+	}
+	*-> READINGS (many) Reading
+}

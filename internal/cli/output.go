@@ -22,27 +22,6 @@ func isTTY(fd uintptr) bool {
 	return term.IsTerminal(int(fd))
 }
 
-// NewRenderer creates a diag.Renderer configured for CLI output. Colors and excerpts render only as text on a
-// terminal. provider may be nil.
-func NewRenderer(format OutputFormat, isTTY, noColor bool, provider diag.SourceProvider, moduleRoot string) *diag.Renderer {
-	colorize := isTTY && format == FormatText && !noColor
-	excerpts := isTTY && format == FormatText
-
-	opts := []diag.Option{
-		diag.WithColors(colorize),
-		diag.WithExcerpts(excerpts),
-	}
-
-	if provider != nil {
-		opts = append(opts, diag.WithSourceProvider(provider))
-	}
-	if moduleRoot != "" {
-		opts = append(opts, diag.WithModuleRoot(moduleRoot))
-	}
-
-	return diag.NewRenderer(opts...)
-}
-
 // RenderResult writes result to w in format. JSON writes one document for every result, a clean one included.
 // Text writes every retained issue, warnings too, and a note when the collector dropped issues.
 func RenderResult(w io.Writer, renderer *diag.Renderer, format OutputFormat, result diag.Result) error {

@@ -1,120 +1,46 @@
-package cypher
+package cypher_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// "_" would be refused for schema "index_test", which holds it.
-func TestIndexes_AConfiguredSeparatorIsUsed(t *testing.T) {
+// The emitters and the ownership set read one walk, so a plan never drops an object another call emits. The
+// separator is one schema index_test allows, as it would refuse "_".
+func TestOwnership_HoldsEveryEmittedLabelAndType(t *testing.T) {
 	t.Parallel()
-	s := loadSchema(t, "indexes.yammm")
-	got, err := Config{LabelSeparator: "Z"}.Indexes(s)
-	if err != nil {
-		t.Fatalf("separator Z keeps the identifier rule for schema index_test: %v", err)
-	}
-	if len(got) == 0 {
-		t.Fatal("expected indexes to be emitted")
-	}
-	for _, idx := range got {
-		if !strings.HasPrefix(idx.Label, "index_testZ") {
-			t.Errorf("label %q does not use the configured separator", idx.Label)
-		}
-	}
-}
-
-// An annotation on an abstract ancestor's property emits for each concrete subtype's own label.
-func TestIndexes_InheritedPropertyAnnotations(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "indexes_inherited.yammm")
-	indexes, err := Config{}.Indexes(s)
-	if err != nil {
-		t.Fatalf("Indexes: %v", err)
-	}
-
-	var names []string
-	for _, idx := range indexes {
-		names = append(names, idx.Name)
-	}
-	slices.Sort(names)
-
-	want := []string{
-		"inherit_test__Alpha_audited_at_idx",
-		"inherit_test__Alpha_vec_vector_idx",
-		"inherit_test__Beta_audited_at_idx",
-		"inherit_test__Beta_vec_vector_idx",
-	}
-	if !slices.Equal(names, want) {
-		t.Errorf("inherited property annotations emitted %v; want %v", names, want)
-	}
-
-	for _, idx := range indexes {
-		if strings.Contains(idx.Label, "Auditable") {
-			t.Errorf("abstract declarer emitted an index: %s", idx.Statement)
-		}
-	}
-}
-
-func ownsLabel(o *Ownership, label string) bool {
-	_, ok := o.Lookup("NODE", []string{label})
-	return ok
-}
-
-func entityOf(k ConstraintKind) string {
-	if k == ConstraintRelationshipNotNull || k == ConstraintRelationshipType {
-		return "RELATIONSHIP"
-	}
-	return "NODE"
-}
-
-// The neo4j diff tests build their ownership by hand, so nothing there fails when Ownership and the emitters
-// disagree.
-func TestOwnership_MatchesEmittedLabelsAndTypes(t *testing.T) {
-	t.Parallel()
-	for _, fixture := range []string{"indexes.yammm", "relationships.yammm"} {
-		s := loadSchema(t, fixture)
-		a := Config{}
-		owned := a.Ownership(s)
-
-		indexes, err := a.Indexes(s)
-		if err != nil {
-			t.Fatalf("%s: Indexes: %v", fixture, err)
-		}
-		for _, idx := range indexes {
-			if !ownsLabel(owned, idx.Label) {
-				t.Errorf("%s: emitted an index on %q, which Ownership does not hold", fixture, idx.Label)
+	for _, fixture := range []string{"indexes", "relationships", "imports/main"} {
+		for _, c := range []cypher.Config{{}, {LabelPrefix: "app_", LabelSeparator: "Z"}} {
+			s := loadFixture(t, fixture)
+			owned := c.Ownership(s)
+			for _, idx := range indexesOf(t, c, s) {
+				got, _ := owned.Lookup("NODE", []string{idx.Label})
+				assert.Equal(t, idx.Label, got, "%s: an index on an unowned label", fixture)
+				assert.True(t, strings.HasPrefix(idx.Label, c.LabelPrefix+"index_test"+c.LabelSeparator), idx.Label)
+			}
+			constraints, _ := constraintsOf(t, c, s)
+			assert.NotEmpty(t, constraints)
+			for _, con := range constraints {
+				entity := "NODE"
+				if onRelationship(con) {
+					entity = "RELATIONSHIP"
+				}
+				got, _ := owned.Lookup(entity, []string{con.LabelOrType})
+				assert.Equal(t, con.LabelOrType, got, "%s: a %s constraint on an unowned name", fixture, con.Kind)
 			}
 		}
-
-		constraints, genErr := a.Constraints(s)
-		if genErr != nil {
-			t.Fatalf("%s: Constraints: %v", fixture, genErr)
-		}
-		if len(constraints) == 0 {
-			t.Fatalf("%s emitted no constraints; the assertion would be vacuous", fixture)
-		}
-		for _, c := range constraints {
-			if got, ok := owned.Lookup(entityOf(c.Kind), []string{c.LabelOrType}); !ok || got != c.LabelOrType {
-				t.Errorf("%s: emitted %s on %q, which Ownership does not hold", fixture, c.Kind, c.LabelOrType)
-			}
-		}
-	}
-
-	owned := Config{}.Ownership(loadSchema(t, "indexes.yammm"))
-	if ownsLabel(owned, "index_test__Tracked") {
-		t.Error("an abstract type's label is owned; it can hold no objects")
-	}
-	if ownsLabel(owned, "other__Thing") {
-		t.Error("a foreign label is owned")
 	}
 }
 
 // A relationship type is owned when a non-abstract type of the closure writes it, an inherited relation and a
-// composition with no property included.
-func TestOwnership_HoldsRelationshipTypesApartFromLabels(t *testing.T) {
+// composition with no property included. It is owned apart from the labels, whatever either spells.
+func TestOwnership_Lookup(t *testing.T) {
 	t.Parallel()
-	s := loadSource(t, `schema "R"
+	owned := cypher.Config{}.Ownership(loadString(t, `schema "R"
 
 abstract type Base {
 	id String primary
@@ -131,75 +57,47 @@ type Whole extends Base {
 }
 
 part type Piece { name String primary }
-`)
-	owned := Config{}.Ownership(s)
-	for _, rel := range []string{"T", "PARTS", "R__EL"} {
-		if got, ok := owned.Lookup("RELATIONSHIP", []string{rel}); !ok || got != rel {
-			t.Errorf("Lookup(RELATIONSHIP, %q) = %q, %v; want it owned", rel, got, ok)
-		}
-		if _, ok := owned.Lookup("NODE", []string{rel}); ok && rel != "R__EL" {
-			t.Errorf("relationship type %q is owned as a node label", rel)
-		}
-	}
-	for _, entity := range []string{"relationship", "Relationship"} {
-		if _, ok := owned.Lookup(entity, []string{"T"}); !ok {
-			t.Errorf("Lookup(%q, T): the entity type is not read case-insensitively", entity)
-		}
-	}
-	for _, entity := range []string{"node", "Node"} {
-		if _, ok := owned.Lookup(entity, []string{"R__Whole"}); !ok {
-			t.Errorf("Lookup(%q, R__Whole): the entity type is not read case-insensitively", entity)
-		}
-	}
-	if _, ok := owned.Lookup("RELATIONSHIP", []string{"R__Whole"}); ok {
-		t.Error("a node label is owned as a relationship type")
-	}
-	if !ownsLabel(owned, "R__EL") {
-		t.Error("the type EL's label, which spells the relationship type R__EL, is not owned")
-	}
-	for _, entity := range []string{"", "EDGE"} {
-		if _, ok := owned.Lookup(entity, []string{"T", "R__EL"}); ok {
-			t.Errorf("Lookup(%q, ...) owned a name; an entity type that names no namespace owns nothing", entity)
-		}
+`))
+	for _, tc := range []struct {
+		entity string
+		names  []string
+		want   string
+	}{
+		{"NODE", []string{"R__Whole"}, "R__Whole"},
+		{"node", []string{"R__Piece"}, "R__Piece"},
+		{"Node", []string{"R__EL"}, "R__EL"},
+		{"RELATIONSHIP", []string{"T"}, "T"},
+		{"relationship", []string{"PARTS"}, "PARTS"},
+		{"Relationship", []string{"R__EL"}, "R__EL"},
+		{"NODE", []string{"unowned", "R__Whole", "R__EL"}, "R__Whole"},
+		{"NODE", []string{"R__EL", "R__Whole"}, "R__EL"},
+		{"NODE", []string{"T", "PARTS"}, ""},
+		{"RELATIONSHIP", []string{"R__Whole"}, ""},
+		{"NODE", []string{"R__Base", "other__Whole"}, ""},
+		{"NODE", nil, ""},
+		{"", []string{"T", "R__EL"}, ""},
+		{"EDGE", []string{"T", "R__EL"}, ""},
+	} {
+		got, ok := owned.Lookup(tc.entity, tc.names)
+		assert.Equal(t, tc.want, got, "Lookup(%q, %q)", tc.entity, tc.names)
+		assert.Equal(t, tc.want != "", ok, "Lookup(%q, %q)", tc.entity, tc.names)
 	}
 }
 
 // A database may still hold objects on such a label from an earlier configuration, and they are the schema's
 // to report.
-func TestOwnership_IncludesLabelsTheEmittersSkip(t *testing.T) {
+func TestOwnership_HoldsALabelTheEmittersRefuse(t *testing.T) {
 	t.Parallel()
-	s := loadSchema(t, "indexes.yammm")
-	a := Config{LabelSeparator: "-"}
-
-	if !ownsLabel(a.Ownership(s), "index_test-Document") {
-		t.Error("a label the emitters refuse is not owned")
-	}
-	if idx, err := a.Indexes(s); err == nil || idx != nil {
-		t.Error("precondition: the emitters should reject this configuration entirely")
-	}
+	_, ok := cypher.Config{LabelSeparator: "-"}.Ownership(loadFixture(t, "indexes")).Lookup("NODE", []string{"index_test-Document"})
+	assert.True(t, ok)
 }
 
-func TestOwnership_NilOwnsNothing(t *testing.T) {
+func TestOwnership_NilAndZeroOwnNothing(t *testing.T) {
 	t.Parallel()
-	var owned *Ownership
-	if _, ok := owned.Lookup("NODE", []string{"a", "b"}); ok {
-		t.Error("a nil Ownership resolved an owned label")
-	}
-	if _, ok := (&Ownership{}).Lookup("RELATIONSHIP", []string{"a"}); ok {
-		t.Error("a zero Ownership resolved an owned type")
-	}
-}
-
-func TestOwnership_LookupAnswersTheFirstOwnedLabel(t *testing.T) {
-	t.Parallel()
-
-	owned := Config{}.Ownership(loadSchema(t, "multiple_types.yammm"))
-	for _, labels := range [][]string{
-		{"multi_test__Gadget", "multi_test__Widget"},
-		{"unowned", "multi_test__Gadget", "multi_test__Widget"},
-	} {
-		if got, ok := owned.Lookup("NODE", labels); !ok || got != "multi_test__Gadget" {
-			t.Errorf("Lookup(NODE, %q) = %q, %v; want multi_test__Gadget, true", labels, got, ok)
+	for _, owned := range []*cypher.Ownership{nil, {}} {
+		for _, entity := range []string{"NODE", "RELATIONSHIP"} {
+			_, ok := owned.Lookup(entity, []string{"a", ""})
+			assert.False(t, ok)
 		}
 	}
 }

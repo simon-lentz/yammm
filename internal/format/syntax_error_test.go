@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/schema"
 )
 
 // The message keeps the "parse failed: " form the language server logs.
@@ -20,8 +20,8 @@ func TestSource_SyntaxErrorCarriesTheDiagnostic(t *testing.T) {
 		t.Fatalf("error %v (%T) is not a *SyntaxError", err, err)
 	}
 	iss := syntaxErr.Issue
-	if iss.Code() != diag.E_SYNTAX {
-		t.Errorf("code = %s, want %s", iss.Code(), diag.E_SYNTAX)
+	if iss.Code() != schema.E_SYNTAX {
+		t.Errorf("code = %s, want %s", iss.Code(), schema.E_SYNTAX)
 	}
 	if !iss.HasSpan() || iss.Span().Start.Line != 4 {
 		t.Errorf("span = %v (present %v), want line 4", iss.Span(), iss.HasSpan())

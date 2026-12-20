@@ -1,0 +1,5 @@
+schema "lib"
+
+type Vehicle {
+	vin String primary
+}

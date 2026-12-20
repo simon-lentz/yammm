@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
@@ -187,78 +188,28 @@ func (w *Workspace) publishMarkdownAnalysis(uri string, run markdownAnalysis) bo
 			diagnostics = append(diagnostics, d.Diagnostic)
 		}
 	} else {
-		diagnostics = w.markdownDiagnostics(run.snapshot(uri))
+		diagnostics = markdownDiagnostics(run.snapshot(uri))
 	}
 	w.pub.publish(uri, map[sourceKey]contribution{{uri: uri}: {uri: uri, diags: diagnostics}}, versions)
 	return false
 }
 
-// markdownDiagnostics returns the diagnostics of every block at their positions in the markdown document.
-func (w *Workspace) markdownDiagnostics(snap *MarkdownDocumentSnapshot) []protocol.Diagnostic {
-	var allDiagnostics []protocol.Diagnostic
-
+// markdownDiagnostics returns the diagnostics of every block at their positions in the markdown document. A
+// block's analysis reads no other source.
+func markdownDiagnostics(snap *MarkdownDocumentSnapshot) []protocol.Diagnostic {
+	var diagnostics []protocol.Diagnostic
 	for i, snapshot := range snap.Snapshots {
-		if snapshot == nil {
-			continue
-		}
-
+		remap := BlockRemap{mdSnap: snap, blockIndex: i}
 		for _, uriDiag := range snapshot.LSPDiagnostics {
 			d := uriDiag.Diagnostic
-			startLine, startChar := snap.BlockPositionToMarkdown(i,
-				int(d.Range.Start.Line), int(d.Range.Start.Character))
-			endLine, endChar := snap.BlockPositionToMarkdown(i,
-				int(d.Range.End.Line), int(d.Range.End.Character))
-
-			d.Range = protocol.Range{
-				Start: protocol.Position{
-					Line:      lsputil.ToUInteger(startLine),
-					Character: lsputil.ToUInteger(startChar),
-				},
-				End: protocol.Position{
-					Line:      lsputil.ToUInteger(endLine),
-					Character: lsputil.ToUInteger(endChar),
-				},
+			d.Range = remap.RemapRange(d.Range)
+			d.RelatedInformation = slices.Clone(d.RelatedInformation)
+			for j := range d.RelatedInformation {
+				at := &d.RelatedInformation[j].Location
+				at.Range = remap.RemapRange(at.Range)
 			}
-
-			// A block's analysis reads no other source.
-			if len(d.RelatedInformation) > 0 {
-				var remapped []protocol.DiagnosticRelatedInformation
-				for _, rel := range d.RelatedInformation {
-					if rel.Location.URI != snap.URI {
-						w.logger.Warn("related info URI is not the markdown document's; skipping remap",
-							slog.String("expected", snap.URI), slog.String("got", rel.Location.URI))
-						remapped = append(remapped, rel)
-						continue
-					}
-
-					relStartLine, relStartChar := snap.BlockPositionToMarkdown(i,
-						int(rel.Location.Range.Start.Line), int(rel.Location.Range.Start.Character))
-					relEndLine, relEndChar := snap.BlockPositionToMarkdown(i,
-						int(rel.Location.Range.End.Line), int(rel.Location.Range.End.Character))
-
-					remapped = append(remapped, protocol.DiagnosticRelatedInformation{
-						Location: protocol.Location{
-							URI: snap.URI,
-							Range: protocol.Range{
-								Start: protocol.Position{
-									Line:      lsputil.ToUInteger(relStartLine),
-									Character: lsputil.ToUInteger(relStartChar),
-								},
-								End: protocol.Position{
-									Line:      lsputil.ToUInteger(relEndLine),
-									Character: lsputil.ToUInteger(relEndChar),
-								},
-							},
-						},
-						Message: rel.Message,
-					})
-				}
-				d.RelatedInformation = remapped
-			}
-
-			allDiagnostics = append(allDiagnostics, d)
+			diagnostics = append(diagnostics, d)
 		}
 	}
-
-	return allDiagnostics
+	return diagnostics
 }

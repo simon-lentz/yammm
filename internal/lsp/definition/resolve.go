@@ -11,55 +11,17 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 )
 
-// SymbolToLocation returns a symbol's location, or nil for a symbol with no range or in a source with no URI.
-func SymbolToLocation(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.Location {
-	if sym == nil || sym.Range.IsZero() {
-		return nil
-	}
-
-	uri, ok := snapshot.SourceURI(sym.SourceID)
-	if !ok {
-		return nil
-	}
-
-	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, sym.Selection)
-	if !ok {
-		return &protocol.Location{
-			URI: uri,
-			Range: protocol.Range{
-				Start: protocol.Position{
-					Line:      lsputil.ToUInteger(sym.Selection.Start.Line - 1),
-					Character: lsputil.ToUInteger(sym.Selection.Start.Column - 1),
-				},
-				End: protocol.Position{
-					Line:      lsputil.ToUInteger(sym.Selection.End.Line - 1),
-					Character: lsputil.ToUInteger(sym.Selection.End.Column - 1),
-				},
-			},
-		}
-	}
-
-	return &protocol.Location{
-		URI: uri,
-		Range: protocol.Range{
-			Start: protocol.Position{Line: lsputil.ToUInteger(start[0]), Character: lsputil.ToUInteger(start[1])},
-			End:   protocol.Position{Line: lsputil.ToUInteger(end[0]), Character: lsputil.ToUInteger(end[1])},
-		},
-	}
-}
-
 // ResolveReference returns the location of the symbol ref names, or nil when it does not resolve.
 func ResolveReference(
 	snapshot *analysis.Snapshot,
 	ref *symbols.ReferenceSymbol,
 	fromSourceID location.SourceID,
 ) *protocol.Location {
-	targetSym := snapshot.ResolveTypeReference(ref, fromSourceID)
-	if targetSym == nil {
+	target := snapshot.ResolveTypeReference(ref, fromSourceID)
+	if target == nil {
 		return nil
 	}
-
-	return SymbolToLocation(snapshot, targetSym)
+	return locate(snapshot, target.SourceID, target.Selection)
 }
 
 // ResolveSymbol answers a definition request on a declaration with the symbol's own location, and on an
@@ -68,56 +30,21 @@ func ResolveSymbol(
 	snapshot *analysis.Snapshot,
 	sym *symbols.Symbol,
 ) *protocol.Location {
-	switch sym.Kind {
-	case symbols.SymbolImport:
-		return resolveImport(snapshot, sym)
-	default:
-		return SymbolToLocation(snapshot, sym)
+	if sym.Kind != symbols.SymbolImport {
+		return locate(snapshot, sym.SourceID, sym.Selection)
 	}
-}
-
-func resolveImport(snapshot *analysis.Snapshot, sym *symbols.Symbol) *protocol.Location {
 	imp, ok := sym.Data.(schema.Import)
 	if !ok {
 		return nil
 	}
+	return locate(snapshot, imp.Schema().SourceID(), imp.Schema().Span())
+}
 
-	importedSchema := imp.Schema()
-	uri, ok := snapshot.SourceURI(importedSchema.SourceID())
+// locate returns span in the source id, or nil for a source with no URI.
+func locate(snapshot *analysis.Snapshot, id location.SourceID, span location.Span) *protocol.Location {
+	uri, ok := snapshot.SourceURI(id)
 	if !ok {
 		return nil
 	}
-	schemaSpan := importedSchema.Span()
-
-	start, end, ok := lsputil.SpanToLSPRange(snapshot.Sources, schemaSpan)
-	if ok {
-		return &protocol.Location{
-			URI: uri,
-			Range: protocol.Range{
-				Start: protocol.Position{Line: lsputil.ToUInteger(start[0]), Character: lsputil.ToUInteger(start[1])},
-				End:   protocol.Position{Line: lsputil.ToUInteger(end[0]), Character: lsputil.ToUInteger(end[1])},
-			},
-		}
-	}
-
-	if !schemaSpan.IsZero() {
-		return &protocol.Location{
-			URI: uri,
-			Range: protocol.Range{
-				Start: protocol.Position{
-					Line:      lsputil.ToUInteger(schemaSpan.Start.Line - 1),
-					Character: lsputil.ToUInteger(schemaSpan.Start.Column - 1),
-				},
-				End: protocol.Position{
-					Line:      lsputil.ToUInteger(schemaSpan.End.Line - 1),
-					Character: lsputil.ToUInteger(schemaSpan.End.Column - 1),
-				},
-			},
-		}
-	}
-
-	return &protocol.Location{
-		URI:   uri,
-		Range: protocol.Range{},
-	}
+	return &protocol.Location{URI: uri, Range: lsputil.SpanToProtocolRange(snapshot.Sources, span)}
 }

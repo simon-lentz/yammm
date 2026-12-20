@@ -1,7 +1,6 @@
 package testutil
 
 import (
-	"log/slog"
 	"slices"
 	"sync"
 
@@ -64,8 +63,4 @@ func (c *NotificationCollector) Entries() []NotificationEntry {
 	out := make([]NotificationEntry, len(c.entries))
 	copy(out, c.entries)
 	return out
-}
-
-func DiscardLogger() *slog.Logger {
-	return slog.New(slog.DiscardHandler)
 }

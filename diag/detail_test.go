@@ -1,4 +1,4 @@
-package diag
+package diag_test
 
 import (
 	"go/ast"
@@ -7,15 +7,16 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // No two keys share a value, and a renamed key moves its constant.
 func TestDetailKeyConstants_AreNamedForTheirWireValues(t *testing.T) {
 	t.Parallel()
-	file, err := parser.ParseFile(token.NewFileSet(), "detail.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	file, err := parser.ParseFile(token.NewFileSet(), "detail.go", nil, parser.SkipObjectResolution)
+	require.NoError(t, err)
 	initialisms := map[string]string{"pk": "PK", "json": "JSON"}
 	judged := 0
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -25,9 +26,7 @@ func TestDetailKeyConstants_AreNamedForTheirWireValues(t *testing.T) {
 		}
 		judged++
 		value, err := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		words := strings.Split(value, "_")
 		for i, word := range words {
 			if initialism, ok := initialisms[word]; ok {
@@ -36,23 +35,8 @@ func TestDetailKeyConstants_AreNamedForTheirWireValues(t *testing.T) {
 				words[i] = strings.ToUpper(word[:1]) + word[1:]
 			}
 		}
-		want := "DetailKey" + strings.Join(words, "")
-		if got := spec.Names[0].Name; got != want {
-			t.Errorf("%s = %q, whose constant is %s", got, value, want)
-		}
+		assert.Equal(t, "DetailKey"+strings.Join(words, ""), spec.Names[0].Name, "the constant of %q", value)
 		return true
 	})
-	if judged == 0 {
-		t.Fatal("detail.go declares no DetailKey constant")
-	}
-}
-
-func TestDetail_ZeroValue(t *testing.T) {
-	var d Detail
-	if d.Key != "" {
-		t.Errorf("zero Detail.Key = %q; want empty", d.Key)
-	}
-	if d.Value != "" {
-		t.Errorf("zero Detail.Value = %q; want empty", d.Value)
-	}
+	assert.NotZero(t, judged, "the DetailKey constants detail.go declares")
 }

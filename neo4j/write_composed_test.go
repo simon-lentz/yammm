@@ -1,322 +1,133 @@
-package neo4j
+package neo4j_test
 
 import (
-	"context"
-	"encoding/json"
-	"slices"
-	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-func nestedGraphResult(t *testing.T) graph.Snapshot {
-	t.Helper()
-	s, v := loadSchemaAndValidator(t, "composed_nested.yammm")
-	snap := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Order": {{
-			"order_id": "o1",
-			"customer": "c",
+// compositionsOf drops the node merges.
+func compositionsOf(queries []neo4j.NodeQuery) []neo4j.NodeQuery {
+	var out []neo4j.NodeQuery
+	for _, q := range queries {
+		if q.Kind != neo4j.NodeMerge {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// Every root holds a replace row, the childless one too, and the creates go parent first. An address holds the
+// stored root key and one flat segment for each hop: a key, a position, or neither below a (one) composition.
+func TestNodeQueries_ReplacesEachRootsParts(t *testing.T) {
+	t.Parallel()
+	const given, day = "2020-01-02T03:04:05+00:00", "2020-01-02T03:04:05Z"
+	snap := snapshotOf(
+		t, loadFixture(t, "store"),
+		node{"Order", object{"placed": given, "number": "o3"}},
+		node{"Order", object{
+			"placed": given, "number": "o\"[1],\\",
+			"bill_to": []any{object{"line": "1 Main St"}},
 			"sections": []any{
-				map[string]any{
-					"section_id": "s1",
-					"heading":    "h1",
-					"notes": []any{
-						map[string]any{"body": "n1"},
-						map[string]any{"body": "n2"},
-					},
+				object{
+					"title": "s1", "on": "2024-06-15",
+					"summary": []any{object{"text": "t", "marks": []any{object{"mark": 7}, object{"mark": 8}}}},
 				},
-				map[string]any{
-					"section_id": "s2",
-					"heading":    "h2",
-				},
+				object{"title": "s2", "on": "2024-06-16"},
 			},
 		}},
-	})
-	return snap
-}
-
-func TestNodeQueries_ComposedPhaseOrder(t *testing.T) {
-	t.Parallel()
-	a, snap := cypher.Config{}, nestedGraphResult(t)
-
-	queries, err := NodeQueries(context.Background(), a, snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var kinds []NodeQueryKind
-	for _, q := range queries {
-		kinds = append(kinds, q.Kind)
-	}
-	want := []NodeQueryKind{NodeMerge, CompositionReplace, CompositionCreate, CompositionCreate}
-	if len(kinds) != len(want) {
-		t.Fatalf("got %d queries (%v); want %v", len(kinds), kinds, want)
-	}
-	for i := range want {
-		if kinds[i] != want[i] {
-			t.Fatalf("query %d Kind = %s; want %s (full order %v)", i, kinds[i], want[i], kinds)
-		}
-	}
-
-	if !strings.Contains(queries[2].Statement, "[:`SECTIONS`]") {
-		t.Errorf("first create statement %q is not the depth-1 SECTIONS group", queries[2].Statement)
-	}
-	if !strings.Contains(queries[3].Statement, "[:`NOTES`]") {
-		t.Errorf("second create statement %q is not the depth-2 NOTES group", queries[3].Statement)
-	}
-}
-
-// Every hop names the closure's relations and part labels, so the path cannot leave the composed subtree.
-func TestNodeQueries_ComposedReplaceStatement(t *testing.T) {
-	t.Parallel()
-	a, snap := cypher.Config{}, nestedGraphResult(t)
-
-	queries, err := NodeQueries(context.Background(), a, snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var replace *NodeQuery
-	for i, q := range queries {
-		if q.Kind == CompositionReplace {
-			replace = &queries[i]
-			break
-		}
-	}
-	if replace == nil {
-		t.Fatal("no CompositionReplace query")
-	}
-
-	want := "UNWIND $rows AS row\n" +
-		"MATCH (p:`nested_test__Order` {`order_id`: row.`key_order_id`})\n" +
-		"CALL (p) {\n" +
-		"  MATCH (p) (()-[:`NOTES`|`SECTIONS`]->(:`nested_test__Note`|`nested_test__Section`)){1,} (c)\n" +
-		"  DETACH DELETE c\n" +
-		"}\n" +
-		"RETURN count(*) AS matched_rows"
-	if replace.Statement != want {
-		t.Errorf("replace statement = %q; want %q", replace.Statement, want)
-	}
-
-	rows := replace.Params["rows"].([]map[string]any)
-	if len(rows) != 1 || rows[0]["key_order_id"] != "o1" {
-		t.Errorf("replace rows = %v; want one row keyed key_order_id=o1", rows)
-	}
-}
-
-func TestNodeQueries_ComposedCreateStatements(t *testing.T) {
-	t.Parallel()
-	a, snap := cypher.Config{}, nestedGraphResult(t)
-
-	queries, err := NodeQueries(context.Background(), a, snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var creates []NodeQuery
-	for _, q := range queries {
-		if q.Kind == CompositionCreate {
-			creates = append(creates, q)
-		}
-	}
-	if len(creates) != 2 {
-		t.Fatalf("got %d create queries; want 2", len(creates))
-	}
-
-	wantSections := "UNWIND $rows AS row\n" +
-		"MATCH (p:`nested_test__Order` {`order_id`: row.`key_order_id`})\n" +
-		"CREATE (p)-[:`SECTIONS`]->(c:`nested_test__Section`)\n" +
-		"SET c = row.props\n" +
-		"RETURN count(*) AS matched_rows"
-	if creates[0].Statement != wantSections {
-		t.Errorf("depth-1 create = %q; want %q", creates[0].Statement, wantSections)
-	}
-
-	// A depth-2 parent is itself a part, matched on its own composed key.
-	wantNotes := "UNWIND $rows AS row\n" +
-		"MATCH (p:`nested_test__Section` {`_composed_key`: row.parent_ck})\n" +
-		"CREATE (p)-[:`NOTES`]->(c:`nested_test__Note`)\n" +
-		"SET c = row.props\n" +
-		"RETURN count(*) AS matched_rows"
-	if creates[1].Statement != wantNotes {
-		t.Errorf("depth-2 create = %q; want %q", creates[1].Statement, wantNotes)
-	}
-
-	for _, q := range creates {
-		for _, row := range q.Params["rows"].([]map[string]any) {
-			if _, has := row["_parent_keys"]; has {
-				t.Error("create row carries the _parent_keys bookkeeping entry")
-			}
-		}
-	}
-}
-
-// A keyed child's segment carries its key values, and a keyless child's its position. A depth-2 child appends
-// its segment rather than nesting the depth-1 address.
-func TestNodeQueries_ComposedKeys(t *testing.T) {
-	t.Parallel()
-	a, snap := cypher.Config{}, nestedGraphResult(t)
-
-	queries, err := NodeQueries(context.Background(), a, snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cks := map[string][]string{}
-	parentCKs := map[string][]string{}
-	for _, q := range queries {
-		if q.Kind != CompositionCreate {
-			continue
-		}
-		label := "Section"
-		if strings.Contains(q.Statement, "__Note`)") {
-			label = "Note"
-		}
-		for _, row := range q.Params["rows"].([]map[string]any) {
-			props := row["props"].(map[string]any)
-			cks[label] = append(cks[label], props[mapping.ComposedKeyProp].(string))
-			if pck, ok := row["parent_ck"].(string); ok {
-				parentCKs[label] = append(parentCKs[label], pck)
-			}
-		}
-	}
-
-	// Literals, so the renderer under test does not judge itself.
-	const (
-		s1CK = `["nested_test__Order",["o1"],["SECTIONS",["s1"]]]`
-		s2CK = `["nested_test__Order",["o1"],["SECTIONS",["s2"]]]`
-		n0CK = `["nested_test__Order",["o1"],["SECTIONS",["s1"]],["NOTES",0]]`
-		n1CK = `["nested_test__Order",["o1"],["SECTIONS",["s1"]],["NOTES",1]]`
 	)
-
-	if got, want := cks["Section"], []string{s1CK, s2CK}; !slices.Equal(got, want) {
-		t.Errorf("Section composed keys = %v; want %v", got, want)
-	}
-	if got, want := cks["Note"], []string{n0CK, n1CK}; !slices.Equal(got, want) {
-		t.Errorf("Note composed keys = %v; want %v", got, want)
-	}
-	if got, want := parentCKs["Note"], []string{s1CK, s1CK}; !slices.Equal(got, want) {
-		t.Errorf("Note parent_ck values = %v; want %v", got, want)
-	}
-
-	for label, keys := range cks {
-		for _, ck := range keys {
-			if strings.Contains(ck, "/") || strings.Contains(ck, `\\`) {
-				t.Errorf("%s composed key carries a path or a compounded escape: %s", label, ck)
-			}
+	const order = `["store__Order",["2020-01-02T03:04:05Z","o\"[1],\\"]`
+	const section = order + `,["SECTIONS",["s1","2024-06-15"]]`
+	root := func(extra object) object {
+		row := object{"key_placed": instant(day), "key_number": "o\"[1],\\"}
+		if extra != nil {
+			row["props"] = extra
 		}
+		return row
 	}
-
-	for _, tc := range []struct {
-		name string
-		ck   string
-		want int
-	}{{"depth 1", cks["Section"][0], 3}, {"depth 2", cks["Note"][0], 4}} {
-		var arr []any
-		if err := json.Unmarshal([]byte(tc.ck), &arr); err != nil {
-			t.Errorf("%s composed key %q is not JSON: %v", tc.name, tc.ck, err)
-			continue
-		}
-		if len(arr) != tc.want {
-			t.Errorf("%s composed key %q has %d elements, want %d", tc.name, tc.ck, len(arr), tc.want)
-		}
-		if root, ok := arr[0].(string); !ok || root != "nested_test__Order" {
-			t.Errorf("%s composed key does not lead with the owning root's label: %v", tc.name, arr[0])
-		}
-	}
+	yammmtest.Diff(t, []neo4j.NodeQuery{
+		{
+			Kind: neo4j.CompositionReplace,
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (p:`store__Order` {`placed`: row.`key_placed`, `number`: row.`key_number`})\n" +
+				"CALL (p) {\n" +
+				"  MATCH (p) (()-[:`BILL_TO`|`MARKS`|`SECTIONS`|`SHIP_TO`|`SUMMARY`]->(:`store__Address`|`store__Mark`|`store__Section`|`store__Summary`)){1,} (c)\n" +
+				"  DETACH DELETE c\n" +
+				"}\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(object{"key_placed": instant(day), "key_number": "o3"}, root(nil)),
+		},
+		{
+			Kind: neo4j.CompositionCreate,
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (p:`store__Order` {`placed`: row.`key_placed`, `number`: row.`key_number`})\n" +
+				"CREATE (p)-[:`BILL_TO`]->(c:`store__Address`)\n" +
+				"SET c = row.props\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(root(object{"line": "1 Main St", "_composed_key": order + `,["BILL_TO"]]`})),
+		},
+		{
+			Kind: neo4j.CompositionCreate,
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (p:`store__Order` {`placed`: row.`key_placed`, `number`: row.`key_number`})\n" +
+				"CREATE (p)-[:`SECTIONS`]->(c:`store__Section`)\n" +
+				"SET c = row.props\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(
+				root(object{"title": "s1", "on": date("2024-06-15"), "_composed_key": section + "]"}),
+				root(object{"title": "s2", "on": date("2024-06-16"), "_composed_key": order + `,["SECTIONS",["s2","2024-06-16"]]]`}),
+			),
+		},
+		{
+			Kind: neo4j.CompositionCreate,
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (p:`store__Section` {`_composed_key`: row.parent_ck})\n" +
+				"CREATE (p)-[:`SUMMARY`]->(c:`store__Summary`)\n" +
+				"SET c = row.props\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(object{"parent_ck": section + "]", "props": object{"text": "t", "_composed_key": section + `,["SUMMARY"]]`}}),
+		},
+		{
+			Kind: neo4j.CompositionCreate,
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (p:`store__Summary` {`_composed_key`: row.parent_ck})\n" +
+				"CREATE (p)-[:`MARKS`]->(c:`store__Mark`)\n" +
+				"SET c = row.props\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(
+				object{"parent_ck": section + `,["SUMMARY"]]`, "props": object{"mark": int64(7), "_composed_key": section + `,["SUMMARY"],["MARKS",0]]`}},
+				object{"parent_ck": section + `,["SUMMARY"]]`, "props": object{"mark": int64(8), "_composed_key": section + `,["SUMMARY"],["MARKS",1]]`}},
+			),
+		},
+	}, compositionsOf(nodeQueries(t, cypher.Config{}, snap)), sent)
 }
 
-func TestNodeQueries_ComposedChunkStraddle(t *testing.T) {
+// Each statement's rows are split alone, and every chunk of a parent's statement comes before its children's.
+func TestNodeQueries_SplitsCompositionRowsByStatement(t *testing.T) {
 	t.Parallel()
-	a, snap := cypher.Config{}, nestedGraphResult(t)
-
-	queries, err := NodeQueries(context.Background(), a, snap, WithNodeChunkSize(1))
-	if err != nil {
-		t.Fatal(err)
+	section := func(title string) object {
+		return object{"title": title, "on": "2024-06-15", "summary": []any{object{"text": title}}}
 	}
-
-	perStmt := map[string]int{}
-	var order []NodeQueryKind
-	for _, q := range queries {
-		order = append(order, q.Kind)
-		if q.Kind == CompositionCreate {
-			perStmt[q.Statement]++
-			if n := len(q.Params["rows"].([]map[string]any)); n != 1 {
-				t.Errorf("chunked create query carries %d rows; want 1", n)
-			}
+	snap := snapshotOf(t, loadFixture(t, "store"), node{"Order", object{
+		"placed": "2020-01-02T03:04:05Z", "number": "o1", "sections": []any{section("s1"), section("s2")},
+	}})
+	var got []object
+	for _, q := range compositionsOf(nodeQueries(t, cypher.Config{}, snap, neo4j.WithNodeChunkSize(1)))[1:] {
+		chunk, _ := q.Params["rows"].([]object)
+		for _, row := range chunk {
+			got = append(got, object{"rows": len(chunk), "props": row["props"]})
 		}
 	}
-	want := []NodeQueryKind{NodeMerge, CompositionReplace, CompositionCreate, CompositionCreate, CompositionCreate, CompositionCreate}
-	if len(order) != len(want) {
-		t.Fatalf("got %d queries (%v); want %v", len(order), order, want)
+	address := func(title, rest string) string {
+		return `["store__Order",["2020-01-02T03:04:05Z","o1"],["SECTIONS",["` + title + `","2024-06-15"]]` + rest
 	}
-	for i := range want {
-		if order[i] != want[i] {
-			t.Fatalf("query %d Kind = %s; want %s (full order %v)", i, order[i], want[i], order)
-		}
-	}
-	// Each group carries two rows, so each statement renders two chunks.
-	for stmt, n := range perStmt {
-		if n != 2 {
-			t.Errorf("create statement %q appears %d times; want 2 chunks", stmt, n)
-		}
-	}
-}
-
-// oneCompositionGraphResult holds a keyed part and a keyless part, each reached by a (one) slot.
-func oneCompositionGraphResult(t *testing.T) graph.Snapshot {
-	t.Helper()
-	s, v := loadSchemaAndValidator(t, "composed_one.yammm")
-	snap := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Invoice": {{
-			"invoice_id": "i1",
-			"customer":   "c",
-			"bill_to": []any{
-				map[string]any{"address_id": "a1", "line1": "1 Main St"},
-			},
-			"summary": []any{
-				map[string]any{"note": "paid"},
-			},
-		}},
-	})
-	return snap
-}
-
-// A (one) slot holds exactly one child, so the relation name alone is the segment.
-func TestNodeQueries_OneCompositionComposedKeys(t *testing.T) {
-	t.Parallel()
-	a, snap := cypher.Config{}, oneCompositionGraphResult(t)
-
-	queries, err := NodeQueries(context.Background(), a, snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := map[string]string{}
-	for _, q := range queries {
-		if q.Kind != CompositionCreate {
-			continue
-		}
-		label := "Address"
-		if strings.Contains(q.Statement, "__Summary`)") {
-			label = "Summary"
-		}
-		for _, row := range q.Params["rows"].([]map[string]any) {
-			props := row["props"].(map[string]any)
-			got[label] = props[mapping.ComposedKeyProp].(string)
-		}
-	}
-
-	want := map[string]string{
-		"Address": `["one_test__Invoice",["i1"],["BILL_TO"]]`,
-		"Summary": `["one_test__Invoice",["i1"],["SUMMARY"]]`,
-	}
-	for label, wantCK := range want {
-		if got[label] != wantCK {
-			t.Errorf("%s composed key = %s; want %s", label, got[label], wantCK)
-		}
-	}
+	yammmtest.Diff(t, []object{
+		{"rows": 1, "props": object{"title": "s1", "on": date("2024-06-15"), "_composed_key": address("s1", "]")}},
+		{"rows": 1, "props": object{"title": "s2", "on": date("2024-06-15"), "_composed_key": address("s2", "]")}},
+		{"rows": 1, "props": object{"text": "s1", "_composed_key": address("s1", `,["SUMMARY"]]`)}},
+		{"rows": 1, "props": object{"text": "s2", "_composed_key": address("s2", `,["SUMMARY"]]`)}},
+	}, got, sent)
 }

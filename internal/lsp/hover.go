@@ -17,13 +17,9 @@ func handleHover(ws Resolver) jrpc2.Handler {
 			return nil, ctx.Err()
 		}
 
-		result, err := hover.AtPosition(unit.Snapshot, unit.Doc, unit.LocalLine, unit.LocalChar)
-		if err != nil || result == nil {
-			return result, err //nolint:wrapcheck // thin dispatch to internal package
-		}
-
-		if unit.Remap != nil {
-			result.Range = unit.Remap.RemapRangePtr(result.Range)
+		result := hover.AtPosition(unit.Snapshot, unit.Doc, unit.LocalLine, unit.LocalChar)
+		if result != nil && unit.Remap != nil {
+			result.Range = new(unit.Remap.RemapRange(*result.Range))
 		}
 		return result, nil
 	})

@@ -1,934 +1,460 @@
-package neo4j
+package neo4j_test
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"reflect"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
-	"github.com/simon-lentz/yammm/internal/schematest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
+	"github.com/simon-lentz/yammm/internal/snapparts"
+	"github.com/simon-lentz/yammm/internal/snappartstest"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-func TestNodeQueries_DerivedPerType(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "writeonce.yammm")
-	shape := mustShape(t, a, s)
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Entity": {{"id": "e1", "name": "n", "origin": "src", "first_seen": "2024-01-01T00:00:00Z"}},
-		"Plain":  {{"id": "p1", "name": "n"}},
-	})
-
-	queries, err := NodeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	byType := map[string]NodeQuery{}
-	for _, q := range queries {
-		if q.Kind != NodeMerge {
-			continue
-		}
-		switch {
-		case strings.Contains(q.Statement, "wo_test__Entity"):
-			byType["Entity"] = q
-		case strings.Contains(q.Statement, "wo_test__Plain"):
-			byType["Plain"] = q
-		}
-	}
-	entityQ, ok := byType["Entity"]
-	if !ok {
-		t.Fatal("no Entity query")
-	}
-	plainQ, ok := byType["Plain"]
-	if !ok {
-		t.Fatal("no Plain query")
-	}
-
-	entityNS := shape.types[typeID(t, s, "Entity")]
-	if want := buildBatchNodeMergeQuery(entityNS.label, entityNS.primaryKeys, immutableKeys); entityQ.Statement != want {
-		t.Errorf("Entity statement = %q; want immutable split %q", entityQ.Statement, want)
-	}
-	plainNS := shape.types[typeID(t, s, "Plain")]
-	if want := buildBatchNodeMergeQuery(plainNS.label, plainNS.primaryKeys, mutableKeys); plainQ.Statement != want {
-		t.Errorf("Plain statement = %q; want mutable %q", plainQ.Statement, want)
-	}
-
-	for _, row := range entityQ.Params["rows"].([]map[string]any) {
-		up, ok := row["update_props"].(map[string]any)
-		if !ok {
-			t.Fatal("Entity row missing update_props")
-		}
-		for _, k := range []string{"first_seen", "origin"} {
-			if _, has := up[k]; has {
-				t.Errorf("Entity update_props should exclude derived key %q", k)
-			}
-		}
-	}
-	for _, row := range plainQ.Params["rows"].([]map[string]any) {
-		if _, has := row["update_props"]; has {
-			t.Error("Plain row should have no update_props")
-		}
-	}
+func nodeQueries(t *testing.T, c cypher.Config, snap graph.Snapshot, opts ...neo4j.Option) []neo4j.NodeQuery {
+	t.Helper()
+	queries, err := neo4j.NodeQueries(t.Context(), c, snap, opts...)
+	require.NoError(t, err)
+	return queries
 }
 
-func TestNodeQueries_SingleType(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "basic.yammm")
-	shape := mustShape(t, a, s)
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Entity": {
-			{"id": "e1", "name": "a", "count": int64(1), "active": true, "created_at": "2024-01-01T00:00:00Z"},
-			{"id": "e2", "name": "b", "count": int64(2), "active": false, "created_at": "2024-01-02T00:00:00Z"},
-		},
-	})
-
-	queries, err := NodeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(queries) != 1 {
-		t.Fatalf("expected 1 query, got %d", len(queries))
-	}
-
-	q := queries[0]
-	ns := shape.types[typeID(t, s, "Entity")]
-	if want := buildBatchNodeMergeQuery(ns.label, ns.primaryKeys, mutableKeys); q.Statement != want {
-		t.Errorf("Statement = %q; want builder output %q", q.Statement, want)
-	}
-	rows, ok := q.Params["rows"].([]map[string]any)
-	if !ok {
-		t.Fatal("rows should be []map[string]any")
-	}
-	if len(rows) != 2 {
-		t.Errorf("expected 2 rows, got %d", len(rows))
-	}
+func edgeQueries(t *testing.T, c cypher.Config, snap graph.Snapshot, opts ...neo4j.Option) []neo4j.EdgeQuery {
+	t.Helper()
+	queries, err := neo4j.EdgeQueries(t.Context(), c, snap, opts...)
+	require.NoError(t, err)
+	return queries
 }
 
-func TestNodeQueries_Chunking(t *testing.T) {
+// A row's key entries are the stored values of the key properties, so a later MERGE finds the node. Only a
+// type with a @writeOnce property, own or inherited, splits ON CREATE from ON MATCH.
+func TestNodeQueries_MergesEachTypesRoots(t *testing.T) {
 	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "basic.yammm")
-
-	var instances []map[string]any
-	for i := range 5 {
-		instances = append(instances, map[string]any{
-			"id": fmt.Sprintf("e%d", i), "name": "n", "count": int64(1),
-			"active": true, "created_at": "2024-01-01T00:00:00Z",
-		})
-	}
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Entity": instances,
-	})
-
-	queries, err := NodeQueries(context.Background(), a, graphResult, WithNodeChunkSize(2))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(queries) != 3 {
-		t.Errorf("expected 3 queries for 5 instances with chunk size 2, got %d", len(queries))
-	}
-}
-
-func TestEdgeQueries_GroupBySignature(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "write_basic.yammm")
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Publisher": {
-			{"publisher_id": "iss1", "name": "Publisher 1"},
-			{"publisher_id": "iss2", "name": "Publisher 2"},
-		},
-		"Book": {
-			{"publisher_id": "iss1", "book_id": "i1", "title": "Book 1", "by_publisher": map[string]any{"_target_publisher_id": "iss1"}},
-			{"publisher_id": "iss2", "book_id": "i2", "title": "Book 2", "by_publisher": map[string]any{"_target_publisher_id": "iss2"}},
-		},
-	})
-
-	queries, err := EdgeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Both edges share one signature, so they group into one query.
-	if len(queries) != 1 {
-		t.Fatalf("expected 1 batch query for one signature, got %d", len(queries))
-	}
-	q := queries[0]
-	if q.RelationType != "BY_PUBLISHER" {
-		t.Errorf("RelationType = %q; want BY_PUBLISHER", q.RelationType)
-	}
-	rows, ok := q.Params["rows"].([]map[string]any)
-	if !ok {
-		t.Fatal("rows should be []map[string]any")
-	}
-	if len(rows) != 2 {
-		t.Errorf("expected 2 rows (one per edge), got %d", len(rows))
-	}
-}
-
-func TestEdgeQueries_Chunking(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "write_basic.yammm")
-
-	var publishers []map[string]any
-	var issues []map[string]any
-	for i := range 5 {
-		publisherID := fmt.Sprintf("iss%d", i)
-		publishers = append(publishers, map[string]any{"publisher_id": publisherID, "name": fmt.Sprintf("I%d", i)})
-		issues = append(issues, map[string]any{
-			"publisher_id": publisherID, "book_id": fmt.Sprintf("i%d", i),
-			"title": fmt.Sprintf("T%d", i), "by_publisher": map[string]any{"_target_publisher_id": publisherID},
-		})
-	}
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Publisher": publishers,
-		"Book":      issues,
-	})
-
-	if totalEdges := len(slices.Collect(graphResult.Edges())); totalEdges != 5 {
-		t.Fatalf("fixture should produce 5 edges, got %d", totalEdges)
-	}
-
-	queries, err := EdgeQueries(context.Background(), a, graphResult, WithEdgeChunkSize(2))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(queries) != 3 {
-		t.Fatalf("expected 3 chunked queries for 5 edges with chunk size 2, got %d", len(queries))
-	}
-	wantRows := []int{2, 2, 1}
-	total := 0
-	for i, q := range queries {
-		if q.RelationType != "BY_PUBLISHER" {
-			t.Errorf("query %d RelationType = %q; want BY_PUBLISHER", i, q.RelationType)
-		}
-		rows, ok := q.Params["rows"].([]map[string]any)
-		if !ok {
-			t.Fatalf("query %d rows missing or wrong type", i)
-		}
-		if len(rows) != wantRows[i] {
-			t.Errorf("query %d rows = %d; want %d", i, len(rows), wantRows[i])
-		}
-		total += len(rows)
-	}
-	if total != 5 {
-		t.Errorf("total rows across chunks = %d; want 5 (one per edge)", total)
-	}
-}
-
-func TestNodeQueries_PropertyCoercion(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name      string
-		fixture   string
-		instance  map[string]any
-		wantTypes map[string]string
-	}{
-		{
-			name:    "scalars",
-			fixture: "basic.yammm",
-			instance: map[string]any{
-				"id": "e1", "name": "test", "count": int64(42), "active": true,
-				"created_at": "2024-01-01T00:00:00Z",
-				"birth_date": "2024-06-15",
-				"score":      int64(42), // int under a Float
-			},
-			wantTypes: map[string]string{
-				"id":         "string",
-				"count":      "int64",
-				"active":     "bool",
-				"created_at": "time.Time",
-				"birth_date": "dbtype.Date",
-				"score":      "float64",
-			},
-		},
-		{
-			name:    "lists",
-			fixture: "list_properties.yammm",
-			instance: map[string]any{
-				"id": "e1", "name": "test", "active": true,
-				"tags":   []any{"a", "b"},
-				"scores": []any{int64(1), int64(2)},
-				"times":  []any{"2024-01-01T00:00:00Z", "2024-06-15T12:30:00Z"},
-				"dates":  []any{"2024-01-01", "2024-06-15"},
-			},
-			wantTypes: map[string]string{
-				"tags":   "[]string",
-				"scores": "[]int64",
-				"times":  "[]time.Time",
-				"dates":  "[]dbtype.Date",
-			},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			a := cypher.Config{}
-			s, v := loadSchemaAndValidator(t, tc.fixture)
-
-			graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-				"Entity": {tc.instance},
-			})
-
-			queries, err := NodeQueries(context.Background(), a, graphResult)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(queries) != 1 {
-				t.Fatalf("expected 1 query, got %d", len(queries))
-			}
-
-			rows := queries[0].Params["rows"].([]map[string]any)
-			props := rows[0]["props"].(map[string]any)
-			for prop, wantType := range tc.wantTypes {
-				got, ok := props[prop]
-				if !ok {
-					t.Errorf("prop %q missing from row props", prop)
-					continue
-				}
-				if gotType := reflect.TypeOf(got).String(); gotType != wantType {
-					t.Errorf("prop %q coerced to %s; want %s", prop, gotType, wantType)
-				}
-			}
-			if tc.name == "scalars" {
-				if f, _ := props["score"].(float64); f != 42.0 {
-					t.Errorf("score = %v; want 42.0 preserved through int→Float repair", props["score"])
-				}
-			}
-		})
-	}
-}
-
-func TestCoerceSlice_DateStringElements(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity not found")
-	}
-	prop, ok := st.Property("dates")
-	if !ok {
-		t.Fatal("dates property not found")
-	}
-
-	raw := []any{"2024-01-01", "2024-06-15"}
-	result, err := coerceSlice(raw, prop.Constraint())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	out, ok := result.([]dbtype.Date)
-	if !ok {
-		t.Fatalf("expected []dbtype.Date, got %T", result)
-	}
-	if len(out) != 2 {
-		t.Fatalf("length = %d; want 2", len(out))
-	}
-	expected0 := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-	expected1 := time.Date(2024, 6, 15, 0, 0, 0, 0, time.UTC)
-	if !time.Time(out[0]).Equal(expected0) {
-		t.Errorf("out[0] = %v; want %v", out[0], expected0)
-	}
-	if !time.Time(out[1]).Equal(expected1) {
-		t.Errorf("out[1] = %v; want %v", out[1], expected1)
-	}
-}
-
-func TestCoerceSlice_TimestampStringElements(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity not found")
-	}
-	prop, ok := st.Property("times")
-	if !ok {
-		t.Fatal("times property not found")
-	}
-
-	raw := []any{"2024-01-01T00:00:00Z", "2024-06-15T12:30:00Z"}
-	result, err := coerceSlice(raw, prop.Constraint())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	out, ok := result.([]time.Time)
-	if !ok {
-		t.Fatalf("expected []time.Time, got %T", result)
-	}
-	if len(out) != 2 {
-		t.Fatalf("length = %d; want 2", len(out))
-	}
-}
-
-func TestCoerceSlice_TemporalParseFailure(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "list_properties.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity not found")
-	}
-
-	t.Run("DateParseFailure", func(t *testing.T) {
-		t.Parallel()
-		prop, ok := st.Property("dates")
-		if !ok {
-			t.Fatal("dates property not found")
-		}
-		raw := []any{"not-a-date", "also-not"}
-		if _, err := coerceSlice(raw, prop.Constraint()); err == nil {
-			t.Error("expected an error on unparseable Date elements, got nil")
-		}
-	})
-
-	t.Run("TimestampParseFailure", func(t *testing.T) {
-		t.Parallel()
-		prop, ok := st.Property("times")
-		if !ok {
-			t.Fatal("times property not found")
-		}
-		raw := []any{"not-a-timestamp", "also-not"}
-		if _, err := coerceSlice(raw, prop.Constraint()); err == nil {
-			t.Error("expected an error on unparseable Timestamp elements, got nil")
-		}
-	})
-}
-
-func TestCoerceSlice_ListValueUnderScalarConstraintErrors(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity not found")
-	}
-	prop, ok := st.Property("score")
-	if !ok {
-		t.Fatal("score property not found")
-	}
-	if _, err := coerceSlice([]any{int64(1), int64(2)}, prop.Constraint()); err == nil {
-		t.Error("expected an error for a []any under a scalar constraint, got nil")
-	}
-}
-
-func TestCoerceSlice_AliasedElementCoercesAsItsResolvedKind(t *testing.T) {
-	t.Parallel()
-	// Read unresolved, the element's kind is Alias, and the dates would reach the driver as strings.
-	s := loadInline(t, `schema "aliased_element"
-
-type Day = Date
-
-type Calendar {
-	id String primary
-	holidays List<Day> required
-}
-`)
-	st, ok := s.Type("Calendar")
-	if !ok {
-		t.Fatal("Calendar not found")
-	}
-	prop, ok := st.Property("holidays")
-	if !ok {
-		t.Fatal("holidays property not found")
-	}
-	got, err := coerceSlice([]any{"2026-01-01", "2026-12-25"}, prop.Constraint())
-	if err != nil {
-		t.Fatalf("coerceSlice: %v", err)
-	}
-	dates, ok := got.([]dbtype.Date)
-	if !ok {
-		t.Fatalf("got %T, want []dbtype.Date", got)
-	}
-	if len(dates) != 2 {
-		t.Errorf("got %d dates, want 2", len(dates))
-	}
-}
-
-func TestCoerceParams_RefusesAListWithoutAnElementConstraint(t *testing.T) {
-	t.Parallel()
-	// The zero ListConstraint holds no element, and the constraints are judged before any value.
-	_, err := CoerceParams(
-		map[string]any{"tags": []any{"a"}},
-		ParamTypes{"tags": schema.ListConstraint{}},
+	const seen = "2024-01-02T03:04:05Z"
+	snap := snapshotOf(
+		t, loadFixture(t, "store"),
+		node{"Entry", object{"region": "eu", "update_props": "b", "first_seen": seen, "origin": "feed", "note": "n"}},
+		node{"Entry", object{"region": "eu", "update_props": "a", "first_seen": seen}},
+		node{"Reading", object{"at": "2024-01-02T03:04:05+02:00", "first_seen": seen, "value": 5}},
 	)
-	if err == nil {
-		t.Fatal("expected an error for a List constraint holding no element constraint, got nil")
-	}
-	if !strings.Contains(err.Error(), `param type "tags"`) || !strings.Contains(err.Error(), "no element constraint") {
-		t.Errorf("error %q does not name the key and the missing element constraint", err)
-	}
-	if strings.Contains(err.Error(), "scalar") {
-		t.Errorf("error %q calls a List constraint scalar", err)
-	}
-}
-
-func TestPropsToParamMap_DeterministicError(t *testing.T) {
-	t.Parallel()
-	// The error names the first failing property in name order, whatever order the map iterates in.
-	s := loadSchema(t, "basic.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity not found")
-	}
-	props := immutable.WrapProperties(map[string]any{
-		"birth_date": "not-a-date",
-		"created_at": "not-a-timestamp",
-	})
-	var first string
-	for i := range 64 {
-		_, err := propsToParamMap(props, st)
-		if err == nil {
-			t.Fatal("want a coercion error, got nil")
-		}
-		if i == 0 {
-			first = err.Error()
-			continue
-		}
-		if err.Error() != first {
-			t.Fatalf("non-deterministic error: run %d = %q, first = %q", i, err.Error(), first)
-		}
-	}
-	if !strings.Contains(first, "birth_date") {
-		t.Errorf("error should name the lexicographically-first bad property (birth_date): %q", first)
-	}
-}
-
-func TestCoerceRelProps_DeterministicError(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "edge_typed_props.yammm")
-	src, ok := s.Type("Source")
-	if !ok {
-		t.Fatal("Source not found")
-	}
-	rel, ok := src.Relation("LINKED_AT")
-	if !ok {
-		t.Fatal("LINKED_AT relation not found")
-	}
-	var first string
-	for i := range 64 {
-		props := map[string]any{
-			"observed_at": "not-a-timestamp",
-			"weight":      "not-a-number",
-		}
-		_, err := coerceRelProps(props, rel)
-		if err == nil {
-			t.Fatal("want a coercion error, got nil")
-		}
-		if i == 0 {
-			first = err.Error()
-			continue
-		}
-		if err.Error() != first {
-			t.Fatalf("non-deterministic error: run %d = %q, first = %q", i, err.Error(), first)
-		}
-	}
-	if !strings.Contains(first, "observed_at") {
-		t.Errorf("error should name the lexicographically-first bad rel-prop (observed_at): %q", first)
-	}
-}
-
-func TestPropsToParamMap_TemporalErrorPropagates(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "basic.yammm")
-	st, ok := s.Type("Entity")
-	if !ok {
-		t.Fatal("Entity not found")
-	}
-
-	props := immutable.WrapProperties(map[string]any{
-		"id":         "e1",
-		"created_at": "not-a-timestamp",
-	})
-	if _, err := propsToParamMap(props, st); err == nil {
-		t.Fatal("want error from propsToParamMap on an unparseable Timestamp, got nil")
-	}
-
-	clean, err := propsToParamMap(immutable.WrapProperties(map[string]any{"x": "y"}), schema.Type{})
-	if err != nil || clean["x"] != "y" {
-		t.Fatalf("nil schemaType should pass through unchanged: clean=%v err=%v", clean, err)
-	}
-}
-
-func TestEdgeQueries_MixedProperties(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "edge_mixed.yammm")
-
-	// e1 provides the optional edge property and e2 does not. A row without rel_props would make the server
-	// read `SET r += null`, a TypeError.
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Company": {
-			{"company_id": "c1", "name": "Acme"},
+	yammmtest.Diff(t, []neo4j.NodeQuery{
+		{
+			Kind: neo4j.NodeMerge,
+			Statement: "UNWIND $rows AS row\n" +
+				"MERGE (n:`store__Entry` {`region`: row.`key_region`, `update_props`: row.`key_update_props`})\n" +
+				"ON CREATE SET n += row.props\n" +
+				"ON MATCH SET n += row.update_props",
+			Params: rows(
+				object{
+					"key_region": "eu", "key_update_props": "a",
+					"props":        object{"region": "eu", "update_props": "a", "first_seen": instant(seen)},
+					"update_props": object{"region": "eu", "update_props": "a"},
+				},
+				object{
+					"key_region": "eu", "key_update_props": "b",
+					"props":        object{"region": "eu", "update_props": "b", "first_seen": instant(seen), "origin": "feed", "note": "n"},
+					"update_props": object{"region": "eu", "update_props": "b", "note": "n"},
+				},
+			),
 		},
-		"Employee": {
-			{"employee_id": "e1", "name": "Alice", "works_at": map[string]any{"_target_company_id": "c1", "note": "senior"}},
-			{"employee_id": "e2", "name": "Bob", "works_at": map[string]any{"_target_company_id": "c1"}},
+		{
+			Kind: neo4j.NodeMerge,
+			Statement: "UNWIND $rows AS row\n" +
+				"MERGE (n:`store__Reading` {`at`: row.`key_at`})\n" +
+				"SET n += row.props",
+			Params: rows(object{
+				"key_at": instant("2024-01-02T03:04:05+02:00"),
+				"props":  object{"at": instant("2024-01-02T03:04:05+02:00"), "first_seen": instant(seen), "value": 5.0},
+			}),
 		},
-	})
+	}, nodeQueries(t, cypher.Config{}, snap), sent)
+}
 
-	queries, err := EdgeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
+// A null rel_props would fail the server's SET, so one edge with properties gives every row of its statement
+// the entry.
+func TestEdgeQueries_MergesEachSignaturesEdges(t *testing.T) {
+	t.Parallel()
+	const first, second = "2024-01-02T00:00:00Z", "2024-01-03T00:00:00Z"
+	reading := func(at string) node {
+		return node{"Reading", object{"at": at, "first_seen": first}}
+	}
+	order := func(number string, edges object) node {
+		props := object{"placed": first, "number": number}
+		maps.Copy(props, edges)
+		return node{"Order", props}
+	}
+	snap := snapshotOf(
+		t, loadFixture(t, "store"),
+		reading(first), reading(second),
+		order("o2", object{
+			"after": []any{object{"_target_placed": first, "_target_number": "o1"}},
+			"cites": []any{object{"_target_at": first, "seen": "2024-05-06T07:08:09-07:00", "weight": 1}},
+		}),
+		order("o1", object{"cites": []any{object{"_target_at": second}, object{"_target_at": first}}}),
+	)
+	yammmtest.Diff(t, []neo4j.EdgeQuery{
+		{
+			RelationType: "AFTER",
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (from:`store__Order` {`placed`: row.`from_placed`, `number`: row.`from_number`})\n" +
+				"MATCH (to:`store__Order` {`placed`: row.`to_placed`, `number`: row.`to_number`})\n" +
+				"MERGE (from)-[r:`AFTER`]->(to)\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(object{"from_placed": instant(first), "from_number": "o2", "to_placed": instant(first), "to_number": "o1"}),
+		},
+		{
+			RelationType: "CITES",
+			Statement: "UNWIND $rows AS row\n" +
+				"MATCH (from:`store__Order` {`placed`: row.`from_placed`, `number`: row.`from_number`})\n" +
+				"MATCH (to:`store__Reading` {`at`: row.`to_at`})\n" +
+				"MERGE (from)-[r:`CITES`]->(to)\n" +
+				"SET r += row.rel_props\n" +
+				"RETURN count(*) AS matched_rows",
+			Params: rows(
+				object{"from_placed": instant(first), "from_number": "o1", "to_at": instant(first), "rel_props": object{}},
+				object{"from_placed": instant(first), "from_number": "o1", "to_at": instant(second), "rel_props": object{}},
+				object{
+					"from_placed": instant(first), "from_number": "o2", "to_at": instant(first),
+					"rel_props": object{"seen": instant("2024-05-06T07:08:09-07:00"), "weight": 1.0},
+				},
+			),
+		},
+	}, edgeQueries(t, cypher.Config{}, snap), sent)
+}
+
+// A caller may append to one chunk's rows, which must leave the next chunk as it is.
+func TestQueries_SplitTheirRowsIntoChunks(t *testing.T) {
+	t.Parallel()
+	nodes := make([]node, 0, 5)
+	for i := range 5 {
+		nodes = append(nodes, node{"Order", object{
+			"placed": "2024-01-02T00:00:00Z", "number": fmt.Sprintf("o%d", i),
+			"after": []any{object{"_target_placed": "2024-01-02T00:00:00Z", "_target_number": "o0"}},
+		}})
+	}
+	snap := snapshotOf(t, loadFixture(t, "store"), nodes...)
+	want := [][]string{{"o0", "o1"}, {"o2", "o3"}, {"o4"}}
+	numbers := func(params object, key string) []string {
+		var out []string
+		chunk, _ := params["rows"].([]map[string]any)
+		for _, row := range chunk {
+			out = append(out, fmt.Sprint(row[key]))
+		}
+		_ = append(chunk, nil)
+		return out
 	}
 
-	var worksAtQuery *EdgeQuery
-	for i, q := range queries {
-		if q.RelationType == "WORKS_AT" {
-			worksAtQuery = &queries[i]
-			break
-		}
+	got := map[neo4j.NodeQueryKind][][]string{}
+	for _, q := range nodeQueries(t, cypher.Config{}, snap, neo4j.WithNodeChunkSize(2)) {
+		got[q.Kind] = append(got[q.Kind], numbers(q.Params, "key_number"))
 	}
-	if worksAtQuery == nil {
-		t.Fatal("expected a WORKS_AT batch edge query")
-	}
+	assert.Equal(t, map[neo4j.NodeQueryKind][][]string{neo4j.NodeMerge: want, neo4j.CompositionReplace: want}, got)
 
-	if strings.Contains(worksAtQuery.Statement, "rel_props") {
-		rows, ok := worksAtQuery.Params["rows"].([]map[string]any)
-		if !ok {
-			t.Fatal("rows should be []map[string]any")
-		}
-		for i, row := range rows {
-			relProps, exists := row["rel_props"]
-			if !exists {
-				t.Errorf("row %d missing rel_props key — would cause SET r += null TypeError in Neo4j", i)
-				continue
-			}
-			if relProps == nil {
-				t.Errorf("row %d has nil rel_props — would cause SET r += null TypeError in Neo4j", i)
-			}
-		}
+	var edges [][]string
+	for _, q := range edgeQueries(t, cypher.Config{}, snap, neo4j.WithEdgeChunkSize(2)) {
+		edges = append(edges, numbers(q.Params, "from_number"))
+	}
+	assert.Equal(t, want, edges)
+}
+
+// closure declares Item and Line in two schemas, and Item in a third that the entry cannot name. The type
+// names, the relation names and the source paths all order against the schema names.
+func closure(entry string) map[string][]byte {
+	return map[string][]byte{
+		entry: []byte(`schema "app"
+
+import "lib/item" as x
+
+type Item {
+	id String primary
+	--> ALSO (_:many) x.Item
+	--> ZED (_:many) Item
+	*-> MORE (_:many) x.Line
+	*-> LINES (_:many) Line
+}
+
+part type Line {
+	code String primary
+}
+`),
+		"lib/item.yammm": []byte(`schema "lib"
+
+import "lib/deep" as deep
+
+type Item {
+	code String primary
+	--> AAA (_:many) Item
+	--> OVER (_:many) deep.Item
+}
+
+part type Line {
+	code String primary
+}
+`),
+		"lib/deep.yammm": []byte(`schema "deep"
+
+type Item {
+	key String primary
+}
+`),
 	}
 }
 
-func TestCoerceRelProps(t *testing.T) {
+// Each type is written under its declaring schema's name and its own keys. The entry's path sorts before the
+// library's in one layout and after it in the other.
+func TestQueries_FollowTheSchemaNamesAndNotTheSourcePaths(t *testing.T) {
 	t.Parallel()
-	s := loadSchema(t, "edge_typed_props.yammm")
-	st, ok := s.Type("Source")
-	if !ok {
-		t.Fatal("Source type not found")
-	}
-	rels := slices.Collect(st.Associations())
-	if len(rels) != 1 {
-		t.Fatalf("want 1 association on Source, got %d", len(rels))
-	}
-	rel := rels[0]
-
-	out, err := coerceRelProps(map[string]any{
-		"observed_at": "2024-01-01T00:00:00Z",
-		"weight":      5.0,
-		"undeclared":  "passthrough",
-	}, rel)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, isTime := out["observed_at"].(time.Time); !isTime {
-		t.Errorf("observed_at should be time.Time, got %T", out["observed_at"])
-	}
-	if _, isFloat := out["weight"].(float64); !isFloat {
-		t.Errorf("weight should be float64, got %T", out["weight"])
-	}
-	if out["undeclared"] != "passthrough" {
-		t.Errorf("undeclared property should pass through, got %#v", out["undeclared"])
-	}
-
-	if _, err := coerceRelProps(map[string]any{"observed_at": "not-a-timestamp"}, rel); err == nil {
-		t.Error("want error on unparseable Timestamp edge property, got nil")
-	}
-
-	read, err := coerceRelProps(map[string]any{"weight": json.Number("5"), "undeclared": json.Number("7")}, rel)
-	if err != nil {
-		t.Fatalf("unexpected error over json.Number values: %v", err)
-	}
-	if read["weight"] != float64(5) || read["undeclared"] != int64(7) {
-		t.Errorf("json.Number values coerced to %#v and %#v, want float64(5) and int64(7)", read["weight"], read["undeclared"])
-	}
-
-	// The driver packs a nil slice as an empty list, so it becomes nil.
-	none, err := coerceRelProps(map[string]any{"weight": []float64(nil), "undeclared": []string(nil)}, rel)
-	if err != nil || none["weight"] != nil || none["undeclared"] != nil {
-		t.Errorf("nil slices coerced to %#v, %v; want nil at each key", none, err)
-	}
-
-	clean, err := coerceRelProps(map[string]any{"x": "y"}, schema.Relation{})
-	if err != nil || clean["x"] != "y" {
-		t.Fatalf("nil relation should pass through: clean=%v err=%v", clean, err)
-	}
-}
-
-func TestEdgeQueries_CoercesTypedRelProps(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "edge_typed_props.yammm")
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Target": {{"target_id": "t1"}},
-		"Source": {{
-			"source_id": "s1",
-			"linked_at": map[string]any{
-				"_target_target_id": "t1",
-				"observed_at":       "2024-01-01T00:00:00Z",
+	for _, entry := range []string{"main.yammm", "a/main.yammm"} {
+		s, err := schema.LoadSourcesWithEntry(t.Context(), closure(entry), entry, schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
+		require.NoError(t, err)
+		types := map[string]schema.TypeID{}
+		for member := range s.Closure() {
+			for ty := range member.Types() {
+				types[member.Name()+"."+ty.Name()] = ty.ID()
+			}
+		}
+		keyed := func(typ, name, key string, composed map[string][]snapparts.Instance) snapparts.Instance {
+			return snapparts.Instance{
+				TypeID: types[typ], PrimaryKey: immutable.WrapKey([]any{key}),
+				Properties: immutable.WrapProperties(object{name: key}), Composed: composed,
+			}
+		}
+		edge := func(source, relation string) snapparts.Edge {
+			key := immutable.WrapKey([]any{"k"})
+			return snapparts.Edge{Relation: relation, SourceType: types[source], SourceKey: key, TargetKey: key}
+		}
+		snap := snappartstest.Loaded(t, s, snapparts.Parts{
+			Types: []schema.TypeID{types["app.Item"], types["lib.Item"], types["deep.Item"]},
+			Instances: []snapparts.Instance{
+				keyed("app.Item", "id", "k", map[string][]snapparts.Instance{
+					"MORE": {keyed("lib.Line", "code", "m", nil)}, "LINES": {keyed("app.Line", "code", "l", nil)},
+				}),
+				keyed("lib.Item", "code", "k", nil),
+				keyed("deep.Item", "key", "k", nil),
 			},
-		}},
-	})
+			Edges: []snapparts.Edge{edge("app.Item", "ALSO"), edge("app.Item", "ZED"), edge("lib.Item", "AAA"), edge("lib.Item", "OVER")},
+		})
 
-	queries, err := EdgeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var linked *EdgeQuery
-	for i, q := range queries {
-		if q.RelationType == "LINKED_AT" {
-			linked = &queries[i]
+		var got []string
+		for _, q := range nodeQueries(t, cypher.Config{}, snap) {
+			got = append(got, q.Statement)
 		}
-	}
-	if linked == nil {
-		t.Fatal("expected a LINKED_AT batch edge query")
-	}
-	rows := linked.Params["rows"].([]map[string]any)
-	relProps, ok := rows[0]["rel_props"].(map[string]any)
-	if !ok {
-		t.Fatalf("rel_props missing or wrong type: %T", rows[0]["rel_props"])
-	}
-	if _, isTime := relProps["observed_at"].(time.Time); !isTime {
-		t.Errorf("observed_at should be coerced to time.Time, got %T", relProps["observed_at"])
+		for _, q := range edgeQueries(t, cypher.Config{}, snap) {
+			got = append(got, q.Statement)
+		}
+		// Only the lines that name a label or a relation.
+		got = slices.DeleteFunc(strings.Split(strings.Join(got, "\n"), "\n"), func(line string) bool { return !strings.Contains(line, ":`") })
+		yammmtest.Diff(t, []string{
+			"MERGE (n:`app__Item` {`id`: row.`key_id`})",
+			"MERGE (n:`deep__Item` {`key`: row.`key_key`})",
+			"MERGE (n:`lib__Item` {`code`: row.`key_code`})",
+			"MATCH (p:`app__Item` {`id`: row.`key_id`})",
+			"  MATCH (p) (()-[:`LINES`|`MORE`]->(:`app__Line`|`lib__Line`)){1,} (c)",
+			"MATCH (p:`app__Item` {`id`: row.`key_id`})",
+			"CREATE (p)-[:`LINES`]->(c:`app__Line`)",
+			"MATCH (p:`app__Item` {`id`: row.`key_id`})",
+			"CREATE (p)-[:`MORE`]->(c:`lib__Line`)",
+			"MATCH (from:`app__Item` {`id`: row.`from_id`})",
+			"MATCH (to:`lib__Item` {`code`: row.`to_code`})",
+			"MERGE (from)-[r:`ALSO`]->(to)",
+			"MATCH (from:`app__Item` {`id`: row.`from_id`})",
+			"MATCH (to:`app__Item` {`id`: row.`to_id`})",
+			"MERGE (from)-[r:`ZED`]->(to)",
+			"MATCH (from:`lib__Item` {`code`: row.`from_code`})",
+			"MATCH (to:`lib__Item` {`code`: row.`to_code`})",
+			"MERGE (from)-[r:`AAA`]->(to)",
+			"MATCH (from:`lib__Item` {`code`: row.`from_code`})",
+			"MATCH (to:`deep__Item` {`key`: row.`to_key`})",
+			"MERGE (from)-[r:`OVER`]->(to)",
+		}, got)
 	}
 }
 
-func TestCoerceSlice_TypeMismatchErrors(t *testing.T) {
+// Only the labels change, in a part's address too, and an edition changes nothing.
+func TestQueries_TakeTheConfigsLabels(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name string
-		c    schema.Constraint
-		raw  []any
-	}{
-		{"String", schematest.Constraint(t, "List<String>"), []any{"a", int64(2)}},
-		{"Integer", schematest.Constraint(t, "List<Integer>"), []any{int64(1), "x"}},
-		{"Float", schematest.Constraint(t, "List<Float>"), []any{float64(1), "x"}},
-		{"Boolean", schematest.Constraint(t, "List<Boolean>"), []any{true, "x"}},
-		{"Date", schematest.Constraint(t, "List<Date>"), []any{"2024-01-01", int64(5)}},
-		{"Timestamp", schematest.Constraint(t, "List<Timestamp>"), []any{"2024-01-01T00:00:00Z", int64(5)}},
+	const day = "2024-01-02T00:00:00Z"
+	snap := snapshotOf(t, loadFixture(t, "store"), node{"Order", object{
+		"placed": day, "number": "o1",
+		"after":    []any{object{"_target_placed": day, "_target_number": "o1"}},
+		"sections": []any{object{"title": "s", "on": "2024-01-02", "summary": []any{object{"text": "t"}}}},
+	}})
+	written := func(c cypher.Config) string {
+		return string(yammmtest.Must(json.Marshal([]any{nodeQueries(t, c, snap), edgeQueries(t, c, snap)})))
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := coerceSlice(tc.raw, tc.c); err == nil {
-				t.Errorf("List<%s> with a wrong-type element: want error, got nil", tc.name)
-			}
+	plain := written(cypher.Config{})
+	for label, c := range map[string]cypher.Config{
+		"app_store__": {LabelPrefix: "app_"},
+		"store_x_":    {LabelSeparator: "_x_"},
+		"store__":     {Edition: cypher.Community, TypeConstraints: cypher.NoProperties},
+	} {
+		assert.Equal(t, strings.ReplaceAll(plain, "store__", label), written(c))
+	}
+}
+
+// The refusal is the one CheckIdentifiers returns, of the whole closure, and it marks no value.
+func TestQueries_RefuseALabelTheConfigCannotCompose(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
+		"main.yammm": []byte("schema \"geo\"\n\nimport \"lib\" as lib\n\ntype A {\n\tid String primary\n\t--> IN (_) lib.Region\n}\n"),
+		"lib.yammm":  []byte("schema \"geo__Regions\"\n\ntype Region {\n\tid String primary\n}\n"),
+	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+	require.NoError(t, err)
+	snap := snapshotOf(t, s, node{"A", object{"id": "a"}})
+	for _, c := range []cypher.Config{{}, {LabelSeparator: "-"}} {
+		want := c.CheckIdentifiers(s)
+		require.ErrorIs(t, want, cypher.E_NEO4J_INVALID_IDENTIFIER)
+		nodes, nodeErr := neo4j.NodeQueries(t.Context(), c, snap)
+		edges, edgeErr := neo4j.EdgeQueries(t.Context(), c, snap)
+		assert.Nil(t, nodes)
+		assert.Nil(t, edges)
+		for _, err := range []error{nodeErr, edgeErr} {
+			require.EqualError(t, err, "label the schema's types: "+want.Error())
+			require.ErrorIs(t, err, cypher.E_NEO4J_INVALID_IDENTIFIER)
+			require.NotErrorIs(t, err, neo4j.ErrUnrepresentable)
+		}
+	}
+}
+
+// An option the call does not take is judged first, then an option's value, then the config, then the
+// snapshot. The last call of an option is the one judged.
+func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
+	t.Parallel()
+	s := loadFixture(t, "store")
+	snap := graph.New(s).Snapshot()
+	type call = func(cypher.Config, ...neo4j.Option) error
+	nodes := func(snap graph.Snapshot) call {
+		return func(c cypher.Config, opts ...neo4j.Option) error {
+			_, err := neo4j.NodeQueries(t.Context(), c, snap, opts...)
+			return err
+		}
+	}
+	edges := func(snap graph.Snapshot) call {
+		return func(c cypher.Config, opts ...neo4j.Option) error {
+			_, err := neo4j.EdgeQueries(t.Context(), c, snap, opts...)
+			return err
+		}
+	}
+	diff := func(c cypher.Config, opts ...neo4j.Option) error {
+		_, err := neo4j.Diff(c, s, nil, nil, opts...)
+		return err
+	}
+	none := graph.Snapshot{}
+	node, edge, warnings := neo4j.WithNodeChunkSize, neo4j.WithEdgeChunkSize, neo4j.WithWarnings(func(diag.Issue) {})
+	badEdition, badTypes := cypher.Config{Edition: 9, TypeConstraints: 9}, cypher.Config{TypeConstraints: 3}
+	for _, tc := range []struct {
+		call   call
+		config cypher.Config
+		opts   []neo4j.Option
+		want   string
+	}{
+		{nodes(none), badEdition, []neo4j.Option{node(0), edge(0)}, "neo4j.NodeQueries does not take the WithEdgeChunkSize option"},
+		{nodes(none), badEdition, []neo4j.Option{warnings}, "neo4j.NodeQueries does not take the WithWarnings option"},
+		{edges(none), badEdition, []neo4j.Option{node(1)}, "neo4j.EdgeQueries does not take the WithNodeChunkSize option"},
+		{edges(none), badEdition, []neo4j.Option{warnings}, "neo4j.EdgeQueries does not take the WithWarnings option"},
+		{diff, badEdition, []neo4j.Option{node(1)}, "neo4j.Diff does not take the WithNodeChunkSize option"},
+		{diff, badEdition, []neo4j.Option{warnings, edge(1), node(1)}, "neo4j.Diff does not take the WithEdgeChunkSize option"},
+		{nodes(none), badEdition, []neo4j.Option{node(0)}, "neo4j.NodeQueries: WithNodeChunkSize(0): want 1 or more"},
+		{nodes(snap), cypher.Config{}, []neo4j.Option{node(1), node(-5)}, "neo4j.NodeQueries: WithNodeChunkSize(-5): want 1 or more"},
+		{edges(none), badEdition, []neo4j.Option{edge(0)}, "neo4j.EdgeQueries: WithEdgeChunkSize(0): want 1 or more"},
+		{nodes(none), badEdition, nil, "neo4j.NodeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
+		{edges(none), badEdition, nil, "neo4j.EdgeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
+		{diff, badEdition, nil, "neo4j.Diff: Config.Edition is Edition(9): want Enterprise or Community"},
+		{nodes(none), badTypes, nil, "neo4j.NodeQueries: Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
+		{edges(none), badTypes, nil, "neo4j.EdgeQueries: Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
+		{diff, badTypes, nil, "neo4j.Diff: Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
+		{nodes(none), cypher.Config{}, []neo4j.Option{node(1)}, "neo4j: zero snapshot"},
+		{edges(none), cypher.Config{}, []neo4j.Option{edge(1)}, "neo4j: zero snapshot"},
+		{nodes(snap), cypher.Config{}, []neo4j.Option{node(-1), node(1)}, ""},
+		{edges(snap), cypher.Config{}, []neo4j.Option{edge(-1), edge(1)}, ""},
+		{diff, cypher.Config{}, []neo4j.Option{warnings, neo4j.WithWarnings(nil)}, ""},
+	} {
+		err := tc.call(tc.config, tc.opts...)
+		if tc.want == "" {
+			require.NoError(t, err)
+			continue
+		}
+		require.EqualError(t, err, tc.want)
+		require.NotErrorIs(t, err, neo4j.ErrUnrepresentable)
+		var re *diag.ResultError
+		require.NotErrorAs(t, err, &re, "a refused setting holds no diagnostics")
+	}
+	_, nodeErr := neo4j.NodeQueries(t.Context(), cypher.Config{}, none)
+	require.ErrorIs(t, nodeErr, neo4j.ErrZeroSnapshot)
+	_, edgeErr := neo4j.EdgeQueries(t.Context(), cypher.Config{}, none)
+	require.ErrorIs(t, edgeErr, neo4j.ErrZeroSnapshot)
+}
+
+func TestCalls_ShareTheirArgumentsAcrossGoroutines(t *testing.T) {
+	t.Parallel()
+	s := loadFixture(t, "store")
+	const day = "2024-01-02T00:00:00Z"
+	snap := snapshotOf(t, s, node{"Order", object{
+		"placed": day, "number": "o1", "after": []any{object{"_target_placed": day, "_target_number": "o1"}},
+	}})
+	db := inSync(t, cypher.Config{}, s)
+	var (
+		wg   sync.WaitGroup
+		errs [8]error
+	)
+	for i := range errs {
+		wg.Go(func() {
+			_, nodeErr := neo4j.NodeQueries(t.Context(), cypher.Config{}, snap)
+			_, edgeErr := neo4j.EdgeQueries(t.Context(), cypher.Config{}, snap)
+			_, diffErr := neo4j.Diff(cypher.Config{}, s, db.constraints, db.indexes)
+			errs[i] = errors.Join(nodeErr, edgeErr, diffErr)
 		})
 	}
+	wg.Wait()
+	require.NoError(t, errors.Join(errs[:]...))
 }
 
-func TestParamTypes_CoverInheritedMembers(t *testing.T) {
-	t.Parallel()
-	s, err := schema.LoadString(context.Background(), `schema "inh"
-abstract type Base { created_on Date primary }
-type Doc extends Base { title String required }
-`, "p.yammm")
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	dt, ok := s.Type("Doc")
-	if !ok {
-		t.Fatal("type Doc not found")
-	}
-
-	if _, ok := ParamTypesForType(dt)["created_on"]; !ok {
-		t.Error("no created_on entry; an inherited property belongs in a flat row too")
-	}
-}
-
-func TestShapeFor_NoWriteOnceRecordsNoImmutableKeys(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s := loadSchema(t, "writeonce.yammm")
-	shape := mustShape(t, a, s)
-	plain := shape.types[typeID(t, s, "Plain")]
-	if len(plain.immutableKeys) != 0 {
-		t.Errorf("Plain's immutableKeys = %v; want none", plain.immutableKeys)
-	}
-}
-
-func TestNodeQueries_RowCarriesTheKeyTheTemplateReads(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "writeonce.yammm")
-	shape := mustShape(t, a, s)
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Plain": {{"id": "p1", "name": "n"}},
-	})
-	queries, err := NodeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ns := shape.types[typeID(t, s, "Plain")]
-	var checked int
-	for _, q := range queries {
-		if !strings.Contains(q.Statement, ns.label) {
-			continue
-		}
-		for _, pk := range ns.primaryKeys {
-			want := "row.`" + batchKeyParamPrefix + pk + "`"
-			if !strings.Contains(q.Statement, want) {
-				t.Errorf("statement does not read %q:\n%s", want, q.Statement)
-			}
-			for _, row := range q.Params["rows"].([]map[string]any) {
-				if _, has := row[batchKeyParamPrefix+pk]; !has {
-					t.Errorf("row has no %q entry; the MERGE would match on null: %v",
-						batchKeyParamPrefix+pk, row)
-				}
-				if _, unprefixed := row[pk]; unprefixed {
-					t.Errorf("row carries an unprefixed %q entry, which shares the namespace with props", pk)
-				}
-				checked++
-			}
-		}
-	}
-	if checked == 0 {
-		t.Fatal("no rows were checked; the assertion would be vacuous")
-	}
-}
-
-func TestNodeQueries_CoercesMergeKey(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "temporal_pk.yammm")
-	shape := mustShape(t, a, s)
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Doc": {{"created_on": "2024-01-02", "updated_on": "2024-03-04", "title": "t"}},
-	})
-	queries, err := NodeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var checked int
-	for _, q := range queries {
-		if !strings.Contains(q.Statement, shape.types[typeID(t, s, "Doc")].label) {
-			continue
-		}
-		for _, row := range q.Params["rows"].([]map[string]any) {
-			key := row[batchKeyParamPrefix+"created_on"]
-			if _, isDate := key.(dbtype.Date); !isDate {
-				t.Errorf("row.%screated_on = %#v (%T); want dbtype.Date",
-					batchKeyParamPrefix, key, key)
-			}
-			checked++
-		}
-	}
-	if checked == 0 {
-		t.Fatal("no rows were checked; the assertion would be vacuous")
-	}
-}
-
-func TestEdgeQueries_CoerceEndpointKeysFromAGraph(t *testing.T) {
-	t.Parallel()
-	a := cypher.Config{}
-	s, v := loadSchemaAndValidator(t, "temporal_pk.yammm")
-
-	graphResult := buildGraphResult(t, s, v, map[string][]map[string]any{
-		"Doc":      {{"created_on": "2024-01-02", "updated_on": "2024-03-04", "title": "t"}},
-		"Citation": {{"citation_id": "c1", "cites": map[string]any{"_target_created_on": "2024-01-02"}}},
-	})
-
-	if edges := slices.Collect(graphResult.Edges()); len(edges) != 1 {
-		t.Fatalf("got %d edges; want 1", len(edges))
-	}
-
-	batches, err := EdgeQueries(context.Background(), a, graphResult)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(batches) != 1 {
-		t.Fatalf("got %d batch queries; want 1", len(batches))
-	}
-	rows := batches[0].Params["rows"].([]map[string]any)
-	if to := rows[0][RelToRowPrefix+"created_on"]; !isDateValue(to) {
-		t.Errorf("EdgeQueries row.%screated_on = %#v (%T); want dbtype.Date",
-			RelToRowPrefix, to, to)
-	}
-}
-
-func isDateValue(v any) bool {
-	_, ok := v.(dbtype.Date)
-	return ok
-}
-
-func TestParamTypesForType_NilTypeIsEmptyNotPanic(t *testing.T) {
-	t.Parallel()
-	if got := ParamTypesForType(schema.Type{}); len(got) != 0 {
-		t.Errorf("ParamTypesForType(nil) = %v; want an empty map", got)
-	}
-}
-
-func TestExtractKeyProps_ReportsEveryProblemInOnePass(t *testing.T) {
-	t.Parallel()
-	shape := &nodeShape{
-		label:       "T",
-		primaryKeys: []string{"first", "kept", "second"},
-		keyConstraints: map[string]schema.Constraint{
-			"first":  schematest.Constraint(t, "Date"),
-			"second": schematest.Constraint(t, "Date"),
-		},
-	}
-	props := immutable.WrapProperties(map[string]any{"first": "not-a-date", "kept": "k", "second": "not-a-date"})
-
-	_, err := extractKeyProps(props, shape, "type \"T\"")
-	if err == nil {
-		t.Fatal("two uncoercible keys were accepted")
-	}
-	for _, want := range []string{`"first"`, `"second"`} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not name %q; every problem belongs in one report", err, want)
-		}
-	}
-}
-
-func TestNodeQueryKind_TheZeroValueNamesNoPhase(t *testing.T) {
-	t.Parallel()
-
-	var k NodeQueryKind
-	if k == NodeMerge || k.String() != "NodeQueryKind(0)" {
-		t.Errorf("the zero kind %q names a phase", k)
-	}
-}
-
-// A nil context panics at entry, before the snapshot is read, so an empty snapshot does not hide it.
-func TestQueries_ANilContextPanicsAtEntry(t *testing.T) {
+// The panic comes before any other refusal.
+func TestQueries_PanicOnANilContext(t *testing.T) {
 	t.Parallel()
 	var nilCtx context.Context
-	for want, call := range map[string]func(){
-		"neo4j.NodeQueries: nil context": func() { _, _ = NodeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}) },
-		"neo4j.EdgeQueries: nil context": func() { _, _ = EdgeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}) },
-	} {
-		func() {
-			defer func() {
-				if got := recover(); got != want {
-					t.Errorf("panic = %v, want %q", got, want)
-				}
-			}()
-			call()
-		}()
+	assert.PanicsWithValue(t, "neo4j.NodeQueries: nil context", func() {
+		_, _ = neo4j.NodeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}, neo4j.WithWarnings(nil))
+	})
+	assert.PanicsWithValue(t, "neo4j.EdgeQueries: nil context", func() {
+		_, _ = neo4j.EdgeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}, neo4j.WithWarnings(nil))
+	})
+}
+
+func TestQueries_ReturnTheContextsError(t *testing.T) {
+	t.Parallel()
+	const day = "2024-01-02T00:00:00Z"
+	snap := snapshotOf(t, loadFixture(t, "store"), node{"Order", object{
+		"placed": day, "number": "o1", "after": []any{object{"_target_placed": day, "_target_number": "o1"}},
+	}})
+	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
+		_, err := neo4j.NodeQueries(ctx, cypher.Config{}, snap)
+		return err
+	})
+	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
+		_, err := neo4j.EdgeQueries(ctx, cypher.Config{}, snap)
+		return err
+	})
+}
+
+func TestNodeQueryKind_String(t *testing.T) {
+	t.Parallel()
+	var got []string
+	for _, k := range []neo4j.NodeQueryKind{0, neo4j.NodeMerge, neo4j.CompositionReplace, neo4j.CompositionCreate} {
+		got = append(got, k.String())
 	}
+	assert.Equal(t, []string{"NodeQueryKind(0)", "node-merge", "composition-replace", "composition-create"}, got)
 }

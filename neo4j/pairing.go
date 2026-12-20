@@ -45,8 +45,6 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 		}
 		return m
 	}
-	// claim rescans a bucket from its front each time: a candidate one desired object rejected can be the
-	// realisation of a later one.
 	claim := func(candidates map[string][]int, key func(D) string, accept func(di, ai int) bool, viaName bool) {
 		for di := range desired {
 			if matchedTo[di] >= 0 {

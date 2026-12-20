@@ -303,7 +303,7 @@
         },
         {
           "msg": "\"p_floor\"",
-          "expr": "(== (Floor 2.7 (args ) (params ) \u003cnil\u003e) 2)",
+          "expr": "(== (Floor 2.7 (args ) (params ) \u003cnil\u003e) 2.0)",
           "span": {
             "s": 1559,
             "e": 1590
@@ -311,7 +311,7 @@
         },
         {
           "msg": "\"p_ceil\"",
-          "expr": "(== (Ceil 2.1 (args ) (params ) \u003cnil\u003e) 3)",
+          "expr": "(== (Ceil 2.1 (args ) (params ) \u003cnil\u003e) 3.0)",
           "span": {
             "s": 1592,
             "e": 1621
@@ -743,7 +743,7 @@
         },
         {
           "msg": "\"d_nan_eq_nan\"",
-          "expr": "(== (* 0 (/ 1 0)) (* 0 (/ 1 0)))",
+          "expr": "(== (* 0.0 (/ 1.0 0.0)) (* 0.0 (/ 1.0 0.0)))",
           "span": {
             "s": 4239,
             "e": 4300
@@ -751,7 +751,7 @@
         },
         {
           "msg": "\"d_nan_unique_collapses\"",
-          "expr": "(== (Len (Unique ([] (* 0 (/ 1 0)) (* 0 (/ 1 0))) (args ) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 1)",
+          "expr": "(== (Len (Unique ([] (* 0.0 (/ 1.0 0.0)) (* 0.0 (/ 1.0 0.0))) (args ) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 1)",
           "span": {
             "s": 4302,
             "e": 4391
@@ -759,7 +759,7 @@
         },
         {
           "msg": "\"d_float_div_zero_inf\"",
-          "expr": "(\u003e (/ 1 0) 999999999)",
+          "expr": "(\u003e (/ 1.0 0.0) 999999999)",
           "span": {
             "s": 4393,
             "e": 4439
@@ -799,7 +799,7 @@
         },
         {
           "msg": "\"p_mixed_div_float\"",
-          "expr": "(== (/ 7 2) 3.5)",
+          "expr": "(== (/ 7.0 2) 3.5)",
           "span": {
             "s": 4704,
             "e": 4740
@@ -879,7 +879,7 @@
         },
         {
           "msg": "\"d_wholefloat_is_a_float\"",
-          "expr": "(== (TypeOf 5 (args ) (params ) \u003cnil\u003e) \"float\")",
+          "expr": "(== (TypeOf 5.0 (args ) (params ) \u003cnil\u003e) \"float\")",
           "span": {
             "s": 5132,
             "e": 5184
@@ -887,7 +887,7 @@
         },
         {
           "msg": "\"d_exponent_literal_is_a_float\"",
-          "expr": "(== (TypeOf 100 (args ) (params ) \u003cnil\u003e) \"float\")",
+          "expr": "(== (TypeOf 100.0 (args ) (params ) \u003cnil\u003e) \"float\")",
           "span": {
             "s": 5186,
             "e": 5246

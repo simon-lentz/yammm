@@ -1,0 +1,47 @@
+schema "dk"
+
+type U {
+	id String[2, 2] primary
+}
+
+type V {
+	id String[2, 2] primary
+	day Date primary
+}
+
+type W {
+	day Date primary
+}
+
+type X {
+	code String[3, 3] primary
+}
+
+type S {
+	id UUID primary
+	--> TO_U (_:many) U
+}
+
+type Y {
+	at Timestamp primary
+}
+
+part type Line {
+	n Integer[0, 5]
+}
+
+type T {
+	id String primary
+	age Integer[0, 150]
+	score Integer
+	*-> LINES (_:many) Line
+	--> TO_U (_:many) U {
+		w Integer[0, 5]
+	}
+	--> TO_V (_:many) V
+	--> TO_W (_:many) W
+	--> TO_X (_:many) X
+	--> TO_S (_:many) S
+	--> TO_Y (_:many) Y
+	! "score low" score < 10
+}

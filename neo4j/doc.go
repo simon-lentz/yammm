@@ -31,12 +31,9 @@
 //   - a value its constraint's coercion refuses (Parameter Coercion, below);
 //   - a value at a List whose element is a List or a Vector, an empty list
 //     included, since Neo4j has no nested collection property type. The error
-//     matches [ErrUnsupportedListElem] too;
-//   - a map at a property the schema declares;
-//   - a list or a map a document nests more than 256 levels deep;
-//   - a [encoding/json.Number] no driver number holds.
+//     matches [ErrUnsupportedListElem] too.
 //
-// The validator accepts two of them, so a validated snapshot can hold them: a
+// The validator accepts two such values, so a validated snapshot can hold them: a
 // nested collection's value, and an instant at a UTC offset past 18 hours. Any
 // other is held only by a snapshot whose values no validator refused at Error.
 //
@@ -57,12 +54,11 @@
 //   - List and Vector: a []any -> a typed slice, each element by the rules above.
 //     A []float64 passes through at a Vector.
 //
-// Any other value is refused, and a map is refused under every constraint. A value
-// that holds none, nil, a nil slice, a nil map or a nil immutable container, is
-// returned as nil, which the driver writes as null. A nil constraint passes any
-// other value through unchanged.
+// Any other value is refused, and a map is refused under every constraint.
 //
-// [CoerceParams] first reads each value as
+// [CoerceParams] returns a value that holds none, nil, a nil slice, a nil map or a
+// nil immutable container, as nil, which the driver writes as null. A nil
+// constraint passes any other value through unchanged. It first reads each value as
 // [github.com/simon-lentz/yammm/instance.Validator] reads a property value. A Go
 // integer of any width, a named type, and a time.Time at a Timestamp or a Date are
 // therefore accepted, and a value the validator refuses (a wrong kind, a bound, a
@@ -73,9 +69,7 @@
 // coerce a nested map or a row, call it on that map.
 //
 // The write path judges a value's form and never its bounds, members or pattern,
-// nor a Vector's dimension. It first reads each JSON number literal as the
-// driver's number: at a Float its nearest float64, elsewhere an integer literal as
-// an int64 and a float literal as its nearest float64.
+// nor a Vector's dimension.
 //
 // # Composition Ownership
 //
@@ -117,8 +111,7 @@
 // that is none of its constants, is refused with an error that names it. Any other
 // refusal is one *[diag.ResultError]. It holds one
 // [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows, and the
-// constraint generation's failures. The index generation's failures are added only
-// when the constraint generation has none.
+// constraint generation's failures.
 //
 // Only a remote object that [cypher.Config.Ownership] covers is paired with a
 // declaration or is a Drop. Any remote object, owned or not, can block a

@@ -1,0 +1,12 @@
+schema "placed"
+
+type Team {
+	id String primary
+}
+
+type Person {
+	id String primary
+	age Integer[0, 150]
+	--> FANS (_:many) Team { w Integer }
+	! "few_fans" FANS -> Len <= 3
+}

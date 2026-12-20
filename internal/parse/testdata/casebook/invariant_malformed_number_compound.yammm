@@ -1,7 +1,0 @@
-schema "seeded"
-
-type Alpha {
-	id String primary
-	n Integer
-	! "m" n > 1 && n < 0x10
-}

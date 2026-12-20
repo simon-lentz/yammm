@@ -101,7 +101,7 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 		return g.AddOrMerge(ctx, valid("T", map[string]any{"id": longText, "needs": needs, "maybe": map[string]any{"_target_id": "u2"}}))
 	})
 	require.False(t, merged, "AddOrMerge a second (one) target: merged %v, %s", merged, mergeRes)
-	require.True(t, mergeRes.HasCode(diag.E_GRAPH_CARDINALITY), "AddOrMerge a second (one) target: merged %v, %s", merged, mergeRes)
+	require.True(t, mergeRes.HasCode(graph.E_GRAPH_CARDINALITY), "AddOrMerge a second (one) target: merged %v, %s", merged, mergeRes)
 	result("AddOrMerge a second (one) target", mergeRes)
 
 	for _, key := range []string{"[" + longDigits + "e99999]", "null " + longText, `[] "` + longText + `"`} {

@@ -1,0 +1,46 @@
+[
+  {
+    "Name": "inherit_test__Alpha_audited_at_idx",
+    "Kind": 1,
+    "Label": "inherit_test__Alpha",
+    "Properties": [
+      "audited_at"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE INDEX `inherit_test__Alpha_audited_at_idx` IF NOT EXISTS FOR (n:`inherit_test__Alpha`) ON (n.`audited_at`)"
+  },
+  {
+    "Name": "inherit_test__Alpha_vec_vector_idx",
+    "Kind": 2,
+    "Label": "inherit_test__Alpha",
+    "Properties": [
+      "vec"
+    ],
+    "VectorDimensions": 128,
+    "VectorSimilarity": "cosine",
+    "Statement": "CREATE VECTOR INDEX `inherit_test__Alpha_vec_vector_idx` IF NOT EXISTS FOR (n:`inherit_test__Alpha`) ON (n.`vec`) OPTIONS {indexConfig: {`vector.dimensions`: 128, `vector.similarity_function`: 'cosine'}}"
+  },
+  {
+    "Name": "inherit_test__Beta_audited_at_idx",
+    "Kind": 1,
+    "Label": "inherit_test__Beta",
+    "Properties": [
+      "audited_at"
+    ],
+    "VectorDimensions": 0,
+    "VectorSimilarity": "",
+    "Statement": "CREATE INDEX `inherit_test__Beta_audited_at_idx` IF NOT EXISTS FOR (n:`inherit_test__Beta`) ON (n.`audited_at`)"
+  },
+  {
+    "Name": "inherit_test__Beta_vec_vector_idx",
+    "Kind": 2,
+    "Label": "inherit_test__Beta",
+    "Properties": [
+      "vec"
+    ],
+    "VectorDimensions": 128,
+    "VectorSimilarity": "cosine",
+    "Statement": "CREATE VECTOR INDEX `inherit_test__Beta_vec_vector_idx` IF NOT EXISTS FOR (n:`inherit_test__Beta`) ON (n.`vec`) OPTIONS {indexConfig: {`vector.dimensions`: 128, `vector.similarity_function`: 'cosine'}}"
+  }
+]

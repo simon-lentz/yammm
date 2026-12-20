@@ -45,7 +45,7 @@ func writtenNumber(v any) (string, bool) {
 		return string(n), true
 	}
 	if f, ok := v.(float64); ok {
-		if !IsFinite(f) {
+		if !isFinite(f) {
 			return "", false
 		}
 		return string(AppendWrittenFloat(nil, f)), true
@@ -59,11 +59,8 @@ func writtenNumber(v any) (string, bool) {
 		return strconv.FormatUint(rv.Uint(), 10), true
 	case reflect.Float32:
 		bits = 32
-	case reflect.Float64:
-	default:
-		return "", false
 	}
-	if f := rv.Float(); IsFinite(f) {
+	if f := rv.Float(); isFinite(f) {
 		return string(appendJSONFloat(nil, f, bits)), true
 	}
 	return "", false
@@ -71,14 +68,14 @@ func writtenNumber(v any) (string, bool) {
 
 // orderStoredNumbers orders two numbers by the exact value of the text a snapshot writes for each, then by
 // that text, so 1 ranks before 1.0. A float that is not finite keeps its place in [orderNumbers]' order.
-func orderStoredNumbers(left, right any) (int, error) {
+func orderStoredNumbers(left, right any) int {
 	lw, lok := writtenNumber(left)
 	rw, rok := writtenNumber(right)
 	if !lok || !rok {
 		return orderNumbers(left, right)
 	}
 	if c := compareDecimal(lw, rw); c != 0 {
-		return c, nil
+		return c
 	}
-	return strings.Compare(lw, rw), nil
+	return strings.Compare(lw, rw)
 }

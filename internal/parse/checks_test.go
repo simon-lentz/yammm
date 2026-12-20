@@ -1,560 +1,308 @@
-package parse
+package parse_test
 
 import (
-	"errors"
-	"slices"
+	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
 
-// wantIssue is one expected diagnostic. start and end are relative to the case's base, so editing
-// checkPrelude moves no expectation.
-type wantIssue struct {
-	code     diag.Code
-	severity diag.Severity
-	start    int
-	end      int
-	covers   string
-	message  string
-}
-
-// checkPrelude begins the smallest schema that holds a property declaration.
-const checkPrelude = "schema \"s\"\ntype T {\n\tid String primary\n\t"
-
-func checkSource(decl string) string { return checkPrelude + decl + "\n}\n" }
-
-func TestChecks_ConstraintDiagnostics(t *testing.T) {
-	tests := []struct {
-		name string
-		decl string
-		want []wantIssue
-	}{
-		{
-			name: "integer bounds inverted",
-			decl: "n Integer[9, 2]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 15, "Integer[9, 2]",
-				"integer bounds inverted: min 9 > max 2",
-			}},
-		},
-		{
-			name: "integer minus before unbounded warns on the sign alone",
-			decl: "n Integer[-_, 5]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Warning, 10, 11, "-",
-				"minus sign before '_' (unbounded) has no effect",
-			}},
-		},
-		{
-			name: "float minus before unbounded warns too",
-			decl: "n Float[-_, 5.0]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Warning, 8, 9, "-",
-				"minus sign before '_' (unbounded) has no effect",
-			}},
-		},
-		{
-			name: "float bounds inverted",
-			decl: "n Float[2.5, 1.5]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 17, "Float[2.5, 1.5]",
-				"float bounds inverted: min 2.5 > max 1.5",
-			}},
-		},
-		{
-			name: "string length bounds inverted",
-			decl: "s String[9, 2]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 14, "String[9, 2]",
-				"string length bounds inverted: min 9 > max 2",
-			}},
-		},
-		{
-			name: "string length bound out of range",
-			decl: "s String[99999999999999999999, 2]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 9, 29, "99999999999999999999",
-				`invalid string length bound: strconv.ParseInt: parsing "99999999999999999999": value out of range`,
-			}},
-		},
-		{
-			name: "list length bounds inverted",
-			decl: "l List<String>[9, 2]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 20, "List<String>[9, 2]",
-				"list length bounds inverted: min 9 > max 2",
-			}},
-		},
-		{
-			name: "unparseable signed integer bound anchors on the sign too",
-			decl: "n Integer[-99999999999999999999, 5]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 10, 31, "-99999999999999999999",
-				`invalid integer bound: strconv.ParseInt: parsing "-99999999999999999999": value out of range`,
-			}},
-		},
-		{
-			name: "unparseable float bound",
-			decl: "n Float[1.0e999999, 5.0]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 8, 18, "1.0e999999",
-				`invalid float bound: strconv.ParseFloat: parsing "1.0e999999": value out of range`,
-			}},
-		},
-		{
-			name: "unparseable list length bound names the list, not the string",
-			decl: "l List<String>[99999999999999999999, 2]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 15, 35, "99999999999999999999",
-				`invalid list length bound: strconv.ParseInt: parsing "99999999999999999999": value out of range`,
-			}},
-		},
-		{
-			name: "unparseable vector dimensions anchor on the whole constraint",
-			decl: "v Vector[99999999999999999999]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 2, 30, "Vector[99999999999999999999]",
-				`invalid vector dimensions: strconv.Atoi: parsing "99999999999999999999": value out of range`,
-			}},
-		},
-		{
-			name: "every duplicate after the first is reported",
-			decl: `e Enum["a", "a", "a"]`,
-			want: []wantIssue{
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 12, 15, `"a"`, `duplicate enum value "a"`},
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 17, 20, `"a"`, `duplicate enum value "a"`},
-			},
-		},
-		{
-			name: "a duplicate enum value is dropped and reported alone, since the source wrote two values",
-			decl: `e Enum["a", "a"]`,
-			want: []wantIssue{
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 12, 15, `"a"`, `duplicate enum value "a"`},
-			},
-		},
-		{
-			name: "an empty enum value is dropped and reported alone",
-			decl: `e Enum["", "b"]`,
-			want: []wantIssue{
-				{diag.E_INVALID_CONSTRAINT, diag.Error, 7, 9, `""`, "enum value cannot be empty"},
-			},
-		},
-		{
-			name: "uncompilable pattern",
-			decl: `p Pattern["["]`,
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 10, 13, `"["`,
-				"invalid regex pattern \"[\": error parsing regexp: missing closing ]: `[`",
-			}},
-		},
-		{
-			name: "vector dimensions below the minimum",
-			decl: "v Vector[0]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 9, 10, "0",
-				"vector dimensions must be at least 1 (got 0)",
-			}},
-		},
-		{
-			name: "vector dimensions above the maximum",
-			decl: "v Vector[65537]",
-			want: []wantIssue{{
-				diag.E_INVALID_CONSTRAINT, diag.Error, 9, 14, "65537",
-				"vector dimensions exceed maximum of 65536 (got 65537)",
-			}},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			src := checkSource(tc.decl)
-			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-			assertIssues(t, src, len(checkPrelude), issues, tc.want)
-		})
-	}
-}
-
-// Rejecting cases alone stay green when '<' turns into '<=' or '>' into '>='.
-func TestChecks_VectorDimensionBoundariesAreAccepted(t *testing.T) {
-	tests := []struct {
-		dims string
-		want int
-	}{
-		{"1", MinVectorDimensions},
-		{"65536", MaxVectorDimensions},
-	}
-	for _, tc := range tests {
-		t.Run(tc.dims, func(t *testing.T) {
-			src := checkSource("v Vector[" + tc.dims + "]")
-			file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-			if len(issues) != 0 {
-				t.Fatalf("Vector[%s] reported %v, want nothing", tc.dims, issues)
-			}
-			got := file.Types[0].Properties[1].Constraint.VectorDims
-			if got == nil {
-				t.Fatalf("Vector[%s] recorded no dimensions", tc.dims)
-			}
-			if *got != tc.want {
-				t.Errorf("Vector[%s] recorded %d dimensions, want %d", tc.dims, *got, tc.want)
-			}
-		})
-	}
-}
-
-// A literal that will not unquote is a fault in the text, not a constraint error.
-func TestChecks_UnquoteFailuresAreSyntaxErrors(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		base int
-		want []wantIssue
-	}{
-		{
-			name: "schema name",
-			src:  "schema \"\\x\"\ntype T {\n\tid String primary\n}\n",
-			want: []wantIssue{{
-				diag.E_SYNTAX, diag.Error, 7, 11, `"\x"`,
-				"invalid schema name: unquote string: invalid syntax",
-			}},
-		},
-		{
-			name: "import path",
-			src:  "schema \"s\"\nimport \"\\x\"\ntype T {\n\tid String primary\n}\n",
-			want: []wantIssue{{
-				diag.E_SYNTAX, diag.Error, 18, 22, `"\x"`,
-				"invalid import path: unquote string: invalid syntax",
-			}},
-		},
-		{
-			name: "enum value",
-			src:  checkSource(`e Enum["\x", "b"]`),
-			base: len(checkPrelude),
-			want: []wantIssue{
-				{diag.E_SYNTAX, diag.Error, 7, 11, `"\x"`, "invalid enum value: unquote string: invalid syntax"},
-			},
-		},
-		{
-			name: "pattern value",
-			src:  checkSource(`p Pattern["\x"]`),
-			base: len(checkPrelude),
-			want: []wantIssue{{
-				diag.E_SYNTAX, diag.Error, 10, 14, `"\x"`,
-				"invalid pattern: unquote string: invalid syntax",
-			}},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, issues := Parse([]byte(tc.src), yammmtest.Must(location.NewSourceID("s.yammm")))
-			assertIssues(t, tc.src, tc.base, issues, tc.want)
-		})
-	}
-}
-
-// The lexer admits every accepted spelling below, so unquote must resolve each.
-func TestChecks_UnquoteResolvesLexerEscapeVocabulary(t *testing.T) {
-	accepted := []struct{ name, in, want string }{
-		{"unquoted passthrough", `abc`, `abc`},
-		{"double quoted", `"a"`, `a`},
-		{"single quoted", `'a'`, `a`},
-		{"named escapes", `"\b\t\n\f\r\0"`, "\b\t\n\f\r\x00"},
-		{"hex escape", `"\x41"`, `A`},
-		{"unicode escape", `"\u00e9"`, "é"},
-		{"escaped double quote", `"\""`, `"`},
-		{"escaped single quote in double quotes", `"\'"`, `'`},
-		{"escaped single quote in single quotes", `'\''`, `'`},
-		{"literal double quote in single quotes", `'a"b'`, `a"b`},
-		{"literal single quote in double quotes", `"a'b"`, `a'b`},
-		{"zero escape is not octal", `'\012'`, "\x0012"},
-		{"valid multi-byte rune", "\"café\"", "café"},
-		{"escapes that write a three-byte character", `"\xef\xbf\xbd"`, "\uFFFD"},
-		{"the last ASCII byte as an escape", `"\x7f"`, "\x7f"},
-	}
-	for _, tc := range accepted {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := unquote(tc.in)
-			if err != nil {
-				t.Fatalf("unquote(%q) = error %v, want %q", tc.in, err, tc.want)
-			}
-			if got != tc.want {
-				t.Errorf("unquote(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
-	}
-
-	// A literal holding refused text comes back as written, with no stand-in character.
-	for _, tc := range []struct{ name, in, written string }{
-		{"invalid utf-8 byte", "\"a\xffb\"", "a\xffb"},
-		{"truncated utf-8 sequence", "\"a\xe2\x82b\"", "a\xe2\x82b"},
-		{"raw NUL", "\"a\x00b\"", "a\x00b"},
-		{"raw byte order mark", "\"a\uFEFFb\"", "a\uFEFFb"},
-		{"an escape and a raw byte that make one character", "\"\\xc3\xa9\"", "é"},
-		{"a raw byte and an escape that make one character", "\"\xc3\\xa9\"", "é"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := unquote(tc.in)
-			if !errors.Is(err, errRefusedText) || got != tc.written {
-				t.Errorf("unquote(%q) = %q, %v; want %q and errRefusedText", tc.in, got, err, tc.written)
-			}
-		})
-	}
-
-	rejected := []struct{ name, in string }{
-		{"bare x escape", `"\x"`},
-		{"one hex digit", `"\x4"`},
-		{"bad hex digits", `"\xZZ"`},
-		{"short unicode escape", `"\u12"`},
-		{"surrogate rune", `"\uD800"`},
-		{"unknown escape", `"\q"`},
-		{"trailing backslash", `"\"`},
-	}
-	for _, tc := range rejected {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := unquote(tc.in); err == nil {
-				t.Errorf("unquote(%q) succeeded, want error", tc.in)
-			} else if err.Error() != "unquote string: invalid syntax" {
-				t.Errorf("unquote(%q) error = %q, want the pinned message", tc.in, err)
-			}
-		})
-	}
-}
-
-func TestChecks_SingleQuotedLiteralsLoadAtEveryUnquoteSite(t *testing.T) {
-	src := "schema 'sch\\u0065ma'\n" +
-		"type T {\n" +
-		"\tid String primary\n" +
-		"\tkind Enum['a\"b', 'don\\'t']\n" +
-		"\tcode Pattern['^x\"?$']\n" +
-		"\t! 'it\\'s \"set\"' id != \"\"\n" +
-		"}\n"
-	_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 0 {
-		t.Fatalf("single-quoted spellings drew %d diagnostics, want none: %v", len(issues), issues)
-	}
-}
-
-func TestChecks_SchemaNameUnquoteFailureMarksTheFileFailed(t *testing.T) {
-	file, _ := Parse([]byte("schema \"\\x\"\ntype T {\n\tid String primary\n}\n"), location.SourceID{})
-	if !file.SchemaNameFailed {
-		t.Error("SchemaNameFailed = false, want true")
-	}
-	if file.Name != "" {
-		t.Errorf("Name = %q, want empty", file.Name)
-	}
-	if file.NameRaw != `"\x"` {
-		t.Errorf("NameRaw = %q, want the source spelling", file.NameRaw)
-	}
-	if len(file.Types) != 1 {
-		t.Errorf("Types = %d, want 1 — the rest of the file must still parse", len(file.Types))
-	}
-}
-
-func TestChecks_CarriedValuesNeedNoReparse(t *testing.T) {
-	src := checkSource("n Integer[-3, 7]") +
-		"type U {\n\tid String primary\n\tf Float[-1.5, _]\n\ts String[2, _]\n}\n"
-	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 0 {
-		t.Fatalf("unexpected issues: %v", issues)
-	}
-
-	n := file.Types[0].Properties[1].Constraint
-	if n.IntMin == nil || *n.IntMin != -3 || n.IntMax == nil || *n.IntMax != 7 {
-		t.Errorf("integer bounds = %v..%v, want -3..7", n.IntMin, n.IntMax)
-	}
-	if n.Bounds.Min.Text != "3" || !n.Bounds.Min.Neg {
-		t.Errorf("min bound spelling = %q neg=%v, want 3 and true", n.Bounds.Min.Text, n.Bounds.Min.Neg)
-	}
-
-	u := file.Types[1]
-	f := u.Properties[1].Constraint
-	if f.FloatMin == nil || *f.FloatMin != -1.5 || f.FloatMax != nil {
-		t.Errorf("float bounds = %v..%v, want -1.5..unbounded", f.FloatMin, f.FloatMax)
-	}
-	s := u.Properties[2].Constraint
-	if s.LenMin == nil || *s.LenMin != 2 || s.LenMax != nil {
-		t.Errorf("string length = %v..%v, want 2..unbounded", s.LenMin, s.LenMax)
-	}
-}
-
-// The sign belongs to the bound.
-func TestChecks_MinusBoundSpanCoversTheSign(t *testing.T) {
-	src := checkSource("n Integer[-9, -2]")
-	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 0 {
-		t.Fatalf("unexpected issues: %v", issues)
-	}
-	b := file.Types[0].Properties[1].Constraint.Bounds
-	if got := src[b.Min.Span.Start.Offset:b.Min.Span.End.Offset]; got != "-9" {
-		t.Errorf("min bound span covers %q, want %q", got, "-9")
-	}
-	if got := src[b.Max.Span.Start.Offset:b.Max.Span.End.Offset]; got != "-2" {
-		t.Errorf("max bound span covers %q, want %q", got, "-2")
-	}
-}
-
-// assertIssues checks the text each span covers as well as its extent, so a case that is off by a constant
-// fails.
-func assertIssues(t *testing.T, src string, base int, got []diag.Issue, want []wantIssue) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Errorf("got %d issues, want %d", len(got), len(want))
-		for _, iss := range got {
-			t.Logf("  got: %s %s [%d,%d) %s", iss.Code(), iss.Severity(),
-				iss.Span().Start.Offset-base, iss.Span().End.Offset-base, iss.Message())
-		}
-		return
-	}
-	for i, w := range want {
-		g, wantStart, wantEnd := got[i], base+w.start, base+w.end
-		if g.Code() != w.code {
-			t.Errorf("issue %d code = %s, want %s", i, g.Code(), w.code)
-		}
-		if g.Severity() != w.severity {
-			t.Errorf("issue %d severity = %s, want %s", i, g.Severity(), w.severity)
-		}
-		if g.Message() != w.message {
-			t.Errorf("issue %d message = %q, want %q", i, g.Message(), w.message)
-		}
-		if g.Span().Start.Offset != wantStart || g.Span().End.Offset != wantEnd {
-			t.Errorf("issue %d span = [%d,%d), want [%d,%d) — offsets relative to base %d",
-				i, g.Span().Start.Offset-base, g.Span().End.Offset-base, w.start, w.end, base)
-			continue
-		}
-		if covered := src[wantStart:wantEnd]; covered != w.covers {
-			t.Errorf("issue %d span covers %q, want %q", i, covered, w.covers)
-		}
-	}
-}
-
-// The grammar admits these shapes so that the check reports its rule instead of a punctuation complaint.
-func TestChecks_ArityRulesAreChecksNotGrammar(t *testing.T) {
-	for _, tc := range []struct{ name, prop, want string }{
-		{"one enum value", "e Enum[\"a\"]", "enum must have at least two values (got 1)"},
-		{"no enum values", "e Enum[]", "enum must have at least two values (got 0)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + tc.prop + "\n}\n"
-			_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-			if len(issues) != 1 {
-				t.Fatalf("got %d issues, want 1: %v", len(issues), issues)
-			}
-			if issues[0].Code() != diag.E_INVALID_CONSTRAINT || issues[0].Message() != tc.want {
-				t.Errorf("got %s %q, want E_INVALID_CONSTRAINT %q",
-					issues[0].Code(), issues[0].Message(), tc.want)
-			}
-			// An anchor on one value underlines a region the rule is not about.
-			want := tc.prop[strings.Index(tc.prop, " ")+1:]
-			if got := src[issues[0].Span().Start.Offset:issues[0].Span().End.Offset]; got != want {
-				t.Errorf("anchored on %q, want the whole constraint %q", got, want)
-			}
-		})
-	}
-}
-
-func TestChecks_FloatBoundsCarryTheWrittenSpelling(t *testing.T) {
-	src := checkSource("f Float[-1.5, 2.5]")
-	file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if len(issues) != 0 {
-		t.Fatalf("unexpected issues: %v", issues)
-	}
-	bounds := file.Types[0].Properties[1].Constraint.Bounds
-	if bounds == nil {
-		t.Fatal("Float constraint carries no written bounds")
-	}
-	if bounds.Min.Text != "1.5" || !bounds.Min.Neg {
-		t.Errorf("min = %+v, want the written 1.5 with its sign", bounds.Min)
-	}
-	if bounds.Max.Text != "2.5" || bounds.Max.Neg {
-		t.Errorf("max = %+v, want the written 2.5 unsigned", bounds.Max)
-	}
-	if got := src[bounds.Min.Span.Start.Offset:bounds.Min.Span.End.Offset]; got != "-1.5" {
-		t.Errorf("min span covers %q, want the sign too", got)
-	}
-}
-
-func TestChecks_PatternTakesOnePattern(t *testing.T) {
-	for _, prop := range []string{`p Pattern["a", "b"]`, `p Pattern["a", "b", "c"]`, `p Pattern["a",]`, `p Pattern[]`} {
-		src := "schema \"s\"\ntype T {\n\tid String primary\n\t" + prop + "\n}\n"
-		_, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-		if len(issues) != 1 || issues[0].Code() != diag.E_SYNTAX {
-			t.Errorf("%s: got %v, want one E_SYNTAX", prop, issues)
-		}
-	}
-}
-
-func TestChecks_APatternKeepsItsLiteral(t *testing.T) {
-	for _, tc := range []struct {
-		text  string
-		kept  bool
-		codes []diag.Code
-	}{
-		{`^a$`, true, nil},
-		{`(`, false, []diag.Code{diag.E_INVALID_CONSTRAINT}},
-		{`\x4g`, false, []diag.Code{diag.E_SYNTAX}},
-	} {
-		src := "schema \"s\"\ntype T {\n\tid String primary\n\tp Pattern[\"" + tc.text + "\"]\n}\n"
-		file, issues := Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-		var codes []diag.Code
-		for _, iss := range issues {
-			codes = append(codes, iss.Code())
-		}
-		if !slices.Equal(codes, tc.codes) {
-			t.Errorf("%s: codes = %v, want %v", tc.text, codes, tc.codes)
-		}
-		c := file.Types[0].Properties[1].Constraint
-		if !tc.kept && len(tc.codes) == 1 && tc.codes[0] == diag.E_SYNTAX {
-			if c.PatternLit == nil || c.PatternLit.Text != "" || c.PatternLit.Kept || c.PatternRegexp() != nil {
-				t.Errorf("%s: a pattern that does not unquote holds %+v, want no text and no regexp", tc.text, c.PatternLit)
-			}
-			continue
-		}
-		if c.PatternLit == nil || c.PatternLit.Text != tc.text || c.PatternLit.Kept != tc.kept {
-			t.Fatalf("%s: literal = %+v, want its text with Kept %v", tc.text, c.PatternLit, tc.kept)
-		}
-		if re := c.PatternRegexp(); (re != nil) != tc.kept || (re != nil && re.String() != tc.text) {
-			t.Errorf("%s: PatternRegexp = %v, want the regexp only when kept", tc.text, re)
-		}
-	}
-}
-
-// The two sites carry different prefixes, and consumers match both texts. The expression site supplies its
-// own context and must not repeat the unquoter's.
-func TestChecks_UnquoteFailureTextIsStableAtBothSites(t *testing.T) {
+func TestParse_RefusesAConstraintsArguments(t *testing.T) {
 	t.Parallel()
+	for member, want := range map[string][]string{
+		"n Integer[9, 2]":      {"E_INVALID_CONSTRAINT@4:4 [Integer[9, 2]] integer bounds inverted: min 9 > max 2"},
+		"n Float[2.5, 1.5]":    {"E_INVALID_CONSTRAINT@4:4 [Float[2.5, 1.5]] float bounds inverted: min 2.5 > max 1.5"},
+		"s String[9, 2]":       {"E_INVALID_CONSTRAINT@4:4 [String[9, 2]] string length bounds inverted: min 9 > max 2"},
+		"l List<String>[9, 2]": {"E_INVALID_CONSTRAINT@4:4 [List<String>[9, 2]] list length bounds inverted: min 9 > max 2"},
 
-	_, issues := Parse([]byte("schema \"\\x\"\ntype T {\n\tid String primary\n}\n"), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if !hasMessage(issues, "invalid schema name: unquote string: invalid syntax") {
-		t.Errorf("schema-name site text moved; got %s", messages(issues))
-	}
+		"n Integer[-_, 5]": {"warning E_INVALID_CONSTRAINT@4:12 [-] minus sign before '_' (unbounded) has no effect"},
+		"n Float[-_, 5.0]": {"warning E_INVALID_CONSTRAINT@4:10 [-] minus sign before '_' (unbounded) has no effect"},
 
-	src := "schema \"s\"\n\ntype T {\n\tid String primary\n\t! \"m\" id == \"\\x\"\n}\n"
-	_, issues = Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
-	if !hasMessage(issues, "invalid string literal: invalid syntax") {
-		t.Errorf("expression site text moved; got %s", messages(issues))
-	}
-	if hasMessage(issues, "invalid string literal: unquote string: invalid syntax") {
-		t.Errorf("expression site double-prefixed the cause; got %s", messages(issues))
+		"n Integer[-99999999999999999999, 5]":     {`E_INVALID_CONSTRAINT@4:12 [-99999999999999999999] invalid integer bound: strconv.ParseInt: parsing "-99999999999999999999": value out of range`},
+		"n Float[1.0e999999, 5.0]":                {`E_INVALID_CONSTRAINT@4:10 [1.0e999999] invalid float bound: strconv.ParseFloat: parsing "1.0e999999": value out of range`},
+		"s String[99999999999999999999, 2]":       {`E_INVALID_CONSTRAINT@4:11 [99999999999999999999] invalid string length bound: strconv.ParseInt: parsing "99999999999999999999": value out of range`},
+		"l List<String>[99999999999999999999, 2]": {`E_INVALID_CONSTRAINT@4:17 [99999999999999999999] invalid list length bound: strconv.ParseInt: parsing "99999999999999999999": value out of range`},
+
+		"v Vector[0]":                    {"E_INVALID_CONSTRAINT@4:11 [0] vector dimensions must be at least 1 (got 0)"},
+		"v Vector[65537]":                {"E_INVALID_CONSTRAINT@4:11 [65537] vector dimensions exceed maximum of 65536 (got 65537)"},
+		"v Vector[99999999999999999999]": {`E_INVALID_CONSTRAINT@4:4 [Vector[99999999999999999999]] invalid vector dimensions: strconv.Atoi: parsing "99999999999999999999": value out of range`},
+
+		// The two-value minimum counts the values written, and a dropped one is reported alone.
+		`e Enum[]`:         {"E_INVALID_CONSTRAINT@4:4 [Enum[]] enum must have at least two values (got 0)"},
+		`e Enum["a"]`:      {`E_INVALID_CONSTRAINT@4:4 [Enum["a"]] enum must have at least two values (got 1)`},
+		`e Enum["", "b"]`:  {`E_INVALID_CONSTRAINT@4:9 [""] enum value cannot be empty`},
+		`e Enum["a", "a"]`: {`E_INVALID_CONSTRAINT@4:14 ["a"] duplicate enum value "a"`},
+		`e Enum["a", "a", "a"]`: {
+			`E_INVALID_CONSTRAINT@4:14 ["a"] duplicate enum value "a"`,
+			`E_INVALID_CONSTRAINT@4:19 ["a"] duplicate enum value "a"`,
+		},
+
+		`p Pattern["["]`: {`E_INVALID_CONSTRAINT@4:12 ["["] invalid regex pattern "[": error parsing regexp: missing closing ]: ` + "`[`"},
+	} {
+		src := inType(member)
+		_, issues := parseString(src)
+		assert.Equal(t, want, lines(src, issues), member)
 	}
 }
 
-func hasMessage(issues []diag.Issue, want string) bool {
-	for _, i := range issues {
-		if strings.Contains(i.Message(), want) {
-			return true
+// A literal that will not unquote is a fault in the text, not in the constraint. An invariant expression's has
+// its own code and gives the cause without its prefix.
+func TestParse_RefusesALiteralThatWillNotUnquote(t *testing.T) {
+	t.Parallel()
+	const typeT = "type T {\n\tid String primary\n}\n"
+	for escape, cause := range map[string]string{
+		`\x`:       "invalid syntax",
+		`\xZZ`:     "invalid syntax",
+		`\uD800`:   "invalid syntax",
+		`a\xff`:    "the value its escapes write is not valid UTF-8",
+		`\xc3\x41`: "the value its escapes write is not valid UTF-8",
+	} {
+		lit := `"` + escape + `"`
+		for src, want := range map[string]string{
+			"schema " + lit + "\n" + typeT:               "E_SYNTAX@1:8 [" + lit + "] invalid schema name: unquote string: " + cause,
+			"schema \"s\"\nimport " + lit + "\n" + typeT: "E_SYNTAX@2:8 [" + lit + "] invalid import path: unquote string: " + cause,
+			inType("e Enum[" + lit + `, "b"]`):           "E_SYNTAX@4:9 [" + lit + "] invalid enum value: unquote string: " + cause,
+			inType("p Pattern[" + lit + "]"):             "E_SYNTAX@4:12 [" + lit + "] invalid pattern: unquote string: " + cause,
+			inType("! " + lit + ` id != ""`):             "E_SYNTAX@4:4 [" + lit + "] invalid invariant message: unquote string: " + cause,
+			inType(`! "m" id == ` + lit):                 "E_INVALID_INVARIANT@4:14 [" + lit + "] invalid string literal: " + cause,
+		} {
+			file, issues := parseString(src)
+			assert.Equal(t, []string{want}, lines(src, issues), src)
+			// The grammar matches a literal's text, unless its escapes are malformed.
+			if cause == "invalid syntax" && issues[0].Code() == parse.InvalidSyntax {
+				assert.Equal(t, issues, file.Unparsed, src)
+			} else {
+				assert.Empty(t, file.Unparsed, src)
+			}
+			assert.Equal(t, strings.HasPrefix(src, "schema "+lit), file.SchemaNameFailed, src)
+			assert.Equal(t, file.SchemaNameFailed, file.Name == "", src)
+			assert.Equal(t, "T", file.Types[0].Name, src)
 		}
 	}
-	return false
 }
 
-func messages(issues []diag.Issue) string {
-	out := make([]string, 0, len(issues))
-	for _, i := range issues {
-		out = append(out, i.Message())
+// Single quotes and every escape hold at each place that unquotes.
+func TestParse_UnquotesEachLiteral(t *testing.T) {
+	t.Parallel()
+	file := parseClean(t, "schema 'sch\\x65ma'\nimport '\\x2e/a' as a\n"+
+		"type T {\n\tid String primary\n\tkind Enum['a\"b', 'caf\\xc3\\xa9']\n\tcode Pattern['^x\"?$']\n\t! 'it\\'s \"set\"' id != 'don\\'t'\n}\n")
+	typ := file.Types[0]
+	assert.Equal(t, "schema", file.Name)
+	assert.Equal(t, "./a", file.Imports[0].Path)
+	assert.Equal(t, []string{`a"b`, "café"}, typ.Properties[1].Constraint.EnumValues())
+	assert.Equal(t, `^x"?$`, typ.Properties[2].Constraint.PatternRegexp().String())
+	assert.Equal(t, `it's "set"`, typ.Invariants[0].Message)
+	assert.Equal(t, `(!= (p "id") "don't")`, renderExpr(typ.Invariants[0].Expr))
+}
+
+// The tree holds each written argument and the value computed from it, or no value where one is refused.
+func TestParse_ConstraintValues(t *testing.T) {
+	t.Parallel()
+	bounds := func(minText, maxText string) *parse.Bounds {
+		bound := func(text string) parse.Bound {
+			digits, neg := strings.CutPrefix(text, "-")
+			return parse.Bound{Text: digits, Neg: neg}
+		}
+		return &parse.Bounds{Min: bound(minText), Max: bound(maxText)}
 	}
-	return strings.Join(out, " | ")
+	for written, want := range map[string]parse.Constraint{
+		"Boolean":   {Kind: parse.ConstraintBoolean},
+		"Timestamp": {Kind: parse.ConstraintTimestamp},
+		"Date":      {Kind: parse.ConstraintDate},
+		"UUID":      {Kind: parse.ConstraintUUID},
+
+		"Integer":        {Kind: parse.ConstraintInteger},
+		"Integer[-3, 7]": {Kind: parse.ConstraintInteger, Bounds: bounds("-3", "7"), IntMin: new(int64(-3)), IntMax: new(int64(7))},
+		"Integer[_, 7]":  {Kind: parse.ConstraintInteger, Bounds: bounds("_", "7"), IntMax: new(int64(7))},
+		"Integer[9, 2]":  {Kind: parse.ConstraintInteger, Bounds: bounds("9", "2"), IntMin: new(int64(9)), IntMax: new(int64(2))},
+		"Integer[99999999999999999999, 2]": {
+			Kind: parse.ConstraintInteger, Bounds: bounds("99999999999999999999", "2"), IntMax: new(int64(2)), MinRefused: true,
+		},
+
+		"Float":             {Kind: parse.ConstraintFloat},
+		"Float[-1.5, 3]":    {Kind: parse.ConstraintFloat, Bounds: bounds("-1.5", "3"), FloatMin: new(-1.5), FloatMax: new(3.0)},
+		"Float[1, 1.0e999]": {Kind: parse.ConstraintFloat, Bounds: bounds("1", "1.0e999"), FloatMin: new(1.0), MaxRefused: true},
+
+		"String":       {Kind: parse.ConstraintString},
+		"String[2, _]": {Kind: parse.ConstraintString, Bounds: bounds("2", "_"), LenMin: new(int64(2))},
+		"List<String[1, 8]>[0, 4]": {
+			Kind: parse.ConstraintList, Bounds: bounds("0", "4"), LenMin: new(int64(0)), LenMax: new(int64(4)),
+			Elem: &parse.Constraint{Kind: parse.ConstraintString, Bounds: bounds("1", "8"), LenMin: new(int64(1)), LenMax: new(int64(8))},
+		},
+
+		"Vector[1]":     {Kind: parse.ConstraintVector, DimsLit: &parse.IntLit{Text: "1"}, VectorDims: new(parse.MinVectorDimensions)},
+		"Vector[65536]": {Kind: parse.ConstraintVector, DimsLit: &parse.IntLit{Text: "65536"}, VectorDims: new(parse.MaxVectorDimensions)},
+		"Vector[0]":     {Kind: parse.ConstraintVector, DimsLit: &parse.IntLit{Text: "0"}},
+
+		`Enum["a", 'b', "a", "", "\xff"]`: {Kind: parse.ConstraintEnum, EnumLits: []parse.Literal{
+			{Raw: `"a"`, Text: "a", Kept: true}, {Raw: `'b'`, Text: "b", Kept: true}, {Raw: `"a"`}, {Raw: `""`}, {Raw: `"\xff"`},
+		}},
+		`Pattern["^a$"]`:  {Kind: parse.ConstraintPattern, PatternLit: &parse.Literal{Raw: `"^a$"`, Text: "^a$", Regex: regexp.MustCompile("^a$"), Kept: true}},
+		`Pattern["("]`:    {Kind: parse.ConstraintPattern, PatternLit: &parse.Literal{Raw: `"("`, Text: "("}},
+		`Pattern["\x4g"]`: {Kind: parse.ConstraintPattern, PatternLit: &parse.Literal{Raw: `"\x4g"`}},
+
+		"Code":        {Kind: parse.ConstraintAlias, Alias: &parse.TypeRef{Name: "Code"}},
+		"other.Badge": {Kind: parse.ConstraintAlias, Alias: &parse.TypeRef{Qualifier: "other", Name: "Badge"}},
+		"Other.Badge": {Kind: parse.ConstraintAlias, Alias: &parse.TypeRef{Qualifier: "Other", Name: "Badge"}},
+	} {
+		t.Run(written, func(t *testing.T) {
+			t.Parallel()
+			file, _ := parseString(inType("p " + written + "\n\t--> R (one) T { e " + written + " }"))
+			typ := file.Types[0]
+			got := map[string]*parse.Constraint{
+				"a property": typ.Properties[1].Constraint, "an edge property": typ.Relations[0].Properties[0].Constraint,
+			}
+			if want.Kind != parse.ConstraintAlias {
+				datatype, _ := parseString("schema \"s\"\ntype D = " + written + "\n")
+				got["a datatype"] = datatype.DataTypes[0].Constraint
+			}
+			for site, c := range got {
+				assert.Empty(t, cmp.Diff(&want, c,
+					cmpopts.IgnoreTypes(location.Span{}),
+					cmp.Comparer(func(a, b *regexp.Regexp) bool { return a == b || a != nil && b != nil && a.String() == b.String() })), site)
+			}
+		})
+	}
+}
+
+// constraintTexts returns the text each span of c covers: its own, its bounds' and its literals', then its alias's
+// and its element's.
+func constraintTexts(src string, c *parse.Constraint) []string {
+	out := []string{textAt(src, c.Span)}
+	if c.Bounds != nil {
+		out = append(out, textAt(src, c.Bounds.Span), textAt(src, c.Bounds.Min.Span), textAt(src, c.Bounds.Max.Span))
+	}
+	for _, lit := range c.EnumLits {
+		out = append(out, textAt(src, lit.Span))
+	}
+	if c.PatternLit != nil {
+		out = append(out, textAt(src, c.PatternLit.Span))
+	}
+	if c.DimsLit != nil {
+		out = append(out, textAt(src, c.DimsLit.Span))
+	}
+	if c.Alias != nil {
+		out = append(out, textAt(src, c.Alias.Span), textAt(src, c.Alias.NameSpan))
+	}
+	if c.Elem != nil {
+		out = append(out, constraintTexts(src, c.Elem)...)
+	}
+	return out
+}
+
+// A bound's span covers its sign.
+func TestParse_ConstraintSpans(t *testing.T) {
+	t.Parallel()
+	for written, parts := range map[string][]string{
+		"Timestamp":                   nil,
+		"Float[-1.5, 2.5]":            {"[-1.5, 2.5]", "-1.5", "2.5"},
+		"List<Integer[-9, -2]>[1, _]": {"[1, _]", "1", "_", "Integer[-9, -2]", "[-9, -2]", "-9", "-2"},
+		`Enum["a", 'b']`:              {`"a"`, `'b'`},
+		`Pattern["^a$"]`:              {`"^a$"`},
+		"Vector[128]":                 {"128"},
+		"lib.Thing":                   {"lib.Thing", "Thing"},
+	} {
+		src := inType("p " + written + " required")
+		got := constraintTexts(src, parseClean(t, src).Types[0].Properties[1].Constraint)
+		assert.Equal(t, append([]string{written}, parts...), got)
+	}
+}
+
+// regexSites are the two places that hold a regex: source writes one there, refusal is the line a pattern that
+// does not compile draws, and valueless reports that the tree holds no value for it.
+var regexSites = map[string]struct {
+	source    func(pattern string) string
+	refusal   func(pattern string, err error) string
+	valueless func(t *testing.T, file *parse.File)
+}{
+	"a regex literal": {
+		source: func(p string) string { return inType(`! "m" id =~ /` + p + `/`) },
+		refusal: func(_ string, err error) string {
+			return fmt.Sprintf("E_INVALID_INVARIANT invalid regexp literal: %v", err)
+		},
+		valueless: func(t *testing.T, file *parse.File) {
+			t.Helper()
+			assert.Equal(t, []parse.LiteralKind{parse.RegexLiteral}, valuelessLiterals(t, file))
+		},
+	},
+	"a Pattern": {
+		source: func(p string) string { return inType(`p Pattern["` + strings.ReplaceAll(p, `\`, `\\`) + `"]`) },
+		refusal: func(pattern string, err error) string {
+			return fmt.Sprintf("E_INVALID_CONSTRAINT invalid regex pattern %q: %v", pattern, err)
+		},
+		valueless: func(t *testing.T, file *parse.File) {
+			t.Helper()
+			assert.Nil(t, file.Types[0].Properties[1].Constraint.PatternRegexp())
+			lit := file.Types[0].Properties[1].Constraint.PatternLit
+			assert.Equal(t, &parse.Literal{Raw: lit.Raw, Span: lit.Span}, lit)
+		},
+	},
+}
+
+// A NUL and a byte order mark are characters, so a regex that holds one is compiled as written. A byte that is no
+// part of a character leaves no text to compile, so its diagnostic stands alone.
+func TestParse_ARefusedRegexIsJudgedAsWrittenOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	var patterns []string
+	for _, p := range []string{`ab`, `a(b)`, `a[bc]`, `a\d+`, `a|b`, `a(`, `a)`, `a[b`, `a**`, `a\p{Nope}`, `a(?P<n`, `a\8`} {
+		patterns = append(patterns, p[:1]+"@"+p[1:])
+	}
+	patterns = append(patterns, "[@-a]", "[b-@]", "[^@-a]", "@+b", "[@]", "(@)", "a|@*", "@{2}", "@(", "(?P<n>@", `\Q@\E(`)
+	for text, refused := range map[string]string{
+		"\x00": nulRefused, "\uFEFF": markRefused, "\xff": invalidRefused, "\xe2\x82": invalidRefused, "\xa9": invalidRefused,
+	} {
+		for siteName, site := range regexSites {
+			for _, shape := range patterns {
+				pattern := strings.ReplaceAll(shape, "@", text)
+				t.Run(siteName+" "+strconv.Quote(pattern), func(t *testing.T) {
+					t.Parallel()
+					want := []string{"E_SYNTAX " + refused}
+					if _, err := regexp.Compile(pattern); err != nil && utf8.ValidString(pattern) {
+						want = append(want, site.refusal(pattern, err))
+					}
+					file, issues := parseString(site.source(pattern))
+					var got []string
+					for _, iss := range issues {
+						got = append(got, iss.Code().String()+" "+iss.Message())
+					}
+					assert.ElementsMatch(t, want, got)
+					site.valueless(t, file)
+				})
+			}
+		}
+	}
+}
+
+// An escape beside a refused byte changes nothing, even where the two bytes make one character.
+func TestParse_APatternWithARefusedByteIsNotCompiled(t *testing.T) {
+	t.Parallel()
+	for pattern, want := range map[string]string{
+		"\\\\x{D800}\x00": nulRefused,
+		"\\\\x{D800}\xff": invalidRefused,
+		"\\xc3\xa9(":      invalidRefused,
+	} {
+		file, issues := parseString(inType(`p Pattern["` + pattern + `"]`))
+		assert.Equal(t, []string{want}, messages(issues), "%q", pattern)
+		regexSites["a Pattern"].valueless(t, file)
+	}
+}
+
+// A pattern is what regexp.Compile accepts, which takes a surrogate code point written with a \x{…} escape.
+func TestParse_APatternNamingASurrogateIsKept(t *testing.T) {
+	t.Parallel()
+	for _, pattern := range []string{
+		`a\\x{D800}b`, `(?i)\\x{DFFF}`, `[\\x{DBFF}]`, `(x|\\x{DC00})`, `[\\x{D000}-\\x{D900}]`, `\\x{00D800}`,
+	} {
+		file := parseClean(t, inType(`p Pattern["`+pattern+`"]`))
+		assert.NotNil(t, file.Types[0].Properties[1].Constraint.PatternRegexp(), pattern)
+	}
 }

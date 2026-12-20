@@ -84,7 +84,7 @@ type indexSide struct {
 }
 
 // pairIndexes pairs desired indexes with the owned remote indexes [RemoteIndex.Declarable] accepts.
-func pairIndexes(desired []cypher.Index, actual []RemoteIndex, owned owner) indexSide {
+func pairIndexes(desired []cypher.Index, actual []RemoteIndex, owned *cypher.Ownership) indexSide {
 	side := indexSide{actual: actual}
 	var ownedRemotes []scoped[RemoteIndex]
 	for at, ri := range actual {
@@ -299,14 +299,6 @@ func vectorDrift(d cypher.Index, ri RemoteIndex) (string, bool) {
 	return "", false
 }
 
-// firstLabel returns a single-label row's label, or "" for a hand-built record with none.
-func firstLabel(labels []string) string {
-	if len(labels) == 0 {
-		return ""
-	}
-	return labels[0] //nolint:gosec // the length is checked above
-}
-
 // describeLabels renders every label or relationship type of a remote object, joined as Neo4j's own syntax
 // joins them.
 func describeLabels(entityType string, labelsOrTypes []string) string {
@@ -344,14 +336,11 @@ func newIndexBlockerFinder(actual []RemoteIndex, constraints []RemoteConstraint,
 	for i, ri := range actual {
 		f.byName[ri.Name] = i
 		// The server creates a declaration beside a relationship index or a multi-label one over its
-		// properties.
-		if !strings.EqualFold(ri.EntityType, "NODE") {
+		// properties. A LOOKUP index names no label.
+		if !strings.EqualFold(ri.EntityType, "NODE") || len(ri.LabelsOrTypes) != 1 {
 			continue
 		}
-		if len(ri.LabelsOrTypes) > 1 {
-			continue
-		}
-		def := mapping.IndexKey(firstLabel(ri.LabelsOrTypes), strings.ToUpper(ri.Type), ri.Properties)
+		def := mapping.IndexKey(ri.LabelsOrTypes[0], strings.ToUpper(ri.Type), ri.Properties)
 		f.byDefinition[def] = append(f.byDefinition[def], i)
 	}
 	for _, rc := range constraints {
