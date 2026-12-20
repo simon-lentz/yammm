@@ -190,12 +190,14 @@ func startEditor(t *testing.T, cfg lsp.Config, folders ...string) *editor {
 		e.Notify(req.Method(), params)
 	}})
 	t.Cleanup(func() { _ = e.client.Close() })
-	params := new(protocol.InitializeParams)
+	params := map[string]any{"processId": 1, "rootUri": nil, "capabilities": map[string]any{}}
+	var open []map[string]string
 	for _, folder := range folders {
 		uri := lsputil.PathToURI(folder)
-		params.RootURI = &uri
-		params.WorkspaceFolders = append(params.WorkspaceFolders, protocol.WorkspaceFolder{URI: uri, Name: filepath.Base(folder)})
+		params["rootUri"] = uri
+		open = append(open, map[string]string{"uri": uri, "name": filepath.Base(folder)})
 	}
+	params["workspaceFolders"] = open
 	e.request(t, "initialize", params, new(protocol.InitializeResult))
 	e.notify(t, "initialized", nil)
 	return e

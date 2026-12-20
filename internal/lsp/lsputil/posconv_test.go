@@ -128,6 +128,9 @@ func TestSpanToProtocolRange(t *testing.T) {
 		{"in one line", location.Span{Source: sourceID, Start: at(5), End: at(11)}, lineRange(0, 5, 0, 7)},
 		{"over two lines", location.Span{Source: sourceID, Start: at(5), End: at(21)}, lineRange(0, 5, 1, 5)},
 		{"a point", location.Span{Source: sourceID, Start: at(21), End: at(21)}, lineRange(1, 5, 1, 5)},
+		{"an unknown end", location.Span{Source: sourceID, Start: at(5)}, lineRange(0, 5, 0, 5)},
+		{"no span", location.Span{}, lineRange(0, 0, 0, 0)},
+		{"lines of a later text", location.Span{Source: sourceID, Start: location.Position{Line: 8, Column: 3, Offset: 70}, End: location.Position{Line: 9, Column: 1, Offset: 80}}, lineRange(7, 2, 8, 0)},
 	} {
 		assert.Equal(t, tt.want, lsputil.SpanToProtocolRange(texts, tt.span), tt.name)
 	}

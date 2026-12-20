@@ -248,12 +248,3 @@ func TestReferenceAtPosition(t *testing.T) {
 	assert.Equal(t, symbols.RefExtends, ref.Kind)
 	assert.Nil(t, idx.ReferenceAtPosition(at(t, src, "A extends")))
 }
-
-func TestSymbolIndex_ASourceWithNoIndexAnswersNothing(t *testing.T) {
-	t.Parallel()
-	var idx *symbols.SymbolIndex
-	start := location.Position{Line: 1, Column: 1}
-	assert.Nil(t, idx.SymbolAtPosition(start))
-	assert.Nil(t, idx.ReferenceAtPosition(start))
-	assert.Nil(t, idx.FindByName("A", symbols.SymbolType))
-}

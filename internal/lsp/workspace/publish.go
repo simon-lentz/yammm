@@ -169,8 +169,8 @@ func (p *publisher) diagnosticsFor(uri string) (out []protocol.Diagnostic, versi
 				mixed = true
 			}
 			for _, d := range f.diags {
-				data, err := json.Marshal(d)
-				if err == nil && seen[string(data)] {
+				data, _ := json.Marshal(d)
+				if seen[string(data)] {
 					continue
 				}
 				seen[string(data)] = true
@@ -203,15 +203,14 @@ func (p *publisher) send(uri string, diagnostics []protocol.Diagnostic, version 
 	if p.notify == nil {
 		return
 	}
-	if data, err := json.Marshal(diagnostics); err == nil {
-		h := fnv.New64a()
-		_, _ = h.Write(data)
-		hash := h.Sum64()
-		if prev, ok := p.sent[uri]; ok && prev == hash {
-			return
-		}
-		p.sent[uri] = hash
+	data, _ := json.Marshal(diagnostics)
+	h := fnv.New64a()
+	_, _ = h.Write(data)
+	hash := h.Sum64()
+	if prev, ok := p.sent[uri]; ok && prev == hash {
+		return
 	}
+	p.sent[uri] = hash
 	p.notify(protocol.ServerTextDocumentPublishDiagnostics,
 		protocol.PublishDiagnosticsParams{URI: uri, Diagnostics: diagnostics, Version: version})
 }

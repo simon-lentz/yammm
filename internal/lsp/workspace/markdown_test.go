@@ -25,7 +25,7 @@ func (s *session) shown(uri string) []string {
 	var out []string
 	for _, d := range s.DiagnosticsFor(uri) {
 		r := d.Range
-		text := fmt.Appendf(nil, "%d:%d-%d:%d %s: %s", r.Start.Line, r.Start.Character, r.End.Line, r.End.Character, d.Code.Value, d.Message)
+		text := fmt.Appendf(nil, "%d:%d-%d:%d %s: %s", r.Start.Line, r.Start.Character, r.End.Line, r.End.Character, d.Code, d.Message)
 		for _, rel := range d.RelatedInformation {
 			at := rel.Location.Range.Start
 			text = fmt.Appendf(text, " [%s:%d:%d %s]", strings.TrimPrefix(rel.Location.URI, uri), at.Line, at.Character, rel.Message)

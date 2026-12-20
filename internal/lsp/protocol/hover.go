@@ -18,7 +18,4 @@ type MarkupContent struct {
 
 type MarkupKind = string
 
-const (
-	MarkupKindPlainText MarkupKind = "plaintext"
-	MarkupKindMarkdown  MarkupKind = "markdown"
-)
+const MarkupKindMarkdown MarkupKind = "markdown"

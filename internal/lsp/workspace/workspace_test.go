@@ -18,7 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -122,7 +121,7 @@ func TestOpenDocument_ARefusedPathIsOpenAndShowsItsRefusal(t *testing.T) {
 		s.OpenDocument(uri, 1, broken)
 		require.Len(t, s.DiagnosticsFor(uri), 1, name)
 		assert.Equal(t, moduleroot.Issue(want).Message(), s.DiagnosticsFor(uri)[0].Message, name)
-		assert.Equal(t, moduleroot.Issue(want).Code().String(), s.DiagnosticsFor(uri)[0].Code.Value, name)
+		assert.Equal(t, moduleroot.Issue(want).Code().String(), s.DiagnosticsFor(uri)[0].Code, name)
 		assert.Equal(t, broken, s.GetDocumentSnapshot(uri).Text, name)
 		assert.True(t, s.current(t, uri).Schema.IsZero(), name)
 	}
@@ -137,7 +136,7 @@ func TestOpenDocument_AURIThatNamesNoFileOfThisHostIsNotOpened(t *testing.T) {
 	for _, uri := range uris {
 		s := newSession(t, workspace.Config{})
 		s.OpenDocument(uri, 1, broken)
-		s.FileChanged(uri, protocol.FileChangeTypeChanged)
+		s.FileChanged(uri)
 		assert.Nil(t, s.GetDocumentSnapshot(uri), uri)
 		assert.Empty(t, s.Entries(), uri)
 	}

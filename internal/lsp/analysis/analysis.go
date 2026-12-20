@@ -158,9 +158,6 @@ func within(p, dir string) bool {
 
 // DocumentURI returns the URI of the open document whose text this analysis read for id.
 func (s *Snapshot) DocumentURI(id location.SourceID) (string, bool) {
-	if s == nil {
-		return "", false
-	}
 	uri, ok := s.holder[id]
 	return uri, ok
 }
@@ -169,9 +166,6 @@ func (s *Snapshot) DocumentURI(id location.SourceID) (string, bool) {
 // is written from the host's path, since an identity's own text is in NFC and can name no file or another
 // one.
 func (s *Snapshot) FileURI(id location.SourceID) (string, bool) {
-	if s == nil {
-		return "", false
-	}
 	host := s.read[id].Host
 	if host == "" {
 		return "", false
@@ -200,13 +194,10 @@ type URIDiagnostic struct {
 
 // SymbolIndexAt returns the symbol index for the given source ID, or nil.
 func (s *Snapshot) SymbolIndexAt(sourceID location.SourceID) *symbols.SymbolIndex {
-	if s == nil || s.SymbolsBySource == nil {
-		return nil
-	}
 	return s.SymbolsBySource[sourceID]
 }
 
-// FindSymbolByName finds a symbol by name within a specific source.
+// FindSymbolByName returns the symbol of the given name and kind in a source that has an index, or nil.
 func (s *Snapshot) FindSymbolByName(sourceID location.SourceID, name string, kind symbols.SymbolKind) *symbols.Symbol {
 	return s.SymbolIndexAt(sourceID).FindByName(name, kind)
 }
@@ -214,10 +205,6 @@ func (s *Snapshot) FindSymbolByName(sourceID location.SourceID, name string, kin
 // ResolveTypeReference resolves a type or datatype reference, local or imported, to its definition symbol, or
 // nil.
 func (s *Snapshot) ResolveTypeReference(ref *symbols.ReferenceSymbol, fromSourceID location.SourceID) *symbols.Symbol {
-	if s == nil || ref == nil {
-		return nil
-	}
-
 	targetKind := symbols.SymbolType
 	if ref.Kind == symbols.RefDataType {
 		targetKind = symbols.SymbolDataType
@@ -233,31 +220,15 @@ func (s *Snapshot) ResolveTypeReference(ref *symbols.ReferenceSymbol, fromSource
 // resolveQualifiedRef resolves a reference like "parts.Wheel" through the import of that alias in the source
 // file.
 func (s *Snapshot) resolveQualifiedRef(ref *symbols.ReferenceSymbol, fromSourceID location.SourceID, targetKind symbols.SymbolKind) *symbols.Symbol {
-	idx := s.SymbolIndexAt(fromSourceID)
-	if idx == nil {
+	alias := s.FindSymbolByName(fromSourceID, ref.Qualifier, symbols.SymbolImport)
+	if alias == nil {
 		return nil
 	}
-
-	var importSym *symbols.Symbol
-	for i := range idx.Symbols {
-		sym := &idx.Symbols[i]
-		if sym.Kind == symbols.SymbolImport && sym.Name == ref.Qualifier {
-			importSym = sym
-			break
-		}
-	}
-
-	if importSym == nil || importSym.Data == nil {
-		return nil
-	}
-
-	imp, ok := importSym.Data.(schema.Import)
+	imp, ok := alias.Data.(schema.Import)
 	if !ok {
 		return nil
 	}
-
-	targetSourceID := imp.Schema().SourceID()
-	return s.FindSymbolByName(targetSourceID, ref.TargetName, targetKind)
+	return s.FindSymbolByName(imp.Schema().SourceID(), ref.TargetName, targetKind)
 }
 
 // Analyzer wraps schema loading for LSP analysis.
@@ -299,13 +270,7 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 			continue
 		}
 		sources[doc.Key] = doc.Text
-		if err := snapshot.Sources.Register(doc.ID, doc.Text); err != nil {
-			a.logger.Warn(
-				"failed to register source",
-				slog.String("uri", doc.URI),
-				slog.Any("error", err),
-			)
-		}
+		_ = snapshot.Sources.Register(doc.ID, doc.Text) //nolint:errcheck // each identity has one holder, so it is registered once
 	}
 
 	// The load's warnings and failures share one collector under one cap.
@@ -347,10 +312,7 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 	// A load that produced no schema has sources too, and a diagnostic in one needs its content. An open
 	// document is already registered and keeps its origin.
 	for _, id := range loaded.SourceIDs() {
-		content, ok := loaded.ContentBySource(id)
-		if !ok {
-			continue
-		}
+		content, _ := loaded.ContentBySource(id)
 		if err := snapshot.Sources.RegisterFile(id, content); err != nil {
 			a.logger.Warn(
 				"failed to register loaded source",
@@ -503,7 +465,7 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 			Diagnostic: protocol.Diagnostic{
 				Range:              diagRange,
 				Severity:           convertSeverity(issue.Severity()),
-				Code:               &protocol.IntegerOrString{Value: issue.Code().String()},
+				Code:               issue.Code().String(),
 				Source:             &src,
 				Message:            issue.Message(),
 				RelatedInformation: relatedInfo,
@@ -515,18 +477,14 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 }
 
 func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
-	var s protocol.DiagnosticSeverity
+	s := protocol.DiagnosticSeverityError
 	switch sev {
-	case diag.Fatal, diag.Error:
-		s = protocol.DiagnosticSeverityError
 	case diag.Warning:
 		s = protocol.DiagnosticSeverityWarning
 	case diag.Info:
 		s = protocol.DiagnosticSeverityInformation
 	case diag.Hint:
 		s = protocol.DiagnosticSeverityHint
-	default:
-		s = protocol.DiagnosticSeverityError
 	}
 	return &s
 }
@@ -534,15 +492,8 @@ func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
 // convertRelatedInfo converts related locations to the protocol's form. A location in a source with no URI is
 // left out.
 func (s *Snapshot) convertRelatedInfo(related []diag.RelatedInfo) []protocol.DiagnosticRelatedInformation {
-	if len(related) == 0 {
-		return nil
-	}
-
-	result := make([]protocol.DiagnosticRelatedInformation, 0, len(related))
+	var result []protocol.DiagnosticRelatedInformation
 	for _, rel := range related {
-		if rel.Span.IsZero() || !rel.Span.Start.IsValid() {
-			continue
-		}
 		uri, ok := s.SourceURI(rel.Span.Source)
 		if !ok {
 			continue
@@ -554,10 +505,6 @@ func (s *Snapshot) convertRelatedInfo(related []diag.RelatedInfo) []protocol.Dia
 			},
 			Message: rel.Message,
 		})
-	}
-
-	if len(result) == 0 {
-		return nil
 	}
 	return result
 }

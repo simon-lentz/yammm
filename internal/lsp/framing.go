@@ -10,7 +10,6 @@ import (
 	"mime"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 const contentType = "application/vscode-jsonrpc; charset=utf-8"
@@ -38,7 +37,6 @@ func (e *charsetError) Error() string {
 // and refuses every Content-Type but one spelling.
 type framing struct {
 	rd  *bufio.Reader
-	wmu sync.Mutex
 	w   io.WriteCloser
 	buf bytes.Buffer
 }
@@ -155,10 +153,8 @@ func readsUTF8(value string) (bool, error) {
 	return !ok || strings.EqualFold(charset, "utf-8") || strings.EqualFold(charset, "utf8"), nil
 }
 
-// Send writes msg as one message. It is safe for concurrent use.
+// Send writes msg as one message.
 func (f *framing) Send(msg []byte) error {
-	f.wmu.Lock()
-	defer f.wmu.Unlock()
 	f.buf.Reset()
 	f.buf.WriteString("Content-Type: " + contentType + "\r\n")
 	f.buf.WriteString("Content-Length: " + strconv.Itoa(len(msg)) + "\r\n\r\n")

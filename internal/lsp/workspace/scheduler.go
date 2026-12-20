@@ -114,13 +114,8 @@ func (s *analysisScheduler) schedule(uri string, analyzeFn func(context.Context,
 
 	entry := &debounceEntry{cancel: cancel}
 
-	delay := s.debounceDelay
-	if delay == 0 {
-		delay = DefaultDebounceDelay
-	}
-
 	// The slot is taken inside the goroutine, so a goroutine that waits for one still ends on cancellation.
-	entry.timer = time.AfterFunc(delay, func() {
+	entry.timer = time.AfterFunc(s.debounceDelay, func() {
 		select {
 		case <-analyzeCtx.Done():
 			return
@@ -240,9 +235,7 @@ func (s *analysisScheduler) shutdown() {
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		if s.logger != nil {
-			s.logger.Warn("analysis goroutines did not exit within shutdown timeout")
-		}
+		s.logger.Warn("analysis goroutines did not exit within shutdown timeout")
 	}
 }
 

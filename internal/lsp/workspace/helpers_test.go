@@ -14,7 +14,6 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
@@ -76,7 +75,7 @@ func (s *session) open(t *testing.T, path string) string {
 
 // changed reports a change of the file at path.
 func (s *session) changed(path string) {
-	s.FileChanged(lsputil.PathToURI(path), protocol.FileChangeTypeChanged)
+	s.FileChanged(lsputil.PathToURI(path))
 }
 
 // current returns the analysis of the document at uri, which the request runs itself when none is current.

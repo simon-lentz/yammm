@@ -63,8 +63,7 @@ func TestResolveUnit_InAMarkdownDocument(t *testing.T) {
 	part := s.ResolveUnit(t.Context(), uri, 13, 2)
 	assert.Equal(t, "schema \"snippet\"\ntype Part {\n\tid String primary\n}", part.Doc.Text)
 	assert.Equal(t, at(13, 2), part.Remap.RemapRange(at(0, 7)))
-	assert.Equal(t, at(14, 3), *part.Remap.RemapRangePtr(new(at(2, 1))))
-	assert.Nil(t, part.Remap.RemapRangePtr(nil))
+	assert.Equal(t, at(14, 3), part.Remap.RemapRange(at(2, 1)))
 
 	s.ChangeDocument(uri, 5, "# Cars\n")
 	s.Shutdown()

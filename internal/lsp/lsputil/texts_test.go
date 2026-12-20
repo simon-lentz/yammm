@@ -29,10 +29,9 @@ func readFromDisk(texts *lsputil.Texts, id location.SourceID, content []byte) er
 func characters(t *testing.T, texts *lsputil.Texts, start, end int) [2]int {
 	t.Helper()
 	span := location.Span{Source: sourceID, Start: texts.PositionAt(sourceID, start), End: texts.PositionAt(sourceID, end)}
-	from, to, ok := lsputil.SpanToLSPRange(texts, span)
-	require.True(t, ok)
-	assert.Equal(t, [2]int{span.Start.Line - 1, span.End.Line - 1}, [2]int{from[0], to[0]})
-	return [2]int{from[1], to[1]}
+	r := lsputil.SpanToProtocolRange(texts, span)
+	assert.Equal(t, [2]int{span.Start.Line - 1, span.End.Line - 1}, [2]int{int(r.Start.Line), int(r.End.Line)})
+	return [2]int{int(r.Start.Character), int(r.End.Character)}
 }
 
 // A client that sent the mark counts it as one unit of line 0. An editor's text of a file starts after it.

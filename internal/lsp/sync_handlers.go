@@ -64,7 +64,7 @@ func handleDidChangeWatchedFiles(ws DocumentManager, logger *slog.Logger) jrpc2.
 				slog.String("uri", change.URI),
 				slog.Int("type", int(change.Type)),
 			)
-			ws.FileChanged(change.URI, change.Type)
+			ws.FileChanged(change.URI)
 		}
 		return nil
 	})

@@ -60,7 +60,7 @@ func load(dir string) analysis.Load { return analysis.Load{ModuleRoot: dir} }
 func diagnosticsOf(s *analysis.Snapshot, code diag.Code) []analysis.URIDiagnostic {
 	var found []analysis.URIDiagnostic
 	for _, d := range s.LSPDiagnostics {
-		if d.Diagnostic.Code.Value == code.String() {
+		if d.Diagnostic.Code == code.String() {
 			found = append(found, d)
 		}
 	}
@@ -406,7 +406,7 @@ func TestAnalyze_AnExplicitRootThatIsNotOnDiskFailsTheLoad(t *testing.T) {
 			assert.Equal(t, absent, snapshot.Root)
 			require.Len(t, snapshot.LSPDiagnostics, 1)
 			got := snapshot.LSPDiagnostics[0]
-			assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), got.Diagnostic.Code.Value)
+			assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), got.Diagnostic.Code)
 			assert.Equal(t, protocol.DiagnosticSeverityError, *got.Diagnostic.Severity)
 			assert.Equal(t, first.URI, got.URI)
 			assert.Equal(t, first.ID, got.Source)
@@ -429,7 +429,7 @@ func TestAnalyze_ASyntheticRootReadsNoFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, snapshot.LSPDiagnostics, 1)
 	got := snapshot.LSPDiagnostics[0]
-	assert.Equal(t, schema.E_IMPORT_NOT_ALLOWED.String(), got.Diagnostic.Code.Value)
+	assert.Equal(t, schema.E_IMPORT_NOT_ALLOWED.String(), got.Diagnostic.Code)
 	assert.Equal(t, entry.URI, got.URI)
 	assert.Equal(t, uint32(1), got.Diagnostic.Range.Start.Line)
 	assert.False(t, snapshot.ReadsDisk())

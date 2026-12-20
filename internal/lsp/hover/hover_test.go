@@ -31,9 +31,7 @@ func hoverAt(t *testing.T, snapshot *analysis.Snapshot, doc *docstate.Snapshot, 
 	require.GreaterOrEqual(t, start, 0, cursor)
 	head := doc.Text[:start+len(before)]
 	char := len(utf16.Encode([]rune(head[strings.LastIndexByte(head, '\n')+1:])))
-	h, err := hover.AtPosition(snapshot, doc, strings.Count(head, "\n"), char)
-	require.NoError(t, err)
-	return h
+	return hover.AtPosition(snapshot, doc, strings.Count(head, "\n"), char)
 }
 
 // shown returns a hover's Markdown, and "" for no hover.
@@ -76,9 +74,7 @@ func TestAtPosition(t *testing.T) {
 	yammmtest.Golden(t, "hovers", []byte(strings.ReplaceAll(out.String(), filepath.ToSlash(filepath.Dir(entry))+"/", "/")))
 
 	assert.Nil(t, hoverAt(t, snapshot, doc, "parts\n‸\n/* A short"), "a blank line")
-	h, err := hover.AtPosition(snapshot, doc, 999, 0)
-	require.NoError(t, err)
-	assert.Nil(t, h, "a line past the end")
+	assert.Nil(t, hover.AtPosition(snapshot, doc, 999, 0), "a line past the end")
 }
 
 // An annotation needs no loaded schema.
@@ -199,4 +195,15 @@ func TestAtPosition_ATypeInABlockNamesItsDocument(t *testing.T) {
 		analysis.Load{SyntheticRoot: markdown.SyntheticRoot, NoImports: true})
 	require.NoError(t, err)
 	assert.Contains(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "- Source: `"+filepath.ToSlash(path)+"`\n")
+}
+
+// A document whose module root was refused is parsed and not loaded.
+func TestAtPosition_WithNoModuleRoot(t *testing.T) {
+	t.Parallel()
+	const text = "schema \"main\"\ntype A {\n\tid String primary\n}\n"
+	doc := testutil.DocumentAt(yammmtest.HostAbs("/p/main.yammm"), []byte(text))
+	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diag.NewCollector(diag.NoLimit).Result())
+	require.NoError(t, err)
+	assert.Equal(t, "**schema** `main`\n", shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "schema \"‸main")))
+	assert.Empty(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "a declaration with no loaded record")
 }

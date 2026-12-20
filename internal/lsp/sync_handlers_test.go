@@ -68,8 +68,8 @@ func TestDidChangeWatchedFiles(t *testing.T) {
 		other := filepath.Join(dir, "other.yammm")
 		require.NoError(t, os.WriteFile(other, nil, 0o600))
 		e.notify(t, "workspace/didChangeWatchedFiles", protocol.DidChangeWatchedFilesParams{Changes: []protocol.FileEvent{
-			{URI: lsputil.PathToURI(other), Type: protocol.FileChangeTypeCreated},
-			{URI: lsputil.PathToURI(lib), Type: protocol.FileChangeTypeCreated},
+			{URI: lsputil.PathToURI(other), Type: 1},
+			{URI: lsputil.PathToURI(lib), Type: 1},
 		}})
 		settle()
 		assert.NotEmpty(t, e.messages(lsputil.PathToURI(main)))

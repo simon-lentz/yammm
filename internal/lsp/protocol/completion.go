@@ -20,19 +20,8 @@ type CompletionItem struct {
 type CompletionItemKind = Integer
 
 const (
-	CompletionItemKindText          CompletionItemKind = 1
-	CompletionItemKindMethod        CompletionItemKind = 2
-	CompletionItemKindFunction      CompletionItemKind = 3
-	CompletionItemKindConstructor   CompletionItemKind = 4
-	CompletionItemKindField         CompletionItemKind = 5
-	CompletionItemKindVariable      CompletionItemKind = 6
 	CompletionItemKindClass         CompletionItemKind = 7
-	CompletionItemKindInterface     CompletionItemKind = 8
-	CompletionItemKindModule        CompletionItemKind = 9
-	CompletionItemKindProperty      CompletionItemKind = 10
-	CompletionItemKindUnit          CompletionItemKind = 11
 	CompletionItemKindValue         CompletionItemKind = 12
-	CompletionItemKindEnum          CompletionItemKind = 13
 	CompletionItemKindKeyword       CompletionItemKind = 14
 	CompletionItemKindSnippet       CompletionItemKind = 15
 	CompletionItemKindTypeParameter CompletionItemKind = 25
@@ -40,7 +29,4 @@ const (
 
 type InsertTextFormat = Integer
 
-const (
-	InsertTextFormatPlainText InsertTextFormat = 1
-	InsertTextFormatSnippet   InsertTextFormat = 2
-)
+const InsertTextFormatSnippet InsertTextFormat = 2

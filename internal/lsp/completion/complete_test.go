@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/completion"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
@@ -117,4 +118,14 @@ abstract type Base {
 	assert.Equal(t, []string{"A", "Base"}, labels(complete(t, snapshot, text+"type B extends ‸")))
 	assert.Empty(t, complete(t, snapshot, text+"abstract type Base extends ‸"), "the type itself")
 	assert.Equal(t, append(append([]string(nil), completion.BuiltinTypes...), "Word"), labels(complete(t, snapshot, text+"type B {\n\tname ‸")))
+}
+
+// A path the resolver refuses gives its document no identity, so it has no declarations to offer.
+func TestComplete_InARefusedDocument(t *testing.T) {
+	t.Parallel()
+	refused := analysis.Document{URI: "file:///refused.yammm"}
+	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).SnapshotForResult(refused, nil, diag.Result{})
+	require.NoError(t, err)
+	assert.Empty(t, complete(t, snapshot, "type A extends ‸"))
+	assert.Equal(t, completion.BuiltinTypes, labels(complete(t, snapshot, "type A {\n\tname ‸")))
 }
