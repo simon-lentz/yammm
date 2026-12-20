@@ -57,9 +57,6 @@ func (e *emitter) endToken(tok *parse.Token) {
 
 // write appends text, closing a line record at every newline it contains.
 func (e *emitter) write(text string, kind chunkKind) {
-	if text == "" {
-		return
-	}
 	for {
 		nl := strings.IndexByte(text, '\n')
 		if nl < 0 {
@@ -93,7 +90,7 @@ func (e *emitter) append(text string, kind chunkKind) {
 		}
 	case chunkPlain:
 	}
-	e.lineStart = updateLineStart(e.lineStart, text)
+	e.lineStart = e.lineStart && trimBlanks(text) == ""
 }
 
 func (e *emitter) closeLine() {

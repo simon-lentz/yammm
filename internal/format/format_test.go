@@ -192,6 +192,7 @@ func TestSource_SpacesTokens(t *testing.T) {
 			typeHead + "\tstate String @index\n\t@@index (state)\n\t-->  WORKS_AT(one) C\n\t*->HAS (many)  C\n}\n",
 			typeHead + "\tstate String @index\n\t@@index(state)\n\t--> WORKS_AT (one) C\n\t*-> HAS      (many) C\n}\n",
 		},
+		{"an expression against its invariant's message", typeHead + "\t! \"m\"a > 0\n}\n", typeHead + "\t! \"m\" a > 0\n}\n"},
 		{"an invariant keeps its expression's spacing", typeHead + "\t!\"m\"   a  >  0\n}\n", typeHead + "\t! \"m\" a  >  0\n}\n"},
 	})
 }

@@ -74,7 +74,7 @@ type line struct {
 
 // codeEnd returns the offset at which this line's code stops.
 func (ln line) codeEnd() int {
-	if ln.lex.commentAt >= 0 && ln.lex.commentAt <= len(ln.text) {
+	if ln.hasComment() {
 		return ln.lex.commentAt
 	}
 	return len(ln.text)
@@ -90,8 +90,6 @@ func (ln line) mask() string {
 	}
 	b := []byte(ln.text)
 	blank := func(from, to int) {
-		from = max(from, 0)
-		to = min(to, len(b))
 		for i := from; i < to; i++ {
 			if b[i] != '\t' {
 				b[i] = ' '
@@ -107,28 +105,8 @@ func (ln line) mask() string {
 	return string(b)
 }
 
-// skipSpace returns the offset of the first byte at or after off that is not a space or a tab.
-func (ln line) skipSpace(off int) int {
-	off = max(off, 0)
-	for off < len(ln.text) && (ln.text[off] == ' ' || ln.text[off] == '\t') {
-		off++
-	}
-	return off
-}
-
 func (ln line) trimmedCode() string {
-	m := ln.mask()
-	return trimBlanks(m[:min(ln.codeEnd(), len(m))])
-}
-
-func (ln line) maskedSub(start, end int) string {
-	m := ln.mask()
-	start = max(start, 0)
-	end = min(end, len(m))
-	if start >= end {
-		return ""
-	}
-	return m[start:end]
+	return trimBlanks(ln.mask())
 }
 
 // recordLines parses text and records what the lexer and the parse tree say of each line, as phase 1 does
@@ -271,14 +249,9 @@ func (d declarationEnd) mark(lex *lexical) {
 // declarationEnds returns the schema header and each import, keyed by the source offset just past its last
 // token.
 func declarationEnds(file *parse.File) map[int]declarationEnd {
-	out := map[int]declarationEnd{}
-	if end := file.Span.End.Offset; end > file.Span.Start.Offset {
-		out[end] = declarationEnd{header: true}
-	}
+	out := map[int]declarationEnd{file.Span.End.Offset: {header: true}}
 	for _, imp := range file.Imports {
-		d := out[imp.Span.End.Offset]
-		d.imports = true
-		out[imp.Span.End.Offset] = d
+		out[imp.Span.End.Offset] = declarationEnd{imports: true}
 	}
 	return out
 }
@@ -307,10 +280,10 @@ func enumStarts(file *parse.File) map[int]bool {
 }
 
 // docStart returns the offset of the doc comment the parser attached to the declaration at off: the block
-// comment directly before it, past white space and line comments.
+// comment directly before it, past white space and line comments. A declaration follows the schema header.
 func docStart(tokens []parse.Token, off int) (int, bool) {
 	i, _ := slices.BinarySearchFunc(tokens, off, func(t parse.Token, off int) int { return t.Start - off })
-	for i--; i >= 0; i-- {
+	for i--; ; i-- {
 		switch tokens[i].Kind {
 		case kindWS, kindSLComment:
 			continue
@@ -319,7 +292,6 @@ func docStart(tokens []parse.Token, off int) (int, bool) {
 		}
 		return 0, false
 	}
-	return 0, false
 }
 
 // trimBlanks removes the spaces and tabs around s. Any other white space, such as a no-break space, is text.
@@ -343,12 +315,4 @@ func blankLine() line {
 
 func contentLine(text string) line {
 	return line{text: text, class: lineContent, lex: newLexical()}
-}
-
-func textsOf(ls []line) []string {
-	out := make([]string, len(ls))
-	for i, ln := range ls {
-		out[i] = ln.text
-	}
-	return out
 }

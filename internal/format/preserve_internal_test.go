@@ -23,6 +23,7 @@ func TestTokenStream_RefusesAnOutputThatDoesNotPreserveTheSource(t *testing.T) {
 		{"a line before a documentation dropped", "/*\na", "/*a", "token 2: source DOC_COMMENT \"/*\\na\\n\\nb\\n*/\", output DOC_COMMENT \"/*a\\n\\nb\\n*/\""},
 		{"a comma before a parenthesis", "(one)", "(one,)", "token 21: source RPAR \")\", output COMMA \",\""},
 		{"the end dropped", "\n}\n", "\n", "source has 37 significant tokens, output 36"},
+		{"the end replaced by a comma", "\n}\n", "\n,", "token 36: source RBRACE \"}\", output COMMA \",\""},
 		{"a type added", "\n}\n", "\n}\ntype U {\n}\n", "source has 37 significant tokens, output 41"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -34,6 +35,10 @@ func TestTokenStream_RefusesAnOutputThatDoesNotPreserveTheSource(t *testing.T) {
 			assert.EqualError(t, err, ErrNotPreserved.Error()+": "+tt.want)
 		})
 	}
+
+	// The comment's column is compared before its tokens are.
+	_, err := tokenStream("/* a\n b */\nschema \"s\"\n", func([]line) string { return "schema \"s\"\n" })
+	require.ErrorIs(t, err, ErrNotPreserved)
 
 	const owned = "schema \"s\"\n\n/*\n  a\n\n  b\n*/\ntype T {\n\tid   String primary   // note  \n\tv Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t]\n\t--> R (one) T\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n"
 	out, err := tokenStream(src, func([]line) string { return owned })

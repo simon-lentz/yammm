@@ -68,6 +68,11 @@ func alignColumns(ls []line) []line {
 }
 
 func parseAlignableLine(ln line) (alignableLine, bool) {
+	// The parser leaves an invariant out of the tree when its message holds refused text, so it begins no line.
+	if ln.lex.expr {
+		return alignableLine{}, false
+	}
+
 	var kind alignKind
 	switch ln.lex.member.kind {
 	case memberProperty:
@@ -79,24 +84,10 @@ func parseAlignableLine(ln line) (alignableLine, bool) {
 	default:
 		return alignableLine{}, false
 	}
-	if ln.lex.expr {
-		return alignableLine{}, false
-	}
 
-	raw := ln.text
-	trimmed := strings.TrimLeft(raw, "\t ")
-	indent := raw[:len(raw)-len(trimmed)]
-	content := trimmed
-	comment := ""
-	if ln.hasComment() {
-		idx := ln.lex.commentAt - len(indent)
-		if idx >= 0 && idx <= len(trimmed) {
-			content = strings.TrimRight(trimmed[:idx], " ")
-			comment = trimmed[idx:]
-		}
-	}
-
-	al := alignableLine{indent: indent, kind: kind, comment: comment, raw: raw}
+	indent := extractIndent(ln.text)
+	content := strings.TrimRight(ln.text[len(indent):ln.codeEnd()], " ")
+	al := alignableLine{indent: indent, kind: kind, comment: ln.text[ln.codeEnd():], raw: ln.text}
 	switch kind {
 	case alignRelationship:
 		if len(content) < 4 || content[3] != ' ' {
@@ -153,7 +144,6 @@ func flushAlignGroup(result []line, group []alignableLine) []line {
 		comment string
 	}
 	rebuilt := make([]rebuiltLine, len(group))
-	hasComments := false
 	maxContentWidth := 0
 
 	for i, al := range group {
@@ -189,17 +179,14 @@ func flushAlignGroup(result []line, group []alignableLine) []line {
 
 		content := b.String()
 		rebuilt[i] = rebuiltLine{content: content, comment: al.comment}
-		if al.comment != "" {
-			hasComments = true
-		}
 		if w := displayWidth(content); w > maxContentWidth {
 			maxContentWidth = w
 		}
 	}
 
 	for _, rl := range rebuilt {
-		if hasComments && rl.comment != "" {
-			padding := max(maxContentWidth-displayWidth(rl.content)+1, 1)
+		if rl.comment != "" {
+			padding := maxContentWidth - displayWidth(rl.content) + 1
 			result = append(result, contentLine(rl.content+strings.Repeat(" ", padding)+rl.comment))
 		} else {
 			result = append(result, contentLine(rl.content))

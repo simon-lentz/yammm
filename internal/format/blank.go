@@ -6,10 +6,6 @@ import (
 )
 
 func collapseBlankLines(ls []line) []line {
-	if len(ls) == 0 {
-		return ls
-	}
-
 	var result []line
 
 	for i, ln := range ls {
@@ -22,11 +18,8 @@ func collapseBlankLines(ls []line) []line {
 			continue
 		}
 
-		if resultEndsWithBlank(result) {
-			continue
-		}
-
-		if prevNonBlankEndsWithBrace(result) {
+		// A comment line has no code, so a blank line after one that ends in "{" is kept.
+		if last := result[len(result)-1]; last.class == lineBlank || strings.HasSuffix(last.trimmedCode(), "{") {
 			continue
 		}
 
@@ -42,22 +35,6 @@ func collapseBlankLines(ls []line) []line {
 	return result
 }
 
-func resultEndsWithBlank(result []line) bool {
-	return len(result) > 0 && result[len(result)-1].class == lineBlank
-}
-
-// prevNonBlankEndsWithBrace reports whether the previous non-blank line's code ends with '{'. A comment line
-// answers false, so a blank line after it is kept.
-func prevNonBlankEndsWithBrace(result []line) bool {
-	for _, ln := range slices.Backward(result) {
-		if ln.class == lineBlank {
-			continue
-		}
-		return strings.HasSuffix(ln.trimmedCode(), "{")
-	}
-	return false
-}
-
 func nextNonBlankStartsWithCloseBrace(ls []line, startIdx int) bool {
 	for _, ln := range ls[startIdx+1:] {
 		if ln.class == lineBlank {
@@ -70,9 +47,6 @@ func nextNonBlankStartsWithCloseBrace(ls []line, startIdx int) bool {
 
 func ensureBlankAfterSchema(ls []line) []line {
 	for i, ln := range ls {
-		if ln.class != lineContent {
-			continue
-		}
 		if !ln.lex.endsHeader {
 			continue
 		}
@@ -87,9 +61,6 @@ func ensureBlankAfterSchema(ls []line) []line {
 func ensureBlankAfterLastImport(ls []line) []line {
 	lastImportIdx := -1
 	for i, ln := range ls {
-		if ln.class != lineContent {
-			continue
-		}
 		if ln.lex.endsImport {
 			lastImportIdx = i
 		}
