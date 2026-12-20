@@ -44,15 +44,12 @@ func faultOffset(src []byte) (int, bool) {
 		}
 		i = next
 		if len(stack) == 0 {
-			switch src[i] {
-			case '{':
+			if src[i] == '{' {
 				stack = append(stack, faultContainer{object: true})
 				i++
 				continue
-			case '[':
-				return 0, false
 			}
-			// The parse reads a scalar root whole with one Token call.
+			// Any other root is one the parse's first Token call failed on.
 			next, out = openOrScalar(src, i, &stack)
 			return next, out == faulted
 		}
