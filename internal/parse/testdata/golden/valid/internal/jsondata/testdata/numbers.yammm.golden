@@ -1,0 +1,65 @@
+{
+  "name": "\"numbers\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 23,
+        "e": 24
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 31,
+              "e": 37
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 28,
+            "e": 45
+          }
+        },
+        {
+          "name": "n",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 49,
+              "e": 56
+            }
+          },
+          "span": {
+            "s": 47,
+            "e": 56
+          }
+        },
+        {
+          "name": "f",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 60,
+              "e": 65
+            }
+          },
+          "span": {
+            "s": 58,
+            "e": 65
+          }
+        }
+      ],
+      "span": {
+        "s": 18,
+        "e": 67
+      }
+    }
+  ]
+}

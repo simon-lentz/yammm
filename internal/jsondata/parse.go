@@ -42,11 +42,11 @@ type Batch struct {
 // an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
 // types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
 func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diag.Result) {
-	return parse(ctx, source, data, newPositionTable(data))
+	return parseWith(ctx, source, data, newPositionTable(data))
 }
 
-// parse is [Parse] over the caller's position table, so a test can read what the positions cost.
-func parse(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diag.Result) {
+// parseWith is [Parse] over the caller's position table, so a test can read what the positions cost.
+func parseWith(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diag.Result) {
 	collector := diag.NewCollector(diag.NoLimit)
 	result := make(map[string]Batch)
 
