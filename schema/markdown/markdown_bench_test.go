@@ -1,11 +1,14 @@
-package markdown
+package markdown_test
 
 import (
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/markdown"
 )
 
 // typesSource writes n types of ten properties and one relation, each property under doc and each type under
@@ -63,19 +66,15 @@ func closureSources() map[string][]byte {
 func BenchmarkMarshal(b *testing.B) {
 	closure := func(b *testing.B) schema.Schema {
 		b.Helper()
-		s, loadErr := schema.LoadSourcesWithEntry(b.Context(), closureSources(), "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
-		if err := loadErr; err != nil {
-			b.Fatalf("LoadSourcesWithEntry: %v", err)
-		}
+		s, err := schema.LoadSourcesWithEntry(b.Context(), closureSources(), "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
+		require.NoError(b, err)
 		return s
 	}
 	source := func(src string) func(b *testing.B) schema.Schema {
 		return func(b *testing.B) schema.Schema {
 			b.Helper()
-			s, loadErr := schema.LoadString(b.Context(), src, "bench.yammm")
-			if err := loadErr; err != nil {
-				b.Fatalf("LoadString: %v", err)
-			}
+			s, err := schema.LoadString(b.Context(), src, "bench.yammm")
+			require.NoError(b, err)
 			return s
 		}
 	}
@@ -85,12 +84,12 @@ func BenchmarkMarshal(b *testing.B) {
 	for _, bm := range []struct {
 		name string
 		load func(b *testing.B) schema.Schema
-		opts []Option
+		opts []markdown.Option
 	}{
 		{"a closure of 750 types", closure, nil},
 		{"100 types of ten properties", source(typesSource(100, "", "")), nil},
 		{"800 types of ten properties", source(typesSource(800, "", "")), nil},
-		{"800 types of ten properties without class members", source(typesSource(800, "", "")), []Option{WithClassMembers(false)}},
+		{"800 types of ten properties without class members", source(typesSource(800, "", "")), []markdown.Option{markdown.WithClassMembers(false)}},
 		{"800 types of ten documented properties", source(typesSource(800, "What the type holds.", "What the property holds, in one line.")), nil},
 		{"one cell of 1000 lines", source(cell(1000)), nil},
 		{"one cell of 16000 lines", source(cell(16000)), nil},
@@ -99,9 +98,8 @@ func BenchmarkMarshal(b *testing.B) {
 			s := bm.load(b)
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := Marshal(s, bm.opts...); err != nil {
-					b.Fatal(err)
-				}
+				_, err := markdown.Marshal(s, bm.opts...)
+				require.NoError(b, err)
 			}
 		})
 	}

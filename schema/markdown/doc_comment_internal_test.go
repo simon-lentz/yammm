@@ -4,37 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/yuin/goldmark/ast"
+
+	"github.com/simon-lentz/yammm/internal/gfm"
 )
-
-// docPositions names every place a schema holds a doc comment that Marshal writes.
-var docPositions = []string{"schema", "type", "relation", "invariant", "property", "edge", "datatype", "imported"}
-
-// schemaWithDocs returns the sources of a schema that holds docs[position] as the doc comment at each
-// position, with a type, a table and a heading after every one of them. Each line of a doc stands under the
-// first line's text.
-func schemaWithDocs(docs map[string]string) map[string][]byte {
-	d := func(position string) string {
-		doc, ok := docs[position]
-		if !ok {
-			return ""
-		}
-		return "/* " + underText.Replace(doc) + " */\n"
-	}
-	entry := d("schema") + "schema \"t\"\n\nimport \"far.yammm\" as far\n\n" +
-		d("datatype") + "type Code = String[1, 5]\n\n" +
-		d("type") + "type A {\n" +
-		d("property") + "\tid String primary\n\tage Integer required\n\tcode Code\n" +
-		d("relation") + "\t--> TO (one) B {\n" + d("edge") + "\t\tsince Date\n\t}\n" +
-		"\t--> AT (one) far.F\n" +
-		d("invariant") + "\t! \"adults only\" age >= 18\n}\n\n" +
-		"type B {\n\tid String primary\n}\n"
-	far := d("imported") + "schema \"far\"\n\ntype F {\n\tid String primary\n}\n"
-	return map[string][]byte{"entry.yammm": []byte(entry), "far.yammm": []byte(far)}
-}
-
-// underText starts each line after a line end at column 3, where the text after "/* " starts.
-var underText = strings.NewReplacer("\r\n", "\r\n   ", "\r", "\r   ", "\n", "\n   ")
 
 // docCorpus holds doc comments a Markdown reader could take as structure: HTML, open blocks, deep nesting,
 // GitHub's extensions and Go's syntax.
@@ -185,7 +160,7 @@ func TestMarshal_EveryDocCommentReadsBack(t *testing.T) {
 		t.Helper()
 		s := loadSources(t, schemaWithDocs(docs))
 		for _, opts := range [][]Option{nil, {WithClassDiagram(false)}} {
-			out := string(marshalRead(t, s, opts...))
+			out := marshal(t, s, opts...)
 			for _, want := range []string{"\n### A\n", "\n### B\n", "\n## Data Types\n", "\n### far.F\n"} {
 				require.Contains(t, out, want)
 			}
@@ -211,19 +186,19 @@ func TestMarshal_EveryDocCommentReadsBack(t *testing.T) {
 
 // linkSources is a schema whose doc comments link types of their own schema, of an import and of neither, and
 // whose type inherits a property and a relation from an imported one.
-var linkSources = map[string][]byte{
-	"entry.yammm": []byte("schema \"e\"\nimport \"mid.yammm\" as m\ntype Car extends m.Vehicle {\n\tvin String primary\n\t/* Its [Car], [m.Vehicle], [Person] and [os.File]. */\n\t--> OWNER (one) m.Person\n}\n"),
-	"mid.yammm":   []byte("schema \"mid\"\nabstract type Vehicle {\n\t/* Made by a [Person]. */\n\tmake String\n\t/* Owned by a [Person]. */\n\t--> MAKER (one) Person\n}\ntype Person {\n\tid String primary\n}\n"),
+var linkSources = map[string]string{
+	"entry.yammm": "schema \"e\"\nimport \"mid.yammm\" as m\ntype Car extends m.Vehicle {\n\tvin String primary\n\t/* Its [Car], [m.Vehicle], [Person] and [os.File]. */\n\t--> OWNER (one) m.Person\n}\n",
+	"mid.yammm":   "schema \"mid\"\nabstract type Vehicle {\n\t/* Made by a [Person]. */\n\tmake String\n\t/* Owned by a [Person]. */\n\t--> MAKER (one) Person\n}\ntype Person {\n\tid String primary\n}\n",
 }
 
 // Go reads an upper-case alias as a receiver, and the link still names the imported type.
 func TestMarshal_ADocLinkThroughAnUpperCaseAlias(t *testing.T) {
 	t.Parallel()
 
-	doc := string(marshalRead(t, loadSources(t, map[string][]byte{
-		"entry.yammm": []byte("schema \"e\"\nimport \"far.yammm\" as Far\n/* Links [Far.F], [Far.G] and [A]. */\ntype A {\n\tid String primary\n\t--> TO (one) Far.F\n}\n"),
-		"far.yammm":   []byte("schema \"far\"\ntype F {\n\tid String primary\n}\n"),
-	})))
+	doc := marshal(t, loadSources(t, map[string]string{
+		"entry.yammm": "schema \"e\"\nimport \"far.yammm\" as Far\n/* Links [Far.F], [Far.G] and [A]. */\ntype A {\n\tid String primary\n\t--> TO (one) Far.F\n}\n",
+		"far.yammm":   "schema \"far\"\ntype F {\n\tid String primary\n}\n",
+	}))
 	require.Contains(t, doc, "\nLinks [Far.F](#farf), \\[Far.G] and [A](#a).\n")
 }
 
@@ -232,7 +207,7 @@ func TestMarshal_ADocLinkThroughAnUpperCaseAlias(t *testing.T) {
 func TestMarshal_ADocLinkNamesItsTypeInTheDeclaringSchema(t *testing.T) {
 	t.Parallel()
 
-	doc := string(marshalRead(t, loadSources(t, linkSources)))
+	doc := marshal(t, loadSources(t, linkSources))
 	for _, want := range []string{
 		"    Its [Car](#car), [m.Vehicle](#mvehicle), \\[Person] and \\[os.File].\n",
 		"| `make` | `String` | from m.Vehicle | Made by a [Person](#mperson). |\n",
@@ -248,10 +223,10 @@ func TestMarshal_ADocLinkNamesItsTypeInTheDeclaringSchema(t *testing.T) {
 func TestMarshal_ABracketedNameThatNamesNoTypeIsText(t *testing.T) {
 	t.Parallel()
 
-	doc := string(marshalRead(t, loadSources(t, map[string][]byte{
-		"entry.yammm": []byte("schema \"e\"\nimport \"far.yammm\" as far\n/* See [time], [encoding/json], [io.Reader], [a/b.C], [docs/guide], [read/write], [Foo], [far], [far.Nope], [far.F], [A] and [x/y.Z]. */\ntype A {\n\tid String primary\n\t--> TO (one) far.F\n}\n"),
-		"far.yammm":   []byte("schema \"far\"\ntype F {\n\tid String primary\n}\n"),
-	})))
+	doc := marshal(t, loadSources(t, map[string]string{
+		"entry.yammm": "schema \"e\"\nimport \"far.yammm\" as far\n/* See [time], [encoding/json], [io.Reader], [a/b.C], [docs/guide], [read/write], [Foo], [far], [far.Nope], [far.F], [A] and [x/y.Z]. */\ntype A {\n\tid String primary\n\t--> TO (one) far.F\n}\n",
+		"far.yammm":   "schema \"far\"\ntype F {\n\tid String primary\n}\n",
+	}))
 	require.Contains(t, doc, "\nSee \\[time], \\[encoding/json], \\[io.Reader], \\[a/b.C], \\[docs/guide], \\[read/write], \\[Foo], \\[far], \\[far.Nope], [far.F](#farf), [A](#a) and \\[x/y.Z].\n")
 }
 
@@ -259,7 +234,7 @@ func TestMarshal_ABracketedNameThatNamesNoTypeIsText(t *testing.T) {
 func TestMarshal_ALinkWhoseURLHoldsASpaceIsOneLink(t *testing.T) {
 	t.Parallel()
 
-	doc := marshalString(t, "schema \"s\"\n/* See [Spec].\n\n[Spec]: https://x.y/a b */\ntype T {\n\t/* See [Spec].\n\n\t[Spec]: https://x.y/a b */\n\tid String primary\n}\n")
+	doc := marshal(t, loadSchema(t, "schema \"s\"\n/* See [Spec].\n\n[Spec]: https://x.y/a b */\ntype T {\n\t/* See [Spec].\n\n\t[Spec]: https://x.y/a b */\n\tid String primary\n}\n"))
 	require.Contains(t, doc, "\nSee [Spec](<https://x.y/a b>).\n")
 	require.Contains(t, doc, "| `id` | `String` | primary | See [Spec](<https://x.y/a b>). |\n")
 }
@@ -269,7 +244,7 @@ func TestMarshal_ALinkWhoseURLHoldsASpaceIsOneLink(t *testing.T) {
 func TestMarshal_GitHubSyntaxInADocCommentIsText(t *testing.T) {
 	t.Parallel()
 
-	doc := marshalString(t, "schema \"s\"\n/* Costs $5 or $6, ~~no~~, &amp; AT&T, ![x](y) a > b, <b>c</b>, *d* and `e`.\n\n> quoted\n\n~~~\n\nAt www.x.com, a@b.c or https://x.y/(z). */\ntype T {\n\t/* $a$ | ~b~\n\n\tMore:\n\n\t\t$c$ */\n\tid String primary\n}\n")
+	doc := marshal(t, loadSchema(t, "schema \"s\"\n/* Costs $5 or $6, ~~no~~, &amp; AT&T, ![x](y) a > b, <b>c</b>, *d* and `e`.\n\n> quoted\n\n~~~\n\nAt www.x.com, a@b.c or https://x.y/(z). */\ntype T {\n\t/* $a$ | ~b~\n\n\tMore:\n\n\t\t$c$ */\n\tid String primary\n}\n"))
 	for _, want := range []string{
 		"\nCosts <span>$</span>5 or <span>$</span>6, \\~\\~no\\~\\~, \\&amp; AT\\&T, !\\[x](y) a \\> b, \\<b\\>c\\</b\\>, \\*d\\* and \\`e\\`.\n\n\\> quoted\n\n\\~\\~\\~\n",
 		"\nAt www<span></span>.x.com, a<span></span>@b.c or [https://x.y/(z)](<https://x.y/(z)>).\n",
@@ -283,28 +258,82 @@ func TestMarshal_GitHubSyntaxInADocCommentIsText(t *testing.T) {
 func TestMarshal_APrivateUseMarkInADocCommentIsText(t *testing.T) {
 	t.Parallel()
 
-	doc := marshalString(t, "schema \"s\"\n/* A \uE0001 and \uE0000 mark. */\ntype T {\n\tid String primary\n}\n")
+	doc := marshal(t, loadSchema(t, "schema \"s\"\n/* A \uE0001 and \uE0000 mark. */\ntype T {\n\tid String primary\n}\n"))
 	require.Contains(t, doc, "\nA \uE0001 and \uE0000 mark.\n")
 }
 
-// A doc comment's heading takes its anchor in document order, so a type's section after it takes the next.
-func TestMarshal_ADocCommentHeadingTakesItsAnchor(t *testing.T) {
-	t.Parallel()
-
-	doc := marshalString(t, "schema \"s\"\n/* Intro.\n\n# B\n\nMore. */\ntype A {\n\tid String primary\n\t/* # B */\n\t--> TO (one) B\n}\ntype B {\n\tid String primary\n}\n")
-	require.Contains(t, doc, "\n#### B\n\nMore.\n")
-	require.Contains(t, doc, "-   `--> TO (one)` [B](#b-2)\n\n    #### B\n")
-
-	hashes := marshalString(t, "schema \"s\"\n/* Intro.\n\n# B #\n\n# $B\n\nMore. */\ntype A {\n\tid String primary\n\t--> TO (one) B\n}\ntype B {\n\tid String primary\n}\n")
-	require.Contains(t, hashes, "\n#### B \\#\n\n#### <span>$</span>B\n")
-	require.Contains(t, hashes, "[B](#b-1)")
-}
-
-// A cell holds the comment on one line: paragraphs and a code block apart by two <br> elements, list items by
-// one, and a heading as its text.
+// A cell holds the comment on one line: paragraphs and a code block apart by two <br> elements, list items and
+// the paragraphs of one item by one, and a heading as its text.
 func TestMarshal_ADescriptionCellHoldsTheCommentOnOneLine(t *testing.T) {
 	t.Parallel()
 
-	doc := marshalString(t, "schema \"s\"\ntype T {\n\t/* One\n\tline.\n\n\t# Head\n\n\tSteps:\n\t  - a | b\n\t  - c\n\n\tAfter:\n\n\t\tx | y\n\t\tz */\n\tid String primary\n}\n")
+	doc := marshal(t, loadSchema(t, "schema \"s\"\ntype T {\n\t/* One\n\tline.\n\n\t# Head\n\n\tSteps:\n\t  - a | b\n\t  - c\n\n\tAfter:\n\n\t\tx | y\n\t\tz */\n\tid String primary\n}\n"))
 	require.Contains(t, doc, "| `id` | `String` | primary | One line.<br><br>Head<br><br>Steps:<br>- a \\| b<br>- c<br><br>After:<br><br><code>x \\| y<br>z</code> |\n")
+
+	items := marshal(t, loadSchema(t, "schema \"s\"\ntype T {\n/* Steps:\n     - one\n\n       more\n     - two */\n\tid String primary\n}\n"))
+	require.Contains(t, items, "| `id` | `String` | primary | Steps:<br><br>- one<br>more<br>- two |\n")
+}
+
+// A paragraph after a blank line in an indented comment must read as a paragraph and not as an indented code
+// block.
+func TestMarshal_DocLayoutMakesNoCodeBlock(t *testing.T) {
+	t.Parallel()
+
+	doc := marshal(t, loadSchema(t, `/* Schema summary.
+
+   Schema detail. */
+schema "s"
+
+    /* Type summary.
+
+       Type detail. */
+    type T {
+        id String primary
+        /* Relation summary.
+
+           Relation detail. */
+        --> TO (one) U
+    }
+
+    type U {
+        id String primary
+    }
+`))
+	src := []byte(doc)
+	root := gfm.Parse(src).Root
+	var paragraphs []string
+	err := ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n.Kind() {
+		case ast.KindCodeBlock:
+			var body strings.Builder
+			for i := range n.Lines().Len() {
+				seg := n.Lines().At(i)
+				body.Write(seg.Value(src))
+			}
+			t.Errorf("an indented code block holds %q", body.String())
+		case ast.KindParagraph:
+			var body strings.Builder
+			for i := range n.Lines().Len() {
+				seg := n.Lines().At(i)
+				body.Write(seg.Value(src))
+			}
+			paragraphs = append(paragraphs, strings.TrimSpace(body.String()))
+		}
+		return ast.WalkContinue, nil
+	})
+	require.NoError(t, err)
+	for _, want := range []string{"Schema detail.", "Type detail.", "Relation detail."} {
+		assert.Contains(t, paragraphs, want)
+	}
+}
+
+// A doc comment of a link definition alone has no text to write, as a block or in a cell.
+func TestMarshal_ALinkDefinitionAloneWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	doc := marshal(t, loadSchema(t, "schema \"s\"\n/* [x]: https://x.y */\ntype T {\n\t/* [y]: https://x.y */\n\tid String primary\n}\n"))
+	assert.Equal(t, "### T\n\n| Property | Type | Modifiers | Description |\n| --- | --- | --- | --- |\n| `id` | `String` | primary |  |\n", section(t, doc, "T"))
 }

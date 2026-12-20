@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
@@ -30,13 +33,10 @@ func TestMarshal_ALongDocCommentCostsLinearTime(t *testing.T) {
 		ratio := yammmtest.CostRatio(t, 8000, func(n int) time.Duration {
 			s := loadSources(t, schemaWithDocs(map[string]string{tt.position: strings.Repeat(tt.line, n)}))
 			start := yammmtest.CPUTime(t)
-			if _, err := Marshal(s); err != nil {
-				t.Fatal(err)
-			}
+			_, err := Marshal(s)
+			require.NoError(t, err)
 			return yammmtest.CPUTime(t) - start
 		})
-		if ratio >= maxLinearRatio {
-			t.Errorf("%s: eight times the lines cost %.0f times the time, want under %d", tt.name, ratio, maxLinearRatio)
-		}
+		assert.Less(t, ratio, float64(maxLinearRatio), "%s: the cost of eight times the lines against the cost of the lines", tt.name)
 	}
 }
