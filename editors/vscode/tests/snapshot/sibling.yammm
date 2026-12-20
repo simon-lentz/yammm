@@ -1,5 +1,7 @@
 schema "sibling"
 
+type Handle = String[1, 40]
+
 type Sibling {
 	name String required
 }

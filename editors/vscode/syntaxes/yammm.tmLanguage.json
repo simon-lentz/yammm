@@ -226,12 +226,12 @@
     },
     "invariant": {
       "comment": "Invariant declaration. begin matches ! and message string. end lookahead terminates when next declaration starts (property, invariant, type-level annotation, relationship, or closing brace).",
-      "begin": "^\\s*(!)\\s+(\"[^\"]*\"|'[^']*')",
+      "begin": "^\\s*(!)\\s*(\"[^\"]*\"|'[^']*')",
       "beginCaptures": {
         "1": { "name": "keyword.declaration.invariant.yammm" },
         "2": { "name": "string.quoted.invariant-message.yammm" }
       },
-      "end": "(?=^\\s*(?:!\\s+\"|[a-z_]\\w*\\s+[A-Z]|@@|-->|\\*->|\\}))",
+      "end": "(?=^\\s*(?:!\\s*[\"']|[a-z_]\\w*\\s+(?:[a-zA-Z_]\\w*\\.)?[A-Z]|@@|-->|\\*->|\\}))",
       "name": "meta.invariant-expression.yammm",
       "patterns": [
         { "include": "#comments" },
