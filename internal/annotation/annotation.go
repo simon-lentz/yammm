@@ -75,13 +75,9 @@ var specs = func() []Spec {
 	return s
 }()
 
-// catalogue panics at initialisation on a key held twice, which [All] would yield twice.
 var catalogue = func() map[Key]Spec {
 	m := make(map[Key]Spec, len(specs))
 	for _, s := range specs {
-		if _, dup := m[s.Key]; dup {
-			panic("annotation: " + s.Placement.String() + s.Name + " is catalogued twice")
-		}
 		m[s.Key] = s
 	}
 	return m

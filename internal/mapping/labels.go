@@ -88,7 +88,7 @@ func checkLengths(collector *diag.Collector, s schema.Schema, l Labels) {
 		}
 		reason := fmt.Sprintf("Neo4j stores at most %d characters in a label, a relationship type or a property key", MaxIdentifier)
 		collector.Collect(InvalidIdentifierIssue(
-			fmt.Sprintf("the %s %s has %d characters: %s", what, clip(name), n, reason), "", reason).
+			fmt.Sprintf("the %s %q... has %d characters: %s", what, name[:32], n, reason), "", reason).
 			WithSpan(span).Build())
 	}
 	keys := make(map[string]struct{})
@@ -112,15 +112,6 @@ func checkLengths(collector *diag.Collector, s schema.Schema, l Labels) {
 			}
 		}
 	}
-}
-
-// clip quotes name, cut to its first 32 bytes when it is longer.
-func clip(name string) string {
-	const keep = 32
-	if len(name) <= keep {
-		return fmt.Sprintf("%q", name)
-	}
-	return fmt.Sprintf("%q...", name[:keep])
 }
 
 // labelsAType reports whether s declares a non-abstract type, the only kind a label is composed for.

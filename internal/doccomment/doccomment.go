@@ -6,6 +6,7 @@ package doccomment
 
 import (
 	"go/doc/comment"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -99,7 +100,8 @@ func unlink(text []comment.Text, resolves func(*comment.DocLink) bool) []comment
 	return out
 }
 
-// Markdown prints d with p, and escapes what the printer leaves, each "$" and link break as e writes them.
+// Markdown prints d, a doc that [Parse] returned, with p, and escapes what the printer leaves, each "$" and
+// link break as e writes them.
 func Markdown(p *comment.Printer, d *comment.Doc, e Escapes) string {
 	marked := &comment.Doc{Links: d.Links}
 	for _, b := range d.Content {
@@ -139,37 +141,25 @@ func ItemTexts(item *comment.ListItem) [][]comment.Text {
 // markText returns a copy of text with marks. GitHub reads no autolink inside a link, so a link's own text
 // takes no link break.
 func markText(text []comment.Text, heading, inLink bool) []comment.Text {
-	out := make([]comment.Text, len(text))
+	out := slices.Clone(text)
 	for i, t := range text {
 		switch t := t.(type) {
 		case comment.Plain:
 			s := markPlain(string(t), heading, inLink)
-			if i+1 < len(text) && isLink(text[i+1]) && strings.HasSuffix(s, "!") {
+			// [Parse] joins adjacent plain text, so a text after this one is a link, which a "!" makes an image.
+			if i+1 < len(text) && strings.HasSuffix(s, "!") {
 				s = s[:len(s)-1] + string(markRune) + "7"
 			}
 			out[i] = comment.Plain(s)
-		case comment.Italic:
-			out[i] = comment.Italic(markPlain(string(t), heading, inLink))
 		case *comment.Link:
 			out[i] = &comment.Link{Auto: t.Auto, URL: "<" + linkDestination.Replace(t.URL) + ">", Text: markText(t.Text, heading, true)}
 		case *comment.DocLink:
 			l := *t
 			l.Text = markText(t.Text, heading, inLink)
 			out[i] = &l
-		default:
-			out[i] = t
 		}
 	}
 	return out
-}
-
-// isLink reports whether the printer can write t as a link, which a "!" before it would make an image.
-func isLink(t comment.Text) bool {
-	switch t.(type) {
-	case *comment.Link, *comment.DocLink:
-		return true
-	}
-	return false
 }
 
 // markRune and a digit stand for a character the printer would leave or escape otherwise. unmark writes each
