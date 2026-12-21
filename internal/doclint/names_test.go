@@ -1,20 +1,20 @@
 package doclint_test
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/gittree"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// nameFixture writes a module outside any git work tree, so the gate walks the filesystem. Each file's name
-// is a row under test.
-func nameFixture(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
+// Each name of the fixture is a row: a process reference is reported, and a legitimate name is not.
+func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
-		"go.mod":                                   "module example.com/names\n\ngo 1.26\n",
 		"pkg/pkg.go":                               "package pkg\n",
 		"pkg/residue_group1_test.go":               "package pkg\n",
 		"pkg/tier1_group4_test.go":                 "package pkg\n",
@@ -88,85 +88,62 @@ func TestG11API(t *testing.T)                {}
 func helperGroup3() {}
 `,
 	}
-	for rel, body := range files {
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return root
+	root := writeModule(t, files)
+	r := &recorder{}
+	paths, tests := doclint.AssertProcessFreeNames(r, root)
+	yammmtest.Diff(t, []string{
+		`pkg/clause5_validator_test.go: the name "clause5_validator_test.go" carries the process reference "clause5"; name it for what it holds`,
+		`pkg/fix_diffs_test.go: the name "fix_diffs_test.go" carries the process reference "fix_diffs"; name it for what it holds`,
+		`pkg/fix_passes_test.go: the name "fix_passes_test.go" carries the process reference "fix_passes"; name it for what it holds`,
+		`pkg/fixdiffs_test.go: the name "fixdiffs_test.go" carries the process reference "fixdiffs"; name it for what it holds`,
+		`pkg/g20a_rows_test.go: the name "g20a_rows_test.go" carries the process reference "g20a"; name it for what it holds`,
+		`pkg/gate_fixes_test.go: the name "gate_fixes_test.go" carries the process reference "gate_fixes"; name it for what it holds`,
+		`pkg/gatefix_test.go: the name "gatefix_test.go" carries the process reference "gatefix"; name it for what it holds`,
+		`pkg/group3a_test.go: the name "group3a_test.go" carries the process reference "group3a"; name it for what it holds`,
+		`pkg/group_3a_test.go: the name "group_3a_test.go" carries the process reference "group_3a"; name it for what it holds`,
+		`pkg/residue_group1_test.go: the name "residue_group1_test.go" carries the process reference "residue"; name it for what it holds`,
+		`pkg/residues_test.go: the name "residues_test.go" carries the process reference "residues"; name it for what it holds`,
+		`pkg/roundtrip_p2_test.go: the name "roundtrip_p2_test.go" carries the process reference "p2"; name it for what it holds`,
+		`pkg/slate_rows_test.go: the name "slate_rows_test.go" carries the process reference "slate"; name it for what it holds`,
+		`pkg/step5_fixes_test.go: the name "step5_fixes_test.go" carries the process reference "step5"; name it for what it holds`,
+		`pkg/testdata/A-551.yammm: the name "A-551.yammm" carries the process reference "a_551"; name it for what it holds`,
+		`pkg/testdata/a_323/input.yammm: the name "a_323" carries the process reference "a_323"; name it for what it holds`,
+		`pkg/testdata/cases/a01_empty.yammm: the name "a01_empty.yammm" carries the process reference "a01"; name it for what it holds`,
+		`pkg/testdata/clause_2/input.yammm: the name "clause_2" carries the process reference "clause_2"; name it for what it holds`,
+		`pkg/testdata/contract_6/input.yammm: the name "contract_6" carries the process reference "contract_6"; name it for what it holds`,
+		`pkg/testdata/fixpasses.yammm: the name "fixpasses.yammm" carries the process reference "fixpasses"; name it for what it holds`,
+		`pkg/testdata/g11_wraps.yammm: the name "g11_wraps.yammm" carries the process reference "g11"; name it for what it holds`,
+		`pkg/testdata/group_3/input.yammm: the name "group_3" carries the process reference "group_3"; name it for what it holds`,
+		`pkg/tier1_group4_test.go: the name "tier1_group4_test.go" carries the process reference "tier1"; name it for what it holds`,
+		`pkg/names_test.go:5:1: TestRoundTripP2_Identity carries the process reference "p2"; name it for what it pins`,
+		`pkg/names_test.go:6:1: TestCheck_Group3Rows carries the process reference "group3"; name it for what it pins`,
+		`pkg/names_test.go:7:1: TestFixPass_Repair carries the process reference "fix_pass"; name it for what it pins`,
+		`pkg/names_test.go:8:1: TestClause34_Rows carries the process reference "clause34"; name it for what it pins`,
+		`pkg/names_test.go:13:1: TestA_551Rows carries the process reference "a_551"; name it for what it pins`,
+		`pkg/names_test.go:14:1: TestG20bRows carries the process reference "g20b"; name it for what it pins`,
+		`pkg/names_test.go:15:1: TestContract6_Form carries the process reference "contract6"; name it for what it pins`,
+		`pkg/names_test.go:30:1: TestServe_H2c carries the process reference "h2c"; name it for what it pins`,
+		`pkg/names_test.go:37:1: TestServe_H2C carries the process reference "h2c"; name it for what it pins`,
+		`pkg/names_test.go:38:1: TestG11API carries the process reference "g11"; name it for what it pins`,
+	}, relativeReports(root, r.msgs))
+	// The .d directory holds no package, so its TestGroup3 is not read.
+	assert.Equal(t, 34, paths)
+	assert.Equal(t, 34, tests)
 }
 
-func TestAssertProcessFreeNames_ReportsEveryProcessName(t *testing.T) {
+// The repository lists nothing under the copy, and an empty listing would read as a clean run.
+func TestAssertProcessFreeNames_ReadsACopyInsideARepositoryThatTracksNoneOfIt(t *testing.T) {
 	t.Parallel()
-	r := &recorder{}
-	paths, tests := doclint.AssertProcessFreeNames(r, nameFixture(t))
-	for _, want := range []string{
-		`"residue_group1_test.go" carries the process reference "residue"`,
-		`"tier1_group4_test.go" carries the process reference "tier1"`,
-		`"gate_fixes_test.go" carries the process reference "gate_fixes"`,
-		`"step5_fixes_test.go" carries the process reference "step5"`,
-		`"roundtrip_p2_test.go" carries the process reference "p2"`,
-		`"slate_rows_test.go" carries the process reference "slate"`,
-		`"g11_wraps.yammm" carries the process reference "g11"`,
-		`"a01_empty.yammm" carries the process reference "a01"`,
-		`"group_3" carries the process reference "group_3"`,
-		`TestRoundTripP2_Identity carries the process reference "p2"`,
-		`TestCheck_Group3Rows carries the process reference "group3"`,
-		`TestFixPass_Repair carries the process reference "fix_pass"`,
-		`"clause5_validator_test.go" carries the process reference "clause5"`,
-		`"clause_2" carries the process reference "clause_2"`,
-		`TestClause34_Rows carries the process reference "clause34"`,
-		`"g20a_rows_test.go" carries the process reference "g20a"`,
-		`"group3a_test.go" carries the process reference "group3a"`,
-		`"residues_test.go" carries the process reference "residues"`,
-		`"fixpasses.yammm" carries the process reference "fixpasses"`,
-		`"gatefix_test.go" carries the process reference "gatefix"`,
-		`"a_323" carries the process reference "a_323"`,
-		`"A-551.yammm" carries the process reference "a_551"`,
-		`TestA_551Rows carries the process reference "a_551"`,
-		`TestG20bRows carries the process reference "g20b"`,
-		`TestContract6_Form carries the process reference "contract6"`,
-		`"fixdiffs_test.go" carries the process reference "fixdiffs"`,
-		`"fix_passes_test.go" carries the process reference "fix_passes"`,
-		`"fix_diffs_test.go" carries the process reference "fix_diffs"`,
-		`"group_3a_test.go" carries the process reference "group_3a"`,
-		`"contract_6" carries the process reference "contract_6"`,
-		`TestServe_H2c carries the process reference "h2c"`,
-		`TestServe_H2C carries the process reference "h2c"`,
-		`TestG11API carries the process reference "g11"`,
-	} {
-		if !r.reports(want) {
-			t.Errorf("not reported: %s\ngot: %v", want, r.msgs)
-		}
-	}
-	for _, quiet := range []string{
-		"hash_v2_test.go", `"roundtrip_test.go"`, "7fa2d0e7b207d272",
-		"TestGetFold_O1Performance", "TestWireV3_Table", "TestUTF8Int64Keys",
-		"TestRoundTrip_Identity", "helperGroup3", "TestDecode_A_Record",
-		"wire_v_2_test.go", "TestWire_V_2", "TestLookup_O_1",
-		"k8s_client_test.go", "TestCurveP_256", "TestParse_X_509Chain", "TestServe_H2 ",
-		`"e2e_test.go"`, `"s3_upload_test.go"`, "TestE2E_Cluster", "TestK8SClient", "TestI18N",
-		"TestL10n", "TestA11Y", "TestCurveP384", "TestCurveP_521", "TestServe_H3", "TestGroup3",
-		"TestE2EHTTP", "TestK8SV1", "TestA11YS3", "TestI18NUTF8", "TestRun_E_2E", "TestPod_K_8S",
-	} {
-		if r.reports(quiet) {
-			t.Errorf("a legitimate name was reported: %s\ngot: %v", quiet, r.msgs)
-		}
-	}
-	if paths != 34 || tests != 34 {
-		t.Errorf("read %d paths and %d test functions; the fixture holds 34 and 34", paths, tests)
-	}
-}
+	dir := t.TempDir()
+	gittree.WriteFile(t, dir, "top.txt", []byte("top\n"))
+	gittree.Index(t, dir, "top.txt")
+	root := filepath.Join(dir, "copy")
+	gittree.WriteFile(t, root, "go.mod", []byte("module example.com/copy\n\ngo 1.26\n"))
+	gittree.WriteFile(t, root, "copy_test.go", []byte("package copy\n\nimport \"testing\"\n\nfunc TestCopy(t *testing.T) {}\n"))
 
-func TestAssertProcessFreeNames_MissingRootIsReported(t *testing.T) {
-	t.Parallel()
 	r := &recorder{}
-	doclint.AssertProcessFreeNames(r, filepath.Join(t.TempDir(), "absent"))
-	if len(r.msgs) == 0 {
-		t.Error("a root that does not exist was not reported")
-	}
+	paths, tests := doclint.AssertProcessFreeNames(r, root)
+	assert.Empty(t, r.msgs)
+	assert.Equal(t, 2, paths)
+	assert.Equal(t, 1, tests)
 }

@@ -1,13 +1,10 @@
 package doclint_test
 
 import (
-	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 func TestAssertNoDanglingLinks_ReportsABracketedUnexportedName(t *testing.T) {
@@ -24,24 +21,12 @@ func TestAssertNoDanglingLinks_ReportsABracketedUnexportedName(t *testing.T) {
 	})
 	r := &recorder{}
 	doclint.AssertNoDanglingLinks(r, root)
-	want := []string{
+	yammmtest.Diff(t, []string{
 		"a/a.go:1:1: go doc shows [helper] with its brackets, since the name is unexported",
 		"a/a.go:6:1: go doc shows [*T.size] with its brackets, since the name is unexported",
 		"a/a.go:6:1: go doc shows [b.hidden] with its brackets, since the name is unexported",
 		"a/a.go:10:2: go doc shows [other] with its brackets, since the name is unexported",
 		"a/a.go:18:2: go doc shows [helper] with its brackets, since the name is unexported",
 		"a/a.go:27:2: go doc shows [helper] with its brackets, since the name is unexported",
-	}
-	if diff := cmp.Diff(want, relativeReports(root, r.msgs)); diff != "" {
-		t.Errorf("reports (-want +got):\n%s", diff)
-	}
-}
-
-// relativeReports returns msgs with each path under root made relative, with forward slashes.
-func relativeReports(root string, msgs []string) []string {
-	var out []string
-	for _, m := range msgs {
-		out = append(out, strings.ReplaceAll(strings.TrimPrefix(m, root+string(filepath.Separator)), string(filepath.Separator), "/"))
-	}
-	return out
+	}, relativeReports(root, r.msgs))
 }

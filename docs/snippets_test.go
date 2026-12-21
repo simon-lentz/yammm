@@ -3,12 +3,18 @@ package docs_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/internal/doclint"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// snippetDecls declares each name the documentation's Go snippets use without declaring it.
-const snippetDecls = `
+func TestDocumentedGoSnippets(t *testing.T) {
+	t.Parallel()
+	raceskip.Skip(t)
+	n := doclint.AssertSnippetsCompile(t, "..", doclint.SnippetRules{
+		Imports: []string{"context", "errors", "fmt", "log", "log/slog", "os", "time"},
+		Decls: `
 var ctx context.Context
 var s schema.Schema
 var snap graph.Snapshot
@@ -47,18 +53,10 @@ var dtFieldNames map[schema.Property]string
 var p schema.Property
 type Person struct{}
 type Region struct{}
-`
-
-func TestDocumentedGoSnippets(t *testing.T) {
-	t.Parallel()
-	raceskip.Skip(t)
-	n := doclint.AssertSnippetsCompile(t, "..", doclint.SnippetRules{
-		Imports: []string{"context", "errors", "fmt", "log", "log/slog", "os", "time"},
-		Decls:   snippetDecls,
+`,
 	})
-	t.Logf("compiled %d fences and %d package-doc blocks", n.Fences, n.DocBlocks)
 	// A shrunken walk would pass, and so would a package-doc block that stops parsing as Go.
-	if n.Fences < 20 || n.DocBlocks < 19 {
-		t.Errorf("compiled %d fences and %d package-doc blocks, want at least 20 and 19", n.Fences, n.DocBlocks)
-	}
+	assert.GreaterOrEqual(t, n.Fences, 20, "the walk is not reaching the Markdown")
+	assert.GreaterOrEqual(t, n.DocBlocks, 19, "the walk is not reaching the package docs")
+	t.Logf("compiled %d fences and %d package-doc blocks", n.Fences, n.DocBlocks)
 }

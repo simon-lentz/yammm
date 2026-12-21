@@ -2,35 +2,11 @@ package doclint_test
 
 import (
 	"maps"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
-
-// writeModule writes files, by path under the root, as a module called m, and returns its root.
-func writeModule(t *testing.T, files map[string]string) string {
-	t.Helper()
-	root := t.TempDir()
-	all := map[string]string{"go.mod": "module m\n\ngo 1.27\n"}
-	maps.Copy(all, files)
-	for name, text := range all {
-		p := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return root
-}
-
-// gadgetPackage is the package the snippets of these tests use.
-const gadgetPackage = "package gadget\n\ntype Gadget struct{ Size int }\n\nfunc New(size int) (Gadget, error) { return Gadget{size}, nil }\n"
 
 func fence(code string) string { return "```go\n" + code + "\n```\n" }
 
@@ -151,20 +127,8 @@ func TestAssertSnippetsCompile(t *testing.T) {
 			t.Chdir(writeModule(t, files))
 			r := &recorder{}
 			count := doclint.AssertSnippetsCompile(r, ".", tt.rules)
-			if count != tt.count {
-				t.Errorf("count = %+v, want %+v", count, tt.count)
-			}
-			if diff := cmp.Diff(tt.want, r.msgs); diff != "" {
-				t.Errorf("reports (-want +got):\n%s", diff)
-			}
+			yammmtest.Diff(t, tt.count, count)
+			yammmtest.Diff(t, tt.want, r.msgs)
 		})
-	}
-}
-
-func TestAssertSnippetsCompile_ReportsAMissingModule(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	if n := doclint.AssertSnippetsCompile(r, filepath.Join(t.TempDir(), "absent"), doclint.SnippetRules{}); n != (doclint.SnippetCount{}) || len(r.msgs) != 1 {
-		t.Errorf("a missing module gave %+v and %q, want one report", n, r.msgs)
 	}
 }
