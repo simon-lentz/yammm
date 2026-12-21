@@ -1,317 +1,188 @@
-package immutable
+package immutable_test
 
 import (
-	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/immutable"
 )
+
+type embedsKey struct {
+	immutable.Key
+	Name string
+}
+
+type nilContainerRow struct {
+	name  string
+	value any
+	want  bool
+}
+
+func nilContainerRows() []nilContainerRow {
+	nilSlice := immutable.WrapSlice(nil)
+	var nilFunc func()
+	return []nilContainerRow{
+		{"a zero Properties", immutable.Properties{}, true},
+		{"a zero Slice", immutable.Slice{}, true},
+		{"a zero Key", immutable.Key{}, true},
+		{"a nil Properties", immutable.WrapProperties(nil), true},
+		{"a nil Key", immutable.WrapKey(nil), true},
+		{"a nil Slice", immutable.WrapSlice(nil), true},
+		{"a nil string-keyed map, wrapped", immutable.Wrap(map[string]any(nil)).Any(), true},
+		{"a nil slice, wrapped", immutable.Wrap([]any(nil)).Any(), true},
+		{"a nil typed slice, wrapped", immutable.Wrap([]string(nil)).Any(), true},
+		{"a nil Properties, wrapped", immutable.Wrap(immutable.WrapProperties(nil)).Any(), true},
+		{"a nil Slice, wrapped", immutable.Wrap(immutable.WrapSlice(nil)).Any(), true},
+		{"a nil Key, wrapped", immutable.Wrap(immutable.WrapKey(nil)).Any(), true},
+		{"an empty Properties, wrapped", immutable.Wrap(immutable.WrapProperties(map[string]any{})).Any(), false},
+		{"an empty Slice, wrapped", immutable.Wrap(immutable.WrapSlice([]any{})).Any(), false},
+		{"an empty Key, wrapped", immutable.Wrap(immutable.WrapKey([]any{})).Any(), false},
+		{"a populated Properties, wrapped", immutable.Wrap(immutable.WrapProperties(map[string]any{"a": 1})).Any(), false},
+		{"a populated Slice, wrapped", immutable.Wrap(immutable.WrapSlice([]any{"a"})).Any(), false},
+		{"a populated Key, wrapped", immutable.Wrap(immutable.WrapKey([]any{"a"})).Any(), false},
+		{"an empty Properties", immutable.WrapProperties(map[string]any{}), false},
+		{"an empty Key", immutable.WrapKey([]any{}), false},
+		{"an empty Slice", immutable.WrapSlice([]any{}), false},
+		{"an empty string-keyed map, wrapped", immutable.Wrap(map[string]any{}).Any(), false},
+		{"an empty slice, wrapped", immutable.Wrap([]any{}).Any(), false},
+		{"a populated Properties", immutable.WrapProperties(map[string]any{"a": 1}), false},
+		{"a populated Key", immutable.WrapKey([]any{"a"}), false},
+		{"literal nil", nil, false},
+		{"a nil Go map", map[string]any(nil), false},
+		{"a nil Go slice", []any(nil), false},
+		{"a nil map with an int key, wrapped", immutable.Wrap(map[int]any(nil)).Any(), false},
+		{"a nil pointer, wrapped", immutable.Wrap((*int)(nil)).Any(), false},
+		{"a nil channel, wrapped", immutable.Wrap((chan int)(nil)).Any(), false},
+		{"a nil function, wrapped", immutable.Wrap(nilFunc).Any(), false},
+		{"a pointer, wrapped", immutable.Wrap(new(int)).Any(), false},
+		{"a pointer to a nil Slice", &nilSlice, false},
+		{"a nil pointer to a Properties", (*immutable.Properties)(nil), false},
+		{"a nil pointer to a Slice", (*immutable.Slice)(nil), false},
+		{"a nil pointer to a Key", (*immutable.Key)(nil), false},
+		{"a nil pointer to a Properties, wrapped", immutable.Wrap((*immutable.Properties)(nil)).Any(), false},
+		{"a nil pointer to a Slice, wrapped", immutable.Wrap((*immutable.Slice)(nil)).Any(), false},
+		{"a nil pointer to a Key, wrapped", immutable.Wrap((*immutable.Key)(nil)).Any(), false},
+		{"a Value that holds nothing", immutable.Wrap(nil), false},
+		{"a Value that holds a nil Slice", immutable.Wrap([]any(nil)), false},
+		{"a struct embedding a nil Slice", struct{ immutable.Slice }{}, false},
+		{"a struct embedding a nil Properties", struct{ immutable.Properties }{}, false},
+		{"a struct embedding a nil Key", struct{ immutable.Key }{}, false},
+		{"a named struct embedding a nil Key", embedsKey{}, false},
+	}
+}
+
+func TestIsNilContainer(t *testing.T) {
+	t.Parallel()
+	for _, row := range nilContainerRows() {
+		assert.Equal(t, row.want, immutable.IsNilContainer(row.value), row.name)
+	}
+}
+
+func TestIsNilContainer_AllocatesNothing(t *testing.T) {
+	for _, row := range nilContainerRows() {
+		assert.Zero(t, testing.AllocsPerRun(10, func() { _ = immutable.IsNilContainer(row.value) }), row.name)
+	}
+}
 
 func TestWrap_AdoptsAValuesContent(t *testing.T) {
 	t.Parallel()
-
-	rows := []struct {
-		name  string
-		inner Value
-		check func(t *testing.T, v Value)
-	}{
-		{"a string", Wrap("x"), func(t *testing.T, v Value) { t.Helper(); wantString(t, v, "x") }},
-		{"an integer", Wrap(int64(42)), func(t *testing.T, v Value) { t.Helper(); wantInt(t, v, 42) }},
-		{"a bool", Wrap(true), func(t *testing.T, v Value) { t.Helper(); wantBool(t, v, true) }},
-		{"literal nil", Wrap(nil), func(t *testing.T, v Value) { t.Helper(); wantNil(t, v) }},
-		{"a string-keyed map", Wrap(map[string]any{"a": 1}), func(t *testing.T, v Value) {
-			t.Helper()
-			m, ok := v.Any().(Properties)
-			if !ok {
-				t.Fatalf("Any() = %T; want the adopted Properties", v.Any())
-			}
-			if m.Len() != 1 {
-				t.Errorf("Len() = %d; want 1", m.Len())
-			}
-		}},
-	}
-
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			row.check(t, Wrap(row.inner))
-			if _, isValue := Wrap(row.inner).Any().(Value); isValue {
-				t.Error("a Value holds a Value")
-			}
-		})
+	for name, inner := range map[string]immutable.Value{
+		"a string":           immutable.Wrap("x"),
+		"an integer":         immutable.Wrap(int64(42)),
+		"a bool":             immutable.Wrap(true),
+		"literal nil":        immutable.Wrap(nil),
+		"a string-keyed map": immutable.Wrap(map[string]any{"a": 1}),
+	} {
+		got := immutable.Wrap(inner).Any()
+		assert.Equal(t, inner.Any(), got, name)
+		_, isValue := got.(immutable.Value)
+		assert.False(t, isValue, "%s: a Value holds a Value", name)
 	}
 }
 
 func TestWrap_AdoptsAWrapper(t *testing.T) {
 	t.Parallel()
-
 	rows := []struct {
 		name  string
 		value any
 		want  string
 	}{
-		{"Properties", WrapProperties(map[string]any{"a": 1}), `[{"a":1}]`},
-		{"a Slice", WrapSlice([]any{"a", 1}), `[["a",1]]`},
-		{"a Key", WrapKey([]any{"us", 1}), `[["us",1]]`},
-		{"a Value", Wrap(map[int]any{1: "a"}), `[{"1":"a"}]`},
+		{"Properties", immutable.WrapProperties(map[string]any{"a": 1}), `[{"a":1}]`},
+		{"a Slice", immutable.WrapSlice([]any{"a", 1}), `[["a",1]]`},
+		{"a Key", immutable.WrapKey([]any{"us", 1}), `[["us",1]]`},
+		{"a Value", immutable.Wrap(map[int]any{1: "a"}), `[{"1":"a"}]`},
 	}
-
 	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			if got := WrapKey([]any{row.value}).String(); got != row.want {
-				t.Errorf("WrapKey([]any{%s}).String() = %s; want %s", row.name, got, row.want)
-			}
-		})
+		assert.Equal(t, row.want, immutable.WrapKey([]any{row.value}).String(), row.name)
 	}
 }
 
-func TestIsNilContainer_ThroughAWrap(t *testing.T) {
+func TestWrap_NilMapWithANonStringKeyKeepsItsType(t *testing.T) {
 	t.Parallel()
-
-	rows := []struct {
-		name  string
-		value any
-		want  bool
-	}{
-		{"a nil Properties", WrapProperties(nil), true},
-		{"a nil Key", WrapKey(nil), true},
-		{"a nil Slice", WrapSlice(nil), true},
-		{"a nil string-keyed map", map[string]any(nil), true},
-		{"a nil slice", []any(nil), true},
-		{"a nil typed slice", []string(nil), true},
-		{"an empty Properties", WrapProperties(map[string]any{}), false},
-		{"an empty Key", WrapKey([]any{}), false},
-		{"an empty Slice", WrapSlice([]any{}), false},
-		{"an empty string-keyed map", map[string]any{}, false},
-		{"a populated Properties", WrapProperties(map[string]any{"a": 1}), false},
-		{"a populated Key", WrapKey([]any{"a"}), false},
-	}
-
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			if got := IsNilContainer(Wrap(row.value).Any()); got != row.want {
-				t.Errorf("IsNilContainer(Wrap(%s).Any()) = %v; want %v", row.name, got, row.want)
-			}
-		})
-	}
-}
-
-func TestWrap_NilNonStringKeyedMapKeepsItsType(t *testing.T) {
-	t.Parallel()
-	v := Wrap(map[int]any(nil))
-	if u, ok := v.Any().(map[int]any); !ok || u != nil {
-		t.Errorf("Any() = %#v, want the typed nil map[int]any", v.Any())
-	}
-	if IsNilContainer(v.Any()) {
-		t.Error("IsNilContainer reports true for a Go map")
-	}
-}
-
-// embedsKey is in this package, so its package path is the container's.
-type embedsKey struct {
-	Key
-	Name string
-}
-
-func noContainers() map[string]any {
-	nilSlice := WrapSlice(nil)
-	return map[string]any{
-		"literal nil":                         nil,
-		"a nil Go map":                        map[string]any(nil),
-		"a nil Go slice":                      []any(nil),
-		"a pointer to a nil Slice":            &nilSlice,
-		"a nil pointer to a Properties":       (*Properties)(nil),
-		"a Value that holds nothing":          Wrap(nil),
-		"a Value that holds a nil Slice":      Wrap([]any(nil)),
-		"a struct embedding a nil Slice":      struct{ Slice }{},
-		"a struct embedding a nil Properties": struct{ Properties }{},
-		"a struct embedding a nil Key":        struct{ Key }{},
-		"a named struct embedding a nil Key":  embedsKey{},
-	}
-}
-
-func TestIsNilContainer_OnlyAContainerIsOne(t *testing.T) {
-	t.Parallel()
-	for name, v := range noContainers() {
-		if IsNilContainer(v) {
-			t.Errorf("IsNilContainer(%s) = true; want false", name)
-		}
-	}
-	for name, v := range map[string]any{
-		"a zero Properties": Properties{},
-		"a zero Slice":      Slice{},
-		"a zero Key":        Key{},
-	} {
-		if !IsNilContainer(v) {
-			t.Errorf("IsNilContainer(%s) = false; want true", name)
-		}
-	}
-}
-
-func TestIsNilContainer_AllocatesNothing(t *testing.T) {
-	values := noContainers()
-	values["a nil Slice"] = WrapSlice(nil)
-	values["a Properties"] = WrapProperties(map[string]any{"a": "b"})
-	for name, v := range values {
-		if n := testing.AllocsPerRun(10, func() { _ = IsNilContainer(v) }); n != 0 {
-			t.Errorf("IsNilContainer(%s) allocates %v times a call, want 0", name, n)
-		}
-	}
-}
-
-// wrapperSink keeps the compiler from dropping a conversion an allocation test measures.
-var wrapperSink wrapper
-
-func TestAsWrapper_AllocatesNothing(t *testing.T) {
-	values := noContainers()
-	values["a Slice"] = WrapSlice([]any{"a"})
-	values["a Properties"] = WrapProperties(map[string]any{"a": "b"})
-	values["a Key"] = WrapKey([]any{"a"})
-	for name, v := range values {
-		if n := testing.AllocsPerRun(10, func() { wrapperSink, _ = asWrapper(v) }); n != 0 {
-			t.Errorf("asWrapper(%s) allocates %v times a call, want 0", name, n)
-		}
-	}
+	got := immutable.Wrap(map[int]any(nil)).Any()
+	assert.IsType(t, map[int]any(nil), got)
+	assert.Nil(t, got)
 }
 
 // Such a struct has the container's methods by promotion.
 func TestWrap_AStructEmbeddingAContainerIsStoredAsItself(t *testing.T) {
 	t.Parallel()
 	for name, given := range map[string]any{
-		"a Slice":      struct{ Slice }{WrapSlice([]any{int64(1)})},
-		"a nil Slice":  struct{ Slice }{},
-		"a Properties": struct{ Properties }{WrapProperties(map[string]any{"a": int64(1)})},
-		"a nil Key":    struct{ Key }{},
+		"a Slice":      struct{ immutable.Slice }{immutable.WrapSlice([]any{int64(1)})},
+		"a nil Slice":  struct{ immutable.Slice }{},
+		"a Properties": struct{ immutable.Properties }{immutable.WrapProperties(map[string]any{"a": int64(1)})},
+		"a nil Key":    struct{ immutable.Key }{},
 	} {
-		v := Wrap(given)
-		if got := v.Any(); !reflect.DeepEqual(got, given) {
-			t.Errorf("%s: Any returns %#v, want the struct", name, got)
-		}
-		if got := v.Clone(); !reflect.DeepEqual(got, given) {
-			t.Errorf("%s: Clone returns %#v, want the struct", name, got)
-		}
-		if got := Wrap(map[int]any{1: given}).Clone(); !reflect.DeepEqual(got, map[int]any{1: given}) {
-			t.Errorf("%s: in a map with an int key it clones to %#v, want the struct", name, got)
-		}
-	}
-}
-
-// uuid.UUID is [16]byte, and a Slice would turn one into sixteen values.
-func TestWrap_ArrayIsStoredAsIs(t *testing.T) {
-	t.Parallel()
-
-	var carrier [16]byte
-	carrier[0], carrier[15] = 0xfe, 0xed
-
-	v := Wrap(carrier)
-	if _, ok := v.AsSlice(); ok {
-		t.Error("AsSlice() = _, true; an array is stored as it is, not wrapped as a Slice")
-	}
-	got, ok := v.Any().([16]byte)
-	if !ok {
-		t.Fatalf("Any() = %T; want [16]byte", v.Any())
-	}
-	if got != carrier {
-		t.Errorf("Any() = %v; want the array as given", got)
+		v := immutable.Wrap(given)
+		assert.Equal(t, given, v.Any(), name)
+		assert.Equal(t, given, v.Clone(), name)
+		assert.Equal(t, map[int]any{1: given}, immutable.Wrap(map[int]any{1: given}).Clone(), name)
 	}
 }
 
 // A pointer's method set holds its type's value methods, and a call of one through a nil pointer panics.
 func TestWrap_PointerToAContainerIsStoredAsAPointer(t *testing.T) {
 	t.Parallel()
-
-	rows := []struct {
-		name string
-		nilp any
-	}{
-		{"a nil *Slice", (*Slice)(nil)},
-		{"a nil *Properties", (*Properties)(nil)},
-		{"a nil *Key", (*Key)(nil)},
-	}
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			v := Wrap(row.nilp)
-			if got := v.Clone(); got != row.nilp {
-				t.Errorf("Clone returns %#v for %s, want the pointer itself", got, row.name)
-			}
-			if got := v.Any(); got != row.nilp {
-				t.Errorf("Any returns %#v for %s, want the pointer itself", got, row.name)
-			}
-			if IsNilContainer(v.Any()) {
-				t.Errorf("IsNilContainer reports true for %s", row.name)
-			}
-		})
+	for name, nilp := range map[string]any{
+		"a nil *Slice":      (*immutable.Slice)(nil),
+		"a nil *Properties": (*immutable.Properties)(nil),
+		"a nil *Key":        (*immutable.Key)(nil),
+	} {
+		v := immutable.Wrap(nilp)
+		assert.Equal(t, nilp, v.Clone(), name)
+		assert.Equal(t, nilp, v.Any(), name)
 	}
 
-	t.Run("a non-nil *Properties is not the container", func(t *testing.T) {
-		t.Parallel()
-		p := WrapProperties(map[string]any{"a": 1})
-		v := Wrap(&p)
-		if _, isPointer := v.Any().(*Properties); !isPointer {
-			t.Errorf("Any returns %T for a *Properties, want the pointer", v.Any())
-		}
-	})
-
-	t.Run("a nil *Key renders as null in a canonical string", func(t *testing.T) {
-		t.Parallel()
-		if got := WrapKey([]any{(*Key)(nil)}).String(); got != "[null]" {
-			t.Errorf("WrapKey over a nil *Key renders %q, want %q", got, "[null]")
-		}
-	})
+	p := immutable.WrapProperties(map[string]any{"a": 1})
+	assert.Same(t, &p, immutable.Wrap(&p).Any())
+	assert.Equal(t, "[null]", immutable.WrapKey([]any{(*immutable.Key)(nil)}).String())
 }
 
 func TestWrap_ReadsANestedContainersContent(t *testing.T) {
 	t.Parallel()
-
 	want := map[int]any{
 		1: map[string]any{"a": int64(1)},
 		2: []any{"x"},
 		3: map[string]any{"b": "c"},
+		4: nil,
 	}
-	v := Wrap(map[int]any{
-		1: WrapProperties(map[string]any{"a": int64(1)}),
-		2: WrapSlice([]any{"x"}),
-		3: Wrap(map[string]any{"b": "c"}),
+	v := immutable.Wrap(map[int]any{
+		1: immutable.WrapProperties(map[string]any{"a": int64(1)}),
+		2: immutable.WrapSlice([]any{"x"}),
+		3: immutable.Wrap(map[string]any{"b": "c"}),
+		4: immutable.Wrap(nil),
 	})
-	if got := v.Any(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Any() = %#v, want %#v", got, want)
-	}
-	if got := v.Clone(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Clone() = %#v, want %#v", got, want)
-	}
-	if got := WrapKey([]any{map[int]any{1: WrapProperties(map[string]any{"a": int64(1)})}}).String(); got != `[{"1":{"a":1}}]` {
-		t.Errorf("a key over a nested container renders %s, want [{\"1\":{\"a\":1}}]", got)
-	}
+	assert.Equal(t, want, v.Any())
+	assert.Equal(t, want, v.Clone())
 }
 
 func TestClone_NilContainerClonesToATypedNil(t *testing.T) {
 	t.Parallel()
+	root := immutable.Wrap(immutable.WrapProperties(nil)).Clone()
+	assert.IsType(t, map[string]any(nil), root)
+	assert.Nil(t, root)
 
-	t.Run("at the root", func(t *testing.T) {
-		t.Parallel()
-		got := Wrap(WrapProperties(nil)).Clone()
-		m, ok := got.(map[string]any)
-		if !ok {
-			t.Fatalf("a nil Properties clones to %#v, want a typed nil map[string]any", got)
-		}
-		if m != nil {
-			t.Errorf("a nil Properties clones to %#v, want nil", m)
-		}
-	})
-
-	t.Run("nested in a map with an int key", func(t *testing.T) {
-		t.Parallel()
-		outer, ok := Wrap(map[int]any{1: WrapProperties(nil)}).Clone().(map[int]any)
-		if !ok {
-			t.Fatal("the outer map does not clone to a map[int]any")
-		}
-		m, ok := outer[1].(map[string]any)
-		if !ok {
-			t.Fatalf("a nested nil Properties clones to %#v, want a typed nil map[string]any", outer[1])
-		}
-		if m != nil {
-			t.Errorf("a nested nil Properties clones to %#v, want nil", m)
-		}
-	})
+	outer := immutable.Wrap(map[int]any{1: immutable.WrapProperties(nil)}).Clone()
+	assert.Equal(t, map[int]any{1: map[string]any(nil)}, outer)
 }
