@@ -43,7 +43,7 @@ func (sd *streamDecoder) revalidatorFor(t schema.Type) *revalidationTarget {
 	} else {
 		target.name = id.Name()
 		for s := range sd.schema.Closure() {
-			if s.SourceID() == id.SchemaPath() {
+			if s.SourceID() == id.SourceID() {
 				target.v = newRevalidator(s, sd.loadCfg)
 				break
 			}

@@ -39,7 +39,7 @@ func (c *completer) validateAnnotations() {
 // validateInheritedHolderRules applies the rule that depends on the holding type, @writeOnce on a part, to
 // inherited properties. It reports at the part type, since the annotation is legal where it was declared.
 func (c *completer) validateInheritedHolderRules(t Type) {
-	if !t.IsPart() {
+	if t.Kind() != TypePart {
 		return
 	}
 	own := make(map[Property]bool, len(t.properties))
@@ -68,7 +68,7 @@ func (c *completer) validateInheritedHolderRules(t Type) {
 // property name. A part supertype draws its own issue, whose fix clears t.
 func (c *completer) writeOnceEntry(t Type, name string) (Annotation, bool) {
 	for _, s := range c.directSuperTypes(t) {
-		if s.IsPart() {
+		if s.Kind() == TypePart {
 			continue
 		}
 		if q, ok := s.Property(name); ok {
@@ -214,7 +214,7 @@ func (c *completer) indexOnKeyIsRedundant(t Type, refs []string) (Type, bool) {
 			return Type{}, false
 		}
 		// A part is keyed on its composed path, so no constraint over its declared key backs an index.
-		if e.IsPart() || !keysOn(e, refs) {
+		if e.Kind() == TypePart || !keysOn(e, refs) {
 			return Type{}, false
 		}
 		if first.IsZero() {
@@ -249,12 +249,12 @@ func (c *completer) keyShapeUnsettled(t Type) bool {
 // in this schema, less the abstract ones.
 func (c *completer) concreteEmitters(t Type) iter.Seq[Type] {
 	return func(yield func(Type) bool) {
-		if !t.IsAbstract() && !yield(t) {
+		if t.Kind() != TypeAbstract && !yield(t) {
 			return
 		}
 		for id := range t.SubTypes() {
 			sub := c.resolveTypeID(id)
-			if sub.IsAbstract() {
+			if sub.Kind() == TypeAbstract {
 				continue
 			}
 			if !yield(sub) {
@@ -307,7 +307,7 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 }
 
 func validateWriteOnceProperty(c *completer, t Type, prop Property, a Annotation) {
-	if t.IsPart() {
+	if t.Kind() == TypePart {
 		c.annotationErrorf(a, prop.Span(), E_INVALID_ANNOTATION_TARGET,
 			"@writeOnce cannot annotate property %q of part type %q; a part is replaced on every parent write", prop.Name(), c.typeRef(t))
 		return

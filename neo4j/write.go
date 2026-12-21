@@ -16,7 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/mapping"
-	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -267,9 +266,8 @@ func EdgeQueries(
 	}
 
 	groups := groupEdgesBySignature(snap.Edges())
-	order := typeorder.New(snap.Schema())
 	sigs := slices.SortedFunc(maps.Keys(groups), func(a, b edgeSignature) int {
-		return cmp.Or(order.Compare(a.sourceType, b.sourceType), cmp.Compare(a.relType, b.relType))
+		return cmp.Or(a.sourceType.Compare(b.sourceType), cmp.Compare(a.relType, b.relType))
 	})
 
 	var queries []EdgeQuery

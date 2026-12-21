@@ -14,7 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
-	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
 // Shared by many items, so that each item allocates no string.
@@ -168,7 +167,7 @@ func TypeCompletions(snapshot *analysis.Snapshot, accept func(candidate) bool) [
 		alias := imp.Alias()
 		detail := "Imported type (" + alias + ")"
 		for typ := range imp.Schema().Types() {
-			if !accept(candidate{name: alias + "." + typ.Name(), kind: kindOf(typ), loaded: typ}) {
+			if !accept(candidate{name: alias + "." + typ.Name(), kind: typ.Kind(), loaded: typ}) {
 				continue
 			}
 			typeName := typ.Name()
@@ -191,19 +190,19 @@ func TypeCompletions(snapshot *analysis.Snapshot, accept func(candidate) bool) [
 // local type of an entry that did not load.
 type candidate struct {
 	name   string
-	kind   typekind.Kind
+	kind   schema.TypeKind
 	loaded schema.Type
 }
 
 // supertypeOf returns what an extends clause of site's declaring type may name, as the load judges it: a type
-// of a kind typekind.Extends takes that is neither the declaring type nor below it.
+// of a kind [schema.TypeKind.CanExtend] takes that is neither the declaring type nor below it.
 func supertypeOf(snapshot *analysis.Snapshot, site Site) func(candidate) bool {
 	var declaring schema.Type
 	if !snapshot.Schema.IsZero() && site.declaring != "" {
 		declaring, _ = snapshot.Schema.Type(site.declaring)
 	}
 	return func(c candidate) bool {
-		if (site.declaringKind != 0 && !typekind.Extends(site.declaringKind, c.kind)) || c.name == site.declaring {
+		if (site.declaringKind != 0 && !site.declaringKind.CanExtend(c.kind)) || c.name == site.declaring {
 			return false
 		}
 		if declaring.IsZero() || c.loaded.IsZero() {
@@ -217,7 +216,7 @@ func supertypeOf(snapshot *analysis.Snapshot, site Site) func(candidate) bool {
 // association, so it takes no association's target.
 func targetOf(site Site) func(candidate) bool {
 	return func(c candidate) bool {
-		return typekind.Holds(site.declaringKind, site.relation) && typekind.Targets(site.relation, c.kind)
+		return site.declaringKind.CanHold(site.relation) && site.relation.CanTarget(c.kind)
 	}
 }
 
@@ -228,10 +227,6 @@ func entrySymbols(snapshot *analysis.Snapshot) []symbols.Symbol {
 		return nil
 	}
 	return idx.Symbols
-}
-
-func kindOf(t schema.Type) typekind.Kind {
-	return typekind.Of(t.IsAbstract(), t.IsPart())
 }
 
 // PropertyTypeCompletions returns completions for property type position.

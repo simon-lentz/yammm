@@ -80,8 +80,7 @@ func (p *schemaParser) typeDecl(t *parse.TypeDecl) *typeDecl {
 	out := &typeDecl{
 		Name:          t.Name,
 		NameSpan:      t.NameSpan,
-		IsAbstract:    t.IsAbstract,
-		IsPart:        t.IsPart,
+		Kind:          typeKind(t.IsAbstract, t.IsPart),
 		LostMember:    t.LostMember,
 		Documentation: t.Doc,
 		Span:          t.Span,
@@ -165,6 +164,17 @@ func relationKind(k parse.RelationKind) RelationKind {
 		return RelationComposition
 	}
 	return RelationAssociation
+}
+
+func typeKind(abstract, part bool) TypeKind {
+	switch {
+	case abstract:
+		return TypeAbstract
+	case part:
+		return TypePart
+	default:
+		return TypeConcrete
+	}
 }
 
 func typeRef(r *parse.TypeRef) *astTypeRef {

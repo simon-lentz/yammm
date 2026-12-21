@@ -162,20 +162,14 @@ func (sd *streamDecoder) wireTypeMatches(row *int, want schema.TypeID) bool {
 	return !ok || sd.tableIDs[r] == want
 }
 
-// identRef renders a schema identity as the document does. An identity the table does not hold is rendered
-// from the closure, since [schema.TagForm] gives an entry-relative name.
+// identRef renders a schema identity as the document does, not as [schema.TagForm]'s entry-relative name.
 func (sd *streamDecoder) identRef(id schema.TypeID) string {
 	for i, tid := range sd.tableIDs {
 		if tid == id {
 			return sd.refAt(i)
 		}
 	}
-	for cs := range sd.schema.Closure() {
-		if cs.SourceID() == id.SchemaPath() {
-			return TypeRef{Schema: cs.Name(), Name: id.Name()}.String()
-		}
-	}
-	return TypeRef{Schema: id.SchemaPath().String(), Name: id.Name()}.String()
+	return TypeRef{Schema: id.SchemaName(), Name: id.Name()}.String()
 }
 
 func (sd *streamDecoder) runPipeline(ctx context.Context) ([]instanceGroupWire, diagWire, bool) {

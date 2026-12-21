@@ -13,7 +13,6 @@ import (
 	"slices"
 
 	"github.com/simon-lentz/yammm/internal/expr"
-	"github.com/simon-lentz/yammm/location"
 )
 
 // StructuralHashVersion identifies the version of the structural hashing algorithm. A snapshot body read of a
@@ -39,14 +38,9 @@ func StructuralHash(s Schema) string {
 		return compareName(a.Name(), b.Name())
 	})
 
-	owners := make(map[location.SourceID]string, len(members))
-	for _, member := range members {
-		owners[member.SourceID()] = member.Name()
-	}
-
 	writeLen(h, len(members))
 	for _, member := range members {
-		hashSchemaMember(h, member, owners)
+		hashSchemaMember(h, member)
 	}
 
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
@@ -54,12 +48,12 @@ func StructuralHash(s Schema) string {
 
 // hashSchemaMember frames a member's declarations by its name, which keeps two different closures from
 // serializing to one byte stream.
-func hashSchemaMember(h io.Writer, s Schema, owners map[location.SourceID]string) {
+func hashSchemaMember(h io.Writer, s Schema) {
 	writeTag(h, "schema")
 	writeStr(h, s.Name())
 
 	for _, typ := range slices.SortedFunc(s.Types(), func(a, b Type) int { return cmp.Compare(a.name, b.name) }) {
-		hashType(h, typ, owners)
+		hashType(h, typ)
 	}
 
 	for _, dt := range slices.SortedFunc(s.DataTypes(), func(a, b DataType) int { return cmp.Compare(a.name, b.name) }) {
@@ -69,11 +63,11 @@ func hashSchemaMember(h io.Writer, s Schema, owners map[location.SourceID]string
 	}
 }
 
-func hashType(h io.Writer, typ Type, owners map[location.SourceID]string) {
+func hashType(h io.Writer, typ Type) {
 	writeTag(h, "type")
 	writeStr(h, typ.ID().Name())
-	writeBool(h, typ.IsAbstract())
-	writeBool(h, typ.IsPart())
+	writeBool(h, typ.Kind() == TypeAbstract)
+	writeBool(h, typ.Kind() == TypePart)
 
 	// Unsorted: a composite key's order decides validity, since an instance reads its key as a list.
 	for pk := range typ.PrimaryKeys() {
@@ -101,7 +95,7 @@ func hashType(h io.Writer, typ Type, owners map[location.SourceID]string) {
 	for _, rel := range assocs {
 		writeTag(h, "assoc")
 		writeStr(h, rel.Name())
-		writeTargetID(h, rel.TargetID(), owners)
+		writeTargetID(h, rel.TargetID())
 		writeBool(h, rel.IsOptional())
 		writeBool(h, rel.IsMany())
 
@@ -124,7 +118,7 @@ func hashType(h io.Writer, typ Type, owners map[location.SourceID]string) {
 	for _, rel := range comps {
 		writeTag(h, "comp")
 		writeStr(h, rel.Name())
-		writeTargetID(h, rel.TargetID(), owners)
+		writeTargetID(h, rel.TargetID())
 		writeBool(h, rel.IsOptional())
 		writeBool(h, rel.IsMany())
 	}
@@ -316,10 +310,10 @@ func hwrite(w io.Writer, b []byte) {
 	w.Write(b) //nolint:errcheck,gosec // hash sinks never error: hash.Hash documents it, bytes.Buffer grows or panics
 }
 
-// writeTargetID writes the name of the schema that owns a target, then the target's own name. The owning name
-// is empty for a target outside the closure, which only an unresolved relation produces.
-func writeTargetID(h io.Writer, id TypeID, owners map[location.SourceID]string) {
-	writeStr(h, owners[id.SchemaPath()])
+// writeTargetID writes the name of the schema that owns a target, then the target's own name. Both are empty
+// for an unresolved target.
+func writeTargetID(h io.Writer, id TypeID) {
+	writeStr(h, id.SchemaName())
 	writeStr(h, id.Name())
 }
 

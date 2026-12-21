@@ -22,7 +22,6 @@ func TestLoad_SealsItsTypesAndRelations(t *testing.T) {
 	for name, mutate := range map[string]func(){
 		"a second seal":                ty.seal,
 		"setNameSpan":                  func() { ty.setNameSpan(location.Span{}) },
-		"setSchemaName":                func() { ty.setSchemaName("") },
 		"setProperties":                func() { ty.setProperties(nil) },
 		"setAssociations":              func() { ty.setAssociations(nil) },
 		"setCompositions":              func() { ty.setCompositions(nil) },

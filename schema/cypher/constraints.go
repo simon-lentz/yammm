@@ -95,7 +95,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
 	var constraints []Constraint
 
-	if t.IsPart() {
+	if t.Kind() == schema.TypePart {
 		constraints = append(constraints, c.composedKeyConstraints(label)...)
 	} else {
 		constraints = append(constraints, c.primaryKeyConstraints(t, label)...)
@@ -242,7 +242,7 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 
 	// A NODE KEY implies its key's NOT NULL, but a part's declared key gets no NODE KEY.
-	useNodeKey := c.useNodeKeyConstraints() && !t.IsPart()
+	useNodeKey := c.useNodeKeyConstraints() && t.Kind() != schema.TypePart
 
 	for prop := range t.AllProperties() {
 		if !prop.IsRequired() || useNodeKey && prop.IsPrimaryKey() {

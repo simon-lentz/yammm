@@ -10,12 +10,11 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/mapping"
-	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 // compositionClosure returns the sorted composition relation names and part types reachable from rootType.
-func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.Type) (relNames []string, partIDs []schema.TypeID) {
+func compositionClosure(s schema.Schema, rootType schema.Type) (relNames []string, partIDs []schema.TypeID) {
 	visited := make(map[schema.TypeID]bool)
 	relSeen := make(map[string]bool)
 
@@ -39,7 +38,7 @@ func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.
 	walk(rootType)
 
 	slices.Sort(relNames)
-	slices.SortFunc(partIDs, order.Compare)
+	slices.SortFunc(partIDs, schema.TypeID.Compare)
 	return relNames, partIDs
 }
 
@@ -112,7 +111,6 @@ func composedQueries(
 	chunkSize int,
 ) ([]NodeQuery, error) {
 	s := snap.Schema()
-	order := typeorder.New(s)
 	var queries []NodeQuery
 	add := func(kind NodeQueryKind, stmt string, rows []map[string]any) {
 		for _, chunk := range chunkSlice(rows, chunkSize) {
@@ -126,7 +124,7 @@ func composedQueries(
 			return nil, fmt.Errorf("composed queries: %w", err)
 		}
 		rootType, _ := s.TypeByID(typeID)
-		relNames, partIDs := compositionClosure(s, order, rootType)
+		relNames, partIDs := compositionClosure(s, rootType)
 		if len(relNames) == 0 {
 			continue
 		}

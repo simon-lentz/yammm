@@ -6,7 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/internal/typekind"
+	"github.com/simon-lentz/yammm/schema"
 )
 
 // Context is where the cursor stands, for completion.
@@ -32,16 +32,16 @@ type Site struct {
 	name      string // in the arguments alone
 
 	// At a supertype or a relation's target.
-	relation      typekind.Relation
+	relation      schema.RelationKind
 	declaring     string
-	declaringKind typekind.Kind
+	declaringKind schema.TypeKind
 }
 
 // scope is one open brace: a type's body, an association's edge block, or a brace nothing owns.
 type scope struct {
 	body     Context // TypeBody, EdgeBody or None
 	typeName string
-	typeKind typekind.Kind
+	typeKind schema.TypeKind
 }
 
 // DetectContext returns the context of the cursor at byte offset in text and the [Site] it read. It reads the
@@ -177,7 +177,7 @@ func opened(stack []scope, stmt []parse.Token) scope {
 // header is a type declaration's header as far as it is written.
 type header struct {
 	name     string
-	kind     typekind.Kind
+	kind     schema.TypeKind
 	datatype bool
 	extends  int // the index in the statement of "extends", or -1
 }
@@ -188,11 +188,15 @@ func typeHeader(stmt []parse.Token) (header, bool) {
 		return header{}, false
 	}
 	h := header{extends: -1}
-	modifier := ""
+	h.kind = schema.TypeConcrete
 	if at == 1 {
-		modifier = stmt[0].Value
+		switch stmt[0].Value {
+		case "abstract":
+			h.kind = schema.TypeAbstract
+		case "part":
+			h.kind = schema.TypePart
+		}
 	}
-	h.kind = typekind.Of(modifier == "abstract", modifier == "part")
 	if at+1 < len(stmt) && stmt[at+1].Kind == "UC_WORD" {
 		h.name = stmt[at+1].Value
 	}
@@ -263,9 +267,9 @@ func member(top scope, stmt []parse.Token, typing *parse.Token, offset int) (Con
 		if top.body != TypeBody {
 			return None, Site{}
 		}
-		rel := typekind.Association
+		rel := schema.RelationAssociation
 		if first.Kind == "COMP" {
-			rel = typekind.Composition
+			rel = schema.RelationComposition
 		}
 		if relationTargetNext(stmt[1:]) {
 			return RelationTarget, Site{relation: rel, declaring: top.typeName, declaringKind: top.typeKind}

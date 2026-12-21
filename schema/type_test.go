@@ -15,23 +15,23 @@ func TestType_AnswersWhatItsSourceStates(t *testing.T) {
 	t.Parallel()
 	s := loadModel(t)
 	for name, want := range map[string]struct {
-		doc            string
-		abstract, part bool
+		doc  string
+		kind schema.TypeKind
 	}{
-		"Named":  {"", true, false},
-		"Person": {"A person who orders.", false, false},
-		"Note":   {"", false, true},
-		"Order":  {"", false, false},
+		"Named":  {"", schema.TypeAbstract},
+		"Person": {"A person who orders.", schema.TypeConcrete},
+		"Note":   {"", schema.TypePart},
+		"Order":  {"", schema.TypeConcrete},
 	} {
 		ty := schemaType(t, s, name)
 		assert.False(t, ty.IsZero())
 		assert.Equal(t, name, ty.Name())
 		assert.Equal(t, want.doc, ty.Documentation(), name)
-		assert.Equal(t, want.abstract, ty.IsAbstract(), name)
-		assert.Equal(t, want.part, ty.IsPart(), name)
+		assert.Equal(t, want.kind, ty.Kind(), name)
 		assert.Equal(t, "orders", ty.SchemaName())
 		assert.Equal(t, s.SourceID(), ty.SourceID())
-		assert.Equal(t, s.SourceID(), ty.ID().SchemaPath())
+		assert.Equal(t, s.SourceID(), ty.ID().SourceID())
+		assert.Equal(t, "orders", ty.ID().SchemaName())
 		assert.Equal(t, name, ty.ID().Name())
 		assert.Equal(t, name, modelText(t, s, ty.NameSpan()))
 	}
@@ -156,4 +156,49 @@ func TestType_RelationByField(t *testing.T) {
 	assert.False(t, ok, "the field-name index is exact; the DSL spelling is Relation's")
 	_, ok = typ.RelationByField("nope")
 	assert.False(t, ok, "an unknown field resolved")
+}
+
+func TestTypeKind_ASupertypeIsAbstractOrOfTheSubtypesKind(t *testing.T) {
+	t.Parallel()
+	kinds := []schema.TypeKind{schema.TypeConcrete, schema.TypeAbstract, schema.TypePart}
+	allowed := map[[2]schema.TypeKind]bool{
+		{schema.TypeConcrete, schema.TypeConcrete}: true,
+		{schema.TypeConcrete, schema.TypeAbstract}: true,
+		{schema.TypePart, schema.TypePart}:         true,
+		{schema.TypePart, schema.TypeAbstract}:     true,
+		{schema.TypeAbstract, schema.TypeAbstract}: true,
+	}
+	for _, sub := range kinds {
+		for _, super := range kinds {
+			assert.Equal(t, allowed[[2]schema.TypeKind{sub, super}], sub.CanExtend(super), "%v.CanExtend(%v)", sub, super)
+		}
+	}
+}
+
+func TestTypeKind_APartTypeHoldsNoAssociation(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		holder schema.TypeKind
+		rel    schema.RelationKind
+		want   bool
+	}{
+		{schema.TypePart, schema.RelationAssociation, false},
+		{schema.TypePart, schema.RelationComposition, true},
+		{schema.TypeConcrete, schema.RelationAssociation, true},
+		{schema.TypeAbstract, schema.RelationAssociation, true},
+	} {
+		assert.Equal(t, row.want, row.holder.CanHold(row.rel), "%v.CanHold(%v)", row.holder, row.rel)
+	}
+}
+
+func TestTypeKind_String(t *testing.T) {
+	t.Parallel()
+	for kind, want := range map[schema.TypeKind]string{
+		schema.TypeConcrete: "concrete",
+		schema.TypeAbstract: "abstract",
+		schema.TypePart:     "part",
+		0:                   "TypeKind(0)",
+	} {
+		assert.Equal(t, want, kind.String())
+	}
 }

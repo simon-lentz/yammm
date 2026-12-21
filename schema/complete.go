@@ -261,6 +261,11 @@ func (c *completer) redeclared(kind, name string, index int, span location.Span)
 	return true
 }
 
+// typeID returns the identity of the type the schema being completed declares as name.
+func (c *completer) typeID(name string) TypeID {
+	return TypeID{sourceID: c.sourceID, schemaName: c.model.Name, name: name}
+}
+
 func (c *completer) indexTypes() {
 	types := make([]Type, 0, len(c.model.Types))
 
@@ -269,14 +274,7 @@ func (c *completer) indexTypes() {
 			continue
 		}
 
-		t := newType(
-			td.Name,
-			c.sourceID,
-			td.Span,
-			td.Documentation,
-			td.IsAbstract,
-			td.IsPart,
-		)
+		t := newType(c.typeID(td.Name), td.Span, td.Documentation, td.Kind)
 
 		t.setNameSpan(td.NameSpan)
 		t.lostMember = td.LostMember
@@ -393,7 +391,7 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 		}
 		seen[pd.Name] = pd
 
-		scope := typeScope(TypeID{schemaPath: c.sourceID, name: ownerType})
+		scope := typeScope(c.typeID(ownerType))
 		p := newProperty(
 			pd.Name,
 			pd.Span,
@@ -471,7 +469,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			rd.Documentation,
 			rd.Optional,
 			rd.Many,
-			TypeID{schemaPath: c.sourceID, name: ownerType},
+			c.typeID(ownerType),
 			props,
 		)
 
@@ -826,7 +824,7 @@ func (c *completer) validatePropertyNames() {
 
 func (c *completer) validatePrimaryKeys() {
 	for _, t := range c.schema.types {
-		if t.IsAbstract() || t.IsPart() || t.HasPrimaryKey() {
+		if t.Kind() != TypeConcrete || t.HasPrimaryKey() {
 			continue
 		}
 		// A declared primary that key extraction rejected already drew E_INVALID_PRIMARY_KEY_TYPE.

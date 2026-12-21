@@ -47,10 +47,10 @@ func (g *generator) writeClass(b *strings.Builder, t schema.Type) {
 	}
 
 	annotation := ""
-	switch {
-	case t.IsAbstract():
+	switch t.Kind() {
+	case schema.TypeAbstract:
 		annotation = "<<Abstract>>"
-	case t.IsPart():
+	case schema.TypePart:
 		annotation = "<<Part>>"
 	}
 

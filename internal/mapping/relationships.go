@@ -12,7 +12,7 @@ func Types(s schema.Schema) iter.Seq[schema.Type] {
 	return func(yield func(schema.Type) bool) {
 		for member := range s.Closure() {
 			for t := range member.Types() {
-				if !t.IsAbstract() && !yield(t) {
+				if t.Kind() != schema.TypeAbstract && !yield(t) {
 					return
 				}
 			}

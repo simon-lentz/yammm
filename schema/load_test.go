@@ -429,7 +429,7 @@ type Owner {
 	rel := assocs[0]
 	assert.False(t, rel.TargetID().IsZero(), "relation targetID should be resolved")
 	assert.Equal(t, "Target", rel.TargetID().Name())
-	assert.Equal(t, s.SourceID(), rel.TargetID().SchemaPath())
+	assert.Equal(t, s.SourceID(), rel.TargetID().SourceID())
 }
 
 func TestString_CompositionTargetIDResolved(t *testing.T) {
@@ -457,7 +457,7 @@ type Container {
 	rel := comps[0]
 	assert.False(t, rel.TargetID().IsZero(), "composition targetID should be resolved")
 	assert.Equal(t, "Component", rel.TargetID().Name())
-	assert.Equal(t, s.SourceID(), rel.TargetID().SchemaPath())
+	assert.Equal(t, s.SourceID(), rel.TargetID().SourceID())
 }
 
 func TestLoad_CrossSchemaRelationTargetID(t *testing.T) {
@@ -496,7 +496,7 @@ type Owner { id String primary --> REL t.Entity }`
 	assert.False(t, rel.TargetID().IsZero(), "relation targetID should be resolved")
 	assert.Equal(t, "Entity", rel.TargetID().Name())
 
-	assert.NotEqual(t, s.SourceID(), rel.TargetID().SchemaPath(), "targetID should point to imported schema")
+	assert.NotEqual(t, s.SourceID(), rel.TargetID().SourceID(), "targetID should point to imported schema")
 }
 
 func TestLoad_CrossSchemaCompositionTargetID(t *testing.T) {
@@ -535,7 +535,7 @@ type Container { id String primary *-> WIDGETS c.Widget }`
 	assert.False(t, rel.TargetID().IsZero(), "composition targetID should be resolved")
 	assert.Equal(t, "Widget", rel.TargetID().Name())
 
-	assert.NotEqual(t, s.SourceID(), rel.TargetID().SchemaPath(), "targetID should point to imported schema")
+	assert.NotEqual(t, s.SourceID(), rel.TargetID().SourceID(), "targetID should point to imported schema")
 }
 
 // The error is a validation error and not a parse error, so the rule is held through the completion phase.
@@ -4030,7 +4030,7 @@ func typeIDByName(t *testing.T, s schema.Schema) map[string]schema.TypeID {
 	return out
 }
 
-// StructuralHash is path-independent, so it agrees across the two loads while every SchemaPath differs.
+// StructuralHash is path-independent, so it agrees across the two loads while every source differs.
 func TestWithSyntheticRoot_SameSchemaDifferentIdentities(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -4052,8 +4052,8 @@ func TestWithSyntheticRoot_SameSchemaDifferentIdentities(t *testing.T) {
 	for name, embeddedID := range embeddedIDs {
 		diskID, ok := diskIDs[name]
 		require.True(t, ok, "type %q absent from the module-root load", name)
-		assert.NotEqual(t, diskID.SchemaPath().String(), embeddedID.SchemaPath().String(), "type %q kept its schema path across roots", name)
-		assert.True(t, strings.HasPrefix(embeddedID.SchemaPath().String(), "embedded://app/"), "type %q is not under the synthetic root: %s", name, embeddedID.SchemaPath())
+		assert.NotEqual(t, diskID.SourceID().String(), embeddedID.SourceID().String(), "type %q kept its schema path across roots", name)
+		assert.True(t, strings.HasPrefix(embeddedID.SourceID().String(), "embedded://app/"), "type %q is not under the synthetic root: %s", name, embeddedID.SourceID())
 	}
 }
 
@@ -4069,7 +4069,7 @@ func TestWithSyntheticRoot_DerivedIdentityIsExact(t *testing.T) {
 	require.NoError(t, diagtest.Err(res), firstError(res))
 
 	assert.Equal(t, "embedded://root/main.yammm", s.SourceID().String(), "entry identity")
-	assert.Equal(t, "embedded://root/a/b/x.yammm", typeIDByName(t, s)["Region"].SchemaPath().String(), "imported identity")
+	assert.Equal(t, "embedded://root/a/b/x.yammm", typeIDByName(t, s)["Region"].SourceID().String(), "imported identity")
 }
 
 func TestWithSyntheticRoot_ModuleStyleImportResolves(t *testing.T) {
@@ -4174,7 +4174,7 @@ func TestWithSyntheticRoot_DotSlashKeyMatchesBareKey(t *testing.T) {
 	})
 	require.NoError(t, diagtest.Err(res), firstError(res))
 	assert.Equal(t, "embedded://root/main.yammm", s.SourceID().String(), "entry identity")
-	assert.Equal(t, "embedded://root/a/b/x.yammm", typeIDByName(t, s)["Region"].SchemaPath().String(), "imported identity")
+	assert.Equal(t, "embedded://root/a/b/x.yammm", typeIDByName(t, s)["Region"].SourceID().String(), "imported identity")
 }
 
 // schema/gogen writes a key outside the root for an entry that sits outside the module root. The identity

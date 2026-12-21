@@ -29,6 +29,19 @@ func (k RelationKind) String() string {
 	}
 }
 
+// CanTarget reports whether a relation of kind k may target a type of kind target: an association targets a
+// concrete type, and a composition a part type.
+func (k RelationKind) CanTarget(target TypeKind) bool {
+	switch k {
+	case RelationAssociation:
+		return target == TypeConcrete
+	case RelationComposition:
+		return target == TypePart
+	default:
+		return false
+	}
+}
+
 // Relation is an association or a composition. It is immutable.
 type Relation struct{ *relationState }
 

@@ -75,8 +75,7 @@ type typeDecl struct {
 	Relations     []*relationDecl
 	Invariants    []*invariantDecl
 	Annotations   []*annotationDecl
-	IsPart        bool
-	IsAbstract    bool
+	Kind          TypeKind
 	LostMember    bool // the body may lack a member its author wrote
 	Documentation string
 	Span          location.Span

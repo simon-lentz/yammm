@@ -54,7 +54,7 @@ func (g *Graph) judgeFor(t schema.Type) judgeTarget {
 		return judgeTarget{v: g.judge, name: tag}
 	}
 	for s := range g.schema.Closure() {
-		if s.SourceID() == id.SchemaPath() {
+		if s.SourceID() == id.SourceID() {
 			return judgeTarget{v: instance.NewValidator(s, instance.WithIssueLimit(diag.NoLimit)), name: id.Name()}
 		}
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -114,11 +113,6 @@ func (c *completer) reportInheritCycle(group []Type, order map[Type]int) {
 func (c *completer) completeTypes() {
 	completed := make(map[string]bool)
 
-	schemaName := c.schema.Name()
-	for _, t := range c.schema.types {
-		t.setSchemaName(schemaName)
-	}
-
 	var completeType func(t Type)
 	completeType = func(t Type) {
 		if completed[t.Name()] {
@@ -145,10 +139,10 @@ func (c *completer) completeTypes() {
 					"unknown type %q in extends clause of type %q", ref.String(), c.typeRef(t))
 				return
 			}
-			if !typekind.Extends(t.kind(), resolved.kind()) {
+			if !t.Kind().CanExtend(resolved.Kind()) {
 				c.errorf(ref.Span(), E_INVALID_SUPERTYPE,
-					"%s %q extends %s %q: a supertype is abstract or of the subtype's own kind",
-					typeKindName(t), c.typeRef(t), typeKindName(resolved), ref.String())
+					"%s type %q extends %s type %q: a supertype is abstract or of the subtype's own kind",
+					t.Kind(), c.typeRef(t), resolved.Kind(), ref.String())
 			}
 			if c.cycleEdge(t, resolved) {
 				return
@@ -242,7 +236,7 @@ func (c *completer) completeTypes() {
 	var order []string
 	for _, t := range c.schema.types {
 		for superID := range t.SuperTypes() {
-			if superID.SchemaPath() != c.sourceID {
+			if superID.SourceID() != c.sourceID {
 				continue
 			}
 			if _, ok := subs[superID.Name()]; !ok {
@@ -282,11 +276,11 @@ func (c *completer) resolveImportedSchema(qualifier string) (Schema, bool) {
 }
 
 func (c *completer) resolveTypeID(id TypeID) Type {
-	if id.SchemaPath() == c.sourceID {
+	if id.SourceID() == c.sourceID {
 		return c.typeIndex[id.Name()]
 	}
 
-	importedSchema, ok := c.loaded[id.SchemaPath()]
+	importedSchema, ok := c.loaded[id.SourceID()]
 	if !ok {
 		return Type{}
 	}
@@ -1406,15 +1400,4 @@ func appendUniqueRelation(rivals []Relation, r Relation) []Relation {
 		return rivals
 	}
 	return append(rivals, r)
-}
-
-func typeKindName(t Type) string {
-	switch {
-	case t.IsAbstract():
-		return "abstract type"
-	case t.IsPart():
-		return "part type"
-	default:
-		return "concrete type"
-	}
 }

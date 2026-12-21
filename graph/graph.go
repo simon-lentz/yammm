@@ -128,7 +128,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 		return false, opCollector.Err()
 	}
 
-	if typ.IsPart() {
+	if typ.Kind() == schema.TypePart {
 		issue := diag.NewIssue(diag.Error, E_GRAPH_INVALID_COMPOSITION,
 			fmt.Sprintf("part type %s cannot be added directly; add it in its parent's composition", diag.QuoteValue(g.tagForm(typeID)))).
 			WithDetail(diag.DetailKeyType, g.tagForm(typeID))

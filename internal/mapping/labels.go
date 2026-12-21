@@ -117,7 +117,7 @@ func checkLengths(collector *diag.Collector, s schema.Schema, l Labels) {
 // labelsAType reports whether s declares a non-abstract type, the only kind a label is composed for.
 func labelsAType(s schema.Schema) bool {
 	for t := range s.Types() {
-		if !t.IsAbstract() {
+		if t.Kind() != schema.TypeAbstract {
 			return true
 		}
 	}

@@ -245,9 +245,9 @@ func (v *Validator) validateComposedInstance(ctx context.Context, typeName strin
 // check: completion refuses a concrete type with no primary key.
 func instantiationRefusal(typ schema.Type, typeName string, allowPartType bool, prov Provenance) (diag.Result, bool) {
 	switch {
-	case typ.IsAbstract():
+	case typ.Kind() == schema.TypeAbstract:
 		return createErrorResult(E_ABSTRACT_TYPE, fmt.Sprintf("cannot instantiate abstract type %q", typeName), prov), true
-	case !allowPartType && typ.IsPart():
+	case !allowPartType && typ.Kind() == schema.TypePart:
 		return createErrorResult(E_PART_TYPE_DIRECT, fmt.Sprintf("part type %q cannot be instantiated directly", typeName), prov), true
 	}
 	return diag.Result{}, false

@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
-	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -84,10 +83,10 @@ func TestNewIndex_TheSchemaSymbolHoldsTheFile(t *testing.T) {
 func TestNewIndex_ATypesKindIsTheDeclaredOne(t *testing.T) {
 	t.Parallel()
 	idx := index(outlineSource(t))
-	for name, want := range map[string]typekind.Kind{
-		"Entity": typekind.Of(true, false),
-		"Wheel":  typekind.Of(false, true),
-		"Car":    typekind.Of(false, false),
+	for name, want := range map[string]schema.TypeKind{
+		"Entity": schema.TypeAbstract,
+		"Wheel":  schema.TypePart,
+		"Car":    schema.TypeConcrete,
 	} {
 		sym := idx.FindByName(name, symbols.SymbolType)
 		require.NotNil(t, sym, name)

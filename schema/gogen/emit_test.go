@@ -546,7 +546,7 @@ func TestMarshal_EachStructHoldsTheKeysOfItsEntity(t *testing.T) {
 			graph := map[string]entity{}
 			for member := range s.Closure() {
 				for typ := range member.Types() {
-					if tag, ok := schema.AddressableTag(s, typ.ID()); ok && !typ.IsAbstract() && !typ.IsPart() {
+					if tag, ok := schema.AddressableTag(s, typ.ID()); ok && typ.Kind() == schema.TypeConcrete {
 						graph[tag] = entity{typ: typ}
 					}
 				}

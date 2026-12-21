@@ -38,9 +38,8 @@ func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, 
 
 	schemaHash := schema.StructuralHash(s)
 
-	names := newSchemaNames(s)
-	view := newWriterView(snap, names)
-	tt := buildTypeTable(view, names)
+	view := newWriterView(snap)
+	tt := buildTypeTable(view)
 
 	groups, err := marshalInstances(ctx, view, s, tt)
 	if err != nil {
@@ -125,7 +124,7 @@ type writerView struct {
 
 // newWriterView groups instances by their own TypeID. A type the snapshot holds with no instance keeps an
 // empty group.
-func newWriterView(snap graph.Snapshot, names schemaNames) *writerView {
+func newWriterView(snap graph.Snapshot) *writerView {
 	snapTypes := snap.Types()
 
 	byID := make(map[schema.TypeID][]graph.Instance)
@@ -155,14 +154,8 @@ func newWriterView(snap graph.Snapshot, names schemaNames) *writerView {
 		})
 		groups = append(groups, writerGroup{id: id, instances: insts})
 	}
-	// The order [buildTypeTable] gives the rows, for the same reason.
-	slices.SortFunc(groups, func(a, b writerGroup) int {
-		ea, eb := names.entry(a.id), names.entry(b.id)
-		if c := cmp.Compare(ea.Schema, eb.Schema); c != 0 {
-			return c
-		}
-		return cmp.Compare(ea.Name, eb.Name)
-	})
+	// The order [buildTypeTable] gives the rows.
+	slices.SortFunc(groups, func(a, b writerGroup) int { return a.id.Compare(b.id) })
 
 	return &writerView{
 		groups:     groups,

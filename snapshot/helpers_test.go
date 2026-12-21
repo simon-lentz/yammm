@@ -234,14 +234,14 @@ func edited[D string | []byte](t *testing.T, doc D, edits ...[2]string) D {
 // tagForm derives the naming rule from the schema's import table and calls neither the emitter nor the
 // decoder.
 func tagForm(s schema.Schema, id schema.TypeID) string {
-	if id.IsZero() || id.SchemaPath() == s.SourceID() {
+	if id.IsZero() || id.SourceID() == s.SourceID() {
 		return id.Name()
 	}
-	if alias, ok := s.FindImportAlias(id.SchemaPath()); ok {
+	if alias, ok := s.FindImportAlias(id.SourceID()); ok {
 		return alias + "." + id.Name()
 	}
 	for member := range s.Closure() {
-		if member.SourceID() == id.SchemaPath() {
+		if member.SourceID() == id.SourceID() {
 			return member.Name() + "#" + id.Name()
 		}
 	}

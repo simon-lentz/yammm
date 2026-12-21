@@ -26,8 +26,7 @@ func TestStructuralHash_TypeFieldCoverage(t *testing.T) {
 
 	classified := map[string]string{
 		"name":            "hashed via ID().Name()",
-		"isAbstract":      "hashed: decides E_ABSTRACT_TYPE",
-		"isPart":          "hashed: decides part-at-root rejection",
+		"kind":            "hashed as two booleans: decides E_ABSTRACT_TYPE and part-at-root rejection",
 		"allProperties":   "hashed via AllProperties (linearized)",
 		"primaryKeys":     "hashed via PrimaryKeys",
 		"allAssociations": "hashed via AllAssociations, edge properties included",

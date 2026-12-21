@@ -50,7 +50,6 @@ func sampleTypeRef() snapshot.TypeRef {
 	return snapshot.TypeRef{Schema: "a", Name: "Person"}
 }
 
-// schema.TypeID renders "path:name", and TypeRef "schema#name".
 func TestTypeRef_RendersSchemaHashName(t *testing.T) {
 	t.Parallel()
 	ref := sampleTypeRef()
@@ -90,7 +89,7 @@ func TestTypeRef_IsWriteOnly(t *testing.T) {
 func schemaNameOf(t *testing.T, s schema.Schema, id schema.TypeID) string {
 	t.Helper()
 	for cs := range s.Closure() {
-		if cs.SourceID() == id.SchemaPath() {
+		if cs.SourceID() == id.SourceID() {
 			return cs.Name()
 		}
 	}

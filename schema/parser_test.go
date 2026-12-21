@@ -186,11 +186,11 @@ type Person extends Base {
 `)
 	base, ok := s.Type("Base")
 	require.True(t, ok, "ok is false")
-	assert.True(t, base.IsAbstract(), "base.IsAbstract() is false")
+	assert.Equal(t, schema.TypeAbstract, base.Kind())
 
 	person, ok := s.Type("Person")
 	require.True(t, ok, "ok is false")
-	assert.False(t, person.IsAbstract(), "person.IsAbstract() is true")
+	assert.Equal(t, schema.TypeConcrete, person.Kind())
 }
 
 func TestDeclaration_PartType(t *testing.T) {
@@ -202,7 +202,7 @@ part type Wheel {
 `)
 	wheel, ok := s.Type("Wheel")
 	require.True(t, ok, "ok is false")
-	assert.True(t, wheel.IsPart(), "wheel.IsPart() is false")
+	assert.Equal(t, schema.TypePart, wheel.Kind())
 }
 
 func TestDeclaration_DataType(t *testing.T) {

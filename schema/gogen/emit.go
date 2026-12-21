@@ -163,7 +163,7 @@ func (g *generator) emitAssociation(rel schema.Relation, fields map[string]strin
 func (g *generator) emitGraph() {
 	g.buf.WriteString("type Graph struct {\n")
 	for _, t := range g.closureTypes() {
-		if t.IsAbstract() || t.IsPart() {
+		if t.Kind() != schema.TypeConcrete {
 			continue
 		}
 		key, ok := schema.AddressableTag(g.schema, t.ID())

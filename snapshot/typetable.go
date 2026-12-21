@@ -1,7 +1,6 @@
 package snapshot
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -21,24 +19,6 @@ type tableMissError struct {
 
 func (e *tableMissError) Error() string {
 	return fmt.Sprintf("type %s at %s position is absent from the types table", e.id, e.position)
-}
-
-// schemaNames maps the source identity of each schema in the import closure to its name, which the closure
-// holds once.
-type schemaNames map[location.SourceID]string
-
-func newSchemaNames(s schema.Schema) schemaNames {
-	names := make(schemaNames)
-	for cs := range s.Closure() {
-		names[cs.SourceID()] = cs.Name()
-	}
-	return names
-}
-
-// entry renders id as the document states it. The closure names id, since no snapshot holds an identity
-// outside it.
-func (n schemaNames) entry(id schema.TypeID) typeTableEntry {
-	return typeTableEntry{Schema: n[id.SchemaPath()], Name: id.Name()}
 }
 
 // typeTable is the types section under construction: every type identity the document denotes, ordered by
@@ -68,7 +48,7 @@ func (tt *typeTable) rowRef(id schema.TypeID, position string) (*int, error) {
 
 // buildTypeTable collects every type identity the view denotes. An unresolved target has no instance, so the
 // table can hold a type no instance has.
-func buildTypeTable(view *writerView, names schemaNames) *typeTable {
+func buildTypeTable(view *writerView) *typeTable {
 	seen := make(map[schema.TypeID]struct{})
 
 	var collectInstance func(inst graph.Instance)
@@ -101,22 +81,14 @@ func buildTypeTable(view *writerView, names schemaNames) *typeTable {
 		seen[u.TargetType()] = struct{}{}
 	}
 
-	// Ordered by the rendered row: a TypeID holds a source path, so its order would change the bytes when one
-	// schema text loads from another directory.
-	ids := slices.SortedFunc(maps.Keys(seen), func(a, b schema.TypeID) int {
-		ea, eb := names.entry(a), names.entry(b)
-		if c := cmp.Compare(ea.Schema, eb.Schema); c != 0 {
-			return c
-		}
-		return cmp.Compare(ea.Name, eb.Name)
-	})
+	ids := slices.SortedFunc(maps.Keys(seen), schema.TypeID.Compare)
 
 	tt := &typeTable{
 		entries: make([]typeTableEntry, 0, len(ids)),
 		index:   make(map[schema.TypeID]int, len(ids)),
 	}
 	for i, id := range ids {
-		tt.entries = append(tt.entries, names.entry(id))
+		tt.entries = append(tt.entries, typeTableEntry{Schema: id.SchemaName(), Name: id.Name()})
 		tt.index[id] = i
 	}
 	return tt

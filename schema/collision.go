@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
 func (c *completer) detectCollisions() {
@@ -217,7 +216,7 @@ func (c *completer) detectRequiredCompositionCycles() {
 			}
 			// A refused target holds no child, so it closes no cycle.
 			target := c.resolveTypeID(r.TargetID())
-			if !target.IsZero() && typekind.Targets(typekind.Composition, target.kind()) {
+			if !target.IsZero() && RelationComposition.CanTarget(target.Kind()) {
 				links[t] = append(links[t], r)
 			}
 		}
@@ -349,7 +348,7 @@ func (c *completer) requiredParts(links map[Type][]Relation) func(Type) []Type {
 
 func (c *completer) validateAssociationTargets() {
 	for _, t := range c.schema.types {
-		if !typekind.Holds(t.kind(), typekind.Association) {
+		if !t.Kind().CanHold(RelationAssociation) {
 			own := make(map[Relation]bool)
 			for r := range t.Associations() {
 				own[r] = true
@@ -374,11 +373,11 @@ func (c *completer) validateAssociationTargets() {
 		// under its own.
 		for r := range t.Associations() {
 			target := c.resolveTypeID(r.TargetID())
-			if target.IsZero() || typekind.Targets(typekind.Association, target.kind()) {
+			if target.IsZero() || RelationAssociation.CanTarget(target.Kind()) {
 				continue
 			}
-			switch {
-			case target.IsPart():
+			switch target.Kind() {
+			case TypePart:
 				c.errorf(r.Span(), E_INVALID_ASSOCIATION_TARGET,
 					"association %q in type %q cannot target part type %q",
 					r.Name(), c.typeRef(t), c.typeRef(target))
@@ -425,7 +424,7 @@ func (c *completer) validateCompositionTarget(t Type, r Relation) {
 		return
 	}
 
-	if !typekind.Targets(typekind.Composition, target.kind()) {
+	if !RelationComposition.CanTarget(target.Kind()) {
 		c.errorf(r.Span(), E_INVALID_COMPOSITION_TARGET,
 			"composition %q in type %q must reference a part type, but %q is not a part",
 			r.Name(), c.typeRef(t), c.typeRef(target))
@@ -437,7 +436,7 @@ func (c *completer) validateCompositionTarget(t Type, r Relation) {
 func (c *completer) aPartAncestorCarries(t Type, r Relation) bool {
 	for ref := range t.SuperTypes() {
 		s := c.resolveTypeID(ref)
-		if !s.IsZero() && s.IsPart() && carriesField(s.AllAssociations(), r.FieldName()) {
+		if !s.IsZero() && s.Kind() == TypePart && carriesField(s.AllAssociations(), r.FieldName()) {
 			return true
 		}
 	}

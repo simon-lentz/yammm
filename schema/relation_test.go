@@ -24,6 +24,25 @@ func TestRelationKind_String(t *testing.T) {
 	}
 }
 
+func TestRelationKind_CanTarget(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		rel    schema.RelationKind
+		target schema.TypeKind
+		want   bool
+	}{
+		{schema.RelationAssociation, schema.TypeConcrete, true},
+		{schema.RelationAssociation, schema.TypeAbstract, false},
+		{schema.RelationAssociation, schema.TypePart, false},
+		{schema.RelationComposition, schema.TypePart, true},
+		{schema.RelationComposition, schema.TypeConcrete, false},
+		{schema.RelationComposition, schema.TypeAbstract, false},
+		{0, schema.TypeConcrete, false},
+	} {
+		assert.Equal(t, row.want, row.rel.CanTarget(row.target), "%v.CanTarget(%v)", row.rel, row.target)
+	}
+}
+
 // A name that carries digits is where a field name split into words would differ from the lower-case name.
 func TestRelation_AnswersWhatItsSourceStates(t *testing.T) {
 	t.Parallel()
