@@ -1,0 +1,565 @@
+{
+  "name": "\"values\"",
+  "span": {
+    "s": 0,
+    "e": 15
+  },
+  "types": [
+    {
+      "name": "Line",
+      "name_span": {
+        "s": 27,
+        "e": 31
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 38,
+              "e": 44
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 35,
+            "e": 52
+          }
+        },
+        {
+          "name": "qty",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 58,
+              "e": 65
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 54,
+            "e": 74
+          }
+        },
+        {
+          "name": "note",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 81,
+              "e": 87
+            }
+          },
+          "span": {
+            "s": 76,
+            "e": 87
+          }
+        }
+      ],
+      "span": {
+        "s": 17,
+        "e": 89
+      }
+    },
+    {
+      "name": "Customer",
+      "name_span": {
+        "s": 96,
+        "e": 104
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 111,
+              "e": 117
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 108,
+            "e": 125
+          }
+        }
+      ],
+      "span": {
+        "s": 91,
+        "e": 127
+      }
+    },
+    {
+      "name": "Region",
+      "name_span": {
+        "s": 134,
+        "e": 140
+      },
+      "props": [
+        {
+          "name": "code",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 149,
+              "e": 155
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 144,
+            "e": 163
+          }
+        },
+        {
+          "name": "zone",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 170,
+              "e": 176
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 165,
+            "e": 184
+          }
+        }
+      ],
+      "span": {
+        "s": 129,
+        "e": 186
+      }
+    },
+    {
+      "name": "Values",
+      "name_span": {
+        "s": 193,
+        "e": 199
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 206,
+              "e": 212
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 203,
+            "e": 220
+          }
+        },
+        {
+          "name": "i",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 224,
+              "e": 231
+            }
+          },
+          "span": {
+            "s": 222,
+            "e": 231
+          }
+        },
+        {
+          "name": "big",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 237,
+              "e": 244
+            }
+          },
+          "span": {
+            "s": 233,
+            "e": 244
+          }
+        },
+        {
+          "name": "small",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 252,
+              "e": 259
+            }
+          },
+          "span": {
+            "s": 246,
+            "e": 259
+          }
+        },
+        {
+          "name": "f",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 263,
+              "e": 268
+            }
+          },
+          "span": {
+            "s": 261,
+            "e": 268
+          }
+        },
+        {
+          "name": "s",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 272,
+              "e": 278
+            }
+          },
+          "span": {
+            "s": 270,
+            "e": 278
+          }
+        },
+        {
+          "name": "b",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 282,
+              "e": 289
+            }
+          },
+          "span": {
+            "s": 280,
+            "e": 289
+          }
+        },
+        {
+          "name": "xs",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Integer",
+              "span": {
+                "s": 299,
+                "e": 306
+              }
+            },
+            "span": {
+              "s": 294,
+              "e": 307
+            }
+          },
+          "span": {
+            "s": 291,
+            "e": 307
+          }
+        },
+        {
+          "name": "fs",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Float",
+              "span": {
+                "s": 317,
+                "e": 322
+              }
+            },
+            "span": {
+              "s": 312,
+              "e": 323
+            }
+          },
+          "span": {
+            "s": 309,
+            "e": 323
+          }
+        },
+        {
+          "name": "ss",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 333,
+                "e": 339
+              }
+            },
+            "span": {
+              "s": 328,
+              "e": 340
+            }
+          },
+          "span": {
+            "s": 325,
+            "e": 340
+          }
+        },
+        {
+          "name": "matrix",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "List",
+              "elem": {
+                "kind": "Integer",
+                "span": {
+                  "s": 359,
+                  "e": 366
+                }
+              },
+              "span": {
+                "s": 354,
+                "e": 367
+              }
+            },
+            "span": {
+              "s": 349,
+              "e": 368
+            }
+          },
+          "span": {
+            "s": 342,
+            "e": 368
+          }
+        },
+        {
+          "name": "when",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 375,
+              "e": 384
+            }
+          },
+          "span": {
+            "s": 370,
+            "e": 384
+          }
+        },
+        {
+          "name": "day",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 390,
+              "e": 394
+            }
+          },
+          "span": {
+            "s": 386,
+            "e": 394
+          }
+        },
+        {
+          "name": "uid",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 400,
+              "e": 404
+            }
+          },
+          "span": {
+            "s": 396,
+            "e": 404
+          }
+        },
+        {
+          "name": "vec",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "3"
+            ],
+            "span": {
+              "s": 410,
+              "e": 419
+            }
+          },
+          "span": {
+            "s": 406,
+            "e": 419
+          }
+        },
+        {
+          "name": "absent",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 428,
+              "e": 434
+            }
+          },
+          "span": {
+            "s": 421,
+            "e": 434
+          }
+        },
+        {
+          "name": "absentList",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Integer",
+              "span": {
+                "s": 452,
+                "e": 459
+              }
+            },
+            "span": {
+              "s": 447,
+              "e": 460
+            }
+          },
+          "span": {
+            "s": 436,
+            "e": 460
+          }
+        },
+        {
+          "name": "absentFlag",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 473,
+              "e": 480
+            }
+          },
+          "span": {
+            "s": 462,
+            "e": 480
+          }
+        },
+        {
+          "name": "absentInt",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 492,
+              "e": 499
+            }
+          },
+          "span": {
+            "s": 482,
+            "e": 499
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "LINES",
+          "name_span": {
+            "s": 505,
+            "e": 510
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 518,
+              "e": 522
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 501,
+            "e": 522
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "MAIN",
+          "name_span": {
+            "s": 528,
+            "e": 532
+          },
+          "target": {
+            "name": "Line",
+            "span": {
+              "s": 537,
+              "e": 541
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 524,
+            "e": 541
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "PLACED_BY",
+          "name_span": {
+            "s": 547,
+            "e": 556
+          },
+          "target": {
+            "name": "Customer",
+            "span": {
+              "s": 563,
+              "e": 571
+            }
+          },
+          "span": {
+            "s": 543,
+            "e": 571
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CUSTOMERS",
+          "name_span": {
+            "s": 577,
+            "e": 586
+          },
+          "target": {
+            "name": "Customer",
+            "span": {
+              "s": 594,
+              "e": 602
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 573,
+            "e": 602
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "REGION",
+          "name_span": {
+            "s": 608,
+            "e": 614
+          },
+          "target": {
+            "name": "Region",
+            "span": {
+              "s": 621,
+              "e": 627
+            }
+          },
+          "span": {
+            "s": 604,
+            "e": 627
+          }
+        }
+      ],
+      "span": {
+        "s": 188,
+        "e": 629
+      }
+    }
+  ]
+}

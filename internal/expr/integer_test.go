@@ -5,11 +5,14 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/expr"
 )
 
-// Each integer operator answers the exact result where int64 holds it and errs
-// everywhere else, as arbitrary-precision arithmetic decides it.
+// Each integer operator answers the exact result where int64 holds it and errs everywhere else, as
+// arbitrary-precision arithmetic decides it.
 func TestInt64Arithmetic_IsExactOrAnError(t *testing.T) {
 	t.Parallel()
 	operands := []int64{
@@ -32,27 +35,25 @@ func TestInt64Arithmetic_IsExactOrAnError(t *testing.T) {
 			for _, b := range operands {
 				got, err := o.apply(a, b)
 				if b == 0 && o.zero != "" {
-					if err == nil || err.Error() != o.zero {
-						t.Errorf("%d %s 0: got %d, %v; want the error %q", a, op, got, err, o.zero)
-					}
+					require.EqualError(t, err, o.zero, "%d %s 0", a, op)
 					continue
 				}
-				wantExact(t, op, got, err, o.exact(new(big.Int), big.NewInt(a), big.NewInt(b)), "integer overflow in "+op)
+				wantExact(t, got, err, o.exact(new(big.Int), big.NewInt(a), big.NewInt(b)), "integer overflow in "+op)
 			}
 		}
 	}
 	for _, a := range operands {
 		got, err := expr.NegInt64(a)
-		wantExact(t, "unary -", got, err, new(big.Int).Neg(big.NewInt(a)), "integer overflow in unary -")
+		wantExact(t, got, err, new(big.Int).Neg(big.NewInt(a)), "integer overflow in unary -")
 	}
 }
 
-func wantExact(t *testing.T, op string, got int64, err error, exact *big.Int, overflow string) {
+func wantExact(t *testing.T, got int64, err error, exact *big.Int, overflow string) {
 	t.Helper()
-	switch {
-	case exact.IsInt64() && (err != nil || got != exact.Int64()):
-		t.Errorf("%s: got %d, %v; want %s", op, got, err, exact)
-	case !exact.IsInt64() && (err == nil || err.Error() != overflow):
-		t.Errorf("%s: got %d, %v; want the error %q over %s", op, got, err, overflow, exact)
+	if !exact.IsInt64() {
+		require.EqualError(t, err, overflow, "the exact result is %s", exact)
+		return
 	}
+	require.NoError(t, err, "the exact result is %s", exact)
+	assert.Equal(t, exact.Int64(), got)
 }
