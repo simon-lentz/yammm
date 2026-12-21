@@ -8,6 +8,8 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -84,6 +86,23 @@ func documentedCar(typeDoc, propertyDoc string) string {
 		return indent + "/*" + doc + "*/\n"
 	}
 	return "schema \"g\"\n\n" + comment("", typeDoc) + "type Car {\n\tid String primary\n" + comment("\t", propertyDoc) + "\tname String\n}\n"
+}
+
+// consumerModule returns a module with no requirements, for a test to compile generated files in as a consumer does.
+func consumerModule(t *testing.T) string {
+	t.Helper()
+	module := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(module, "go.mod"), []byte("module probe\n\ngo 1.26\n"), 0o600))
+	return module
+}
+
+func runGo(t *testing.T, module string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", args...)
+	cmd.Dir = module
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
 }
 
 func marshal(t *testing.T, s schema.Schema, opts ...gogen.Option) []byte {

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -657,8 +656,7 @@ func docOf(t *testing.T, src []byte, name string) string {
 // block comment's line at a form feed.
 func TestMarshal_WritesADocComment(t *testing.T) {
 	t.Parallel()
-	module := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(module, "go.mod"), []byte("module probe\n\ngo 1.26\n"), 0o600))
+	module := consumerModule(t)
 	for i, tc := range []struct{ typeDoc, propertyDoc, want string }{
 		{" Line one\n   line two\n\n   line four ", "", "// Line one\n// line two\n//\n// line four"},
 		{"", " Line one\n\t   line two\n\n\t   line four ", "// Line one\n// line two\n//\n// line four"},
@@ -703,11 +701,7 @@ func TestMarshal_WritesADocComment(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, match, "%q %q", tc.typeDoc, tc.propertyDoc)
 	}
-	vet := exec.CommandContext(t.Context(), "go", "vet", "./...")
-	vet.Dir = module
-	vet.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
-	out, err := vet.CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	runGo(t, module, "vet", "./...")
 }
 
 // The words are those Go reads build lines by and those the doc comment formatter reads as structure.

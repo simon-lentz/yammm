@@ -1,14 +1,24 @@
 package gogen_test
 
 import (
+	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // A row holds at most one temporal position, so nothing else asks for the import or the Date type that it needs.
@@ -47,15 +57,78 @@ func TestMarshal_DeclaresWhatATemporalPositionNeeds(t *testing.T) {
 	}
 }
 
-// internal/jsondata decodes documents into the package internal/temporal, which this test writes under -update.
-func TestMarshal_TheCompiledTemporalPackageIsCurrent(t *testing.T) {
+// A consumer module compiles the generated file and runs testdata/consumer/temporal against it. What the Graph writes
+// back of the document reads, as the CLI reads it, to the same graph and the same compositions.
+func TestMarshal_TheCompiledFileWritesBackWhatTheCLIReads(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join("..", "..", "internal", "temporal", "temporal_gen.go")
-	src := marshal(t, loadFixture(t, "temporal"))
-	if yammmtest.Update() {
-		require.NoError(t, os.WriteFile(path, src, 0o600))
-	}
-	want, err := os.ReadFile(path)
+	s := loadFixture(t, "temporal")
+	module := consumerModule(t)
+	pkg := filepath.Join(module, "temporal")
+	require.NoError(t, os.CopyFS(pkg, os.DirFS(filepath.Join("testdata", "consumer", "temporal"))))
+	require.NoFileExists(t, filepath.Join(pkg, "again.json"))
+	require.NoError(t, os.WriteFile(filepath.Join(pkg, "temporal.go"), marshal(t, s), 0o600))
+	runGo(t, module, "test", "-vet=all", "-count=1", "./...")
+
+	doc, err := os.ReadFile(filepath.Join(pkg, "document.json"))
 	require.NoError(t, err)
-	assert.Equal(t, string(want), string(src))
+	again, err := os.ReadFile(filepath.Join(pkg, "again.json"))
+	require.NoError(t, err)
+	// Only a required unset field is written null, and the validator reads that null as the key left out.
+	assert.Equal(t, 1, bytes.Count(again, []byte("null")), "%s", again)
+	assert.Contains(t, string(again), `"feeds":null}`)
+	assert.Equal(t, string(readSnapshot(t, s, doc)), string(readSnapshot(t, s, again)), "%s", again)
+
+	// The snapshot does not keep an empty composition apart from an absent one, and the document does.
+	want := compositionsOf(t, s, doc)
+	require.Equal(t, []string{"HAS_READING", "IN_CASING"}, want[1], "the document's second sensor")
+	assert.Equal(t, want, compositionsOf(t, s, again), "%s", again)
 }
+
+// readSnapshot reads doc as the CLI reads a data file and returns its graph's .ys document. Any diagnostic
+// fails the test.
+func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
+	t.Helper()
+	parsed, result := jsondata.Parse(t.Context(), documentSource, doc)
+	require.NoError(t, diagtest.Err(result), "%s", doc)
+	v := instance.NewValidator(s)
+	g := graph.New(s)
+	for _, typeName := range slices.Sorted(maps.Keys(parsed)) {
+		for _, raw := range parsed[typeName].Elements {
+			valid, err := v.ValidateOne(t.Context(), typeName, raw.RawInstance)
+			require.NoError(t, err, "%s", doc)
+			require.NoError(t, g.Add(t.Context(), valid), "%s", doc)
+		}
+	}
+	ys, result := diagtest.Issues(t, func() ([]byte, error) {
+		return snapshot.Marshal(t.Context(), g.Snapshot())
+	})
+	require.NoError(t, diagtest.Err(result))
+	return ys
+}
+
+// compositionsOf returns, per instance of doc, the sorted names of the compositions it states, an empty one
+// included.
+func compositionsOf(t *testing.T, s schema.Schema, doc []byte) [][]string {
+	t.Helper()
+	parsed, result := jsondata.Parse(t.Context(), documentSource, doc)
+	require.NoError(t, diagtest.Err(result), "%s", doc)
+	v := instance.NewValidator(s)
+	sensor, ok := s.Type("Sensor")
+	require.True(t, ok, "no type Sensor")
+	var out [][]string
+	for _, raw := range parsed["Sensor"].Elements {
+		_, err := v.ValidateOne(t.Context(), "Sensor", raw.RawInstance)
+		require.NoError(t, err, "%s", doc)
+		var names []string
+		for rel := range sensor.AllCompositions() {
+			if held, ok := raw.Properties[rel.FieldName()]; ok && held != nil {
+				names = append(names, rel.Name())
+			}
+		}
+		slices.Sort(names)
+		out = append(out, names)
+	}
+	return out
+}
+
+var documentSource = yammmtest.Must(location.NewSourceID("test://document.json"))
