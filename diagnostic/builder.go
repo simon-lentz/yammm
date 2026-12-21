@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/internal/issuecause"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -18,11 +17,6 @@ import (
 //	    Build()
 type IssueBuilder struct {
 	issue Issue
-}
-
-func init() {
-	issuecause.Set = func(builder any, cause error) { builder.(*IssueBuilder).issue.cause = cause } //nolint:errcheck // the hook's contract names the type
-	issuecause.Of = func(issue any) error { return issue.(Issue).cause }                            //nolint:errcheck // the hook's contract names the type
 }
 
 // NewIssue starts an issue. It panics on a severity outside [Fatal] to [Hint], a zero code or an empty
@@ -89,6 +83,12 @@ func (b *IssueBuilder) WithPath(sourceName, path string) *IssueBuilder {
 
 func (b *IssueBuilder) WithHint(hint string) *IssueBuilder {
 	b.issue.hint = hint
+	return b
+}
+
+// WithCause sets the Go error behind the issue. A nil err sets none.
+func (b *IssueBuilder) WithCause(err error) *IssueBuilder {
+	b.issue.cause = err
 	return b
 }
 

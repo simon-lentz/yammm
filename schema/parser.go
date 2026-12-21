@@ -233,7 +233,7 @@ func (p *schemaParser) constraint(c *parse.Constraint) (Constraint, DataTypeRef)
 		values := c.EnumValues()
 		return parsedEnumConstraint(values, len(c.EnumLits)-len(values)), DataTypeRef{}
 	case parse.ConstraintPattern:
-		return parsedPatternConstraint(c.PatternRegexp()), DataTypeRef{}
+		return PatternConstraint{compiled: c.PatternRegexp()}, DataTypeRef{}
 	case parse.ConstraintTimestamp:
 		return newTimestampConstraint(), DataTypeRef{}
 	case parse.ConstraintDate:

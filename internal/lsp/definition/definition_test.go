@@ -10,12 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/definition"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // definitionAt asks for the definition at the ¦ of cursor, a part of doc's text with that mark in it. The text
@@ -91,7 +91,7 @@ func TestAtPosition_AnOpenImportIsNamedByItsDocument(t *testing.T) {
 	parts := testutil.DocumentAt(filepath.Join("testdata", "parts.yammm"), []byte("schema \"parts\" type Wheel { id String primary }"))
 	parts.URI = "file:///client/parts.yammm"
 	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).
-		Analyze(t.Context(), main, []analysis.Document{main, parts}, analysis.Load{ModuleRoot: filepath.Dir(main.Key)})
+		Analyze(t.Context(), main, []analysis.Document{main, parts}, filepath.Dir(main.Key))
 	require.NoError(t, err)
 	for cursor, characters := range map[string][2]uint32{"(many) parts.Wh¦eel": {20, 25}, "as pa¦rts": {0, 14}} {
 		assert.Equal(t, &protocol.Location{URI: parts.URI, Range: protocol.Range{
@@ -103,8 +103,7 @@ func TestAtPosition_AnOpenImportIsNamedByItsDocument(t *testing.T) {
 
 func TestAtPosition_ADocumentNoLoadReadHasNoDefinition(t *testing.T) {
 	t.Parallel()
-	refused := analysis.Document{URI: "file:///%FF.yammm"}
-	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).SnapshotForResult(refused, nil, diagnostic.Result{})
-	require.NoError(t, err)
-	assert.Nil(t, definition.AtPosition(snapshot, &docstate.Snapshot{URI: refused.URI}, 0, 0, slog.New(slog.DiscardHandler)))
+	const uri = "file:///%FF.yammm"
+	snapshot := analysis.Refused(uri, location.ErrInvalidUTF8Path)
+	assert.Nil(t, definition.AtPosition(snapshot, &docstate.Snapshot{URI: uri}, 0, 0, slog.New(slog.DiscardHandler)))
 }

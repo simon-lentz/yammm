@@ -157,6 +157,7 @@ func TestScanDir_ABrokenLinkIsAnIOEntryThatNamesItsCause(t *testing.T) {
 	require.ErrorAs(t, statErr, &pathErr)
 	assert.Contains(t, detail, "broken.ys")
 	assert.Contains(t, detail, pathErr.Err.Error())
+	assert.ErrorIs(t, entry.Err, pathErr.Err, "the open's error is the cause")
 }
 
 // A target backdated a year under a link made now makes lstat and stat disagree; f.Stat answers for the file

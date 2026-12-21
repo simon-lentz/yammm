@@ -18,9 +18,7 @@ type Issue struct {
 	hint       string
 	related    []RelatedInfo
 	details    []Detail
-
-	// The Go error behind a cancellation, or nil.
-	cause error
+	cause      error
 }
 
 func (i Issue) Severity() Severity {
@@ -52,6 +50,12 @@ func (i Issue) Path() string {
 
 func (i Issue) Hint() string {
 	return i.hint
+}
+
+// Cause returns the Go error behind the issue, such as the context's error behind a cancellation or the
+// host's behind a failed read, or nil when there is none. No rendered form of an issue holds it.
+func (i Issue) Cause() error {
+	return i.cause
 }
 
 func (i Issue) HasSpan() bool {

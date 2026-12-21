@@ -170,6 +170,7 @@ func readHeader(r io.Reader) (*Header, error) {
 			sd.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, E_SNAPSHOT_IO,
 				"read header: "+lr.readErr.Error()).
 				WithDetail(diagnostic.DetailKeyDetail, lr.readErr.Error()).
+				WithCause(lr.readErr).
 				Build())
 			return nil, sd.collector.Err()
 		}

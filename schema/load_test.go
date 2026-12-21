@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -26,7 +27,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/source"
@@ -2432,9 +2432,8 @@ func TestLoadSourcesWithEntry_RefusesARootThatIsNoDirectoryAtTheStart(t *testing
 	}
 }
 
-// A missing plain WithModuleRoot root loads, since it may name the keys of sources that are not on disk. It
-// does so after a found root too: the option passed last names the root and its origin.
-func TestLoadSourcesWithEntry_AnExplicitRootIsOpenedAsLoadOpensIt(t *testing.T) {
+// A root of in-memory sources may name the keys of sources that are not on disk, so a missing one loads.
+func TestLoadSourcesWithEntry_RefusesARootAsLoadDoesUnlessItIsMissing(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "solo.yammm")
@@ -2447,51 +2446,47 @@ func TestLoadSourcesWithEntry_AnExplicitRootIsOpenedAsLoadOpensIt(t *testing.T) 
 		root  string
 		loads bool
 	}{{plain, false}, {filepath.Join(dir, "missing"), true}, {filepath.Join(plain, "sub"), false}} {
-		root := row.root
-		_, want := schema.Load(t.Context(), entry, schema.WithModuleRoot(root))
-		require.Error(t, want, root)
-		_, got := schema.LoadSourcesWithEntry(t.Context(), sources, entry, loadopt.ModuleRoot[schema.Option](root, diagnostic.ModuleRootExplicit))
-		require.EqualError(t, got, want.Error(), root)
-		if re, ok := errors.AsType[*diagnostic.ResultError](got); assert.True(t, ok, root) {
-			assert.True(t, re.Result.HasFatal(), "under the found explicit root %q the refusal %v is no Fatal", root, got)
-		}
-		_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(root))
+		_, want := schema.Load(t.Context(), entry, schema.WithModuleRoot(row.root))
+		require.ErrorIs(t, want, schema.E_LOAD_IO_FAILURE, row.root)
+		_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(row.root))
 		if row.loads {
-			require.NoError(t, err, "WithModuleRoot(%q) failed a load that imports nothing", root)
-			found := loadopt.ModuleRoot[schema.Option](dir, diagnostic.ModuleRootExplicit)
-			_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, found, schema.WithModuleRoot(root))
-			require.NoError(t, err, "WithModuleRoot(%q) after a found explicit root failed a load that imports nothing", root)
+			require.NoError(t, err, "WithModuleRoot(%q) failed a load that imports nothing", row.root)
 		} else {
-			require.EqualError(t, err, want.Error(), "WithModuleRoot(%q) gave another error than Load's", root)
+			require.EqualError(t, err, want.Error(), "WithModuleRoot(%q) gave another error than Load's", row.root)
 		}
 	}
 	_, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithModuleRoot(dir))
 	assert.NoError(t, err)
 }
 
-// The schema's directory does not exist yet, and the schema imports nothing.
-func TestLoadSourcesWithEntry_AFoundRootIsOpenedAtItsFirstImport(t *testing.T) {
-	t.Parallel()
-	missing := filepath.Join(t.TempDir(), "missing")
-	entry := filepath.Join(missing, "solo.yammm")
-	sources := map[string][]byte{entry: []byte(soloSchema)}
-	for _, origin := range []string{diagnostic.ModuleRootDiscovered, diagnostic.ModuleRootDefault} {
-		s, err := schema.LoadSourcesWithEntry(t.Context(), sources, entry, loadopt.ModuleRoot[schema.Option](missing, origin))
-		if assert.NoError(t, err, "a %s root that does not exist failed a load that imports nothing", origin) {
-			assert.False(t, s.IsZero(), origin)
-		}
-	}
-}
-
-// Load runs the ladder itself, so it refuses a root found by another ladder rather than ignore the origin it
-// carries.
-func TestLoad_RefusesAFoundRoot(t *testing.T) {
+// A caller tells a missing schema file from an unreadable one by the host's error behind the failure.
+func TestLoad_AFailedReadKeepsItsCause(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	entry := filepath.Join(dir, "solo.yammm")
-	require.NoError(t, os.WriteFile(entry, []byte(soloSchema), 0o600))
-	_, err := schema.Load(t.Context(), entry, loadopt.ModuleRoot[schema.Option](dir, diagnostic.ModuleRootDiscovered))
-	assert.ErrorContains(t, err, "schema.Load does not take the ModuleRoot option")
+	entry := filepath.Join(dir, "main.yammm")
+	writeHostPathFile(t, entry, "schema \"main\"\n\nimport \"./dep\" as d\n")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "dep.yammm"), 0o750))
+	missing := filepath.Join(dir, "missing")
+	inMemory := map[string][]byte{"main.yammm": []byte(okSchema)}
+
+	_, err := schema.Load(t.Context(), missing)
+	require.ErrorIs(t, err, schema.E_LOAD_IO_FAILURE)
+	require.ErrorIs(t, err, fs.ErrNotExist, "a missing entry")
+
+	_, err = schema.Load(t.Context(), entry, schema.WithModuleRoot(missing))
+	require.ErrorIs(t, err, fs.ErrNotExist, "a missing module root")
+
+	_, err = schema.Load(t.Context(), entry)
+	require.ErrorIs(t, err, schema.E_LOAD_IO_FAILURE)
+	re, ok := errors.AsType[*diagnostic.ResultError](err)
+	require.True(t, ok)
+	require.Len(t, re.Unwrap(), 1, "an import that names a directory")
+	require.NotErrorIs(t, err, fs.ErrNotExist)
+
+	_, err = schema.LoadSourcesWithEntry(t.Context(), inMemory, "caf\xff.yammm", schema.WithModuleRoot(dir))
+	require.ErrorIs(t, err, location.ErrInvalidUTF8Path)
+	_, err = schema.LoadString(t.Context(), okSchema, "caf\xff")
+	assert.ErrorIs(t, err, location.ErrInvalidUTF8Path)
 }
 
 // A path that names nothing is the schema's to correct, an Error E_IMPORT_RESOLVE. A file the filesystem
@@ -4776,11 +4771,8 @@ func TestLoadSourcesWithEntry_EmptyKeyIsRefused(t *testing.T) {
 			root := row.root(t)
 			for i := range 20 {
 				_, err := schema.LoadSourcesWithEntry(t.Context(), sources, "", schema.WithSourcesOnly(true), schema.WithModuleRoot(root))
-				require.Error(t, err, "run %d loaded; want the empty key refused", i)
-				// The loader renders the cause into a diagnostic, so the sentinel reaches the caller as text
-				// and not through the error chain.
-				require.ErrorIs(t, err, schema.E_LOAD_IO_FAILURE, "%d", i)
-				require.Contains(t, err.Error(), location.ErrEmptyPath.Error(), "%d", i)
+				require.ErrorIs(t, err, schema.E_LOAD_IO_FAILURE, "run %d", i)
+				require.ErrorIs(t, err, location.ErrEmptyPath, "run %d", i)
 			}
 		})
 	}
@@ -4848,25 +4840,25 @@ func TestLoadSourcesWithEntry_RecordsEachHostPathThatNamesASourceOnce(t *testing
 	for name, text := range files {
 		writeHostPathFile(t, filepath.Join(root, name), text)
 	}
-	var read map[location.SourceID]loadopt.Read
+	var loaded schema.Sources
 	_, err = schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{"main.yammm": []byte(files["main.yammm"])}, "main.yammm",
-		schema.WithModuleRoot(root), loadopt.CaptureRead[schema.Option](&read))
+		schema.WithModuleRoot(root), schema.WithSourcesTo(&loaded))
 	require.NoError(t, err)
 	depID, err := location.SourceIDFromPath(filepath.Join(root, "dep.yammm"))
 	require.NoError(t, err)
-	assert.Equal(t, []string{filepath.Join(root, "dep.yammm")}, read[depID].Paths)
+	assert.Equal(t, []string{filepath.Join(root, "dep.yammm")}, maps.Collect(loaded.Reads())[depID].ImportPaths)
 
 	sources := map[string][]byte{}
 	for name, text := range files {
 		sources[name] = []byte(text)
 	}
-	read = nil
 	_, err = schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm",
-		schema.WithSyntheticRoot("embedded://app"), loadopt.CaptureRead[schema.Option](&read))
+		schema.WithSyntheticRoot("embedded://app"), schema.WithSourcesTo(&loaded))
 	require.NoError(t, err)
-	require.NotEmpty(t, read)
-	for id, r := range read {
-		assert.Empty(t, r.Paths, "a synthetic source %s has no host path", id)
+	reads := maps.Collect(loaded.Reads())
+	require.Len(t, reads, len(files))
+	for id, read := range reads {
+		assert.Zero(t, read, "a synthetic source %s has no host path", id)
 	}
 }
 

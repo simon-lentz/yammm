@@ -3,9 +3,8 @@
 // The parser builds the tree, the schema package stores and checks it, and the instance layer's evaluator
 // runs it. Nothing outside this module reads the tree.
 //
-// A schema.Invariant keeps its tree, and a schema.PatternConstraint its compiled pattern, in unexported
-// fields. The validator reads the tree through [InvariantExpression], and internal/value's pattern check
-// reads the pattern through [PatternRegexp].
+// A schema.Invariant keeps its tree in an unexported field, which the validator reads through
+// [InvariantExpression].
 //
 // [LookupBuiltin] exposes the catalogue of pipeline builtins. The evaluator enforces the arity fields and
 // AcceptBody from it, and panics at start on a builtin it lacks. The schema layer's static checker follows

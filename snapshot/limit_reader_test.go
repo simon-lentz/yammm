@@ -87,6 +87,7 @@ func TestReadHeader_ReaderErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, result := headerIssues(t, &errReader{err: tc.err})
 			require.Error(t, diagnostictest.Err(result), "reader error should error")
+			assert.Equal(t, tc.want == snapshot.E_SNAPSHOT_IO, errors.Is(diagnostictest.Err(result), tc.err), "the reader's error is the cause")
 			var issues []diagnostic.Issue
 			for issue := range result.Errors() {
 				issues = append(issues, issue)

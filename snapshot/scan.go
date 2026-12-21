@@ -111,6 +111,7 @@ func scanFile(name, path string) (ScanEntry, bool) {
 				fmt.Sprintf("open %q: %v", path, err)).
 				WithDetail(diagnostic.DetailKeyFilePath, path).
 				WithDetail(diagnostic.DetailKeyDetail, err.Error()).
+				WithCause(err).
 				Build(),
 		)}, true
 	}

@@ -417,7 +417,7 @@ The language server follows the same rule, and an editor's workspace folder is n
 
 A marker file holds at most 64 KiB, and only blank lines and comment lines. A blank line holds only spaces (U+0020) and tabs (U+0009). A comment line's first byte after its spaces and tabs is `#`. A line ends at U+000A, U+000D or a CR LF pair. Any other content, a byte order mark included, fails the load with `E_LOAD_MODULE_ROOT_MALFORMED`.
 
-**Size:** A schema file that a load reads holds at most 16 MiB (16777216 bytes). A larger one is refused before it is parsed, with `E_LOAD_SOURCE_TOO_LARGE` at Error severity. The report stands at the import declaration, and has no position for the entry file. Text passed to `LoadString` or `LoadSourcesWithEntry` has no limit.
+**Size:** A schema file that a load reads holds at most 16 MiB (16777216 bytes). A larger one is refused before it is parsed, with `E_LOAD_SOURCE_TOO_LARGE` at Error severity. The report stands at the import declaration, and has no position for the entry file. Text passed to `LoadString`, `LoadSourcesWithEntry` or `WithOverlay` has no limit.
 
 **Security:** An import cannot leave the module root. The check follows the rule for the path's text ([File Extension and Conventions](#file-extension-and-conventions)) and precedes every lookup, so it holds for an in-memory source too. The path is cleaned first: `l/../x` is walked as `x`. A `yammm.mod` gives imports read access to its directory's whole subtree.
 

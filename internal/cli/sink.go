@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -183,7 +182,7 @@ func (s *DiagnosticSink) AddFailure(err error) error {
 // that fails still renders excerpts. [DiagnosticSink.addSchemaLoad] records the load.
 func (s *DiagnosticSink) schemaLoadOptions() []schema.Option {
 	s.load = diagnostic.NewCollector(diagnostic.NoLimit)
-	return []schema.Option{loadopt.CaptureSources[schema.Option](&s.captured), schema.WithWarnings(s.load.Collect)}
+	return []schema.Option{schema.WithSourcesTo(&s.captured), schema.WithWarnings(s.load.Collect)}
 }
 
 // addSchemaLoad records the schema load [DiagnosticSink.schemaLoadOptions] began, its warnings and the
@@ -268,6 +267,3 @@ func PlaceIn(path string, result diagnostic.Result) diagnostic.Result {
 	})
 	return c.Result()
 }
-
-// capturedSources returns the sources the last captured load read, or the zero Sources.
-func (s *DiagnosticSink) capturedSources() schema.Sources { return s.captured }

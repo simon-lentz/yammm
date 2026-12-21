@@ -2,7 +2,6 @@ package schema
 
 import (
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/parse"
 )
 
@@ -92,7 +91,7 @@ var (
 
 	// E_LOAD_IO_FAILURE indicates an I/O error during schema loading, or a load whose arguments or module
 	// root the loader refuses.
-	E_LOAD_IO_FAILURE = moduleroot.LoadIOFailure
+	E_LOAD_IO_FAILURE = diagnostic.NewCode("E_LOAD_IO_FAILURE")
 
 	// E_LOAD_SOURCE_TOO_LARGE indicates a schema file over the source bound, 16 MiB. A source a caller hands
 	// to a load in memory is not bounded.
@@ -101,7 +100,7 @@ var (
 	// E_LOAD_MODULE_ROOT_MALFORMED indicates a yammm.mod marker that is not a regular file, is larger than
 	// the marker bound, is a link that resolves to no file, or holds anything but blank lines and comment
 	// lines.
-	E_LOAD_MODULE_ROOT_MALFORMED = moduleroot.MalformedMarker
+	E_LOAD_MODULE_ROOT_MALFORMED = diagnostic.NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
 
 	// E_UNKNOWN_ANNOTATION indicates an annotation name yammm defines at neither placement. A name defined at
 	// the other placement draws E_INVALID_ANNOTATION.

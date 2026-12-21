@@ -281,7 +281,7 @@ func hashConstraint(h io.Writer, c Constraint) {
 		// The count keeps the encoding of a pattern list, so a hash a consumer stored holds.
 		writeTag(h, "c:pattern")
 		writeLen(h, 1)
-		writeStr(h, cc.Pattern())
+		writeStr(h, cc.compiled.String())
 
 	case VectorConstraint:
 		writeTag(h, "c:vector")

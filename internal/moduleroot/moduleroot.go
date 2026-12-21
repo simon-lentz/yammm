@@ -21,13 +21,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/location"
-)
-
-// The codes [Issue] raises, which package schema exports under their own names.
-var (
-	LoadIOFailure   = diagnostic.NewCode("E_LOAD_IO_FAILURE")
-	MalformedMarker = diagnostic.NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
 )
 
 // Marker is the name of the file that marks its directory as a module root.
@@ -196,20 +189,4 @@ func checkMarkerContent(path string, content []byte) error {
 		}
 		rest = rest[end+1:]
 	}
-}
-
-// Issue converts a [Find] error into the diagnostic a load reports for it. A [MalformedError] is an Error
-// E_LOAD_MODULE_ROOT_MALFORMED carrying the marker's directory, and any other error is a Fatal
-// E_LOAD_IO_FAILURE. The issue carries no span, since the source registry holds .yammm sources only.
-func Issue(err error) diagnostic.Issue {
-	if malformed, ok := errors.AsType[*MalformedError](err); ok {
-		root := filepath.Dir(malformed.Path)
-		if id, err := location.SourceIDFromPath(root); err == nil {
-			root = id.String()
-		}
-		return diagnostic.NewIssue(diagnostic.Error, MalformedMarker, malformed.Error()).
-			WithDetail(diagnostic.DetailKeyModuleRoot, root).
-			WithDetail(diagnostic.DetailKeyModuleRootOrigin, diagnostic.ModuleRootDiscovered).Build()
-	}
-	return diagnostic.NewIssue(diagnostic.Fatal, LoadIOFailure, err.Error()).Build()
 }

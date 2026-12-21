@@ -2,12 +2,10 @@ package schema
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/loadopt"
-	"github.com/simon-lentz/yammm/internal/source"
-	"github.com/simon-lentz/yammm/location"
 )
 
 // Option configures a load by [Load], [LoadString] or [LoadSourcesWithEntry]. A load refuses an option it
@@ -21,48 +19,46 @@ const (
 	optModuleRoot optionKind = iota
 	optSourcesOnly
 	optSyntheticRoot
-	optImportsAllowed
-	optCaptureSources
-	optCaptureRead
-	optRootOrigin
+	optOverlay
+	optSourcesTo
 	optWarnings
 )
 
 var optionNames = [...]string{
-	optModuleRoot:     "WithModuleRoot",
-	optSourcesOnly:    "WithSourcesOnly",
-	optSyntheticRoot:  "WithSyntheticRoot",
-	optImportsAllowed: "WithImportsAllowed",
-	optCaptureSources: "CaptureSources",
-	optCaptureRead:    "CaptureRead",
-	optRootOrigin:     "ModuleRoot",
-	optWarnings:       "WithWarnings",
+	optModuleRoot:    "WithModuleRoot",
+	optSourcesOnly:   "WithSourcesOnly",
+	optSyntheticRoot: "WithSyntheticRoot",
+	optOverlay:       "WithOverlay",
+	optSourcesTo:     "WithSourcesTo",
+	optWarnings:      "WithWarnings",
 }
 
 type loadConfig struct {
-	given           []optionKind // every option passed, in argument order
-	moduleRoot      string
-	syntheticRoot   string
-	sourceRegistry  *source.Registry
-	disallowImports bool
-	sourcesOnly     bool
-	sourcesOut      *Sources
-	readOut         *map[location.SourceID]loadopt.Read
-	// moduleRootOrigin is the origin loadopt.ModuleRoot states. WithModuleRoot clears it, so the option
-	// passed last names both the root and its origin.
-	moduleRootOrigin string
-	warnings         func(diagnostic.Issue)
+	given         []optionKind // every option passed, in argument order
+	moduleRoot    string
+	syntheticRoot string
+	sourcesOnly   bool
+	overlay       map[string][]byte
+	sourcesTo     *Sources
+	warnings      func(diagnostic.Issue)
 	// syntheticRootSet tells an empty root, which is an error, from no option.
 	syntheticRootSet bool
+
+	sources Sources // the load's own, which *sourcesTo holds too
 }
 
 // loadIssueLimit is the most failures one load collects. A Fatal that ends the load joins them past it.
 const loadIssueLimit = 100
 
+// newLoadConfig applies opts and stores the load's sources where [WithSourcesTo] asks, so a load that is then
+// refused has them too.
 func newLoadConfig(opts []Option) *loadConfig {
-	cfg := &loadConfig{}
+	cfg := &loadConfig{sources: newSources()}
 	for _, opt := range opts {
 		opt(cfg)
+	}
+	if cfg.sourcesTo != nil {
+		*cfg.sourcesTo = cfg.sources
 	}
 	return cfg
 }
@@ -86,7 +82,7 @@ func (c *loadConfig) refuse(call string, takes ...optionKind) error {
 }
 
 // WithModuleRoot sets the root directory for module-style imports, which is also the import sandbox's
-// boundary and the directory a relative source key resolves under. An empty root sets none, and any other
+// boundary and where a relative key of [LoadSourcesWithEntry] resolves. An empty root sets none, and any other
 // reads no yammm.mod marker. [LoadString] refuses the option, and so does a load given [WithSyntheticRoot].
 // [Load] refuses a root it cannot open with a Fatal E_LOAD_IO_FAILURE, and [LoadSourcesWithEntry] one that is
 // a file or lies under one, or that is on disk and cannot be opened for an import.
@@ -94,7 +90,6 @@ func WithModuleRoot(root string) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optModuleRoot)
 		c.moduleRoot = root
-		c.moduleRootOrigin = ""
 	}
 }
 
@@ -121,49 +116,23 @@ func WithSyntheticRoot(root string) Option {
 	}
 }
 
-func init() {
-	loadopt.WithImportsAllowedHook = func(allowed bool) any { return withImportsAllowed(allowed) }
-	loadopt.CaptureSourcesHook = func(dst any) any { return captureSources(dst.(*Sources)) } //nolint:errcheck // loadopt.CaptureSources names *Sources
-	loadopt.CaptureReadHook = func(dst any) any {
-		return captureRead(dst.(*map[location.SourceID]loadopt.Read)) //nolint:errcheck // loadopt.CaptureRead names the map
-	}
-	loadopt.ModuleRootHook = func(root, origin string) any { return moduleRootFrom(root, origin) }
-}
-
-// withImportsAllowed selects whether imports are processed. With false, the first import declaration draws
-// one E_IMPORT_NOT_ALLOWED, and the analysis continues with every import's alias deferred.
-func withImportsAllowed(allowed bool) Option {
+// WithOverlay gives [Load] sources that stand in for the files at their paths, such as an editor's unsaved
+// documents. A key resolves as Load's path does and may name no file on disk, and the entry can be one of them.
+// Two keys that name one source are refused. [LoadString] and [LoadSourcesWithEntry] refuse the option.
+func WithOverlay(files map[string][]byte) Option {
+	files = maps.Clone(files)
 	return func(c *loadConfig) {
-		c.given = append(c.given, optImportsAllowed)
-		c.disallowImports = !allowed
+		c.given = append(c.given, optOverlay)
+		c.overlay = files
 	}
 }
 
-// captureSources stores the load's source registry in *dst before the load reads anything, so a caller can
-// render excerpts for a failed load. A nil dst captures nothing.
-func captureSources(dst *Sources) Option {
+// WithSourcesTo stores the load's [Sources] in *dst before the load reads anything, so a caller has them for a
+// load that fails. They are complete when the load returns. A nil dst stores nothing.
+func WithSourcesTo(dst *Sources) Option {
 	return func(c *loadConfig) {
-		c.given = append(c.given, optCaptureSources)
-		c.sourcesOut = dst
-	}
-}
-
-// captureRead stores in *dst, when the load starts, the map the load fills with each source it parses or an
-// import names. A nil dst captures nothing.
-func captureRead(dst *map[location.SourceID]loadopt.Read) Option {
-	return func(c *loadConfig) {
-		c.given = append(c.given, optCaptureRead)
-		c.readOut = dst
-	}
-}
-
-// moduleRootFrom is [WithModuleRoot] for a root its caller found by moduleroot.Resolve, with the origin
-// import diagnostics state. [Load] runs that ladder itself and refuses the option.
-func moduleRootFrom(root, origin string) Option {
-	return func(c *loadConfig) {
-		WithModuleRoot(root)(c)
-		c.given = append(c.given, optRootOrigin)
-		c.moduleRootOrigin = origin
+		c.given = append(c.given, optSourcesTo)
+		c.sourcesTo = dst
 	}
 }
 
@@ -175,12 +144,4 @@ func WithWarnings(fn func(diagnostic.Issue)) Option {
 		c.given = append(c.given, optWarnings)
 		c.warnings = fn
 	}
-}
-
-func (c *loadConfig) startCapture() {
-	if c.sourcesOut == nil {
-		return
-	}
-	c.sourceRegistry = source.NewRegistry()
-	*c.sourcesOut = newSources(c.sourceRegistry)
 }

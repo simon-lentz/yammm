@@ -89,7 +89,7 @@ Warnings are never in the error, and are lost without a callback. Pass `WithWarn
 | `schema.LoadString(ctx, text, name)` | One text, no imports |
 | `schema.LoadSourcesWithEntry(ctx, sources, "main.yammm", opts...)` | A `map[string][]byte` of path to text |
 
-`schema.WithModuleRoot(dir)` sets the root of module-style imports. For embedded sources, pass `schema.WithSyntheticRoot("embedded://app")` to `LoadSourcesWithEntry` in its place.
+`schema.WithModuleRoot(dir)` sets the root of module-style imports. For embedded sources, pass `schema.WithSyntheticRoot("embedded://app")` to `LoadSourcesWithEntry` in its place. `schema.WithOverlay(files)` gives `Load` texts that stand in for files on disk. `schema.WithSourcesTo(&src)` stores the sources of a load, also of one that fails.
 
 Read a schema with `Name`, `Type(name)`, `Types`, `DataType(name)`, `DataTypes` and `Imports`.
 

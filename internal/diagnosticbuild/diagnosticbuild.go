@@ -7,7 +7,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/issuecause"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -66,20 +65,17 @@ func DuplicateRoot(typeName, key string, p, first Provenance) diagnostic.Issue {
 // Cancelled starts the Fatal E_CONTEXT_CANCELLED for err, the context's error or one that wraps it. The
 // call's [diagnostic.ResultError] unwraps to err.
 func Cancelled(err error, message string) *diagnostic.IssueBuilder {
-	b := diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_CONTEXT_CANCELLED, message)
-	issuecause.Set(b, err)
-	return b
+	return diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_CONTEXT_CANCELLED, message).WithCause(err)
 }
 
 func Rebuild(issue diagnostic.Issue, sev diagnostic.Severity, message string) *diagnostic.IssueBuilder {
-	b := diagnostic.NewIssue(sev, issue.Code(), message).
+	return diagnostic.NewIssue(sev, issue.Code(), message).
 		WithSpan(issue.Span()).
 		WithPath(issue.SourceName(), issue.Path()).
 		WithHint(issue.Hint()).
 		WithRelated(issue.Related()...).
-		WithDetails(issue.Details()...)
-	issuecause.Set(b, issuecause.Of(issue))
-	return b
+		WithDetails(issue.Details()...).
+		WithCause(issue.Cause())
 }
 
 // Root is a root instance a validator judged on its caller's behalf.

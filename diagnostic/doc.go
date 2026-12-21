@@ -11,9 +11,10 @@
 // A YAMMM operation that can fail returns (T, error), and one that produces no value returns an error alone.
 // A lookup whose caller needs no reason, such as instance.Validator.PrimaryKeyOf, returns false as its last
 // value. A failure that draws issues is one *[ResultError] holding the Fatal and Error issues the call drew,
-// and the call returns the zero T beside it unless its doc states a partial value. A cancelled call's error
-// matches its context's under errors.Is. An option a call does not take, or a value outside an option's
-// domain, is a plain error, as is any failure of a call that draws no issues, such as neo4j.ParseConstraints.
+// and the call returns the zero T beside it unless its doc states a partial value. errors.Is finds the
+// [Issue.Cause] of each, so a cancelled call's error matches its context's. An option a call does not take, or
+// a value outside an option's domain, is a plain error, as is any failure of a call that draws no issues, such
+// as neo4j.ParseConstraints.
 //
 // A call that can draw an issue below failure severity takes a WithWarnings option in its package's Option
 // type. The callback receives each such issue on the calling goroutine, before the call returns, in the order

@@ -436,34 +436,28 @@ func (EnumConstraint) isResolved() bool { return true }
 // anywhere in the value unless it is anchored. The zero PatternConstraint holds no pattern, and
 // [CheckConstraint] refuses it.
 type PatternConstraint struct {
-	pattern  string
 	compiled *regexp.Regexp // nil when the constraint holds no pattern
-}
-
-// parsedPatternConstraint keeps compiled, which is nil when internal/parse refused the source's pattern.
-func parsedPatternConstraint(compiled *regexp.Regexp) PatternConstraint {
-	if compiled == nil {
-		return PatternConstraint{}
-	}
-	return PatternConstraint{pattern: compiled.String(), compiled: compiled}
 }
 
 func (PatternConstraint) Kind() ConstraintKind { return KindPattern }
 func (PatternConstraint) constraint()          {}
 
-// Pattern returns the regex pattern's source text, or "" when the constraint holds no pattern.
-func (c PatternConstraint) Pattern() string { return c.pattern }
+// Regexp returns the compiled pattern, or nil when the constraint holds none.
+func (c PatternConstraint) Regexp() *regexp.Regexp { return c.compiled }
 
 func (c PatternConstraint) String() string {
 	if c.compiled == nil {
 		return "Pattern[]"
 	}
-	return "Pattern[" + parse.Quote(c.pattern) + "]"
+	return "Pattern[" + parse.Quote(c.compiled.String()) + "]"
 }
 
 func (c PatternConstraint) equal(other Constraint) bool {
 	o, ok := ResolveAlias(other).(PatternConstraint)
-	return ok && (c.compiled == nil) == (o.compiled == nil) && c.pattern == o.pattern
+	if !ok || c.compiled == nil || o.compiled == nil {
+		return ok && c.compiled == o.compiled
+	}
+	return c.compiled.String() == o.compiled.String()
 }
 
 func (c PatternConstraint) narrowsTo(child Constraint) bool { return c.equal(child) }

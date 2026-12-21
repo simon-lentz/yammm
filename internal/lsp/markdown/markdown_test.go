@@ -113,7 +113,7 @@ func TestVirtualSourceID_IsSyntheticAndOnePerIndex(t *testing.T) {
 	for index, want := range []string{"block-0.yammm", "block-1.yammm"} {
 		id, key := markdown.VirtualSourceID(index)
 		assert.Equal(t, want, key)
-		assert.Equal(t, markdown.SyntheticRoot+"/"+want, id.String())
+		assert.Equal(t, "string://"+want, id.String())
 		assert.False(t, id.IsFilePath())
 	}
 }

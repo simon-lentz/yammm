@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -120,7 +119,7 @@ func check(val any, c schema.Constraint) *CheckError {
 	case schema.KindEnum:
 		return checkEnum(val, as[schema.EnumConstraint](c))
 	case schema.KindPattern:
-		return checkPattern(val, c)
+		return checkPattern(val, as[schema.PatternConstraint](c))
 	case schema.KindVector:
 		return checkVector(val, as[schema.VectorConstraint](c))
 	case schema.KindList:
@@ -477,14 +476,13 @@ func checkEnum(val any, c schema.EnumConstraint) *CheckError {
 	return constraintFail("value %s not in enum [%s]", diagnostic.QuoteValue(s), strings.Join(members, " "))
 }
 
-// checkPattern takes the interface, since [expr.PatternRegexp] would box the concrete type again.
-func checkPattern(val any, c schema.Constraint) *CheckError {
+func checkPattern(val any, c schema.PatternConstraint) *CheckError {
 	s, refused := textOf(val, "string for pattern")
 	if refused != nil {
 		return refused
 	}
 
-	pattern := expr.PatternRegexp(c)
+	pattern := c.Regexp()
 	if !pattern.MatchString(s) {
 		// Schema text, so quoted whole; the value is cut.
 		return constraintFail("value %s does not match pattern %s", diagnostic.QuoteValue(s), strconv.Quote(pattern.String()))

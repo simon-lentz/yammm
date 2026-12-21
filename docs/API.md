@@ -34,7 +34,7 @@ if err != nil {
 
 Both reads pass through any number of `%w` tags and through `errors.Join`.
 
-**A cancelled call's error matches its context's error under `errors.Is`.** It also holds a Fatal `E_CONTEXT_CANCELLED`, except from `snapshot.ScanDir` and the `neo4j` calls.
+**An I/O failure and a cancellation keep the error behind them.** `errors.Is` finds that error, and `Issue.Cause` returns it. So `errors.Is(err, fs.ErrNotExist)` is true when `schema.Load` finds no file at its path. A cancelled call's error matches its context's error. It also holds a Fatal `E_CONTEXT_CANCELLED`, except from `snapshot.ScanDir` and the `neo4j` calls.
 
 **Read the error first, then the value.** A value beside an error is a partial answer, and two calls return one:
 
@@ -116,9 +116,15 @@ A module-style import, such as `import "lib/dep"`, resolves against the module r
 
 A `yammm.mod` file gives imports read access to its directory's whole subtree. A file that holds anything but blank lines and `#` comment lines fails the load with `E_LOAD_MODULE_ROOT_MALFORMED`. An explicit root reads no marker. [SPEC.md](SPEC.md#imports) states the full rule.
 
-Discovery runs for `Load`, the `yammm` command and the language server, so one schema gets one root in all three. `LoadSourcesWithEntry` discovers no root. Its origin is `explicit`, `synthetic` under `schema.WithSyntheticRoot`, or `none`.
+Discovery is part of `Load`. The `yammm` command and the language server call it, so one schema gets one root in all three. `LoadSourcesWithEntry` discovers no root. Its origin is `explicit`, `synthetic` under `schema.WithSyntheticRoot`, or `none`.
 
 An issue about import resolution holds the root and its origin as its `module_root` and `module_root_origin` details.
+
+### Unsaved texts and a load's sources
+
+`schema.WithOverlay(files)` gives `Load` texts that stand in for the files at their paths, such as an editor's unsaved documents. The overlay can hold the entry, and a path in it can name no file on disk.
+
+`schema.WithSourcesTo(&src)` stores the load's `schema.Sources`, also for a load that fails. `src.Reads` names each source the load parsed or an import named, also when the import finds no file.
 
 ### Synthetic source identities
 
@@ -238,6 +244,8 @@ renderer := diagnostic.NewRenderer(
 fmt.Fprintln(os.Stderr, renderer.FormatResult(re.Result))
 os.Stdout.Write(renderer.FormatResultJSON(re.Result))
 ```
+
+A load that fails returns no schema. Pass `schema.WithSourcesTo(&src)` to the load, and give `src` to `WithSourceProvider`.
 
 A load, the validation of one instance and a snapshot read each store at most 100 failures by default, and keep the most severe. `Result.DroppedCount` states how many were dropped. `errors.Is` and the counts of a `Result` cover the dropped ones too, and `Result.HasCode` does not.
 

@@ -279,7 +279,7 @@ func (e *ResultError) Is(target error) bool {
 	return false
 }
 
-// Unwrap returns the context's error behind each cancellation the Result saw, stored or dropped.
+// Unwrap returns the [Issue.Cause] of each Fatal and Error issue the Result saw, stored or dropped.
 func (e *ResultError) Unwrap() []error {
 	var causes []error
 	for issue := range e.Result.Errors() {

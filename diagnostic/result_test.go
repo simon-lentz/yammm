@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/issuecause"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -186,9 +185,7 @@ func TestResultError_IsFoundThroughAWrapAndAJoin(t *testing.T) {
 
 // cancelled builds an issue whose cause is err.
 func cancelled(sev diagnostic.Severity, err error) diagnostic.Issue {
-	b := diagnostic.NewIssue(sev, diagnostic.E_CONTEXT_CANCELLED, "cancelled")
-	issuecause.Set(b, err)
-	return b.Build()
+	return diagnostic.NewIssue(sev, diagnostic.E_CONTEXT_CANCELLED, "cancelled").WithCause(err).Build()
 }
 
 // errOf returns the error of a collector of the given limit that collected issues in order.
@@ -219,6 +216,7 @@ func TestResultError_UnwrapsToTheCauseOfEachFailureSeen(t *testing.T) {
 		want []error
 	}{
 		{"stored", errOf(diagnostic.NoLimit, plain, cause), []error{context.Canceled}},
+		{"two stored", errOf(diagnostic.NoLimit, cause, cancelled(diagnostic.Fatal, other)), []error{context.Canceled, other}},
 		{"dropped on arrival", errOf(1, plain, cause), []error{context.Canceled}},
 		{"evicted", errOf(1, cancelled(diagnostic.Error, context.Canceled), plain), []error{context.Canceled}},
 		{"a cause that wraps the context's error", errOf(diagnostic.NoLimit, cancelled(diagnostic.Fatal, wrapped)), []error{wrapped}},

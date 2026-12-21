@@ -3,7 +3,6 @@ package schema_test
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
-	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -498,8 +496,7 @@ func TestCheckConstraint_RefusesWhatNoSchemaHolds(t *testing.T) {
 		assert.Equal(t, constraintOf(t, c.String()), c)
 	}
 	assert.Equal(t, "Pattern[]", schema.PatternConstraint{}.String())
-	assert.Empty(t, schema.PatternConstraint{}.Pattern())
-	assert.Nil(t, expr.PatternRegexp(schema.PatternConstraint{}))
+	assert.Nil(t, schema.PatternConstraint{}.Regexp())
 	assert.Equal(t, "List<>", schema.ListConstraint{}.String())
 }
 
@@ -568,14 +565,11 @@ func TestLoad_HoldsThePatternItsSourceStates(t *testing.T) {
 	var b strings.Builder
 	record := func(name string, c schema.Constraint) {
 		p := patternOf(t, c)
-		compiled := regexp.MustCompile(p.Pattern())
 		fmt.Fprintf(&b, "%s: %s as %s\n", name, c, p)
 		fmt.Fprintf(&b, "\tCheckConstraint: %v\n", schema.CheckConstraint(c))
-		re := expr.PatternRegexp(p)
-		assert.Equal(t, p.Pattern(), re.String(), name)
+		re := p.Regexp()
 		var answers []string
 		for _, v := range patternLoadValues {
-			assert.Equal(t, compiled.FindString(v), re.FindString(v), "%s: %q", name, v)
 			answers = append(answers, fmt.Sprintf("%t:%q", re.MatchString(v), re.FindString(v)))
 		}
 		fmt.Fprintf(&b, "\t%q: %s\n", re, strings.Join(answers, " "))

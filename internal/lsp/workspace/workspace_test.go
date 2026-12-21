@@ -121,8 +121,8 @@ func TestOpenDocument_ARefusedPathIsOpenAndShowsItsRefusal(t *testing.T) {
 		uri := lsputil.PathToURI(path)
 		s.OpenDocument(uri, 1, broken)
 		require.Len(t, s.DiagnosticsFor(uri), 1, name)
-		assert.Equal(t, moduleroot.Issue(want).Message(), s.DiagnosticsFor(uri)[0].Message, name)
-		assert.Equal(t, moduleroot.Issue(want).Code().String(), s.DiagnosticsFor(uri)[0].Code, name)
+		assert.Equal(t, want.Error(), s.DiagnosticsFor(uri)[0].Message, name)
+		assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), s.DiagnosticsFor(uri)[0].Code, name)
 		assert.Equal(t, broken, s.GetDocumentSnapshot(uri).Text, name)
 		assert.True(t, s.current(t, uri).Schema.IsZero(), name)
 	}

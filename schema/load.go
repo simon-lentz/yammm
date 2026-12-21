@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 
 	"golang.org/x/text/cases"
@@ -35,7 +34,7 @@ func errorToFatalIssue(err error) diagnostic.Issue {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return diagnosticbuild.Cancelled(err, err.Error()).Build()
 	}
-	return diagnostic.NewIssue(diagnostic.Fatal, E_LOAD_IO_FAILURE, err.Error()).Build()
+	return diagnostic.NewIssue(diagnostic.Fatal, E_LOAD_IO_FAILURE, err.Error()).WithCause(err).Build()
 }
 
 // fatalErr returns the error of a load that err stopped: the failures prior holds, and a Fatal issue for err,
@@ -55,6 +54,22 @@ func issueErr(issue diagnostic.Issue) error {
 	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	c.Collect(issue)
 	return c.Err()
+}
+
+// moduleRootErr returns the error of a load whose discovery of a module root failed with err. A malformed
+// marker is an issue its author corrects, with no span, since the source registry holds .yammm sources only.
+func moduleRootErr(err error) error {
+	malformed, ok := errors.AsType[*moduleroot.MalformedError](err)
+	if !ok {
+		return fatalErr(err, nil)
+	}
+	root := filepath.Dir(malformed.Path)
+	if id, err := location.SourceIDFromPath(root); err == nil {
+		root = id.String()
+	}
+	return issueErr(diagnostic.NewIssue(diagnostic.Error, E_LOAD_MODULE_ROOT_MALFORMED, malformed.Error()).
+		WithDetail(diagnostic.DetailKeyModuleRoot, root).
+		WithDetail(diagnostic.DetailKeyModuleRootOrigin, diagnostic.ModuleRootDiscovered).Build())
 }
 
 // rootLoader provides sandboxed file access for imports. os.Root checks a path as it opens it, so nothing can
@@ -211,8 +226,8 @@ type rootOpenError struct{ err error }
 func (e *rootOpenError) Error() string { return e.err.Error() }
 func (e *rootOpenError) Unwrap() error { return e.err }
 
-func readFailureIssue(message string, imp *importDecl) diagnostic.Issue {
-	return declarationDetails(diagnostic.NewIssue(diagnostic.Fatal, E_LOAD_IO_FAILURE, message), imp).Build()
+func readFailureIssue(message string, err error, imp *importDecl) diagnostic.Issue {
+	return declarationDetails(diagnostic.NewIssue(diagnostic.Fatal, E_LOAD_IO_FAILURE, message).WithCause(err), imp).Build()
 }
 
 // readSourceFile opens path through its typed spelling ([hostpath.Text]), so a link that reaches a descriptor
@@ -499,52 +514,57 @@ func (e *pathEscapeError) Error() string {
 
 // Load loads the schema file at path, whose extension is not checked. A relative import resolves from its
 // importer's directory, and a module-style import under the module root: [WithModuleRoot]'s, else the nearest
-// ancestor holding a yammm.mod marker, else the entry's directory. Load takes [WithModuleRoot] and
-// [WithWarnings]. A load that fails returns a zero Schema and a *[diagnostic.ResultError], or an error naming
-// an option Load does not take.
+// ancestor holding a yammm.mod marker, else the entry's directory. Load refuses [WithSourcesOnly] and
+// [WithSyntheticRoot]. A load that fails returns a zero Schema and a *[diagnostic.ResultError], or an error
+// naming an option Load does not take.
 func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.Load: nil context")
 	}
 
 	cfg := newLoadConfig(opts)
-	cfg.startCapture()
-	if err := cfg.refuse("Load", optModuleRoot, optImportsAllowed, optCaptureSources, optWarnings); err != nil {
+	if err := cfg.refuse("Load", optModuleRoot, optOverlay, optSourcesTo, optWarnings); err != nil {
 		return Schema{}, err
 	}
+	ldr := newLoader(cfg)
+	defer ldr.Close()
 
-	sourceID, absPath, err := location.ResolveSourcePath(path)
+	sourceID, absPath, err := ldr.resolveSource(path)
 	if err != nil {
 		return Schema{}, fatalErr(err, nil)
 	}
-
-	content, err := readSourceFile(path)
-	if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
-		return Schema{}, issueErr(sourceTooLargeIssue(tooLarge, nil))
-	} else if err != nil {
-		return Schema{}, fatalErr(err, nil)
+	// The loader has no root yet, so a relative key resolves under the working directory, as path does.
+	if err := ldr.holdAll(cfg.overlay); err != nil {
+		return Schema{}, err
+	}
+	if _, held := ldr.sourceContent[sourceID]; !held {
+		content, err := readSourceFile(path)
+		if tooLarge, ok := errors.AsType[*sourceTooLargeError](err); ok {
+			return Schema{}, issueErr(sourceTooLargeIssue(tooLarge, nil))
+		} else if err != nil {
+			return Schema{}, fatalErr(err, nil)
+		}
+		ldr.holdSource(sourceID, absPath, content)
 	}
 
 	// The root is canonical, as source paths are, so filepath.Rel compares the two.
 	moduleRoot, rootOrigin, err := moduleroot.Resolve(cfg.moduleRoot, absPath)
 	if err != nil {
-		return Schema{}, issueErr(moduleroot.Issue(err))
+		return Schema{}, moduleRootErr(err)
 	}
 	if rootOrigin == diagnostic.ModuleRootExplicit {
 		if moduleRoot, err = hostpath.Resolve(moduleRoot); err != nil {
 			return Schema{}, fatalErr(moduleRootRefusal(cfg.moduleRoot, err), nil)
 		}
 	}
-
-	ldr := newLoader(cfg, moduleRoot, "", rootOrigin)
-	defer ldr.Close()
+	ldr.setRoot(moduleRoot, rootOrigin)
 	if rootOrigin == diagnostic.ModuleRootExplicit {
 		if err := ldr.openAtStart(); err != nil {
 			return Schema{}, err
 		}
 	}
 
-	return ldr.finish(ldr.loadFile(ctx, sourceID, absPath, content))
+	return ldr.finish(ldr.loadSource(ctx, sourceID))
 }
 
 // openAtStart opens the load's root before it reads a source. A root that can serve no import would otherwise
@@ -562,18 +582,16 @@ func (l *loader) openAtStart() error {
 
 // LoadString loads a schema from a string, whose identity is "string://" followed by sourceName. It takes no
 // import: the first import declaration draws one E_IMPORT_NOT_ALLOWED, the analysis continues, and no import
-// is read. LoadString takes [WithWarnings] alone. It fails as [Load] does.
+// is read. LoadString takes [WithSourcesTo] and [WithWarnings]. It fails as [Load] does.
 func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.LoadString: nil context")
 	}
 
 	cfg := newLoadConfig(opts)
-	cfg.startCapture()
-	if err := cfg.refuse("LoadString", optCaptureSources, optWarnings); err != nil {
+	if err := cfg.refuse("LoadString", optSourcesTo, optWarnings); err != nil {
 		return Schema{}, err
 	}
-	cfg.disallowImports = true
 	if !utf8.ValidString(sourceName) {
 		return Schema{}, fatalErr(fmt.Errorf("source name %q: %w", sourceName, location.ErrInvalidUTF8Path), nil)
 	}
@@ -582,22 +600,26 @@ func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Opti
 		return Schema{}, fatalErr(fmt.Errorf("source name %q: %w", sourceName, err), nil)
 	}
 
-	// A string source has no directory to default a root to.
-	ldr := newLoader(cfg, "", "", diagnostic.ModuleRootNone)
-	return ldr.finish(ldr.loadSource(ctx, sourceID, []byte(sourceCode)))
+	ldr := newLoader(cfg)
+	ldr.disallowImports = true
+	ldr.holdSource(sourceID, "", []byte(sourceCode))
+	return ldr.finish(ldr.loadSource(ctx, sourceID))
 }
 
 // LoadSourcesWithEntry loads a schema from in-memory sources, a map of paths to contents. A relative path
 // resolves under [WithModuleRoot]'s root, else the working directory, or joins [WithSyntheticRoot]'s.
 // entryPath names one of the sources, and when it is empty the first key in sorted order is the entry. It
-// takes every [Option], but not [WithSyntheticRoot] with [WithModuleRoot], and fails as [Load] does.
+// takes every [Option] but [WithOverlay], refuses [WithSyntheticRoot] with [WithModuleRoot], and fails as
+// [Load] does.
 func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryPath string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.LoadSourcesWithEntry: nil context")
 	}
 
 	cfg := newLoadConfig(opts)
-	cfg.startCapture()
+	if err := cfg.refuse("LoadSourcesWithEntry", optModuleRoot, optSourcesOnly, optSyntheticRoot, optSourcesTo, optWarnings); err != nil {
+		return Schema{}, err
+	}
 	if cfg.gave(optSyntheticRoot) && cfg.gave(optModuleRoot) {
 		return Schema{}, errors.New("schema.LoadSourcesWithEntry does not take the WithSyntheticRoot option with WithModuleRoot: the synthetic root stands in for the module root")
 	}
@@ -627,67 +649,30 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 		moduleRoot = canonical
 	}
 
-	// Only a root the module's own programs give as explicit is opened at the start, as Load opens one. A
-	// WithModuleRoot root may name keys of sources that are not on disk, so a missing one loads.
-	rootOrigin := diagnostic.ModuleRootNone
+	ldr := newLoader(cfg)
+	defer ldr.Close()
 	switch {
 	case syntheticRoot != "":
-		rootOrigin = diagnostic.ModuleRootSynthetic
-	case moduleRoot != "" && cfg.moduleRootOrigin != "":
-		rootOrigin = cfg.moduleRootOrigin
+		ldr.setRoot(syntheticRoot, diagnostic.ModuleRootSynthetic)
 	case moduleRoot != "":
-		rootOrigin = diagnostic.ModuleRootExplicit
-	}
-	ldr := newLoader(cfg, moduleRoot, syntheticRoot, rootOrigin)
-	defer ldr.Close()
-	if moduleRoot != "" && cfg.moduleRootOrigin == diagnostic.ModuleRootExplicit {
-		if err := ldr.openAtStart(); err != nil {
-			return Schema{}, err
-		}
+		ldr.setRoot(moduleRoot, diagnostic.ModuleRootExplicit)
 	}
 
-	// In key order, so the report of two keys that name one source does not depend on map iteration.
-	keys := slices.Sorted(maps.Keys(sources))
-	keyOf := make(map[location.SourceID]string, len(keys))
-	for _, path := range keys {
-		content := sources[path]
-		sourceID, hostPath, err := ldr.inMemorySource(path)
-		if err != nil {
-			return Schema{}, fatalErr(err, nil)
-		}
-		if other, dup := keyOf[sourceID]; dup {
-			return Schema{}, fatalErr(fmt.Errorf("source keys %q and %q name one source, %s", other, path, sourceID), nil)
-		}
-		keyOf[sourceID] = path
-
-		if err := ldr.sourceRegistry.Register(sourceID, content); err != nil {
-			return Schema{}, fatalErr(fmt.Errorf("register source %q: %w", path, err), nil)
-		}
-
-		ldr.sourceContent[sourceID] = content
-		if hostPath != "" {
-			ldr.hostPaths[sourceID] = hostPath
-		}
+	if err := ldr.holdAll(sources); err != nil {
+		return Schema{}, err
 	}
-
-	var selectedEntry string
-	if entryPath != "" {
-		selectedEntry = entryPath
-	} else {
-		selectedEntry = keys[0]
+	if entryPath == "" {
+		entryPath = slices.Min(slices.Collect(maps.Keys(sources)))
 	}
-
-	sourceID, err := ldr.inMemorySourceID(selectedEntry)
+	sourceID, _, err := ldr.inMemorySource(entryPath)
 	if err != nil {
-		return Schema{}, fatalErr(fmt.Errorf("invalid entry path %q: %w", selectedEntry, err), nil)
+		return Schema{}, fatalErr(fmt.Errorf("invalid entry path %q: %w", entryPath, err), nil)
+	}
+	if _, held := ldr.sourceContent[sourceID]; !held {
+		return Schema{}, fatalErr(fmt.Errorf("entry path %q not found in sources", entryPath), nil)
 	}
 
-	content, ok := ldr.sourceContent[sourceID]
-	if !ok {
-		return Schema{}, fatalErr(fmt.Errorf("entry path %q not found in sources", selectedEntry), nil)
-	}
-
-	return ldr.finish(ldr.loadSource(ctx, sourceID, content))
+	return ldr.finish(ldr.loadSource(ctx, sourceID))
 }
 
 // finish returns a load's outcome from its entry schema and the cancellation, if any, that stopped it.
@@ -739,57 +724,51 @@ type loader struct {
 	rootErr         error       // the module root's open failure, met by every later import
 	rootReported    bool
 	hostSpell       spellings // for a load with no root
-	sourceRegistry  *source.Registry
+	sources         Sources
 	collector       *diagnostic.Collector
 	disallowImports bool
 
 	sourceContent  map[location.SourceID][]byte
 	loadedSchemas  map[location.SourceID]Schema
 	schemaByName   map[string]Schema
-	loadingSchemas map[location.SourceID]bool         // for cycle detection
-	imports        importBindings                     // the current schema's bindings
-	failedCompiles map[location.SourceID]struct{}     // sources whose compile failed, so no importer parses one again
-	hostPaths      map[location.SourceID]string       // the host path a file-backed source's relative imports resolve from
-	read           map[location.SourceID]loadopt.Read // each source parsed or an import named
-	resolved       map[string]resolvedSource          // by path
+	loadingSchemas map[location.SourceID]bool     // for cycle detection
+	imports        importBindings                 // the current schema's bindings
+	failedCompiles map[location.SourceID]struct{} // sources whose compile failed, so no importer parses one again
+	hostPaths      map[location.SourceID]string   // the host path a file-backed source's relative imports resolve from
+	resolved       map[string]resolvedSource      // by path
 }
 
-func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *loader {
-	sourceReg := cfg.sourceRegistry
-	if sourceReg == nil {
-		sourceReg = source.NewRegistry()
-	}
+// newLoader returns a loader with no import root, which [loader.setRoot] gives it.
+func newLoader(cfg *loadConfig) *loader {
 	collector := diagnostic.NewCollector(loadIssueLimit)
 	collector.RouteWarnings(cfg.warnings)
-	read := make(map[location.SourceID]loadopt.Read)
-	if cfg.readOut != nil {
-		*cfg.readOut = read
-	}
-
-	rootName := moduleRoot
-	if cfg.moduleRoot != "" {
-		rootName = cfg.moduleRoot
-	}
 	return &loader{
-		cfg:             cfg,
-		moduleRoot:      moduleRoot,
-		rootName:        rootName,
-		rootOrigin:      rootOrigin,
-		syntheticRoot:   syntheticRoot,
-		sourceRegistry:  sourceReg,
-		collector:       collector,
-		disallowImports: cfg.disallowImports,
-		sourceContent:   make(map[location.SourceID][]byte),
-		loadedSchemas:   make(map[location.SourceID]Schema),
-		schemaByName:    make(map[string]Schema),
-		loadingSchemas:  make(map[location.SourceID]bool),
-		imports:         newImportBindings(),
-		failedCompiles:  make(map[location.SourceID]struct{}),
-		hostPaths:       make(map[location.SourceID]string),
-		read:            read,
-		resolved:        make(map[string]resolvedSource),
-		hostSpell:       spellings{open: os.Open},
+		cfg:            cfg,
+		rootOrigin:     diagnostic.ModuleRootNone,
+		sources:        cfg.sources,
+		collector:      collector,
+		sourceContent:  make(map[location.SourceID][]byte),
+		loadedSchemas:  make(map[location.SourceID]Schema),
+		schemaByName:   make(map[string]Schema),
+		loadingSchemas: make(map[location.SourceID]bool),
+		imports:        newImportBindings(),
+		failedCompiles: make(map[location.SourceID]struct{}),
+		hostPaths:      make(map[location.SourceID]string),
+		resolved:       make(map[string]resolvedSource),
+		hostSpell:      spellings{open: os.Open},
 	}
+}
+
+// setRoot sets the root imports resolve against: a synthetic root when origin says so, else a canonical
+// directory.
+func (l *loader) setRoot(root, origin string) {
+	l.rootOrigin = origin
+	l.sources.moduleRoot = root
+	if origin == diagnostic.ModuleRootSynthetic {
+		l.syntheticRoot = root
+		return
+	}
+	l.moduleRoot, l.rootName = root, cmp.Or(l.cfg.moduleRoot, root)
 }
 
 func (l *loader) hasImportRoot() bool {
@@ -820,25 +799,45 @@ func (l *loader) Close() error {
 	return nil
 }
 
-func (l *loader) loadFile(ctx context.Context, sourceID location.SourceID, absPath string, content []byte) (Schema, error) {
-	if err := l.sourceRegistry.Register(sourceID, content); err != nil {
+// holdSource gives the load a source's content and its host path, "" for none. The registry is the load's own,
+// so its refusal is the loader's fault.
+func (l *loader) holdSource(id location.SourceID, hostPath string, content []byte) {
+	if err := l.sources.registry.Register(id, content); err != nil {
 		l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
-			fmt.Sprintf("register source %q: %v", absPath, err)).Build())
-		return Schema{}, nil
+			fmt.Sprintf("register source %s: %v", id, err)).Build())
 	}
-
-	l.sourceContent[sourceID] = content
-	l.hostPaths[sourceID] = absPath
-
-	return l.loadSource(ctx, sourceID, content)
+	l.sourceContent[id] = content
+	if hostPath != "" {
+		l.hostPaths[id] = hostPath
+	}
 }
 
-// loadSource returns an error for a cancellation alone, and collects every other failure.
-func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, content []byte) (Schema, error) {
+// holdAll gives the load the sources its caller holds, each under the identity [loader.inMemorySource] gives
+// its key.
+func (l *loader) holdAll(sources map[string][]byte) error {
+	keyOf := make(map[location.SourceID]string, len(sources))
+	// In key order, so the report of two keys that name one source does not depend on map iteration.
+	for _, key := range slices.Sorted(maps.Keys(sources)) {
+		id, hostPath, err := l.inMemorySource(key)
+		if err != nil {
+			return fatalErr(err, nil)
+		}
+		if other, dup := keyOf[id]; dup {
+			return fatalErr(fmt.Errorf("source keys %q and %q name one source, %s", other, key, id), nil)
+		}
+		keyOf[id] = key
+		l.holdSource(id, hostPath, sources[key])
+	}
+	return nil
+}
+
+// loadSource loads a source the load holds. It returns an error for a cancellation alone, and collects every
+// other failure.
+func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID) (Schema, error) {
 	l.loadingSchemas[sourceID] = true
-	r := l.read[sourceID]
-	r.Host = l.hostPaths[sourceID]
-	l.read[sourceID] = r
+	read := l.sources.reads[sourceID]
+	read.HostPath = l.hostPaths[sourceID]
+	l.sources.reads[sourceID] = read
 
 	defer func() {
 		delete(l.loadingSchemas, sourceID)
@@ -859,17 +858,8 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 		l.imports = parentImports
 	}()
 
-	if _, ok := l.sourceContent[sourceID]; !ok {
-		if err := l.sourceRegistry.Register(sourceID, content); err != nil {
-			l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
-				fmt.Sprintf("register source %s: %v", sourceID, err)).Build())
-			return Schema{}, nil
-		}
-		l.sourceContent[sourceID] = content
-	}
-
 	parser := newParser(sourceID, l.collector)
-	m := parser.Parse(content)
+	m := parser.Parse(l.sourceContent[sourceID])
 
 	if m == nil {
 		return Schema{}, nil
@@ -914,14 +904,7 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 		return Schema{}, nil
 	}
 
-	// A synthetic root is the root this load resolved module-style imports against.
-	s.setSources(newSources(l.sourceRegistry))
-	if l.syntheticRoot != "" {
-		s.setModuleRoot(l.syntheticRoot)
-	} else {
-		s.setModuleRoot(l.moduleRoot)
-	}
-
+	s.setSources(l.sources)
 	s.seal()
 
 	l.loadedSchemas[sourceID] = s
@@ -1086,7 +1069,7 @@ func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp
 		return nil
 	}
 
-	content, importSourceID, bound, err := l.findImport(source.ImportFileName(relativePath), imp)
+	importSourceID, bound, err := l.findImport(source.ImportFileName(relativePath), imp)
 	if err != nil {
 		l.reportFindFailure(imp, err)
 		l.markImportFailed(imp)
@@ -1096,17 +1079,7 @@ func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp
 		return nil
 	}
 
-	if _, exists := l.sourceContent[importSourceID]; !exists {
-		if err := l.sourceRegistry.Register(importSourceID, content); err != nil {
-			l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
-				fmt.Sprintf("register import source: %v", err)).Build())
-			l.markImportFailed(imp)
-			return nil
-		}
-		l.sourceContent[importSourceID] = content
-	}
-
-	s, err := l.loadSource(ctx, importSourceID, content)
+	s, err := l.loadSource(ctx, importSourceID)
 	if err != nil {
 		return err
 	}
@@ -1171,20 +1144,20 @@ func (l *loader) syntheticKey(id location.SourceID) (string, bool) {
 
 // findImport finds the source candidate names: a schema the load knows, content it holds, or a file under the
 // root. The sandbox judges candidate first, so a path it refuses is refused whatever the load holds for it.
-func (l *loader) findImport(candidate string, imp *importDecl) (content []byte, id location.SourceID, bound bool, err error) {
+func (l *loader) findImport(candidate string, imp *importDecl) (id location.SourceID, bound bool, err error) {
 	var sandbox *rootLoader
 	onDisk := false
 	if l.moduleRoot != "" {
 		if sandbox, err = l.sandbox(); err != nil {
-			return nil, location.SourceID{}, false, &rootOpenError{err: err}
+			return location.SourceID{}, false, &rootOpenError{err: err}
 		}
 		if onDisk, err = sandbox.judge(candidate); err != nil {
-			return nil, location.SourceID{}, false, err
+			return location.SourceID{}, false, err
 		}
 		// The identity follows the disk's spelling, whichever source then binds the import.
 		if onDisk {
 			if err := sandbox.spell.check(candidate, imp.Path); err != nil {
-				return nil, location.SourceID{}, false, err
+				return location.SourceID{}, false, err
 			}
 		}
 	} else if l.syntheticRoot == "" && filepath.IsAbs(candidate) {
@@ -1194,50 +1167,50 @@ func (l *loader) findImport(candidate string, imp *importDecl) (content []byte, 
 		switch {
 		case statErr == nil:
 			if err := l.hostSpell.check(candidate, imp.Path); err != nil {
-				return nil, location.SourceID{}, false, err
+				return location.SourceID{}, false, err
 			}
 		case errors.Is(statErr, fs.ErrNotExist), errors.Is(hostpath.Classify(candidate, statErr), hostpath.ErrNotDirectory),
 			hostpath.NameTooLong(statErr):
 		default:
-			return nil, location.SourceID{}, false, &importReadError{err: statErr}
+			return location.SourceID{}, false, &importReadError{err: statErr}
 		}
 	}
 
 	if l.syntheticRoot != "" && source.KeyLeavesRoot(candidate) {
-		return nil, location.SourceID{}, false, &pathEscapeError{path: candidate}
+		return location.SourceID{}, false, &pathEscapeError{path: candidate}
 	}
 
 	id, host, idErr := l.inMemorySource(candidate)
 	if idErr == nil {
 		l.namedBy(id, candidate)
 		if l.bindIfKnown(imp, id) {
-			return nil, id, true, nil
+			return id, true, nil
 		}
-		if content, ok := l.sourceContent[id]; ok {
-			return content, id, false, nil
+		if _, held := l.sourceContent[id]; held {
+			return id, false, nil
 		}
 	}
 
 	switch {
 	case l.cfg.sourcesOnly:
-		return nil, location.SourceID{}, false, errors.New("not among the pre-registered sources")
+		return location.SourceID{}, false, errors.New("not among the pre-registered sources")
 	case sandbox == nil:
-		return nil, location.SourceID{}, false, errors.New(
+		return location.SourceID{}, false, errors.New(
 			"not among the pre-registered sources, and no module root is in play")
 	case sandbox.absent != nil:
-		return nil, location.SourceID{}, false, fmt.Errorf("import file %q not found: the module root is not on disk", candidate)
+		return location.SourceID{}, false, fmt.Errorf("import file %q not found: the module root is not on disk", candidate)
 	case !onDisk:
-		return nil, location.SourceID{}, false, fmt.Errorf("import file %q not found", candidate)
+		return location.SourceID{}, false, fmt.Errorf("import file %q not found", candidate)
 	case idErr != nil:
 		// The file is there and the load cannot name it.
-		return nil, location.SourceID{}, false, &importReadError{err: idErr}
+		return location.SourceID{}, false, &importReadError{err: idErr}
 	}
-	content, err = sandbox.readFile(candidate)
+	content, err := sandbox.readFile(candidate)
 	if err != nil {
-		return nil, location.SourceID{}, false, err
+		return location.SourceID{}, false, err
 	}
-	l.hostPaths[id] = host
-	return content, id, false, nil
+	l.holdSource(id, host, content)
+	return id, false, nil
 }
 
 func (l *loader) reportFindFailure(imp *importDecl, err error) {
@@ -1253,12 +1226,12 @@ func (l *loader) reportFindFailure(imp *importDecl, err error) {
 	if _, ok := errors.AsType[*rootOpenError](err); ok {
 		if !l.rootReported {
 			l.rootReported = true
-			l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot open the module root %q for import %q: %v", l.rootName, imp.Path, rootCause(err)), imp))
+			l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot open the module root %q for import %q: %v", l.rootName, imp.Path, rootCause(err)), err, imp))
 		}
 		return
 	}
 	if _, ok := errors.AsType[*importReadError](err); ok {
-		l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot read import %q: %v", imp.Path, err), imp))
+		l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot read import %q: %v", imp.Path, err), err, imp))
 		return
 	}
 	l.collector.Collect(importResolveIssue(root, origin,
@@ -1284,24 +1257,18 @@ func (l *loader) resolveSource(p string) (location.SourceID, string, error) {
 	return id, host, nil
 }
 
-func (l *loader) inMemorySourceID(key string) (location.SourceID, error) {
-	id, _, err := l.inMemorySource(key)
-	return id, err
-}
-
-// namedBy records candidate, an import's path on the host, as a path that names id.
+// namedBy records that an import named id, by candidate. Under a synthetic root candidate is no host path.
 func (l *loader) namedBy(id location.SourceID, candidate string) {
-	if l.syntheticRoot != "" {
-		return
+	read := l.sources.reads[id]
+	if l.syntheticRoot == "" {
+		if !filepath.IsAbs(candidate) {
+			candidate = filepath.Join(l.moduleRoot, candidate)
+		}
+		if !slices.Contains(read.ImportPaths, candidate) {
+			read.ImportPaths = append(read.ImportPaths, candidate)
+		}
 	}
-	if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join(l.moduleRoot, candidate)
-	}
-	r := l.read[id]
-	if !slices.Contains(r.Paths, candidate) {
-		r.Paths = append(r.Paths, candidate)
-	}
-	l.read[id] = r
+	l.sources.reads[id] = read
 }
 
 // inMemorySource returns the identity of a source key or an import candidate, and the host path it was
@@ -1326,15 +1293,10 @@ func (l *loader) inMemorySource(key string) (location.SourceID, string, error) {
 	case hostpath.NamesDirectory(key), slices.Contains([]string{".", "..", string(filepath.Separator)}, filepath.Base(key)):
 		return location.SourceID{}, "", source.DirectoryKeyError(key) //nolint:wrapcheck // the refusal names the key
 	}
-	hostKey := key
 	if !filepath.IsAbs(key) && l.moduleRoot != "" {
-		hostKey = filepath.Join(l.moduleRoot, key)
+		key = filepath.Join(l.moduleRoot, key)
 	}
-	id, host, err := l.resolveSource(hostKey)
-	if err != nil {
-		return location.SourceID{}, "", err
-	}
-	return id, host, nil
+	return l.resolveSource(key)
 }
 
 // normalizeSyntheticRoot returns the one form of cfg's synthetic root, or "" when the option was not passed.

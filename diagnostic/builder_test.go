@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/issuecause"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -142,11 +141,11 @@ func TestFromIssue(t *testing.T) {
 		WithPath("data.json", "$.a").
 		WithHint("h").
 		WithRelated(first).
-		WithDetail("a", "1")
-	issuecause.Set(b, context.Canceled)
+		WithDetail("a", "1").
+		WithCause(context.Canceled)
 	issue := b.Build()
 	assert.Equal(t, issue, diagnostic.FromIssue(issue).Build())
-	assert.Equal(t, context.Canceled, issuecause.Of(diagnostic.FromIssue(issue).Build()))
+	assert.Equal(t, context.Canceled, diagnostic.FromIssue(issue).Build().Cause())
 
 	changed := diagnostic.FromIssue(issue).WithRelated(diagnostic.RelatedInfo{Message: "second"}).WithDetail("a", "2").Build()
 	assert.Len(t, changed.Related(), 2)

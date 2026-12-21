@@ -15,7 +15,7 @@ import (
 type CodeBlock struct {
 	Content     string // the content lines, joined by newlines
 	SourceID    location.SourceID
-	SourceKey   string // the key under SyntheticRoot that mints SourceID
+	SourceKey   string // the source name schema.LoadString mints SourceID from
 	StartLine   int    // 0-based line after the opening fence
 	EndLine     int    // 0-based line of the closing fence, or the line after the block
 	PrefixLines int    // synthetic lines prepended to Content for analysis
@@ -90,17 +90,13 @@ func NeedsSchemaPrefix(content string) bool {
 	return parse.FirstToken(content) != "schema"
 }
 
-// SyntheticRoot is the root every markdown block is loaded under. A block is no file, so its identity is
-// synthetic.
-const SyntheticRoot = "markdown://block"
-
-// VirtualSourceID returns the identity of the code block at the 0-based blockIndex, and the key that mints it
-// under [SyntheticRoot]. The index alone decides both, since each block is analysed alone.
+// VirtualSourceID returns the identity of the code block at the 0-based blockIndex, and the source name
+// schema.LoadString mints it from. The index alone decides both, since each block is analysed alone.
 func VirtualSourceID(blockIndex int) (id location.SourceID, key string) {
 	key = fmt.Sprintf("block-%d.yammm", blockIndex)
-	id, err := location.NewSourceID(SyntheticRoot + "/" + key)
+	id, err := location.NewSourceID("string://" + key)
 	if err != nil {
-		panic(fmt.Sprintf("virtual source ID for block %d: %v", blockIndex, err)) // cannot happen: the root and the key are fixed forms
+		panic(fmt.Sprintf("virtual source ID for block %d: %v", blockIndex, err)) // cannot happen: the scheme and the key are fixed forms
 	}
 	return id, key
 }

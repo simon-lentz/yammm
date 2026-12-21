@@ -1,18 +1,10 @@
 package expr
 
-import (
-	"regexp"
-	"slices"
-)
+import "slices"
 
 // InvariantExpression returns a schema.Invariant's tree, and panics on any other argument. The schema package
 // sets it once, in its init, so a read takes no lock. It takes any because this package sits below schema.
 var InvariantExpression func(inv any) Expression
-
-// PatternRegexp returns a schema.PatternConstraint's compiled pattern, or nil for a constraint that holds
-// none, and panics on any other argument. The schema package sets it once, in its init, so a read takes no
-// lock.
-var PatternRegexp func(constraint any) *regexp.Regexp
 
 // SelfVariable is the name bound to the instance under evaluation. The completer refuses a member of this
 // name.

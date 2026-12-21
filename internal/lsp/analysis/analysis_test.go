@@ -54,8 +54,6 @@ func openFile(t *testing.T, name string) analysis.Document {
 	return testutil.DocumentAt(path, text)
 }
 
-func load(dir string) analysis.Load { return analysis.Load{ModuleRoot: dir} }
-
 // diagnosticsOf returns the snapshot's diagnostics of one code.
 func diagnosticsOf(s *analysis.Snapshot, code diagnostic.Code) []analysis.URIDiagnostic {
 	var found []analysis.URIDiagnostic
@@ -77,7 +75,7 @@ func TestAnalyze_TheOpenTextIsReadOverTheFile(t *testing.T) {
 	} {
 		root := at()
 		doc := testutil.DocumentAt(filepath.Join(root, "main.yammm"), []byte(`schema "open"`))
-		snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, load(root))
+		snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, root)
 		require.NoError(t, err, name)
 		assert.Equal(t, "open", snapshot.Schema.Name(), name)
 		assert.Equal(t, doc.URI, snapshot.EntryURI, name)
@@ -100,7 +98,7 @@ func TestAnalyze_ReadsAClosedImportFromDiskAndAnOpenOneFromItsDocument(t *testin
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			snapshot, err := analyzer.Analyze(t.Context(), main, tt.open, load(dir))
+			snapshot, err := analyzer.Analyze(t.Context(), main, tt.open, dir)
 			require.NoError(t, err)
 			require.Empty(t, snapshot.LSPDiagnostics)
 			assert.Equal(t, "main", snapshot.Schema.Name())
@@ -142,7 +140,7 @@ func TestAnalyze_AClosedImportIsNamedByItsFilesURI(t *testing.T) {
 				t.Skipf("the filesystem stores the name as %q", filepath.Base(dep))
 			}
 			main := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\nimport \"./"+file+"\" as d\n"))
-			snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, load(dir))
+			snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, dir)
 			require.NoError(t, err)
 
 			found := diagnosticsOf(snapshot, schema.E_UNKNOWN_TYPE)
@@ -183,13 +181,43 @@ func TestAnalyze_TheFirstOpenedDocumentOfAnIdentityIsItsText(t *testing.T) {
 				if entry.ID.IsZero() {
 					continue
 				}
-				snapshot, err := analyzer.Analyze(t.Context(), entry, open, analysis.Load{})
+				snapshot, err := analyzer.Analyze(t.Context(), entry, open, "")
 				require.NoError(t, err)
 				assert.Equal(t, `schema "`+snapshot.Schema.Name()+"\"\n", string(open[0].Text))
 				uri, ok := snapshot.DocumentURI(entry.ID)
 				assert.True(t, ok)
 				assert.Equal(t, open[0].URI, uri)
 			}
+		})
+	}
+}
+
+// Each load stops before it reads the entry. The snapshot converts positions against the first twin's text, so
+// the second twin's index is of that text too.
+func TestAnalyze_ARefusedRootIndexesTheTextTheSnapshotHolds(t *testing.T) {
+	t.Parallel()
+	marked := t.TempDir()
+	writeFile(t, marked, moduleroot.Marker, "no comment\n")
+	plain := t.TempDir()
+	for name, at := range map[string]struct{ dir, moduleRoot string }{
+		"a malformed marker":              {dir: marked},
+		"a module root that is not there": {dir: plain, moduleRoot: filepath.Join(plain, "gone")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(at.dir, "main.yammm")
+			first := testutil.DocumentAt(path, []byte("schema \"first\"\n\ntype A {\n\tid String primary\n}\n"))
+			second := testutil.DocumentAt(path, []byte("schema \"second\" type B {\n\tid String primary\n}\n"))
+			second.URI = yammmtest.FileURI("/link/main.yammm")
+
+			snapshot, err := analyzer.Analyze(t.Context(), second, []analysis.Document{first, second}, at.moduleRoot)
+			assert.Equal(t, snapshot.Result.HasFatal(), err != nil)
+			require.True(t, snapshot.Schema.IsZero())
+			content, ok := snapshot.Sources.ContentBySource(second.ID)
+			require.True(t, ok)
+			assert.Equal(t, string(first.Text), string(content))
+			assert.NotNil(t, snapshot.FindSymbolByName(second.ID, "A", symbols.SymbolType))
+			assert.Nil(t, snapshot.FindSymbolByName(second.ID, "B", symbols.SymbolType))
 		})
 	}
 }
@@ -208,7 +236,7 @@ func TestAnalyze_AnEntryMovedSinceItWasResolvedIsFiledUnderItsNewIdentity(t *tes
 		t.Skipf("symlinks not supported: %v", err)
 	}
 
-	snapshot, err := analyzer.Analyze(t.Context(), entry, []analysis.Document{entry}, analysis.Load{})
+	snapshot, err := analyzer.Analyze(t.Context(), entry, []analysis.Document{entry}, "")
 	require.NoError(t, err)
 	assert.Equal(t, testutil.DocumentAt(filepath.Join(moved, "main.yammm"), nil).ID, snapshot.EntrySourceID)
 	uri, ok := snapshot.DocumentURI(snapshot.EntrySourceID)
@@ -231,7 +259,7 @@ func TestAnalyze_ARangeCountsUTF16Units(t *testing.T) {
 	} {
 		root := at()
 		doc := testutil.DocumentAt(filepath.Join(root, "main.yammm"), []byte(src))
-		snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, load(root))
+		snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, root)
 		require.NoError(t, err, name)
 		require.Len(t, snapshot.LSPDiagnostics, 1, name)
 		assert.Equal(t, doc.URI, snapshot.LSPDiagnostics[0].URI, name)
@@ -248,7 +276,7 @@ func TestAnalyze_AFailedLoadKeepsEverySourceItRead(t *testing.T) {
 	dir := t.TempDir()
 	parts := writeFile(t, dir, "parts.yammm", "schema \"parts\" /* 😀 */ type Wheel { diameter Integer }")
 	main := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\nimport \"./parts\"\n"))
-	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, load(dir))
+	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, dir)
 	require.NoError(t, err)
 	assert.True(t, snapshot.Schema.IsZero())
 
@@ -274,7 +302,7 @@ func TestAnalyze_ARelatedLocationIsInItsOwnSource(t *testing.T) {
 	dep, err := yammmtest.DiskSpelling(writeFile(t, dir, "dep.yammm", "\nschema \"one\"\n"))
 	require.NoError(t, err)
 	main := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte("schema \"one\"\nimport \"./dep\" as d\n"))
-	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, load(dir))
+	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, dir)
 	require.NoError(t, err)
 
 	found := diagnosticsOf(snapshot, schema.E_DUPLICATE_SCHEMA)
@@ -309,7 +337,7 @@ func TestAnalyze_PublishesAtMostAHundredIssues(t *testing.T) {
 		var log bytes.Buffer
 		doc := testutil.DocumentAt(yammmtest.HostAbs("/probe/main.yammm"), []byte(src.String()))
 		snapshot, err := analysis.NewAnalyzer(slog.New(slog.NewTextHandler(&log, nil))).
-			Analyze(t.Context(), doc, []analysis.Document{doc}, analysis.Load{})
+			Analyze(t.Context(), doc, []analysis.Document{doc}, "")
 		require.NoError(t, err, tt.issues)
 		assert.False(t, snapshot.Schema.IsZero(), tt.issues)
 		assert.Len(t, snapshot.LSPDiagnostics, tt.published, tt.issues)
@@ -351,7 +379,7 @@ func TestAnalyze_AFailedImportLeavesNoSchema(t *testing.T) {
 				open = append(open, testutil.DocumentAt(filepath.Join(dir, file+".yammm"), []byte(text)))
 			}
 			entry := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), nil)
-			snapshot, err := analyzer.Analyze(t.Context(), entry, open, load(dir))
+			snapshot, err := analyzer.Analyze(t.Context(), entry, open, dir)
 			require.NoError(t, err)
 			assert.True(t, snapshot.Schema.IsZero())
 			assert.NotEmpty(t, snapshot.LSPDiagnostics)
@@ -378,55 +406,72 @@ func TestAnalyze_TheSnapshotsRootIsTheLoadersSpelling(t *testing.T) {
 
 	entry := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte(`schema "main"`))
 	typed := filepath.Join(linkTo(t, dir), "lib") + string(filepath.Separator) + ".."
-	snapshot, err := analyzer.Analyze(t.Context(), entry, []analysis.Document{entry}, load(typed))
+	snapshot, err := analyzer.Analyze(t.Context(), entry, []analysis.Document{entry}, typed)
 	require.NoError(t, err)
 	assert.Equal(t, want, snapshot.Root)
 }
 
-// An explicit root is opened before the entry is read, and a marker's root only for an import. The issue has no
-// place, so it is at the start of the entry, under the URI of the document whose text was read.
-func TestAnalyze_AnExplicitRootThatIsNotOnDiskFailsTheLoad(t *testing.T) {
+// The issue has no place, so it is at the start of the entry, under the URI of the document whose text was read.
+func TestAnalyze_AConfiguredRootThatIsNotOnDiskFailsTheLoad(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	first := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\n\ntype A {\n\tid String primary\n}\n"))
 	second := first
 	second.URI = yammmtest.FileURI("/link/main.yammm")
 	open := []analysis.Document{first, second}
-	absent := filepath.Join(dir, "absent")
-
-	snapshot, err := analyzer.Analyze(t.Context(), first, open, analysis.Load{ModuleRoot: absent, Origin: diagnostic.ModuleRootDiscovered})
-	require.NoError(t, err)
-	assert.False(t, snapshot.Schema.IsZero())
-
 	for _, entry := range open {
-		for _, origin := range []string{"", diagnostic.ModuleRootExplicit} {
-			snapshot, err := analyzer.Analyze(t.Context(), entry, open, analysis.Load{ModuleRoot: absent, Origin: origin})
-			require.Error(t, err)
-			assert.True(t, snapshot.Schema.IsZero())
-			assert.Equal(t, absent, snapshot.Root)
-			require.Len(t, snapshot.LSPDiagnostics, 1)
-			got := snapshot.LSPDiagnostics[0]
-			assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), got.Diagnostic.Code)
-			assert.Equal(t, protocol.DiagnosticSeverityError, *got.Diagnostic.Severity)
-			assert.Equal(t, first.URI, got.URI)
-			assert.Equal(t, first.ID, got.Source)
-			assert.Zero(t, got.Diagnostic.Range)
-			assert.NotNil(t, snapshot.FindSymbolByName(entry.ID, "A", symbols.SymbolType), "the entry's outline")
-		}
+		snapshot, err := analyzer.Analyze(t.Context(), entry, open, filepath.Join(dir, "absent"))
+		require.Error(t, err)
+		assert.True(t, snapshot.Schema.IsZero())
+		assert.Equal(t, filepath.Join(filepath.Dir(first.Key), "absent"), snapshot.Root)
+		require.Len(t, snapshot.LSPDiagnostics, 1)
+		got := snapshot.LSPDiagnostics[0]
+		assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), got.Diagnostic.Code)
+		assert.Equal(t, protocol.DiagnosticSeverityError, *got.Diagnostic.Severity)
+		assert.Equal(t, first.URI, got.URI)
+		assert.Equal(t, first.ID, got.Source)
+		assert.Zero(t, got.Diagnostic.Range)
+		assert.NotNil(t, snapshot.FindSymbolByName(entry.ID, "A", symbols.SymbolType), "the entry's outline")
 	}
 }
 
-func TestAnalyze_ASyntheticRootReadsNoFile(t *testing.T) {
+// A marker the load refuses fails it before a root is known, and the entry keeps its outline.
+func TestAnalyze_AMalformedMarkerIsTheLoadsRefusal(t *testing.T) {
 	t.Parallel()
-	const root = "markdown://block"
+	dir := t.TempDir()
+	writeFile(t, dir, moduleroot.Marker, "module x\n")
+	doc := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\n\ntype A {\n\tid String primary\n}\n"))
+	snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, "")
+	require.NoError(t, err, "a malformed marker is an Error, not a Fatal")
+	assert.True(t, snapshot.Schema.IsZero())
+	assert.Empty(t, snapshot.Root)
+	require.Len(t, snapshot.LSPDiagnostics, 1)
+	assert.Equal(t, schema.E_LOAD_MODULE_ROOT_MALFORMED.String(), snapshot.LSPDiagnostics[0].Diagnostic.Code)
+	assert.Equal(t, doc.URI, snapshot.LSPDiagnostics[0].URI)
+	assert.NotNil(t, snapshot.FindSymbolByName(doc.ID, "A", symbols.SymbolType), "the entry's outline")
+}
+
+// A failed load has a root too, which hover's relative paths need.
+func TestAnalyze_AFailedLoadKeepsItsRoot(t *testing.T) {
+	t.Parallel()
+	doc := testutil.DocumentAt(filepath.Join(t.TempDir(), "main.yammm"), []byte("schema \"main\"\n\ntype A {\n\tid Missing primary\n}\n"))
+	snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, "")
+	require.NoError(t, err)
+	assert.True(t, snapshot.Schema.IsZero())
+	assert.Equal(t, filepath.Dir(doc.Key), snapshot.Root)
+}
+
+func TestAnalyzeBlock_ReadsNoFile(t *testing.T) {
+	t.Parallel()
 	entry := analysis.Document{
 		URI:  "file:///notes.md",
-		ID:   yammmtest.Must(location.NewSourceID(root + "/block-0.yammm")),
+		ID:   yammmtest.Must(location.NewSourceID("string://block-0.yammm")),
 		Key:  "block-0.yammm",
 		Text: []byte("schema \"block\"\nimport \"./dep\"\n"),
 	}
-	snapshot, err := analyzer.Analyze(t.Context(), entry, []analysis.Document{entry}, analysis.Load{SyntheticRoot: root, NoImports: true})
+	snapshot, err := analyzer.AnalyzeBlock(t.Context(), entry)
 	require.NoError(t, err)
+	assert.True(t, snapshot.ReadsDocument(entry.URI), "the load gives the block the identity its caller filed it under")
 	require.Len(t, snapshot.LSPDiagnostics, 1)
 	got := snapshot.LSPDiagnostics[0]
 	assert.Equal(t, schema.E_IMPORT_NOT_ALLOWED.String(), got.Diagnostic.Code)
@@ -437,41 +482,24 @@ func TestAnalyze_ASyntheticRootReadsNoFile(t *testing.T) {
 	assert.False(t, ok, "a block is in no file")
 }
 
-func TestSnapshotForResult(t *testing.T) {
+func TestRefused_ShowsTheRefusalAlone(t *testing.T) {
 	t.Parallel()
-	resolved := testutil.DocumentAt(filepath.Join(t.TempDir(), "main.yammm"), []byte("schema \"main\"\n"))
-	refused := analysis.Document{URI: yammmtest.FileURI("/%FF.yammm"), Text: []byte("schema \"main\"\n")}
-	issue := func(severity diagnostic.Severity, code diagnostic.Code) diagnostic.Result {
-		collector := diagnostic.NewCollector(diagnostic.NoLimit)
-		collector.Collect(diagnostic.NewIssue(severity, code, "refused").Build())
-		return collector.Result()
-	}
-	malformed, unreadable := issue(diagnostic.Error, schema.E_LOAD_MODULE_ROOT_MALFORMED), issue(diagnostic.Fatal, schema.E_LOAD_IO_FAILURE)
-	for _, tt := range []struct {
-		name    string
-		entry   analysis.Document
-		result  diagnostic.Result
-		outline bool
-	}{
-		{"an error", resolved, malformed, true},
-		{"a fatal issue", resolved, unreadable, true},
-		{"a refused document", refused, unreadable, false},
-	} {
-		snapshot, err := analyzer.SnapshotForResult(tt.entry, []analysis.Document{tt.entry}, tt.result)
-		assert.Equal(t, tt.result.HasFatal(), err != nil, tt.name)
-		assert.True(t, snapshot.Schema.IsZero(), tt.name)
-		assert.Equal(t, tt.outline, snapshot.SymbolIndexAt(tt.entry.ID) != nil, tt.name)
-		if assert.Len(t, snapshot.LSPDiagnostics, 1, tt.name) {
-			assert.Equal(t, tt.entry.URI, snapshot.LSPDiagnostics[0].URI, tt.name)
-		}
-	}
+	uri := yammmtest.FileURI("/%FF.yammm")
+	snapshot := analysis.Refused(uri, location.ErrInvalidUTF8Path)
+	assert.True(t, snapshot.Schema.IsZero())
+	assert.Empty(t, snapshot.SymbolsBySource)
+	require.Len(t, snapshot.LSPDiagnostics, 1)
+	got := snapshot.LSPDiagnostics[0]
+	assert.Equal(t, uri, got.URI)
+	assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), got.Diagnostic.Code)
+	assert.Equal(t, location.ErrInvalidUTF8Path.Error(), got.Diagnostic.Message)
 }
 
 // Each reference of the fixture's Car names the symbol that declares it.
 func TestResolveTypeReference(t *testing.T) {
 	t.Parallel()
 	main, parts := openFile(t, "main.yammm"), openFile(t, "parts.yammm")
-	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, load(filepath.Dir(main.Key)))
+	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, filepath.Dir(main.Key))
 	require.NoError(t, err)
 	type target struct {
 		source location.SourceID
@@ -523,10 +551,10 @@ func TestReadsFile(t *testing.T) {
 	mainPath := writeFile(t, dir, "main.yammm", `schema "disk"`)
 
 	main := testutil.DocumentAt(mainPath, []byte("schema \"main\"\nimport \"./lib/dep\"\nimport \"./lib/later\"\n"))
-	importing, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, load(dir))
+	importing, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, dir)
 	require.NoError(t, err)
 	alone := testutil.DocumentAt(mainPath, []byte("schema \"main\"\n"))
-	importless, err := analyzer.Analyze(t.Context(), alone, []analysis.Document{alone}, load(dir))
+	importless, err := analyzer.Analyze(t.Context(), alone, []analysis.Document{alone}, dir)
 	require.NoError(t, err)
 
 	for _, tt := range []struct {
@@ -553,7 +581,7 @@ func TestReadsFile(t *testing.T) {
 func TestReadsFile_ThroughALinkedDirectory(t *testing.T) {
 	t.Parallel()
 	main, parts := openFile(t, "main.yammm"), openFile(t, "parts.yammm")
-	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, load(filepath.Dir(main.Key)))
+	snapshot, err := analyzer.Analyze(t.Context(), main, []analysis.Document{main}, filepath.Dir(main.Key))
 	require.NoError(t, err)
 	link := linkTo(t, filepath.Dir(parts.Key))
 	assert.True(t, snapshot.ReadsFile(analysis.NewFileChange(filepath.Join(link, "parts.yammm"))))
