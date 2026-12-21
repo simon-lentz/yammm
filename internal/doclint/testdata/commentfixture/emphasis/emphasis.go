@@ -15,3 +15,15 @@ func Fenced() {}
 //
 //   - an item with *stars* in it
 func Listed() {}
+
+// Items writes a star in each of two items, which is no emphasis:
+//
+//   - a *star
+//   - and a star* later
+func Items() {}
+
+// FencedItem opens a code fence in its second item:
+//
+//   - an item
+//   - ```go
+func FencedItem() {}

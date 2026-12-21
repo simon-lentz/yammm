@@ -23,6 +23,7 @@ func TestAssertDocCommentsRender_ReportsEveryDocGoDocDoesNotShow(t *testing.T) {
 		"emphasis/emphasis.go:4:1: doc comment uses * or _ emphasis, which go/doc/comment renders literally",
 		"emphasis/emphasis.go:7:1: doc comment uses a ``` fence, which go/doc/comment renders literally",
 		"emphasis/emphasis.go:14:1: doc comment uses * or _ emphasis, which go/doc/comment renders literally",
+		"emphasis/emphasis.go:25:1: doc comment uses a ``` fence, which go/doc/comment renders literally",
 	}, relativeReports(root, r.msgs))
-	assert.Equal(t, 20, checked)
+	assert.Equal(t, 22, checked)
 }

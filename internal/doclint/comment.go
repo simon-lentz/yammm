@@ -80,11 +80,13 @@ func plainLines(block comment.Block) []string {
 	case *comment.Heading:
 		texts = b.Text
 	case *comment.List:
+		var lines []string
 		for _, item := range b.Items {
 			for _, inner := range item.Content {
-				texts = append(texts, plainTextOf(inner)...)
+				lines = append(lines, plainLines(inner)...)
 			}
 		}
+		return lines
 	case *comment.Code:
 		return nil
 	}
@@ -95,13 +97,6 @@ func plainLines(block comment.Block) []string {
 		}
 	}
 	return strings.Split(sb.String(), "\n")
-}
-
-func plainTextOf(block comment.Block) []comment.Text {
-	if p, ok := block.(*comment.Paragraph); ok {
-		return p.Text
-	}
-	return nil
 }
 
 // docGroups returns every comment group attached to a declaration of f, the package doc included.
