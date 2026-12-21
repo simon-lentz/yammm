@@ -46,15 +46,11 @@ func indexesOf(t *testing.T, c cypher.Config, s schema.Schema) []cypher.Index {
 	return indexes
 }
 
-func onRelationship(c cypher.Constraint) bool {
-	return c.Kind == cypher.ConstraintRelationshipNotNull || c.Kind == cypher.ConstraintRelationshipType
-}
-
 // requirements returns what follows REQUIRE in the statement of each node constraint.
 func requirements(constraints []cypher.Constraint) []string {
 	var out []string
 	for _, c := range constraints {
-		if !onRelationship(c) {
+		if !c.Kind.OnRelationship() {
 			_, require, _ := strings.Cut(c.Statement, "REQUIRE ")
 			out = append(out, require)
 		}
@@ -65,7 +61,7 @@ func requirements(constraints []cypher.Constraint) []string {
 func relationshipStatements(constraints []cypher.Constraint) []string {
 	var out []string
 	for _, c := range constraints {
-		if onRelationship(c) {
+		if c.Kind.OnRelationship() {
 			out = append(out, c.Statement)
 		}
 	}

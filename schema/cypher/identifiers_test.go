@@ -1,18 +1,18 @@
-package mapping_test
+package cypher_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, want string }{
 		{"book_catalog__Publisher", "`book_catalog__Publisher`"},
-		{"ORDER", "`ORDER`"},
+		{"MATCH", "`MATCH`"},
 		{"", "``"},
 		{"a b", "`a b`"},
 		{"a`b", "`a``b`"},
@@ -23,6 +23,6 @@ func TestQuoteIdentifier(t *testing.T) {
 		{`x\u0060) DETACH DELETE n //`, "`x\\u005Cu0060) DETACH DELETE n //`"},
 		{`a\\u0041`, "`a\\u005C\\u005Cu0041`"},
 	} {
-		assert.Equal(t, tt.want, mapping.QuoteIdentifier(tt.name), "%q", tt.name)
+		assert.Equal(t, tt.want, cypher.QuoteIdentifier(tt.name), "%q", tt.name)
 	}
 }

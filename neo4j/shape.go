@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -35,8 +34,7 @@ func shapeFor(c cypher.Config, s schema.Schema) (*graphShape, error) {
 		return nil, err
 	}
 	shape := &graphShape{types: make(map[schema.TypeID]nodeShape)}
-	labels := mapping.Labels{Prefix: c.LabelPrefix, Separator: c.LabelSeparator}
-	for t, label := range labels.LabeledTypes(s) {
+	for t, label := range c.Labels(s) {
 		recordShape(shape, t, label)
 	}
 	return shape, nil

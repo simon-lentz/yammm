@@ -1,33 +1,19 @@
-package mapping_test
+package cypher
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/schema"
 )
-
-func TestTypes_ALoopThatBreaksEndsTheWalk(t *testing.T) {
-	t.Parallel()
-	s := load(t, "schema \"s\"\n\ntype A { id String primary }\n\ntype B { id String primary }\n")
-	visited := 0
-	for range mapping.Types(s) {
-		visited++
-		break
-	}
-	for range (mapping.Labels{}).LabeledTypes(s) {
-		visited++
-		break
-	}
-	assert.Equal(t, 2, visited, "one type for each walk")
-}
 
 // A type's own associations come first, then its inherited ones, then its compositions, and a relation an
 // abstract parent declares comes once, however many types inherit it.
 func TestRelationships_FollowTheWalk(t *testing.T) {
 	t.Parallel()
-	s := load(t, `schema "s"
+	s, err := schema.LoadString(t.Context(), `schema "s"
 
 type P { id String primary }
 
@@ -46,15 +32,16 @@ type T1 extends Base {
 type T2 extends Base {
 	--> R2 (_:many) P
 }
-`)
+`, "source.yammm")
+	require.NoError(t, err)
 	type row struct {
 		typ    string
 		owners []string
 	}
 	var got []row
-	for _, rel := range mapping.Relationships(s) {
-		r := row{typ: rel.Type}
-		for _, relation := range rel.Relations {
+	for _, rel := range relationships(s) {
+		r := row{typ: rel.name}
+		for _, relation := range rel.relations {
 			r.owners = append(r.owners, relation.OwnerID().Name())
 		}
 		got = append(got, r)

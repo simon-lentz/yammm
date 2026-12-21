@@ -11,35 +11,35 @@ import (
 
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// The kinds a ConstraintKind names are the ones the diff can pair with a database row, and no other value
-// names one.
-func TestConstraintKind_NamesEachDeclarableRemoteType(t *testing.T) {
+// A kind outside the enum names no remote type, and no edition holds it.
+func TestConstraintKind_NamesItsRemoteTypeEntityAndEdition(t *testing.T) {
 	t.Parallel()
-	for kind, want := range map[cypher.ConstraintKind]string{
-		cypher.ConstraintUnique:              "UNIQUENESS",
-		cypher.ConstraintNotNull:             "NODE_PROPERTY_EXISTENCE",
-		cypher.ConstraintType:                "NODE_PROPERTY_TYPE",
-		cypher.ConstraintNodeKey:             "NODE_KEY",
-		cypher.ConstraintRelationshipNotNull: "RELATIONSHIP_PROPERTY_EXISTENCE",
-		cypher.ConstraintRelationshipType:    "RELATIONSHIP_PROPERTY_TYPE",
-	} {
-		assert.Equal(t, want, kind.String())
+	type row struct {
+		remoteType              string
+		onRelationship          bool
+		enterprise, onCommunity bool
 	}
-	var named []string
+	named := map[cypher.ConstraintKind]row{
+		cypher.ConstraintUnique:              {"UNIQUENESS", false, true, true},
+		cypher.ConstraintNotNull:             {"NODE_PROPERTY_EXISTENCE", false, true, false},
+		cypher.ConstraintType:                {"NODE_PROPERTY_TYPE", false, true, false},
+		cypher.ConstraintNodeKey:             {"NODE_KEY", false, true, false},
+		cypher.ConstraintRelationshipNotNull: {"RELATIONSHIP_PROPERTY_EXISTENCE", true, true, false},
+		cypher.ConstraintRelationshipType:    {"RELATIONSHIP_PROPERTY_TYPE", true, true, false},
+	}
 	for i := -64; i < 64; i++ {
-		if name := cypher.ConstraintKind(i).String(); name != "ConstraintKind("+strconv.Itoa(i)+")" {
-			named = append(named, name)
+		k := cypher.ConstraintKind(i)
+		want, ok := named[k]
+		if !ok {
+			want = row{remoteType: "ConstraintKind(" + strconv.Itoa(i) + ")"}
 		}
+		assert.Equal(t, want, row{k.String(), k.OnRelationship(), cypher.Enterprise.CanHold(k), cypher.Community.CanHold(k)})
 	}
-	assert.ElementsMatch(t, mapping.DeclarableConstraintTypes(false), named)
-	assert.Equal(t, "ConstraintKind(0)", cypher.ConstraintKind(0).String())
-	assert.Equal(t, []string{cypher.ConstraintUnique.String()}, mapping.DeclarableConstraintTypes(true))
 }
 
 // The abstract_types and inheritance goldens hold no statement for their abstract types. In the collision
@@ -363,5 +363,21 @@ func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 				assert.Equal(t, constraints, again)
 			}
 		})
+	}
+}
+
+// The digest reads a key's properties sorted, so the order a key is declared in never renames a deployed
+// constraint.
+func TestConstraints_ADigestIgnoresTheKeysOrder(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"b String primary\n\ta String primary", "a String primary\n\tb String primary"} {
+		s := loadString(t, "schema \"n\"\n\ntype T {\n\t"+key+"\n}\n\ntype T_b { a String primary }\n\ntype T_a { b String primary }\n")
+		constraints, _ := constraintsOf(t, cypher.Config{Edition: cypher.Community}, s)
+		var names []string
+		for _, c := range constraints {
+			names = append(names, c.Name)
+		}
+		_, digest, _ := strings.Cut(names[0], "_unique_")
+		assert.Equal(t, "087c94", digest, "%v", names)
 	}
 }

@@ -1,17 +1,18 @@
-package mapping
+package cypher
 
 import "strings"
 
-// QuoteIdentifier quotes name in backticks so that Neo4j reads the result as the name itself. It doubles each
-// backtick, and escapes each backslash because Neo4j decodes a backslash-u escape anywhere in a statement.
-// The name must be UTF-8: Neo4j stores any other byte as U+FFFD, and no quoting can spell it.
+// QuoteIdentifier quotes name for Cypher, so Neo4j reads the result as name itself, whatever it holds, as a
+// label, relationship type, property key or constraint or index name. A name is UTF-8 text: Neo4j stores a
+// byte that is not UTF-8 as U+FFFD.
 func QuoteIdentifier(name string) string {
 	return "`" + identifierEscaper.Replace(name) + "`"
 }
 
+// identifierEscaper escapes a backslash because Neo4j decodes a backslash-u escape anywhere in a statement.
 var identifierEscaper = strings.NewReplacer("`", "``", "\\", "\\u005C")
 
-// reasonCharacters completes "the prefix …" for a label prefix the Identifier Rule refuses.
+// reasonCharacters completes "the prefix …" for a label prefix [Config.CheckIdentifiers] refuses.
 const reasonCharacters = "is not an ASCII letter or underscore followed by ASCII letters, digits and underscores"
 
 func hasIdentifierCharacters(name string) bool {

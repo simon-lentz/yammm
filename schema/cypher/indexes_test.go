@@ -7,26 +7,23 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// The kinds an IndexKind names are the ones the diff can pair with a database row, and no other value names
-// one.
-func TestIndexKind_NamesEachDeclarableRemoteType(t *testing.T) {
+// A kind outside the enum names no remote type.
+func TestIndexKind_NamesItsRemoteType(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "RANGE", cypher.IndexRange.String())
-	assert.Equal(t, "VECTOR", cypher.IndexVector.String())
-	assert.Equal(t, "FULLTEXT", cypher.IndexFulltext.String())
-	var named []string
-	for i := -64; i < 64; i++ {
-		if name := cypher.IndexKind(i).String(); name != "IndexKind("+strconv.Itoa(i)+")" {
-			named = append(named, name)
-		}
+	named := map[cypher.IndexKind]string{
+		cypher.IndexRange: "RANGE", cypher.IndexVector: "VECTOR", cypher.IndexFulltext: "FULLTEXT",
 	}
-	assert.ElementsMatch(t, mapping.IndexTypes(), named)
-	assert.Equal(t, "IndexKind(0)", cypher.IndexKind(0).String())
+	for i := -64; i < 64; i++ {
+		want, ok := named[cypher.IndexKind(i)]
+		if !ok {
+			want = "IndexKind(" + strconv.Itoa(i) + ")"
+		}
+		assert.Equal(t, want, cypher.IndexKind(i).String())
+	}
 }
 
 // In the collision fixtures two indexes join to one readable name, and the server would skip the second. In

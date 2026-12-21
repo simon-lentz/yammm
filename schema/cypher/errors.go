@@ -1,14 +1,11 @@
 package cypher
 
-import (
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
-)
+import "github.com/simon-lentz/yammm/diag"
 
 var (
 	// E_NEO4J_INVALID_IDENTIFIER indicates a label setting, a schema name or a stored name breaks the rule
 	// [Config.CheckIdentifiers] judges.
-	E_NEO4J_INVALID_IDENTIFIER = mapping.InvalidIdentifier
+	E_NEO4J_INVALID_IDENTIFIER = diag.NewCode("E_NEO4J_INVALID_IDENTIFIER")
 
 	// E_NEO4J_UNSUPPORTED_TYPE indicates a List property whose element is a List or a Vector, which Neo4j
 	// cannot store in a list.

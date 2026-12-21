@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
 )
 
 // Config is the storage mapping from a schema to a Neo4j graph. Its zero value is the default. Pass one value
@@ -48,6 +47,20 @@ func (e Edition) String() string {
 	}
 }
 
+// CanHold reports whether a database of the edition can hold a constraint of kind k. No edition holds a value
+// that names no kind.
+func (e Edition) CanHold(k ConstraintKind) bool {
+	//exhaustive:enforce
+	switch k {
+	case ConstraintUnique:
+		return true
+	case ConstraintNotNull, ConstraintType, ConstraintNodeKey, ConstraintRelationshipNotNull, ConstraintRelationshipType:
+		return e == Enterprise
+	default:
+		return false
+	}
+}
+
 // TypeConstraints decides which properties, node and edge alike, get a property type constraint. The zero
 // value is [AllProperties].
 type TypeConstraints uint8
@@ -75,29 +88,16 @@ func (t TypeConstraints) String() string {
 	}
 }
 
-func init() {
-	mapping.CheckConfig = func(call string, config any) error {
-		return config.(Config).check(call) //nolint:errcheck // the hook's contract names the type
-	}
-}
-
-// check returns an error naming call and the first field that holds no constant of its type, or nil.
-func (c Config) check(call string) error {
+// Check returns an error that names the first field of c that holds none of its type's constants, or nil.
+// [Config.CheckIdentifiers] judges the label settings.
+func (c Config) Check() error {
 	if c.Edition > Community {
-		return fmt.Errorf("%s: Config.Edition is %v: want Enterprise or Community", call, c.Edition)
+		return fmt.Errorf("Config.Edition is %v: want Enterprise or Community", c.Edition)
 	}
 	if c.TypeConstraints > NoProperties {
-		return fmt.Errorf("%s: Config.TypeConstraints is %v: want AllProperties, RequiredProperties or NoProperties", call, c.TypeConstraints)
+		return fmt.Errorf("Config.TypeConstraints is %v: want AllProperties, RequiredProperties or NoProperties", c.TypeConstraints)
 	}
 	return nil
-}
-
-func (c Config) labels() mapping.Labels {
-	return mapping.Labels{Prefix: c.LabelPrefix, Separator: c.LabelSeparator}
-}
-
-func (c Config) community() bool {
-	return c.Edition == Community
 }
 
 func (c Config) typeConstraintsFor(required bool) bool {

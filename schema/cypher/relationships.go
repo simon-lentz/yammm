@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -17,10 +16,10 @@ type edgeProperty struct {
 	decls []schema.Property
 }
 
-func edgeProperties(rel mapping.Relationship) []edgeProperty {
+func edgeProperties(rel relationship) []edgeProperty {
 	var out []edgeProperty
 	at := make(map[string]int)
-	for _, r := range rel.Relations {
+	for _, r := range rel.relations {
 		for p := range r.Properties() {
 			i, known := at[p.Name()]
 			if !known {
@@ -36,15 +35,15 @@ func edgeProperties(rel mapping.Relationship) []edgeProperty {
 
 // relationshipConstraints derives the constraints of one relationship type from every relation of the closure
 // that writes it.
-func (c Config) relationshipConstraints(s schema.Schema, rel mapping.Relationship, collector *diag.Collector) []Constraint {
+func (c Config) relationshipConstraints(s schema.Schema, rel relationship, collector *diag.Collector) []Constraint {
 	var notNull, typed []Constraint
 	for _, p := range edgeProperties(rel) {
 		required := requiredOnType(s, rel, p, collector)
 		if required {
-			notNull = append(notNull, relationshipConstraint(rel.Type, p.name, ConstraintRelationshipNotNull, ""))
+			notNull = append(notNull, relationshipConstraint(rel.name, p.name, ConstraintRelationshipNotNull, ""))
 		}
 		if c.typeConstraintsFor(required) {
-			typed = append(typed, relationshipConstraint(rel.Type, p.name, ConstraintRelationshipType, edgeTypeUnion(p)))
+			typed = append(typed, relationshipConstraint(rel.name, p.name, ConstraintRelationshipType, edgeTypeUnion(p)))
 		}
 	}
 	return append(notNull, typed...)
@@ -59,7 +58,7 @@ func edgeTypeUnion(p edgeProperty) string {
 	members := make([]string, 0, len(p.decls))
 	for _, d := range p.decls {
 		// A load refuses a List or Vector edge property, so every declaration maps to a scalar.
-		t, _ := neo4jScalarType(d.Constraint())
+		t, _ := scalarType(schema.ResolveAlias(d.Constraint()))
 		if !slices.Contains(members, t) {
 			members = append(members, t)
 		}
@@ -72,7 +71,7 @@ func edgeTypeUnion(p edgeProperty) string {
 
 // requiredOnType reports whether every relation of rel declares p required. A relation that does not, beside
 // one that does, draws [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED].
-func requiredOnType(s schema.Schema, rel mapping.Relationship, p edgeProperty, collector *diag.Collector) bool {
+func requiredOnType(s schema.Schema, rel relationship, p edgeProperty, collector *diag.Collector) bool {
 	var requiring schema.Property
 	for _, d := range p.decls {
 		if d.IsRequired() {
@@ -83,7 +82,7 @@ func requiredOnType(s schema.Schema, rel mapping.Relationship, p edgeProperty, c
 	if requiring.IsZero() {
 		return false
 	}
-	for _, r := range rel.Relations {
+	for _, r := range rel.relations {
 		d, declared := r.Property(p.name)
 		if declared && d.IsRequired() {
 			continue
@@ -95,11 +94,11 @@ func requiredOnType(s schema.Schema, rel mapping.Relationship, p edgeProperty, c
 		}
 		collector.Collect(diag.NewIssue(diag.Warning, W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED,
 			fmt.Sprintf("edge property %q of relationship type %q is required in one declaration, and the relation %s declared on type %q %s; one relationship type holds one NOT NULL for every edge, so its NOT NULL is omitted",
-				p.name, rel.Type, r.Name(), schema.TagForm(s, r.OwnerID()), how)).
+				p.name, rel.name, r.Name(), schema.TagForm(s, r.OwnerID()), how)).
 			WithSpan(at).
 			WithRelated(diag.RelatedInfo{Span: requiring.Span(), Message: "declared required here"}).
 			WithDetail(diag.DetailKeyFormat, "neo4j").
-			WithDetail(diag.DetailKeyRelation, rel.Type).
+			WithDetail(diag.DetailKeyRelation, rel.name).
 			WithDetail(diag.DetailKeyProperty, p.name).
 			Build())
 		return false
@@ -120,8 +119,8 @@ func relationshipConstraint(relType, prop string, kind ConstraintKind, typeExpr 
 		LabelOrType: relType,
 		Properties:  props,
 		TypeExpr:    typeExpr,
-		Statement: "CREATE CONSTRAINT " + mapping.QuoteIdentifier(name) +
-			" IF NOT EXISTS FOR ()-[r:" + mapping.QuoteIdentifier(relType) + "]-() REQUIRE r." +
-			mapping.QuoteIdentifier(prop) + " " + require,
+		Statement: "CREATE CONSTRAINT " + QuoteIdentifier(name) +
+			" IF NOT EXISTS FOR ()-[r:" + QuoteIdentifier(relType) + "]-() REQUIRE r." +
+			QuoteIdentifier(prop) + " " + require,
 	}
 }

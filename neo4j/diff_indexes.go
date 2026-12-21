@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
@@ -228,18 +227,18 @@ func describeShape(props []string, remoteType string) string {
 }
 
 func desiredIndexKey(d cypher.Index) string {
-	return mapping.IndexKey(d.Label, d.Kind.String(), d.Properties)
+	return definitionKey(d.Label, d.Kind.String(), d.Properties)
 }
 
 func remoteIndexKey(o scoped[RemoteIndex]) string {
-	return mapping.IndexKey(o.label, strings.ToUpper(o.obj.Type), o.obj.Properties)
+	return definitionKey(o.label, strings.ToUpper(o.obj.Type), o.obj.Properties)
 }
 
 // DeclarableIndexType reports whether a remote index type names a kind the DSL can declare: RANGE, VECTOR or
 // FULLTEXT, in any case. An empty type is not declarable.
 func DeclarableIndexType(remoteType string) bool {
-	for _, t := range mapping.IndexTypes() {
-		if strings.EqualFold(remoteType, t) {
+	for _, k := range []cypher.IndexKind{cypher.IndexRange, cypher.IndexVector, cypher.IndexFulltext} {
+		if strings.EqualFold(remoteType, k.String()) {
 			return true
 		}
 	}
@@ -340,7 +339,7 @@ func newIndexBlockerFinder(actual []RemoteIndex, constraints []RemoteConstraint,
 		if !strings.EqualFold(ri.EntityType, "NODE") || len(ri.LabelsOrTypes) != 1 {
 			continue
 		}
-		def := mapping.IndexKey(ri.LabelsOrTypes[0], strings.ToUpper(ri.Type), ri.Properties)
+		def := definitionKey(ri.LabelsOrTypes[0], strings.ToUpper(ri.Type), ri.Properties)
 		f.byDefinition[def] = append(f.byDefinition[def], i)
 	}
 	for _, rc := range constraints {

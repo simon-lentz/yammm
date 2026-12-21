@@ -15,7 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -128,7 +127,10 @@ func (c *config) refuseValue(call string) error {
 
 // checkConfig refuses, under call's name, what [cypher.Config.Constraints] refuses of c.
 func checkConfig(call string, c cypher.Config) error {
-	return mapping.CheckConfig("neo4j."+call, c) //nolint:wrapcheck // the check names the call itself
+	if err := c.Check(); err != nil {
+		return fmt.Errorf("neo4j.%s: %w", call, err)
+	}
+	return nil
 }
 
 // WithNodeChunkSize sets how many nodes one UNWIND batch holds, 1 or more; the default is 5000. Only
@@ -372,12 +374,11 @@ func driverValue(v any, c schema.Constraint) (any, error) {
 // nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
 // itself a collection, and nil otherwise.
 func nestedCollection(c schema.Constraint) error {
-	// Only a List can nest, and elementConstraint would allocate for every Vector value.
-	l, ok := schema.ResolveAlias(c).(schema.ListConstraint)
-	if !ok {
+	// Only a List can nest. Any other constraint's refusal is the coercion's.
+	if _, ok := schema.ResolveAlias(c).(schema.ListConstraint); !ok {
 		return nil
 	}
-	if _, err := mapping.ListElementType(l.Element()); err != nil {
+	if _, err := cypher.PropertyType(c); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsupportedListElem, err)
 	}
 	return nil

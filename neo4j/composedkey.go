@@ -2,7 +2,7 @@ package neo4j
 
 import "encoding/json"
 
-// composedKey renders the [mapping.ComposedKeyProp] value, whose shape the package doc's Composition
+// composedKey renders the [cypher.ComposedKeyProperty] value, whose shape the package doc's Composition
 // Ownership section states. path holds one segment for each hop.
 func composedKey(rootLabel string, rootKeyValues []any, path []any) string {
 	data, err := json.Marshal(append([]any{rootLabel, rootKeyValues}, path...))

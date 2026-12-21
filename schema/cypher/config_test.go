@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -28,8 +27,7 @@ func TestConfigEnums_RenderTheirWords(t *testing.T) {
 	assert.Equal(t, "TypeConstraints(3)", cypher.TypeConstraints(3).String())
 }
 
-// The edition's refusal comes first, and before any label's. mapping.CheckConfig is the same check under
-// another call's name.
+// The edition's refusal comes first, and before any label's.
 func TestConfig_RefusesAFieldOutsideItsDomain(t *testing.T) {
 	t.Parallel()
 	s := loadFixture(t, "basic")
@@ -44,19 +42,19 @@ func TestConfig_RefusesAFieldOutsideItsDomain(t *testing.T) {
 	} {
 		_, constraints := tc.config.Constraints(s)
 		_, indexes := tc.config.Indexes(s)
-		for call, err := range map[string]error{
-			"cypher.Config.Constraints": constraints,
-			"cypher.Config.Indexes":     indexes,
-			"other.Call":                mapping.CheckConfig("other.Call", tc.config),
+		for prefix, err := range map[string]error{
+			"cypher.Config.Constraints: ": constraints,
+			"cypher.Config.Indexes: ":     indexes,
+			"":                            tc.config.Check(),
 		} {
-			require.EqualError(t, err, call+": "+tc.want)
+			require.EqualError(t, err, prefix+tc.want)
 			var re *diag.ResultError
 			assert.NotErrorAs(t, err, &re, "a refused setting holds no diagnostics")
 		}
 	}
 	for _, e := range []cypher.Edition{cypher.Enterprise, cypher.Community} {
 		for _, tc := range []cypher.TypeConstraints{cypher.AllProperties, cypher.RequiredProperties, cypher.NoProperties} {
-			assert.NoError(t, mapping.CheckConfig("c", cypher.Config{Edition: e, TypeConstraints: tc}), "%v, %v", e, tc)
+			assert.NoError(t, cypher.Config{Edition: e, TypeConstraints: tc}.Check(), "%v, %v", e, tc)
 		}
 	}
 }
@@ -69,6 +67,7 @@ func TestConfig_PanicsOnAZeroSchema(t *testing.T) {
 		"cypher.Config.Constraints: zero Schema":      func() { _, _ = c.Constraints(schema.Schema{}) },
 		"cypher.Config.Indexes: zero Schema":          func() { _, _ = c.Indexes(schema.Schema{}) },
 		"cypher.Config.CheckIdentifiers: zero Schema": func() { _ = c.CheckIdentifiers(schema.Schema{}) },
+		"cypher.Config.Labels: zero Schema":           func() { _ = c.Labels(schema.Schema{}) },
 		"cypher.Config.Ownership: zero Schema":        func() { _ = c.Ownership(schema.Schema{}) },
 	} {
 		assert.PanicsWithValue(t, want, call)
