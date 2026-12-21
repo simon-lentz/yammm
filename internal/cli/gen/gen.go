@@ -8,7 +8,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/ident"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 	"github.com/simon-lentz/yammm/schema/gogen"
@@ -159,7 +158,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	}
 	initialisms := cmd.Flags().Lookup("initialisms").Value.(cobra.SliceValue).GetSlice()
 	for _, a := range initialisms {
-		if !ident.IsInitialism(a) {
+		if err := gogen.CheckInitialism(a); err != nil {
 			return cli.Usagef("invalid --initialisms %q: an acronym is one or more letters", a)
 		}
 	}

@@ -1,6 +1,7 @@
 package gogen_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -116,13 +117,22 @@ func TestWithInitialisms_HoldsForItsOwnCall(t *testing.T) {
 	}
 }
 
-func TestWithInitialisms_RefusesAnAcronymNoWordCanEqual(t *testing.T) {
+// An acronym the rule accepts is a word some name can hold.
+func TestWithInitialisms_AndCheckInitialismHoldOneRule(t *testing.T) {
 	t.Parallel()
+	for _, name := range []string{"jwt", "JWT", "Ünï", "ДНК", "中x"} {
+		require.NoError(t, gogen.CheckInitialism(name))
+		value := "x_" + strings.ToLower(name)
+		assertOutline(t, loadString(t, "schema \"s\"\n\ntype E = Enum[\""+value+"\", \"z\"]\n\ntype T {\n\tid String primary\n}\n"),
+			"type E string\nconst EX"+strings.ToUpper(name)+" E = \""+value+"\"\nconst EZ E = \"z\"\ntype T struct{ ID string \"id\" }", gogen.WithInitialisms(name))
+	}
 	s := loadFixture(t, "initialisms")
-	for _, bad := range []string{"", "S3", "utf8", "o-idc", "JWT TOKEN", "a_b", "x.y"} {
+	for _, bad := range []string{"", "S3", "42", "utf8", "o-idc", "JWT TOKEN", "a_b", "x.y", "e\u0301"} {
+		want := fmt.Sprintf("gogen: invalid initialism: WithInitialisms(%q) must be one or more letters", bad)
+		require.EqualError(t, gogen.CheckInitialism(bad), want)
 		for _, names := range [][]string{{"JWT", bad}, {bad, "JWT"}} {
 			got, err := gogen.Marshal(s, gogen.WithInitialisms(names...))
-			require.EqualError(t, err, "gogen: invalid initialism: WithInitialisms(\""+bad+"\") must be one or more letters")
+			require.EqualError(t, err, want)
 			require.ErrorIs(t, err, gogen.ErrInvalidInitialism)
 			require.NotErrorIs(t, err, gogen.ErrInvalidPackageName)
 			assert.Nil(t, got)
@@ -130,7 +140,7 @@ func TestWithInitialisms_RefusesAnAcronymNoWordCanEqual(t *testing.T) {
 	}
 }
 
-// The words are golint's list. A word holds no digit, so utf8 is none.
+// The words are golint's list. No word holds a letter and a digit, so utf8 is none.
 func TestMarshal_WritesEachGolintInitialismInUpperCase(t *testing.T) {
 	t.Parallel()
 	words := strings.Fields("acl api ascii cpu css dns eof guid html http https ip json lhs qps ram rhs rpc sla smtp sql ssh tcp " +

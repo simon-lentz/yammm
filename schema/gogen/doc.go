@@ -144,7 +144,7 @@
 // [Marshal] returns an error, and no output, when:
 //
 //   - [CheckPackageName] refuses the [WithPackageName] value ([ErrInvalidPackageName]);
-//   - a [WithInitialisms] acronym is empty or holds a rune that is not a letter ([ErrInvalidInitialism]);
+//   - [CheckInitialism] refuses a [WithInitialisms] acronym ([ErrInvalidInitialism]);
 //   - one source is imported by two paths under two keys, or two sources take one key, which a relative
 //     import through a symlink can cause: no store re-loads either;
 //   - a source has no path relative to the root, such as one on another drive, or a LoadString name has no

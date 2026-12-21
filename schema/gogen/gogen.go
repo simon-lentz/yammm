@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
-	"github.com/simon-lentz/yammm/internal/ident"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -51,14 +51,24 @@ func CheckPackageName(name string) error {
 
 // WithInitialisms adds acronyms, such as "JWT", to the default golint set less "utf8"; a later call replaces
 // an earlier one's. An exported identifier upper-cases a word that equals one, in any case. [Marshal] refuses
-// an acronym that is empty or holds a rune that is not a letter, such as "S3", with [ErrInvalidInitialism].
+// an acronym that [CheckInitialism] refuses.
 func WithInitialisms(names ...string) Option {
 	names = slices.Clone(names)
 	return func(c *config) { c.initialisms = names }
 }
 
-// defaultInitialisms is golint's commonInitialisms list, lower-cased, less "utf8": a word never holds a
-// digit.
+// CheckInitialism returns an error marked [ErrInvalidInitialism] for an acronym that is empty or holds a rune
+// that is not a letter, such as "S3", since only a word of letters is written in upper case. It serves a caller
+// that checks an acronym before it loads a schema.
+func CheckInitialism(name string) error {
+	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		return fmt.Errorf("%w: WithInitialisms(%q) must be one or more letters", ErrInvalidInitialism, name)
+	}
+	return nil
+}
+
+// defaultInitialisms is golint's commonInitialisms list, lower-cased, less "utf8": no word holds a letter and
+// a digit.
 //
 //nolint:gochecknoglobals // Intentional: static lookup table for name mapping.
 var defaultInitialisms = map[string]bool{
@@ -114,8 +124,8 @@ func newGenerator(s schema.Schema, opts ...Option) (*generator, error) {
 		return nil, err
 	}
 	for _, a := range cfg.initialisms {
-		if !ident.IsInitialism(a) {
-			return nil, fmt.Errorf("%w: WithInitialisms(%q) must be one or more letters", ErrInvalidInitialism, a)
+		if err := CheckInitialism(a); err != nil {
+			return nil, err
 		}
 	}
 	keys, err := resolveKeyRoot(s)
