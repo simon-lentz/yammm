@@ -131,13 +131,8 @@ func TestOpenRegular_RefusesAnythingButARegularFile(t *testing.T) {
 	}
 	refuse := func(int) (*os.File, error) { return nil, refused }
 	stat := func(p string) func() (fs.FileInfo, error) { return func() (fs.FileInfo, error) { return os.Stat(p) } }
-	closed := func(int) (*os.File, error) {
-		f, err := os.Open(file)
-		if err == nil {
-			err = f.Close()
-		}
-		return f, err
-	}
+	// A nil file fails Stat with os.ErrInvalid on every host; Windows stats a closed file's dead handle.
+	noFile := func(int) (*os.File, error) { return nil, nil } //nolint:nilnil // the nil file is the fault
 
 	var flag int
 	f, err := hostpath.OpenRegular(func(f int) (*os.File, error) { flag = f; return os.OpenFile(file, f, 0) }, stat(file))
@@ -158,7 +153,7 @@ func TestOpenRegular_RefusesAnythingButARegularFile(t *testing.T) {
 		{"a failed open of what is no regular file", refuse, stat(dir), hostpath.ErrNotRegularFile},
 		{"a failed open of a regular file", refuse, stat(file), refused},
 		{"a failed open the stat cannot judge", refuse, stat(filepath.Join(dir, "missing")), refused},
-		{"a file whose stat fails", closed, stat(file), os.ErrClosed},
+		{"a file whose stat fails", noFile, stat(file), os.ErrInvalid},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
