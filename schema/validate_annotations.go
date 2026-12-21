@@ -6,23 +6,11 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
 
-var vectorSimilarityText = strings.Join(slices.Collect(annotation.VectorSimilarity()), " or ")
-
-// annotationValidators pairs each annotation in [annotation.All] with the check of one occurrence. A key
-// absent here is an unknown annotation at that placement.
-var annotationValidators = map[annotation.Key]func(c *completer, t Type, prop Property, a Annotation){
-	{Placement: annotation.Property, Name: "index"}:     validateIndexProperty,
-	{Placement: annotation.Type, Name: "index"}:         validateIndexType,
-	{Placement: annotation.Property, Name: "vector"}:    validateVectorProperty,
-	{Placement: annotation.Property, Name: "fulltext"}:  validateFulltextProperty,
-	{Placement: annotation.Type, Name: "fulltext"}:      validateFulltextType,
-	{Placement: annotation.Property, Name: "writeOnce"}: validateWriteOnceProperty,
-}
+var vectorSimilarityText = strings.Join(vectorSimilarity, " or ")
 
 // validateAnnotations checks own annotations, since an inherited one was checked at its declaring type. It
 // reads the own sets, so inheritance dedup cannot mask an own-body duplicate.
@@ -85,11 +73,11 @@ func (c *completer) validatePropertyAnnotations(t Type, prop Property) {
 	for _, a := range prop.annotations {
 		// The annotation binds to the property above it, where a reader used to prefix decorators expects the
 		// one below. Accepting it would carry the marker to the wrong property in the store DDL.
-		validate, known := annotationValidators[annotation.Key{Placement: annotation.Property, Name: a.name}]
+		builtin, known := LookupBuiltinAnnotation(PlacementProperty, a.name)
 		if known && a.detachedFrom > 0 {
 			const advice = "annotation @%s stands on a line below property %q declared on line %d, but attaches to it; " +
 				"write it after that property on the line where the property ends"
-			if _, typeLevel := annotationValidators[annotation.Key{Placement: annotation.Type, Name: a.name}]; typeLevel {
+			if _, typeLevel := LookupBuiltinAnnotation(PlacementType, a.name); typeLevel {
 				c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION, advice+", or use @@%s for a type-level annotation",
 					a.name, prop.Name(), a.detachedFrom, a.name)
 			} else {
@@ -106,17 +94,17 @@ func (c *completer) validatePropertyAnnotations(t Type, prop Property) {
 		seen[a.name] = a
 
 		if !known {
-			c.reportUnknownOrMisplaced(a, annotation.Property)
+			c.reportUnknownOrMisplaced(a, PlacementProperty)
 			continue
 		}
-		validate(c, t, prop, a)
+		builtin.validate(c, t, prop, a)
 	}
 }
 
 func (c *completer) validateTypeAnnotations(t Type) {
 	seen := make(map[string]Annotation)
 	for _, a := range t.annotations {
-		validate, known := annotationValidators[annotation.Key{Placement: annotation.Type, Name: a.name}]
+		builtin, known := LookupBuiltinAnnotation(PlacementType, a.name)
 
 		id := a.identity()
 		if first, dup := seen[id]; dup {
@@ -127,10 +115,10 @@ func (c *completer) validateTypeAnnotations(t Type) {
 		seen[id] = a
 
 		if !known {
-			c.reportUnknownOrMisplaced(a, annotation.Type)
+			c.reportUnknownOrMisplaced(a, PlacementType)
 			continue
 		}
-		validate(c, t, Property{}, a)
+		builtin.validate(c, t, Property{}, a)
 	}
 }
 
@@ -147,15 +135,15 @@ func (c *completer) annotationErrorWithRelated(a Annotation, span location.Span,
 	c.errorfRelated(span, code, related, format, args...)
 }
 
-func (c *completer) reportUnknownOrMisplaced(a Annotation, place annotation.Placement) {
-	other := annotation.Type
-	if place == annotation.Type {
-		other = annotation.Property
+func (c *completer) reportUnknownOrMisplaced(a Annotation, place AnnotationPlacement) {
+	other := PlacementType
+	if place == PlacementType {
+		other = PlacementProperty
 	}
-	if _, exists := annotationValidators[annotation.Key{Placement: other, Name: a.name}]; exists {
+	if _, exists := LookupBuiltinAnnotation(other, a.name); exists {
 		c.annotationErrorf(a, a.Span(), E_INVALID_ANNOTATION,
 			"%s%s is a %s-level annotation; write it as %s%s",
-			place, a.name, other.Word(), other, a.name)
+			place, a.name, placementWord(other), other, a.name)
 		return
 	}
 	c.annotationErrorf(a, a.Span(), E_UNKNOWN_ANNOTATION, "unknown annotation %s%s", place, a.name)
@@ -273,7 +261,7 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 	// Un-quoting is advised only when the unquoted value is a valid keyword, or the advice would draw a
 	// second error.
 	if a.args[0].isLiteral() {
-		if annotation.IsVectorSimilarity(a.args[0].text) {
+		if slices.Contains(vectorSimilarity, a.args[0].text) {
 			c.annotationErrorf(a, a.args[0].span, E_INVALID_ANNOTATION,
 				"@vector similarity must be a bare keyword, not a quoted string; write @vector(%s)", a.args[0].text)
 		} else {
@@ -282,7 +270,7 @@ func validateVectorProperty(c *completer, _ Type, prop Property, a Annotation) {
 		}
 		return
 	}
-	if !annotation.IsVectorSimilarity(a.args[0].text) {
+	if !slices.Contains(vectorSimilarity, a.args[0].text) {
 		c.annotationErrorf(a, a.args[0].span, E_INVALID_ANNOTATION,
 			"unknown @vector similarity %q: must be %s", a.args[0].text, vectorSimilarityText)
 		return
@@ -474,11 +462,11 @@ func isFulltextEligible(constraint Constraint) bool {
 // an annotation with no argument takes no parentheses.
 func annotationDisplay(a Annotation) string {
 	if len(a.args) == 0 {
-		return annotation.Type.String() + a.name
+		return PlacementType.String() + a.name
 	}
 	texts := make([]string, 0, len(a.args))
 	for _, arg := range a.args {
 		texts = append(texts, arg.displayText())
 	}
-	return annotation.Type.String() + a.name + "(" + strings.Join(texts, ", ") + ")"
+	return PlacementType.String() + a.name + "(" + strings.Join(texts, ", ") + ")"
 }

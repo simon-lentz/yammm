@@ -2,10 +2,12 @@ package hover
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/simon-lentz/yammm/location"
+	"github.com/simon-lentz/yammm/schema"
 
-	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
@@ -70,13 +72,16 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	if !ok {
 		return nil
 	}
-	spec, ok := annotation.Lookup(placement, name)
+	builtin, ok := schema.LookupBuiltinAnnotation(placement, name)
 	if !ok {
 		return nil
 	}
-	value := "**" + placement.String() + spec.Name + "**\n\n" + spec.Doc
-	if spec.ArgHint != "" {
-		value += "\n\n*Arguments:* " + spec.ArgHint
+	value := "**" + placement.String() + builtin.Name() + "**\n\n" + builtin.Documentation()
+	switch builtin.ArgKind() {
+	case schema.ArgPropertyRef:
+		value += "\n\n*Arguments:* property, …"
+	case schema.ArgKeyword:
+		value += "\n\n*Arguments:* " + strings.Join(slices.Collect(builtin.Keywords()), " | ")
 	}
 	return &protocol.Hover{
 		Contents: protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: value},
@@ -95,7 +100,7 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 
 // annotationTokenAt finds the "@" or "@@" token and the name that touches it, whose extent holds the byte
 // offset, as the parser lexes text.
-func annotationTokenAt(text string, offset int) (placement annotation.Placement, name string, start, end int, ok bool) {
+func annotationTokenAt(text string, offset int) (placement schema.AnnotationPlacement, name string, start, end int, ok bool) {
 	toks := parse.Lex(text)
 	for i, t := range toks {
 		if t.Start > offset {
@@ -108,9 +113,9 @@ func annotationTokenAt(text string, offset int) (placement annotation.Placement,
 		if (next.Kind != "LC_WORD" && next.Kind != "UC_WORD") || next.Start != t.End || offset > next.End {
 			continue
 		}
-		placement = annotation.Property
+		placement = schema.PlacementProperty
 		if t.Kind == "ATAT" {
-			placement = annotation.Type
+			placement = schema.PlacementType
 		}
 		return placement, next.Value, t.Start, next.End, true
 	}

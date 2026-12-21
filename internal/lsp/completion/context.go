@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -28,7 +27,7 @@ const (
 // Site is what DetectContext recovers about the context, each field zero where the text does not state it.
 type Site struct {
 	// In an annotation's head or arguments.
-	placement annotation.Placement
+	placement schema.AnnotationPlacement
 	name      string // in the arguments alone
 
 	// At a supertype or a relation's target.
@@ -312,9 +311,9 @@ func annotationAt(stmt []parse.Token, typing *parse.Token, offset int) (Context,
 	if at < 0 {
 		return None, Site{}, false
 	}
-	placement := annotation.Property
+	placement := schema.PlacementProperty
 	if stmt[at].Kind == "ATAT" {
-		placement = annotation.Type
+		placement = schema.PlacementType
 	}
 	rest := stmt[at+1:]
 	switch {

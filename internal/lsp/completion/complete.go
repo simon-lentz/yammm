@@ -8,7 +8,6 @@ import (
 
 	"github.com/simon-lentz/yammm/schema"
 
-	"github.com/simon-lentz/yammm/internal/annotation"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
@@ -292,25 +291,25 @@ func ImportCompletions() []protocol.CompletionItem {
 	}
 }
 
-// AnnotationNameCompletions returns the names the annotation catalogue holds at placement.
-func AnnotationNameCompletions(placement annotation.Placement) []protocol.CompletionItem {
+// AnnotationNameCompletions returns the names of the built-in annotations at placement.
+func AnnotationNameCompletions(placement schema.AnnotationPlacement) []protocol.CompletionItem {
 	var items []protocol.CompletionItem
-	for spec := range annotation.All() {
-		if spec.Placement != placement {
+	for builtin := range schema.BuiltinAnnotations() {
+		if builtin.Placement() != placement {
 			continue
 		}
 		kind := protocol.CompletionItemKindKeyword
-		detail := spec.Doc
-		sortText := "0_" + spec.Name
+		detail := builtin.Documentation()
+		sortText := "0_" + builtin.Name()
 		item := protocol.CompletionItem{
-			Label:    spec.Name,
+			Label:    builtin.Name(),
 			Kind:     &kind,
 			Detail:   &detail,
 			SortText: &sortText,
 		}
 		// The argument context takes over inside the parentheses.
-		if spec.ArgHint != "" {
-			insert := spec.Name + "($1)"
+		if builtin.ArgKind() != 0 {
+			insert := builtin.Name() + "($1)"
 			format := protocol.InsertTextFormatSnippet
 			item.InsertText = &insert
 			item.InsertTextFormat = &format
@@ -320,17 +319,17 @@ func AnnotationNameCompletions(placement annotation.Placement) []protocol.Comple
 	return items
 }
 
-// AnnotationArgCompletions returns argument completions inside the parentheses of the annotation named name
-// at placement. Only @vector offers any, its similarity keywords. @@vector is no annotation, so it offers
-// none.
-func AnnotationArgCompletions(placement annotation.Placement, name string) []protocol.CompletionItem {
-	if placement != annotation.Property || name != "vector" {
+// AnnotationArgCompletions returns the keywords the annotation named name at placement takes inside its
+// parentheses, such as @vector's similarity functions.
+func AnnotationArgCompletions(placement schema.AnnotationPlacement, name string) []protocol.CompletionItem {
+	builtin, ok := schema.LookupBuiltinAnnotation(placement, name)
+	if !ok {
 		return nil
 	}
 	var items []protocol.CompletionItem
-	for kw := range annotation.VectorSimilarity() {
+	for kw := range builtin.Keywords() {
 		kind := protocol.CompletionItemKindValue
-		detail := "vector similarity function"
+		detail := placement.String() + name + " keyword"
 		sortText := "0_" + kw
 		items = append(items, protocol.CompletionItem{
 			Label:    kw,
