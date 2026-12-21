@@ -1,32 +1,33 @@
-package mapping
+package mapping_test
 
 import (
-	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/internal/mapping"
 )
 
 func TestTypes_ALoopThatBreaksEndsTheWalk(t *testing.T) {
 	t.Parallel()
-	s := loadInline(t, "schema \"s\"\n\ntype A { id String primary }\n\ntype B { id String primary }\n")
+	s := load(t, "schema \"s\"\n\ntype A { id String primary }\n\ntype B { id String primary }\n")
 	visited := 0
-	for range Types(s) {
+	for range mapping.Types(s) {
 		visited++
 		break
 	}
-	for range (Labels{}).LabeledTypes(s) {
+	for range (mapping.Labels{}).LabeledTypes(s) {
 		visited++
 		break
 	}
-	if visited != 2 {
-		t.Errorf("visited %d types, want one for each walk", visited)
-	}
+	assert.Equal(t, 2, visited, "one type for each walk")
 }
 
 // A type's own associations come first, then its inherited ones, then its compositions, and a relation an
 // abstract parent declares comes once, however many types inherit it.
 func TestRelationships_FollowTheWalk(t *testing.T) {
 	t.Parallel()
-	s := loadInline(t, `schema "s"
+	s := load(t, `schema "s"
 
 type P { id String primary }
 
@@ -51,7 +52,7 @@ type T2 extends Base {
 		owners []string
 	}
 	var got []row
-	for _, rel := range Relationships(s) {
+	for _, rel := range mapping.Relationships(s) {
 		r := row{typ: rel.Type}
 		for _, relation := range rel.Relations {
 			r.owners = append(r.owners, relation.OwnerID().Name())
@@ -63,7 +64,5 @@ type T2 extends Base {
 		{"SHARED", []string{"Base"}},
 		{"R2", []string{"T1", "T2"}},
 	}
-	if !slices.EqualFunc(got, want, func(a, b row) bool { return a.typ == b.typ && slices.Equal(a.owners, b.owners) }) {
-		t.Errorf("Relationships = %v, want %v", got, want)
-	}
+	assert.Equal(t, want, got)
 }

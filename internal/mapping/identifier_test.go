@@ -1,6 +1,12 @@
-package mapping
+package mapping_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/internal/mapping"
+)
 
 func TestQuoteIdentifier(t *testing.T) {
 	t.Parallel()
@@ -17,8 +23,6 @@ func TestQuoteIdentifier(t *testing.T) {
 		{`x\u0060) DETACH DELETE n //`, "`x\\u005Cu0060) DETACH DELETE n //`"},
 		{`a\\u0041`, "`a\\u005C\\u005Cu0041`"},
 	} {
-		if got := QuoteIdentifier(tt.name); got != tt.want {
-			t.Errorf("QuoteIdentifier(%q) = %q, want %q", tt.name, got, tt.want)
-		}
+		assert.Equal(t, tt.want, mapping.QuoteIdentifier(tt.name), "%q", tt.name)
 	}
 }

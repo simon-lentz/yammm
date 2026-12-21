@@ -1,6 +1,12 @@
-package jsonstring
+package jsonstring_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/internal/jsonstring"
+)
 
 func TestInvalidUTF8_ReturnsTheFirstByteOfNoSequence(t *testing.T) {
 	t.Parallel()
@@ -18,9 +24,7 @@ func TestInvalidUTF8_ReturnsTheFirstByteOfNoSequence(t *testing.T) {
 		"\x80":                    0, // a continuation byte alone
 		"\uFFFD\xff":              3, // U+FFFD written as itself, then a bad byte
 	} {
-		if got := InvalidUTF8([]byte(body)); got != want {
-			t.Errorf("InvalidUTF8(%q) = %d, want %d", body, got, want)
-		}
+		assert.Equal(t, want, jsonstring.InvalidUTF8([]byte(body)), "%q", body)
 	}
 }
 
@@ -45,8 +49,6 @@ func TestLoneSurrogate_ReturnsTheEscapeThatIsHalfOfNoPair(t *testing.T) {
 		`\uDBFF\uDFFF`:       -1,
 		`\udbff\udfff`:       -1,
 	} {
-		if got := LoneSurrogate([]byte(body)); got != want {
-			t.Errorf("LoneSurrogate(%q) = %d, want %d", body, got, want)
-		}
+		assert.Equal(t, want, jsonstring.LoneSurrogate([]byte(body)), "%q", body)
 	}
 }
