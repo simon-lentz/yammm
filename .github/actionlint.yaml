@@ -1,0 +1,4 @@
+# actionlint v1.7.12, its last release, predates the ubuntu-26.04 image.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

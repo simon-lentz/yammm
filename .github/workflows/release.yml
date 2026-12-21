@@ -13,7 +13,7 @@ jobs:
   # The VSIX takes package.json's version and the assets take the tag, so a mismatch ships neither.
   version:
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -33,7 +33,7 @@ jobs:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
   release:
     needs: [test, version]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
