@@ -23,7 +23,7 @@ func TestInvariant_AnswersWhatItsSourceStates(t *testing.T) {
 	assert.Equal(t, "total > 0.0", positive.Expression())
 	assert.Equal(t, "An order costs something.", positive.Documentation())
 	assert.Equal(t, `! "positive" total > 0.0`, modelText(t, s, positive.Span()))
-	assert.Equal(t, expr.SExpr{expr.Op(">"), expr.SExpr{expr.Op("p"), expr.NewLiteral("total")}, expr.NewLiteral(0.0)}, expr.InvariantExpression(positive))
+	assert.Equal(t, expr.SExpr{expr.Op(">"), expr.SExpr{expr.Op("p"), &expr.Literal{Val: "total"}}, &expr.Literal{Val: 0.0}}, expr.InvariantExpression(positive))
 	assert.Empty(t, named.Documentation())
 }
 

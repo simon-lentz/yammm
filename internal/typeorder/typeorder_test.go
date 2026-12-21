@@ -3,6 +3,9 @@ package typeorder_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -15,20 +18,14 @@ func TestCompare_SchemaNameThenTypeName(t *testing.T) {
 		"z/main.yammm":   []byte("schema \"app\"\n\nimport \"lib/item\" as x\n\ntype Item {\n\tid String primary\n}\n\ntype Zed {\n\tid String primary\n}\n"),
 		"lib/item.yammm": []byte("schema \"lib\"\n\ntype Item {\n\tid String primary\n}\n"),
 	}, "z/main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
+	require.NoError(t, err)
 	id := func(name string) schema.TypeID {
 		typ, ok := s.ResolveTypeName(name)
-		if !ok {
-			t.Fatalf("the entry schema resolves no %s", name)
-		}
+		require.True(t, ok, "the entry schema resolves no %s", name)
 		return typ.ID()
 	}
 	appItem, appZed, libItem := id("Item"), id("Zed"), id("x.Item")
-	if appItem.String() < libItem.String() {
-		t.Fatal("fixture is vacuous: the entry's path sorts before the library's")
-	}
+	require.Greater(t, appItem.String(), libItem.String(), "the entry's path sorts before the library's")
 
 	o := typeorder.New(s)
 	for _, c := range []struct {
@@ -39,14 +36,8 @@ func TestCompare_SchemaNameThenTypeName(t *testing.T) {
 		{"schema name before type name", appZed, libItem},
 		{"one schema, by type name", appItem, appZed},
 	} {
-		if got := o.Compare(c.first, c.then); got >= 0 {
-			t.Errorf("%s: Compare = %d, want negative", c.name, got)
-		}
-		if got := o.Compare(c.then, c.first); got <= 0 {
-			t.Errorf("%s: reversed Compare = %d, want positive", c.name, got)
-		}
+		assert.Negative(t, o.Compare(c.first, c.then), c.name)
+		assert.Positive(t, o.Compare(c.then, c.first), c.name)
 	}
-	if got := o.Compare(libItem, libItem); got != 0 {
-		t.Errorf("Compare of one identity = %d, want 0", got)
-	}
+	assert.Zero(t, o.Compare(libItem, libItem))
 }

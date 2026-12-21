@@ -1,100 +1,51 @@
 //go:build windows
 
-package hostpath
+package hostpath_test
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/hostpath"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
-
-func TestDropExtendedPrefix_WritesTheFormEveryAPIReads(t *testing.T) {
-	t.Parallel()
-
-	rows := []struct{ name, in, want string }{
-		{"a drive path", `\\?\C:\Users\x`, `C:\Users\x`},
-		{"a drive root", `\\?\C:\`, `C:\`},
-		{"a UNC path", `\\?\UNC\host\share\x`, `\\host\share\x`},
-		{"a volume GUID path", `\\?\Volume{0f7e0a5b-0000-0000-0000-500600000000}\x`, `\\?\Volume{0f7e0a5b-0000-0000-0000-500600000000}\x`},
-		{"a path with no prefix", `C:\x`, `C:\x`},
-	}
-	for _, row := range rows {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			if got := dropExtendedPrefix(row.in); got != row.want {
-				t.Errorf("dropExtendedPrefix(%q) = %q; want %q", row.in, got, row.want)
-			}
-		})
-	}
-}
 
 func TestResolve_ResolvesAJunction(t *testing.T) {
 	t.Parallel()
-
-	base := diskSpelling(t, t.TempDir())
+	base := yammmtest.Must(yammmtest.DiskSpelling(t.TempDir()))
 	target := filepath.Join(base, "real")
-	mkdirAll(t, target)
-	writeEmpty(t, filepath.Join(target, "x"))
+	require.NoError(t, os.Mkdir(target, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(target, "x"), nil, 0o600))
 	junction := filepath.Join(base, "j")
 	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/j", junction, target).CombinedOutput(); err != nil {
 		t.Skipf("mklink /j: %v\n%s", err, out)
 	}
 	t.Cleanup(func() { _ = os.Remove(junction) })
 
-	typed := filepath.Join(junction, "x")
 	want := filepath.Join(target, "x")
-	if got, err := Resolve(typed); err != nil || got != want {
-		t.Errorf("Resolve(%q) = %q, %v; want %q", typed, got, err, want)
-	}
-	throughJunction, err := Resolve(typed)
-	if err != nil {
-		t.Fatalf("Resolve(%q): %v", typed, err)
-	}
-	direct, err := Resolve(want)
-	if err != nil {
-		t.Fatalf("Resolve(%q): %v", want, err)
-	}
-	if throughJunction != direct {
-		t.Errorf("two spellings of one file resolve apart:\n  through the junction %q\n  direct               %q",
-			throughJunction, direct)
-	}
-}
-
-// The classifier rests on this premise: Windows' ENOTDIR is ERROR_PATH_NOT_FOUND, so only the climb to the
-// first existing element tells a path under a file from a missing one.
-func TestENOTDIR_IsAMissingPathOnWindows(t *testing.T) {
-	t.Parallel()
-	if syscall.ENOTDIR != syscall.ERROR_PATH_NOT_FOUND || !errors.Is(syscall.ENOTDIR, fs.ErrNotExist) {
-		t.Errorf("syscall.ENOTDIR = %d, ErrNotExist %v; want ERROR_PATH_NOT_FOUND, a missing path", syscall.ENOTDIR, errors.Is(syscall.ENOTDIR, fs.ErrNotExist))
-	}
-	base := t.TempDir()
-	file := filepath.Join(base, "f")
-	writeEmpty(t, file)
-	if _, err := os.Stat(filepath.Join(file, "x")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("os.Stat under a file = %v; want the host's missing path", err)
-	}
-	if _, err := Stat(filepath.Join(file, "x")); !errors.Is(err, ErrNotDirectory) {
-		t.Errorf("Stat under a file = %v; want ErrNotDirectory", err)
-	}
+	got, err := hostpath.Resolve(filepath.Join(junction, "x"))
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	direct, err := hostpath.Resolve(want)
+	require.NoError(t, err)
+	assert.Equal(t, direct, got, "two spellings of one file resolve apart")
 }
 
 func TestResolve_AnExtendedPathResolvesAsItsDrivePath(t *testing.T) {
 	t.Parallel()
-	base := diskSpelling(t, t.TempDir())
-	file := filepath.Join(base, "f")
-	writeEmpty(t, file)
-	want, err := Resolve(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := Resolve(`\\?\` + file); err != nil || got != want {
-		t.Errorf("Resolve(%q) = %q, %v; want %q", `\\?\`+file, got, err, want)
-	}
+	file := filepath.Join(yammmtest.Must(yammmtest.DiskSpelling(t.TempDir())), "f")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	want, err := hostpath.Resolve(file)
+	require.NoError(t, err)
+	got, err := hostpath.Resolve(`\\?\` + file)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
 }
 
 // substDrive maps a free drive letter to dir with subst, which needs no administrator, and returns it, or
@@ -121,9 +72,9 @@ func substDrive(t *testing.T, args func(drive string) []string, undo func(drive 
 }
 
 func TestResolve_ASubstDriveResolvesToItsTarget(t *testing.T) {
-	base := diskSpelling(t, t.TempDir())
+	base := yammmtest.Must(yammmtest.DiskSpelling(t.TempDir()))
 	file := filepath.Join(base, "x")
-	writeEmpty(t, file)
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	drive := substDrive(t,
 		func(d string) []string { return []string{"subst", d, base} },
 		func(d string) []string { return []string{"subst", d, "/d"} })
@@ -133,9 +84,9 @@ func TestResolve_ASubstDriveResolvesToItsTarget(t *testing.T) {
 // The handle is opened through the share, so its final path is the share's: a share of a local directory
 // keeps an identity beside the local path's.
 func TestResolve_AMappedDriveResolvesToItsShare(t *testing.T) {
-	base := diskSpelling(t, t.TempDir())
+	base := yammmtest.Must(yammmtest.DiskSpelling(t.TempDir()))
 	file := filepath.Join(base, "x")
-	writeEmpty(t, file)
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	vol := filepath.VolumeName(base)
 	if len(vol) != 2 || vol[1] != ':' {
 		t.Skipf("the temporary directory %q is on no drive letter", base)
@@ -146,57 +97,24 @@ func TestResolve_AMappedDriveResolvesToItsShare(t *testing.T) {
 		func(d string) []string { return []string{"net", "use", d, "/delete", "/y"} })
 	typed := drive + base[len(vol):] + `\x`
 	checkOneFileOneResolution(t, typed, share+base[len(vol):]+`\x`)
-	got, err := Resolve(typed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if local, err := Resolve(file); err != nil || strings.EqualFold(got, local) {
-		t.Errorf("Resolve(%q) = %q, Resolve(%q) = %q, %v; want the share's identity beside the local one", typed, got, file, local, err)
-	}
+	got, err := hostpath.Resolve(typed)
+	require.NoError(t, err)
+	local, err := hostpath.Resolve(file)
+	require.NoError(t, err)
+	assert.False(t, strings.EqualFold(got, local), "Resolve(%q) = %q, the local path's identity", typed, got)
 }
 
 // checkOneFileOneResolution fails t unless typed and direct name one file and resolve to one host path.
 func checkOneFileOneResolution(t *testing.T, typed, direct string) {
 	t.Helper()
 	a, err := os.Stat(typed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	b, err := os.Stat(direct)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !os.SameFile(a, b) {
-		t.Fatalf("%q and %q are two files", typed, direct)
-	}
-	got, err := Resolve(typed)
-	if err != nil {
-		t.Fatalf("Resolve(%q): %v", typed, err)
-	}
-	want, err := Resolve(direct)
-	if err != nil {
-		t.Fatalf("Resolve(%q): %v", direct, err)
-	}
-	if got != want {
-		t.Errorf("one file resolves apart:\n  %q -> %q\n  %q -> %q", typed, got, direct, want)
-	}
-}
-
-func TestLookupName_KeepsEveryPrefixedForm(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ in, want string }{
-		{`C:\x\y`, `\\?\C:\x\y`},
-		{`C:\x\..\y`, `\\?\C:\y`},
-		{`\\host\share\x`, `\\?\UNC\host\share\x`},
-		{`\\?\C:\x`, `\\?\C:\x`},
-		{`//?/C:/x`, `//?/C:/x`},
-		{`\??\C:\x`, `\??\C:\x`},
-		{`\\.\pipe\p`, `\\.\pipe\p`},
-		{`//./pipe/p`, `//./pipe/p`},
-		{`x\y`, `x\y`},
-	} {
-		if got := lookupName(tc.in); got != tc.want {
-			t.Errorf("lookupName(%q) = %q; want %q", tc.in, got, tc.want)
-		}
-	}
+	require.NoError(t, err)
+	require.True(t, os.SameFile(a, b), "%q and %q are two files", typed, direct)
+	got, err := hostpath.Resolve(typed)
+	require.NoError(t, err)
+	want, err := hostpath.Resolve(direct)
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "one file resolves apart")
 }

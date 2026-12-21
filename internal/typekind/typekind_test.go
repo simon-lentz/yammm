@@ -3,6 +3,8 @@ package typekind_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/simon-lentz/yammm/internal/typekind"
 )
 
@@ -18,9 +20,7 @@ func TestExtends_ASupertypeIsAbstractOrOfTheSubtypesKind(t *testing.T) {
 	}
 	for _, sub := range kinds {
 		for _, super := range kinds {
-			if got := typekind.Extends(sub, super); got != allowed[[2]typekind.Kind{sub, super}] {
-				t.Errorf("Extends(%d, %d) = %v", sub, super, got)
-			}
+			assert.Equal(t, allowed[[2]typekind.Kind{sub, super}], typekind.Extends(sub, super), "Extends(%d, %d)", sub, super)
 		}
 	}
 }
@@ -40,9 +40,7 @@ func TestTargetsAndHolds_ReadTheRelationRules(t *testing.T) {
 		{typekind.Composition, typekind.Abstract, false},
 		{0, typekind.Concrete, false},
 	} {
-		if got := typekind.Targets(row.rel, row.target); got != row.want {
-			t.Errorf("Targets(%d, %d) = %v, want %v", row.rel, row.target, got, row.want)
-		}
+		assert.Equal(t, row.want, typekind.Targets(row.rel, row.target), "Targets(%d, %d)", row.rel, row.target)
 	}
 	for _, row := range []struct {
 		holder typekind.Kind
@@ -54,16 +52,12 @@ func TestTargetsAndHolds_ReadTheRelationRules(t *testing.T) {
 		{typekind.Concrete, typekind.Association, true},
 		{typekind.Abstract, typekind.Association, true},
 	} {
-		if got := typekind.Holds(row.holder, row.rel); got != row.want {
-			t.Errorf("Holds(%d, %d) = %v, want %v", row.holder, row.rel, got, row.want)
-		}
+		assert.Equal(t, row.want, typekind.Holds(row.holder, row.rel), "Holds(%d, %d)", row.holder, row.rel)
 	}
 	for _, row := range []struct {
 		abstract, part bool
 		want           typekind.Kind
 	}{{false, false, typekind.Concrete}, {true, false, typekind.Abstract}, {false, true, typekind.Part}} {
-		if got := typekind.Of(row.abstract, row.part); got != row.want {
-			t.Errorf("Of(%v, %v) = %d, want %d", row.abstract, row.part, got, row.want)
-		}
+		assert.Equal(t, row.want, typekind.Of(row.abstract, row.part), "Of(%v, %v)", row.abstract, row.part)
 	}
 }

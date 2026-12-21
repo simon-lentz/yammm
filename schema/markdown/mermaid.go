@@ -67,7 +67,7 @@ func (g *generator) writeClass(b *strings.Builder, t schema.Type) {
 		b.WriteString("        " + annotation + "\n")
 	}
 	for _, p := range props {
-		b.WriteString("        " + mermaidChars(p.Name()+" "+kindLabel(p.Constraint())) + "\n")
+		b.WriteString("        " + p.Name() + " " + kindLabel(p.Constraint()) + "\n")
 	}
 	b.WriteString("    }\n")
 }
@@ -76,9 +76,7 @@ func (g *generator) writeClass(b *strings.Builder, t schema.Type) {
 func (g *generator) writeEdges(b *strings.Builder, t schema.Type) {
 	id := g.types[t.ID()].mermaidID
 	for ref := range t.Inherits() {
-		if parent, ok := g.resolveSuper(t, ref); ok {
-			b.WriteString("    " + parent.mermaidID + " <|-- " + id + "\n")
-		}
+		b.WriteString("    " + g.resolveSuper(t, ref).mermaidID + " <|-- " + id + "\n")
 	}
 	for rel := range t.Associations() {
 		g.writeRelationEdge(b, id, rel, "-->")
@@ -88,14 +86,11 @@ func (g *generator) writeEdges(b *strings.Builder, t schema.Type) {
 	}
 }
 
-// writeRelationEdge writes one labelled relation edge. It skips a target absent from the document's type map.
+// writeRelationEdge writes one labelled relation edge. Mermaid ends a label at a colon, so the multiplicity
+// one:many is written one#58;many.
 func (g *generator) writeRelationEdge(b *strings.Builder, ownerID string, rel schema.Relation, arrow string) {
-	target, ok := g.types[rel.TargetID()]
-	if !ok {
-		return
-	}
-	label := mermaidChars(rel.Name() + " (" + parse.Multiplicity(rel.IsOptional(), rel.IsMany()) + ")")
-	b.WriteString("    " + ownerID + " " + arrow + " " + target.mermaidID + " : " + label + "\n")
+	label := strings.ReplaceAll(rel.Name()+" ("+parse.Multiplicity(rel.IsOptional(), rel.IsMany())+")", ":", "#58;")
+	b.WriteString("    " + ownerID + " " + arrow + " " + g.types[rel.TargetID()].mermaidID + " : " + label + "\n")
 }
 
 // kindLabel returns the diagram member label for a constraint: a named DataType's name, or else the bare

@@ -1,0 +1,37 @@
+{
+  "name": "\"other\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Region",
+      "name_span": {
+        "s": 21,
+        "e": 27
+      },
+      "props": [
+        {
+          "name": "other_region_id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 47,
+              "e": 53
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 31,
+            "e": 61
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 63
+      }
+    }
+  ]
+}

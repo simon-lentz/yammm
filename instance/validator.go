@@ -464,7 +464,7 @@ func (v *Validator) evaluateInvariants(
 		}
 	}()
 
-	var scope eval.Scope
+	var scope *eval.Scope
 	for inv := range typ.AllInvariants() {
 		if err := ctx.Err(); err != nil {
 			return err //nolint:wrapcheck // spec: return ctx.Err() directly for cancellation

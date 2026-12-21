@@ -4,12 +4,32 @@
     "s": 0,
     "e": 16
   },
+  "datatypes": [
+    {
+      "name": "Handle",
+      "constraint": {
+        "kind": "String",
+        "args": [
+          "1",
+          "40"
+        ],
+        "span": {
+          "s": 32,
+          "e": 45
+        }
+      },
+      "span": {
+        "s": 18,
+        "e": 45
+      }
+    }
+  ],
   "types": [
     {
       "name": "Sibling",
       "name_span": {
-        "s": 23,
-        "e": 30
+        "s": 52,
+        "e": 59
       },
       "props": [
         {
@@ -17,20 +37,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 39,
-              "e": 45
+              "s": 68,
+              "e": 74
             }
           },
           "required": true,
           "span": {
-            "s": 34,
-            "e": 54
+            "s": 63,
+            "e": 83
           }
         }
       ],
       "span": {
-        "s": 18,
-        "e": 56
+        "s": 47,
+        "e": 85
       }
     }
   ]

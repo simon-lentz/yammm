@@ -2,11 +2,11 @@ schema "annotations"
 
 type Document {
 	content_hash String primary
-	state        String @index
-	title        String @fulltext
-	published_on Date @index
+	state        String      @index
+	title        String      @fulltext
+	published_on Date        @index
 	embedding    Vector[768] @vector(cosine)
-	first_seen   Timestamp @writeOnce
+	first_seen   Timestamp   @writeOnce
 
 	/* composite lookup */
 	@@index(state, published_on)

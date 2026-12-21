@@ -109,6 +109,37 @@
             "s": 240,
             "e": 275
           }
+        },
+        {
+          "name": "title",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 290,
+              "e": 296
+            }
+          },
+          "required": true,
+          "anns": [
+            {
+              "name": "fulltext",
+              "span": {
+                "s": 311,
+                "e": 320
+              }
+            },
+            {
+              "name": "writeOnce",
+              "span": {
+                "s": 321,
+                "e": 331
+              }
+            }
+          ],
+          "span": {
+            "s": 277,
+            "e": 331
+          }
         }
       ],
       "type_anns": [
@@ -119,30 +150,73 @@
               "kind": "ident",
               "text": "state",
               "span": {
-                "s": 286,
-                "e": 291
+                "s": 342,
+                "e": 347
               }
             },
             {
               "kind": "ident",
               "text": "content_hash",
               "span": {
-                "s": 293,
-                "e": 305
+                "s": 349,
+                "e": 361
               }
             }
           ],
           "has_parens": true,
           "span": {
-            "s": 278,
-            "e": 306
+            "s": 334,
+            "e": 362
+          }
+        },
+        {
+          "name": "fulltext",
+          "args": [
+            {
+              "kind": "ident",
+              "text": "title",
+              "span": {
+                "s": 444,
+                "e": 449
+              }
+            },
+            {
+              "kind": "ident",
+              "text": "state",
+              "span": {
+                "s": 469,
+                "e": 474
+              }
+            }
+          ],
+          "has_parens": true,
+          "doc": "Searched together.",
+          "span": {
+            "s": 430,
+            "e": 478
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "msg": "\"a title is not blank\"",
+          "expr": "(!= (p \"title\") \"\")",
+          "span": {
+            "s": 365,
+            "e": 401
           }
         }
       ],
       "span": {
         "s": 114,
-        "e": 308
+        "e": 480
       }
+    }
+  ],
+  "expressions": [
+    {
+      "s": 390,
+      "e": 401
     }
   ]
 }

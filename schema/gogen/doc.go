@@ -5,7 +5,7 @@
 //
 // # Generated Declarations
 //
-//   - A named Go type for every DataType, with value constants when it resolves to an Enum.
+//   - A named Go type for every DataType, with value constants when it is an Enum.
 //   - A named string type, with its value constants, for every enum declared inline: <Owner><Field> for a
 //     property's, at any List depth, and <DataType>Element for the innermost element of a List DataType.
 //   - A Date type when a position emits Date.
@@ -153,9 +153,9 @@
 //     or that looks absolute;
 //   - the path of the module root, or of the directory of a file entry loaded with no root, now holds a
 //     symlink loop or runs through a file;
-//   - the generator meets a bug of its own: a state it cannot write, output that does not type-check,
-//     imports another package or never settles under gofmt, or a store that fails the re-load check. A store
-//     that does not re-load wraps the load's *[github.com/simon-lentz/yammm/diag.ResultError].
+//   - the generator meets a bug of its own: output that does not parse or type-check, imports another
+//     package or never settles under gofmt, or a store that fails the re-load check. A store that does not
+//     re-load wraps the load's *[github.com/simon-lentz/yammm/diag.ResultError].
 //
 // # Output Guarantees
 //

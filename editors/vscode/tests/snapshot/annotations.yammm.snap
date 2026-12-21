@@ -25,7 +25,7 @@
 #      ^^^^^^^^ source.yammm
 #              ^^^^^^ source.yammm support.type.yammm
 #                    ^^^^^^ source.yammm
-#                          ^ source.yammm punctuation.definition.annotation.yammm
+#                          ^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
 #                           ^^^^^ source.yammm entity.name.function.decorator.yammm
 >	embedding    Vector[768] @vector(cosine)
 #^ source.yammm
@@ -36,23 +36,78 @@
 #                     ^^^ source.yammm meta.constraint.yammm constant.numeric.yammm
 #                        ^ source.yammm meta.constraint.yammm punctuation.definition.bracket.end.yammm
 #                         ^ source.yammm
-#                          ^ source.yammm punctuation.definition.annotation.yammm
+#                          ^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
 #                           ^^^^^^ source.yammm entity.name.function.decorator.yammm
-#                                 ^^^^^^^^ source.yammm
+#                                 ^ source.yammm punctuation.definition.arguments.begin.yammm
+#                                  ^^^^^^ source.yammm constant.language.similarity.yammm
+#                                        ^ source.yammm punctuation.definition.arguments.end.yammm
 >	first_seen   Timestamp   @writeOnce
 #^ source.yammm
 # ^^^^^^^^^^ source.yammm variable.other.property.yammm
 #           ^^^ source.yammm
 #              ^^^^^^^^^ source.yammm support.type.yammm
 #                       ^^^ source.yammm
-#                          ^ source.yammm punctuation.definition.annotation.yammm
+#                          ^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
 #                           ^^^^^^^^^ source.yammm entity.name.function.decorator.yammm
+>	title        String      required @fulltext @writeOnce
+#^ source.yammm
+# ^^^^^ source.yammm variable.other.property.yammm
+#      ^^^^^^^^ source.yammm
+#              ^^^^^^ source.yammm support.type.yammm
+#                    ^^^^^^ source.yammm
+#                          ^^^^^^^^ source.yammm storage.modifier.yammm
+#                                  ^ source.yammm
+#                                   ^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
+#                                    ^^^^^^^^ source.yammm entity.name.function.decorator.yammm
+#                                            ^ source.yammm
+#                                             ^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
+#                                              ^^^^^^^^^ source.yammm entity.name.function.decorator.yammm
 >
 >	@@index(state, content_hash)
 #^ source.yammm
-# ^^ source.yammm punctuation.definition.annotation.yammm
+# ^^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
 #   ^^^^^ source.yammm entity.name.function.decorator.yammm
-#        ^^^^^^^^^^^^^^^^^^^^^^ source.yammm
+#        ^ source.yammm punctuation.definition.arguments.begin.yammm
+#         ^^^^^ source.yammm variable.other.property.yammm
+#              ^^ source.yammm
+#                ^^^^^^^^^^^^ source.yammm variable.other.property.yammm
+#                            ^ source.yammm punctuation.definition.arguments.end.yammm
+>
+>	! "a title is not blank" title != ""
+#^ source.yammm meta.invariant-expression.yammm
+# ^ source.yammm meta.invariant-expression.yammm keyword.declaration.invariant.yammm
+#  ^ source.yammm meta.invariant-expression.yammm
+#   ^^^^^^^^^^^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm string.quoted.invariant-message.yammm
+#                         ^ source.yammm meta.invariant-expression.yammm
+#                          ^^^^^ source.yammm meta.invariant-expression.yammm variable.other.expression.yammm
+#                               ^ source.yammm meta.invariant-expression.yammm
+#                                ^^ source.yammm meta.invariant-expression.yammm keyword.operator.yammm
+#                                  ^ source.yammm meta.invariant-expression.yammm
+#                                   ^ source.yammm meta.invariant-expression.yammm string.quoted.double.yammm
+#                                    ^ source.yammm meta.invariant-expression.yammm string.quoted.double.yammm
+>
+>	/* Searched together. */
+#^ source.yammm meta.invariant-expression.yammm
+# ^^ source.yammm meta.invariant-expression.yammm comment.block.yammm
+#   ^^^^^^^^^^^^^^^^^^^^ source.yammm meta.invariant-expression.yammm comment.block.yammm
+#                       ^^ source.yammm meta.invariant-expression.yammm comment.block.yammm
+>	@@fulltext(
+#^ source.yammm
+# ^^ source.yammm entity.name.function.decorator.yammm punctuation.definition.annotation.yammm
+#   ^^^^^^^^ source.yammm entity.name.function.decorator.yammm
+#           ^ source.yammm punctuation.definition.arguments.begin.yammm
+>		title, // ranked first
+#^^ source.yammm
+#  ^^^^^ source.yammm variable.other.property.yammm
+#       ^^ source.yammm
+#         ^^^^^^^^^^^^^^^ source.yammm comment.line.double-slash.yammm
+>		state,
+#^^ source.yammm
+#  ^^^^^ source.yammm variable.other.property.yammm
+#       ^^ source.yammm
+>	)
+#^ source.yammm
+# ^ source.yammm punctuation.definition.arguments.end.yammm
 >}
 #^ source.yammm punctuation.definition.block.end.yammm
 >

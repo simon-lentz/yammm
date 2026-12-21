@@ -1,0 +1,84 @@
+{
+  "name": "\"s\"",
+  "span": {
+    "s": 0,
+    "e": 10
+  },
+  "types": [
+    {
+      "name": "T",
+      "name_span": {
+        "s": 17,
+        "e": 18
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 25,
+              "e": 31
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 22,
+            "e": 39
+          }
+        },
+        {
+          "name": "zip",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 45,
+              "e": 51
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "span": {
+                "s": 52,
+                "e": 58
+              }
+            }
+          ],
+          "span": {
+            "s": 41,
+            "e": 58
+          }
+        },
+        {
+          "name": "city",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 65,
+              "e": 71
+            }
+          },
+          "anns": [
+            {
+              "name": "index",
+              "detached_from_line": 6,
+              "span": {
+                "s": 74,
+                "e": 80
+              }
+            }
+          ],
+          "span": {
+            "s": 60,
+            "e": 80
+          }
+        }
+      ],
+      "span": {
+        "s": 12,
+        "e": 82
+      }
+    }
+  ]
+}

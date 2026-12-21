@@ -23,6 +23,9 @@ type Person extends Auditable {
 	*-> OWNS   (many) Pet
 
 	! "name_not_empty" name != ""
+	! 'name_is_not_handle' name != handle
+	!"handle_not_empty" handle != ""
+	handle sib.Handle
 }
 
 part type Pet {

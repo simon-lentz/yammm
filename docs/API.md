@@ -53,7 +53,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 - **Text.** A type with a display form implements `fmt.Stringer`. `snapshot.TypeRef` also writes its form as JSON text, and no call reads that form back.
 - **Records are handles.** A `Schema`, a `Type`, a `Snapshot` and a `ValidInstance` are handles. `==` compares the records two handles name, so a handle can key a map. `encoding/json` writes a handle as `{}`.
 - **Zero handles.** The zero handle names no record, and `IsZero` reports it. An accessor of a zero `schema` record panics, except on `schema.Sources`. A zero `graph` or `instance` record answers as one that holds nothing.
-- **Exports.** A name is exported only when a consumer outside the module needs it.
+- **Exports.** A package exports its whole model: every concept a consumer reads, and the language's rules over them. `internal/` holds the steps that packages share to do their work, never a fact of the public model. A helper is exported only when a consumer needs it.
 - **Concurrency.** A `Schema`, a `Validator`, a `Graph` and a `Snapshot` are safe for concurrent use. An `instance.SchemaBuilder` is not.
 - **Type identity.** `schema.TypeID` identifies a type, and no lookup in `graph` takes a name. Use `schema.TagForm` to write a name for output.
 
@@ -369,7 +369,7 @@ The output is deterministic and holds no path, so a committed document can be ch
 - Each declaration and each type member starts a line. One blank line follows the schema header and the last import. Runs of blank lines collapse.
 - An `Enum` outside a `List`, or an `extends` clause, stands on one line when that line fits 100 columns before alignment, and otherwise one item a line. A tab counts as 4 columns, and an East Asian wide character as 2. One that holds a blank line or a comment before its last line keeps its lines.
 - A long invariant on one line wraps at its top-level logical operators. One written over several lines keeps its lines.
-- The names, and the trailing comments, of neighbouring properties, relationships or data types align.
+- The names, and the trailing comments, of neighbouring properties, relationships or data types align. So do the first annotations of neighbouring properties.
 - Line endings become LF, a leading byte order mark and trailing white space go, and the file ends with a newline.
 
 The formatter changes white space, a trailing comma in a list, and a leading byte order mark. It reorders nothing, and it keeps each block comment's documentation text. The output is deterministic, and formatting it again changes nothing.

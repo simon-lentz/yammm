@@ -42,11 +42,11 @@ type Batch struct {
 // an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
 // types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
 func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diag.Result) {
-	return parse(ctx, source, data, newPositionTable(data))
+	return parseWith(ctx, source, data, newPositionTable(data))
 }
 
-// parse is [Parse] over the caller's position table, so a test can read what the positions cost.
-func parse(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diag.Result) {
+// parseWith is [Parse] over the caller's position table, so a test can read what the positions cost.
+func parseWith(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diag.Result) {
 	collector := diag.NewCollector(diag.NoLimit)
 	result := make(map[string]Batch)
 
@@ -95,11 +95,7 @@ func parse(ctx context.Context, source location.SourceID, data []byte, positions
 		}
 		keys++
 		// The decoder returns a member name as a string or fails.
-		typeName, ok := keyTok.(string)
-		if !ok {
-			collector.Collect(pc.parseError(keySpan, "expected string key", "expected string"))
-			return result, collector.Result()
-		}
+		typeName := keyTok.(string)
 
 		if fault, ok := pc.textFault(keyAt, stringEnd(pc.buf, keyAt)); ok {
 			collector.Collect(fault)
@@ -174,11 +170,7 @@ type parseContext struct {
 
 // spanAt returns the point span at an offset into the decoder's buffer.
 func (pc *parseContext) spanAt(bufOffset int) location.Span {
-	byteOffset := bufOffset + pc.bomLen
-	pos := pc.positions.positionAt(byteOffset)
-	if !pos.IsValid() {
-		return location.Span{}
-	}
+	pos := pc.positions.positionAt(bufOffset + pc.bomLen)
 	return location.Span{Source: pc.source, Start: pos, End: pos}
 }
 
@@ -442,12 +434,10 @@ func (pc *parseContext) faultedMembers(start, end int) map[string]bool {
 }
 
 // keyedName returns the quoted member name as the decoder keys a map with it, U+FFFD in place of each
-// sequence a text fault names.
+// sequence a text fault names. quoted is a name of an element the decoder read, so it decodes.
 func keyedName(quoted []byte) string {
 	var name string
-	if err := json.Unmarshal(quoted, &name); err != nil {
-		return string(quoted)
-	}
+	_ = json.Unmarshal(quoted, &name)
 	return name
 }
 
@@ -507,11 +497,7 @@ func decodeName(quoted []byte) []byte {
 	if bytes.IndexByte(quoted, '\\') < 0 {
 		return quoted[1 : len(quoted)-1]
 	}
-	var name string
-	if err := json.Unmarshal(quoted, &name); err != nil {
-		return quoted
-	}
-	return []byte(name)
+	return []byte(keyedName(quoted))
 }
 
 // textFault returns an E_DATA_PARSE issue at the string buf[open:closing+1] when it holds a byte that is not

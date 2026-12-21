@@ -170,9 +170,9 @@ type BuiltinSpec struct {
 }
 
 // ArgAt returns the kind the builtin accepts at 0-based argument position i, where the last entry repeats
-// past the end. It reports false for a negative i and for a builtin that takes no argument.
+// past the end. It reports false for a builtin that takes no argument.
 func (s BuiltinSpec) ArgAt(i int) (ArgKind, bool) {
-	if len(s.Args) == 0 || i < 0 {
+	if len(s.Args) == 0 {
 		return ArgAny, false
 	}
 	if i >= len(s.Args) {

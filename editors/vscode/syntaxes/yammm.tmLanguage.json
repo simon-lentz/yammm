@@ -117,12 +117,57 @@
       ]
     },
     "annotation": {
-      "comment": "Property @name and type-level @@name annotations (decorator style).",
-      "match": "(@@?)([a-zA-Z_][a-zA-Z0-9_]*)",
-      "captures": {
-        "1": { "name": "punctuation.definition.annotation.yammm" },
-        "2": { "name": "entity.name.function.decorator.yammm" }
-      }
+      "comment": "Property @name and type-level @@name annotations (decorator style). The sigil also carries the name's scope, since themes color no annotation punctuation.",
+      "patterns": [
+        {
+          "comment": "@vector takes a similarity keyword; every other annotation's arguments name properties.",
+          "begin": "(@)(vector)\\s*(\\()",
+          "beginCaptures": {
+            "1": { "name": "entity.name.function.decorator.yammm punctuation.definition.annotation.yammm" },
+            "2": { "name": "entity.name.function.decorator.yammm" },
+            "3": { "name": "punctuation.definition.arguments.begin.yammm" }
+          },
+          "end": "\\)",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.arguments.end.yammm" }
+          },
+          "patterns": [
+            { "include": "#comments" },
+            { "include": "#strings" },
+            {
+              "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*\\b",
+              "name": "constant.language.similarity.yammm"
+            }
+          ]
+        },
+        {
+          "begin": "(@@?)([a-zA-Z_][a-zA-Z0-9_]*)\\s*(\\()",
+          "beginCaptures": {
+            "1": { "name": "entity.name.function.decorator.yammm punctuation.definition.annotation.yammm" },
+            "2": { "name": "entity.name.function.decorator.yammm" },
+            "3": { "name": "punctuation.definition.arguments.begin.yammm" }
+          },
+          "end": "\\)",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.arguments.end.yammm" }
+          },
+          "patterns": [
+            { "include": "#comments" },
+            { "include": "#strings" },
+            {
+              "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*\\b",
+              "name": "variable.other.property.yammm"
+            }
+          ]
+        },
+        {
+          "match": "(@@?)([a-zA-Z_][a-zA-Z0-9_]*)",
+          "captures": {
+            "1": { "name": "entity.name.function.decorator.yammm punctuation.definition.annotation.yammm" },
+            "2": { "name": "entity.name.function.decorator.yammm" }
+          }
+        }
+      ]
     },
     "property-type": {
       "comment": "Property type: built-in types or user types (qualified with lowercase alias allowed, e.g., parts.Wheel).",
@@ -180,13 +225,13 @@
       }
     },
     "invariant": {
-      "comment": "Invariant declaration. begin matches ! and message string. end lookahead terminates when next declaration starts (property, invariant, relationship, or closing brace).",
-      "begin": "^\\s*(!)\\s+(\"[^\"]*\"|'[^']*')",
+      "comment": "Invariant declaration. begin matches ! and message string. end lookahead terminates when next declaration starts (property, invariant, type-level annotation, relationship, or closing brace).",
+      "begin": "^\\s*(!)\\s*(\"[^\"]*\"|'[^']*')",
       "beginCaptures": {
         "1": { "name": "keyword.declaration.invariant.yammm" },
         "2": { "name": "string.quoted.invariant-message.yammm" }
       },
-      "end": "(?=^\\s*(?:!\\s+\"|[a-z_]\\w*\\s+[A-Z]|-->|\\*->|\\}))",
+      "end": "(?=^\\s*(?:!\\s*[\"']|[a-z_]\\w*\\s+(?:[a-zA-Z_]\\w*\\.)?[A-Z]|@@|-->|\\*->|\\}))",
       "name": "meta.invariant-expression.yammm",
       "patterns": [
         { "include": "#comments" },

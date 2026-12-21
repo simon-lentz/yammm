@@ -3,6 +3,20 @@
 #      ^ source.yammm
 #       ^^^^^^^^^ source.yammm string.quoted.yammm
 >
+>type Handle = String[1, 40]
+#^^^^ source.yammm keyword.declaration.type.yammm
+#    ^ source.yammm
+#     ^^^^^^ source.yammm entity.name.type.yammm
+#           ^ source.yammm
+#            ^ source.yammm keyword.operator.assignment.yammm
+#             ^ source.yammm
+#              ^^^^^^ source.yammm support.type.yammm
+#                    ^ source.yammm meta.constraint.yammm punctuation.definition.bracket.begin.yammm
+#                     ^ source.yammm meta.constraint.yammm constant.numeric.yammm
+#                      ^^ source.yammm meta.constraint.yammm
+#                        ^^ source.yammm meta.constraint.yammm constant.numeric.yammm
+#                          ^ source.yammm meta.constraint.yammm punctuation.definition.bracket.end.yammm
+>
 >type Sibling {
 #^^^^ source.yammm keyword.declaration.type.yammm
 #    ^ source.yammm

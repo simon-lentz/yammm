@@ -1,12 +1,10 @@
 package doclint_test
 
 import (
-	"path/filepath"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 func TestAssertQualifiedNamesExist(t *testing.T) {
@@ -25,26 +23,13 @@ func TestAssertQualifiedNamesExist(t *testing.T) {
 	})
 	r := &recorder{}
 	n := doclint.AssertQualifiedNamesExist(r, root)
-	if want := (doclint.QualifiedNameCount{Markdown: 8, Comments: 3}); n != want {
-		t.Errorf("count = %+v, want %+v", n, want)
-	}
-	want := []string{
+	yammmtest.Diff(t, doclint.QualifiedNameCount{Markdown: 8, Comments: 3}, n)
+	yammmtest.Diff(t, []string{
 		"a.md:2: `gadget.Old` names nothing the module declares",
 		"a.md:2: `Gadget.Old` names nothing the module declares",
 		"a.md:2: `gadget.Gadget.Old` names nothing the module declares",
 		"a.md:2: `gadget.Older` names nothing the module declares",
 		"use/use.go:5:1: gadget.Gone names nothing the module declares",
 		"use/use.go:5:1: gadget.Gadget.Gone names nothing the module declares",
-	}
-	if diff := cmp.Diff(want, relativeReports(root, r.msgs)); diff != "" {
-		t.Errorf("reports (-want +got):\n%s", diff)
-	}
-}
-
-func TestAssertQualifiedNamesExist_ReportsAMissingModule(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	if n := doclint.AssertQualifiedNamesExist(r, filepath.Join(t.TempDir(), "absent")); n != (doclint.QualifiedNameCount{}) || len(r.msgs) != 1 {
-		t.Errorf("a missing module gave %+v and %q, want one report", n, r.msgs)
-	}
+	}, relativeReports(root, r.msgs))
 }

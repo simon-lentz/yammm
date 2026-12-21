@@ -1,0 +1,17 @@
+{"Sensor": [
+	{
+		"id": "s1", "installed": "2026-08-21", "decommissioned": "2026-08-22",
+		"created_at": "2026-08-21T09:30:00.5Z",
+		"seen_at": "2026-08-21T11:30:00.25+02:00", "day": "2026-08-21",
+		"stamp": "2026-08-21T09:30:00Z",
+		"days": ["2026-08-21", "2026-08-22"], "stamps": ["2026-08-21T09:30:00Z"], "labels": [],
+		"has_reading": [{"at": "2026-08-21T10:00:00Z", "on": "2026-08-21"}],
+		"in_casing": [{"serial": "c1"}],
+		"feeds": {"_target_id": "s1", "since": "2026-08-21T11:00:00Z"},
+		"neighbours": [{"_target_id": "s2"}]
+	},
+	{
+		"id": "s2", "installed": "2026-08-23", "created_at": "2026-08-23T09:30:00Z",
+		"in_casing": [{"serial": "c2"}], "has_reading": []
+	}
+]}

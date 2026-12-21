@@ -93,7 +93,8 @@ func Marshal(s schema.Schema, opts ...Option) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := g.generate()
+	g.nameDeclarations()
+	data, err := g.emit()
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +128,7 @@ func newGenerator(s schema.Schema, opts ...Option) (*generator, error) {
 		inits:    mergedInitialisms(cfg.initialisms),
 		keys:     keys,
 		buf:      &bytes.Buffer{},
-		dtFields: map[schema.Property]schema.DataType{},
+		dtFields: map[schema.Property]string{},
 	}, nil
 }
 
@@ -159,11 +160,11 @@ type generator struct {
 	entryKey   string
 	schemaHash string // as emitted
 	buf        *bytes.Buffer
-	needsTime  bool                                // set when a Timestamp is emitted, at a position or as a datatype
-	needsDate  bool                                // set when a position emits the Date type
-	dateCodec  bool                                // set when a datatype over a Date is emitted
-	edges      []edgeRec                           // one per declared association
-	dtFields   map[schema.Property]schema.DataType // DataType-typed property -> the DataType it names
+	needsTime  bool                       // set when a Timestamp is emitted, at a position or as a datatype
+	needsDate  bool                       // set when a position emits the Date type
+	dateCodec  bool                       // set when a datatype over a Date is emitted
+	edges      []edgeRec                  // one per declared association
+	dtFields   map[schema.Property]string // declared property -> the Go name of the DataType it names, or ""
 }
 
 type edgeRec struct {
@@ -172,39 +173,19 @@ type edgeRec struct {
 	target schema.Type
 }
 
-func (g *generator) generate() ([]byte, error) {
-	if err := g.nameDeclarations(); err != nil {
-		return nil, err
-	}
-	return g.emit()
-}
-
-func (g *generator) nameDeclarations() error {
-	if err := g.registerDataTypeFields(); err != nil {
-		return err
-	}
-	if err := g.collectEdges(); err != nil {
-		return err
-	}
+func (g *generator) nameDeclarations() {
+	g.collectEdges()
 	g.names = buildNameTable(g.schema, g.inits, g.edges)
-	return nil
+	g.nameDataTypeFields()
 }
 
 // emit writes the body, prepends the header, the package clause, the imports and the Date declarations it
 // needs, then formats and type-checks. A failure of either is a generator bug.
 func (g *generator) emit() ([]byte, error) {
-	if err := g.emitNamedTypes(); err != nil {
-		return nil, err
-	}
-	if err := g.emitTypes(); err != nil {
-		return nil, err
-	}
-	if err := g.emitEdgeStructs(); err != nil {
-		return nil, err
-	}
-	if err := g.emitGraph(); err != nil {
-		return nil, err
-	}
+	g.emitNamedTypes()
+	g.emitTypes()
+	g.emitEdgeStructs()
+	g.emitGraph()
 	if err := g.emitSerializedModel(); err != nil {
 		return nil, err
 	}

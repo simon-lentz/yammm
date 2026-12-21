@@ -73,7 +73,7 @@ func collapseDeclaration(ls []line, i int) ([]line, int, bool) {
 	case ln.lex.enumAt != noEnum && bracketDelta(ln) > 0:
 		collected, next := collectMultilineConstruct(ls, i)
 		return tryCollapseEnum(collected), next, true
-	case ln.lex.extendsAt != noExtends && !strings.Contains(ln.maskedSub(0, ln.codeEnd()), "{"):
+	case ln.lex.extendsAt != noExtends && !strings.Contains(ln.trimmedCode(), "{"):
 		collapsed, next := collapseMultilineExtends(ls, i)
 		return collapsed, next, true
 	}
@@ -89,24 +89,21 @@ func wrapLongLine(ls []line, i int) ([]line, bool) {
 	case ln.lex.enumAt != noEnum:
 		return wrapEnum(ln)
 	case ln.lex.extendsAt != noExtends:
-		return wrapExtends(ln)
+		return wrapExtends(ln), true
 	case m.kind == memberInvariant && !continues(ls, i):
-		wrapped, ok := tryWrapInvariant(ln)
-		return contentLines(wrapped), ok
+		return tryWrapInvariant(ln)
 	}
 	return nil, false
 }
 
 // continues reports whether the invariant that begins on ls[i] has tokens of its expression on a later line.
-// Phase 1 writes each declaration on its own line, so an expression line that begins none is this
-// invariant's.
+// The "}" of the type's body is always a later line.
 func continues(ls []line, i int) bool {
-	for _, ln := range ls[i+1:] {
-		if ln.class == lineContent {
-			return ln.lex.expr && ln.lex.member.kind == memberNone
-		}
+	i++
+	for ls[i].class != lineContent {
+		i++
 	}
-	return false
+	return ls[i].lex.expr && ls[i].lex.member.kind == memberNone
 }
 
 // listLayout is a list phase 3 lays out: an Enum type's values or an extends clause's parents.
@@ -152,126 +149,57 @@ func joinWords(a, b string) string {
 	return a + " " + b
 }
 
-func contentLines(texts []string) []line {
-	out := make([]line, len(texts))
-	for i, t := range texts {
-		out[i] = contentLine(t)
-	}
-	return out
-}
-
-// extractEnumBracketContent splits the line of an Enum type into beforeBracket (through "Enum["), content and
-// afterBracket (after "]"). It reports false when the line does not hold the whole type.
-func extractEnumBracketContent(ln line) (beforeBracket, content, afterBracket string, closeAt int, ok bool) {
-	bracketStart, ok := enumOpenEnd(ln)
-	if !ok {
-		return "", "", "", 0, false
-	}
-
-	m := ln.mask()
-	depth := 1
-	for i := bracketStart; i < len(m); i++ {
-		switch m[i] {
-		case '[':
-			depth++
-		case ']':
-			depth--
-			if depth == 0 {
-				return ln.text[:bracketStart], ln.text[bracketStart:i], ln.text[i+1:], i, true
-			}
-		}
-	}
-	return "", "", "", 0, false
-}
-
-// splitEnumValues splits bracket content at the commas that are code. masked is content with its literals
-// blanked.
-func splitEnumValues(content, masked string) []string {
+// enumValues returns the values in the code of ln from from to to, split at the commas outside a literal.
+func enumValues(ln line, from, to int) []string {
+	text, masked := ln.text[:to], ln.mask()[:to]
 	var values []string
-	start := 0
-	for i := 0; i < len(masked) && i < len(content); i++ {
-		if masked[i] != ',' {
-			continue
+	for from <= to {
+		end := to
+		if n := strings.IndexByte(masked[from:], ','); n >= 0 {
+			end = from + n
 		}
-		if val := trimBlanks(content[start:i]); val != "" {
+		if val := trimBlanks(text[from:end]); val != "" {
 			values = append(values, val)
 		}
-		start = i + 1
-	}
-	if val := trimBlanks(content[start:]); val != "" {
-		values = append(values, val)
+		from = end + 1
 	}
 	return values
 }
 
-// enumOpenEnd returns the offset just past the line's "Enum[", and whether the line holds it.
-func enumOpenEnd(ln line) (int, bool) {
-	at := ln.lex.enumAt
-	if at == noEnum || !strings.HasPrefix(ln.text[at:], "Enum[") {
-		return 0, false
-	}
-	return at + len("Enum["), true
-}
-
+// wrapEnum reports false for an Enum type with no values, and for one whose bracket a comment keeps on a
+// later line.
 func wrapEnum(ln line) ([]line, bool) {
-	beforeBracket, content, afterBracket, closeAt, ok := extractEnumBracketContent(ln)
-	if !ok {
+	if !strings.HasPrefix(ln.text[ln.lex.enumAt:], "Enum[") {
 		return nil, false
 	}
-	values := splitEnumValues(content, ln.maskedSub(len(beforeBracket), closeAt))
+	openEnd := ln.lex.enumAt + len("Enum[")
+	closeAt := openEnd + closingBracketIndex(ln.mask()[openEnd:])
+	values := enumValues(ln, openEnd, closeAt)
 	if len(values) == 0 {
 		return nil, false
 	}
-	return enumList(extractIndent(ln.text), beforeBracket, values, trimBlanks(afterBracket)).lines(), true
+	return enumList(extractIndent(ln.text), ln.text[:openEnd], values, trimBlanks(ln.text[closeAt+1:])).lines(), true
 }
 
 // tryCollapseEnum lays out a multiline Enum type again by its joined width. One that holds a comment or a
-// blank line keeps its lines.
-func tryCollapseEnum(collectedLines []line) []line {
-	if len(collectedLines) < 2 {
-		return collectedLines
+// blank line keeps its lines, and so does one with no values.
+func tryCollapseEnum(ls []line) []line {
+	if !foldsLosslessly(ls) {
+		return ls
 	}
-	if !foldsLosslessly(collectedLines) {
-		return collectedLines
+	first, last := ls[0], ls[len(ls)-1]
+	openEnd := first.lex.enumAt + len("Enum[")
+	closeAt := closingBracketIndex(last.mask())
+
+	values := enumValues(first, openEnd, first.codeEnd())
+	for _, ln := range ls[1 : len(ls)-1] {
+		values = append(values, enumValues(ln, 0, ln.codeEnd())...)
 	}
-	collected := textsOf(collectedLines)
-
-	firstLine := collected[0]
-	indent := extractIndent(firstLine)
-
-	openEnd, ok := enumOpenEnd(collectedLines[0])
-	if !ok {
-		return collectedLines
-	}
-	prefix := firstLine[:openEnd]
-
-	// A value can share the opening line.
-	var values []string
-	first := collectedLines[0]
-	if trimBlanks(first.text[openEnd:first.codeEnd()]) != "" {
-		values = splitEnumValues(first.text[openEnd:first.codeEnd()], first.maskedSub(openEnd, first.codeEnd()))
-	}
-	suffix := ""
-	lastLine := collected[len(collected)-1]
-
-	for _, vln := range collectedLines[1 : len(collectedLines)-1] {
-		values = append(values, splitEnumValues(vln.text[:vln.codeEnd()], vln.maskedSub(0, vln.codeEnd()))...)
-	}
-
-	lastLn := collectedLines[len(collectedLines)-1]
-	trimmedLast := trimBlanks(lastLine)
-	closeAt := closingBracketIndex(lastLn)
-	if strings.HasPrefix(trimmedLast, "]") {
-		suffix = trimBlanks(trimmedLast[1:])
-	} else if beforeClose, afterClose, found := cutAt(lastLn.text, closeAt); found {
-		values = append(values, splitEnumValues(beforeClose, lastLn.maskedSub(0, closeAt))...)
-		suffix = trimBlanks(afterClose)
-	}
-
+	values = append(values, enumValues(last, 0, closeAt)...)
 	if len(values) == 0 {
-		return collectedLines
+		return ls
 	}
-	return enumList(indent, prefix, values, suffix).lines()
+	return enumList(extractIndent(first.text), first.text[:openEnd], values, trimBlanks(last.text[closeAt+1:])).lines()
 }
 
 // foldsLosslessly reports whether a multiline construct can be joined onto one line without moving a comment:
@@ -288,38 +216,10 @@ func foldsLosslessly(ls []line) bool {
 	return true
 }
 
-func closingBracketIndex(ln line) int {
-	return strings.IndexByte(ln.mask(), ']')
-}
+func closingBracketIndex(masked string) int { return strings.IndexByte(masked, ']') }
 
-func cutAt(text string, i int) (before, after string, ok bool) {
-	if i < 0 || i >= len(text) {
-		return "", "", false
-	}
-	return text[:i], text[i+1:], true
-}
-
-// extractExtendsInfo splits the line of an extends clause into its indentation, header ("type Name extends"),
-// parents and trailing comment.
-func extractExtendsInfo(ln line) (indent, header string, types []string, comment string, ok bool) {
-	indent = extractIndent(ln.text)
-	if ln.hasComment() {
-		comment = trimBlanks(ln.text[ln.lex.commentAt:])
-	}
-
-	list, ok := strings.CutSuffix(trimBlanks(ln.text[ln.lex.extendsAt+len("extends"):ln.codeEnd()]), "{")
-	if !ok {
-		return "", "", nil, "", false
-	}
-	header = trimBlanks(ln.text[:ln.lex.extendsAt+len("extends")])
-	types = splitParents(list, types)
-	if len(types) == 0 {
-		return "", "", nil, "", false
-	}
-	return indent, header, types, comment, true
-}
-
-func splitParents(list string, types []string) []string {
+func splitParents(list string) []string {
+	var types []string
 	for t := range strings.SplitSeq(list, ",") {
 		if t = trimBlanks(t); t != "" {
 			types = append(types, t)
@@ -328,143 +228,75 @@ func splitParents(list string, types []string) []string {
 	return types
 }
 
-func wrapExtends(ln line) ([]line, bool) {
-	indent, header, types, comment, ok := extractExtendsInfo(ln)
-	if !ok {
-		return nil, false
-	}
-	return extendsList(indent, header, types, comment).lines(), true
+func wrapExtends(ln line) []line {
+	after := ln.lex.extendsAt + len("extends")
+	list := strings.TrimSuffix(trimBlanks(ln.text[after:ln.codeEnd()]), "{")
+	return extendsList(extractIndent(ln.text), trimBlanks(ln.text[:after]), splitParents(list), trimBlanks(ln.text[ln.codeEnd():])).lines()
 }
 
 func collapseMultilineExtends(ls []line, startIdx int) ([]line, int) {
 	first := ls[startIdx]
-	indent := extractIndent(first.text)
-	code := first.mask()[:first.codeEnd()]
 	after := first.lex.extendsAt + len("extends")
-	header := trimBlanks(code[:after])
 	// A parent's name spans lines only at its dot, so the lines' code is joined with nothing between.
 	var list strings.Builder
-	list.WriteString(trimBlanks(code[after:]))
+	list.WriteString(trimBlanks(first.text[after:first.codeEnd()]))
 
-	i := startIdx + 1
-	braceFound := false
-	for i < len(ls) {
-		ln := ls[i]
-		i++
+	end := startIdx
+	for braceFound := false; !braceFound; {
+		end++
+		ln := ls[end]
 		if ln.class != lineContent {
 			continue
 		}
-		code := trimBlanks(ln.text[:ln.codeEnd()])
-		typePart, hasBrace := strings.CutSuffix(code, "{")
-		list.WriteString(trimBlanks(typePart))
-		if hasBrace {
-			braceFound = true
-			break
-		}
+		var part string
+		part, braceFound = strings.CutSuffix(trimBlanks(ln.text[:ln.codeEnd()]), "{")
+		list.WriteString(trimBlanks(part))
 	}
 
-	construct := ls[startIdx:i]
-	types := splitParents(list.String(), nil)
-	if !braceFound || len(types) == 0 {
-		return construct, i
-	}
+	construct, last := ls[startIdx:end+1], ls[end]
 	if !foldsLosslessly(construct) {
-		return construct, i
+		return construct, end + 1
 	}
-	comment := ""
-	if closing := construct[len(construct)-1]; closing.hasComment() {
-		comment = trimBlanks(closing.text[closing.lex.commentAt:])
-	}
-	return extendsList(indent, header, types, comment).lines(), i
+	comment := trimBlanks(last.text[last.codeEnd():])
+	return extendsList(extractIndent(first.text), trimBlanks(first.text[:after]), splitParents(list.String()), comment).lines(), end + 1
 }
 
-func tryWrapInvariant(ln line) ([]string, bool) {
-	msgEnd := ln.lex.member.messageEnd
-	if msgEnd == 0 {
+// tryWrapInvariant splits the invariant on ln after each of its top-level logical operators. It reports false
+// when there is none.
+func tryWrapInvariant(ln line) ([]line, bool) {
+	start := ln.lex.member.messageEnd
+	ends := topLevelOperatorEnds(ln.mask(), start)
+	if len(ends) == 0 {
 		return nil, false
 	}
-	indent := extractIndent(ln.text)
-	exprStart := ln.skipSpace(msgEnd)
-	expr := strings.TrimRight(ln.text[exprStart:], " \t")
-	if expr == "" {
-		return nil, false
+	indent := extractIndent(ln.text) + "\t"
+	out := []line{contentLine(ln.text[:start])}
+	for _, end := range append(ends, len(ln.text)) {
+		out = append(out, contentLine(indent+trimBlanks(ln.text[start:end])))
+		start = end
 	}
-
-	ops := findTopLevelLogicalOps(expr, ln.maskedSub(exprStart, exprStart+len(expr)))
-	if len(ops) == 0 {
-		return nil, false
-	}
-
-	return wrapInvariantAtOps(indent, ln.text[:msgEnd], expr, ops), true
+	return out, true
 }
 
-type logicalOp struct {
-	offset int
-	length int    // length of operator ("&&" = 2, "||" = 2)
-	op     string // "&&" or "||"
-}
-
-// findTopLevelLogicalOps finds the offsets of top-level && and || in expr. masked is expr with its literals
-// and any comment blanked.
-func findTopLevelLogicalOps(expr, masked string) []logicalOp {
-	var ops []logicalOp
-	parenDepth, braceDepth, bracketDepth := 0, 0, 0
-
-	for i := 0; i+1 < len(masked) && i+1 < len(expr); i++ {
+// topLevelOperatorEnds returns the offset just past each && and || of masked from start on that stands
+// outside all brackets.
+func topLevelOperatorEnds(masked string, start int) []int {
+	var ends []int
+	depth := 0
+	for i := start; i < len(masked); i++ {
 		switch masked[i] {
-		case '(':
-			parenDepth++
-			continue
-		case ')':
-			parenDepth = max(parenDepth-1, 0)
-			continue
-		case '{':
-			braceDepth++
-			continue
-		case '}':
-			braceDepth = max(braceDepth-1, 0)
-			continue
-		case '[':
-			bracketDepth++
-			continue
-		case ']':
-			bracketDepth = max(bracketDepth-1, 0)
-			continue
-		}
-		if parenDepth != 0 || braceDepth != 0 || bracketDepth != 0 {
-			continue
-		}
-		if two := masked[i : i+2]; two == "&&" || two == "||" {
-			ops = append(ops, logicalOp{offset: i, length: 2, op: expr[i : i+2]})
-			i++
+		case '(', '{', '[':
+			depth++
+		case ')', '}', ']':
+			depth--
+		case '&', '|':
+			if depth == 0 && (strings.HasPrefix(masked[i:], "&&") || strings.HasPrefix(masked[i:], "||")) {
+				i++
+				ends = append(ends, i+1)
+			}
 		}
 	}
-	return ops
-}
-
-// wrapInvariantAtOps splits an invariant expression after each operator.
-func wrapInvariantAtOps(indent, prefix, expr string, ops []logicalOp) []string {
-	var out []string
-	out = append(out, prefix)
-
-	deeperIndent := indent + "\t"
-	prevEnd := 0
-
-	for _, op := range ops {
-		segEnd := op.offset + op.length
-		segment := trimBlanks(expr[prevEnd:segEnd])
-		out = append(out, deeperIndent+segment)
-		prevEnd = segEnd
-	}
-
-	if prevEnd < len(expr) {
-		remainder := trimBlanks(expr[prevEnd:])
-		if remainder != "" {
-			out = append(out, indent+"\t"+remainder)
-		}
-	}
-
-	return out
+	return ends
 }
 
 func extractIndent(line string) string {

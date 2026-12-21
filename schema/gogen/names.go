@@ -186,7 +186,7 @@ func buildNameTable(s schema.Schema, inits map[string]bool, edges []edgeRec) *na
 					enumValues(elemBare, elemExact, ec.Values())
 				}
 			}
-			if ec, ok := schema.ResolveAlias(dt.Constraint()).(schema.EnumConstraint); ok {
+			if ec, ok := dt.Constraint().(schema.EnumConstraint); ok {
 				enumValues(bare, exact, ec.Values())
 			}
 		}
@@ -257,29 +257,4 @@ func fieldNames(fields []fieldWire) map[string]string {
 		}
 	}
 	return names
-}
-
-func (nt *nameTable) goType(id schema.TypeID) (string, bool) {
-	n, ok := nt.types[id]
-	return n, ok
-}
-
-func (nt *nameTable) goDataType(dt schema.DataType) (string, bool) {
-	n, ok := nt.dataTypes[dt]
-	return n, ok
-}
-
-func (nt *nameTable) goInlineEnum(owner enumOwner, p schema.Property) string {
-	return nt.inlineEnum[enumKey{owner: owner.key, property: p.Name()}]
-}
-
-// goDataTypeElement returns the Go type name of the inline enum a List DataType holds as its innermost
-// element, and false for any other DataType.
-func (nt *nameTable) goDataTypeElement(dt schema.DataType) (string, bool) {
-	n, ok := nt.elements[dt]
-	return n, ok
-}
-
-type enumOwner struct {
-	key string
 }

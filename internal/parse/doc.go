@@ -21,9 +21,10 @@
 //   - E_INVALID_NAME: a schema name that is not an identifier and a relation name that is not UPPER_SNAKE.
 //
 // One break draws one diagnostic. A refused literal has no value, and no later check judges a value it does
-// not have. An invariant whose message will not unquote is not built, and its expression's literals draw
-// nothing. An annotation argument that will not unquote keeps its written spelling and draws no diagnostic. A
-// caller that needs only the token stream and the tree's shape reads [File.Unparsed].
+// not have. An invariant message with no value is kept ([Invariant.MessageRefused]). When an escape caused
+// it, the expression's literals draw nothing. An annotation argument that will not unquote keeps its written
+// spelling and draws no diagnostic. A caller that needs only the token stream and the tree's shape reads
+// [File.Unparsed].
 //
 // # Recovery
 //

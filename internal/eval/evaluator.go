@@ -2,7 +2,6 @@ package eval
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 
@@ -19,15 +18,10 @@ func NewEvaluator() *Evaluator {
 	return &Evaluator{}
 }
 
-// Evaluate returns the expression's value under scope. Cancellation is the caller's to check between
-// evaluations.
-func (e *Evaluator) Evaluate(ctx context.Context, expression expr.Expression, scope Scope) (any, error) {
-	return e.evaluate(ctx, expression, scope)
-}
-
-// EvaluateBool returns the expression's boolean value. Nil reads as false, and any other value is an error.
-func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression, scope Scope) (bool, error) {
-	result, err := e.Evaluate(ctx, expression, scope)
+// EvaluateBool returns the expression's boolean value under scope. Nil reads as false, and any other value is
+// an error. Cancellation is the caller's to check between evaluations.
+func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression, scope *Scope) (bool, error) {
+	result, err := e.evaluate(ctx, expression, scope)
 	if err != nil {
 		return false, err
 	}
@@ -41,26 +35,18 @@ func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression
 	return b, nil
 }
 
-// evaluate dispatches on the expression's kind. A nil expression is an error.
-func (e *Evaluator) evaluate(ctx context.Context, expression expr.Expression, scope Scope) (any, error) {
+// evaluate takes a tree the loader accepted, so every node has the shape the parser gives it.
+func (e *Evaluator) evaluate(ctx context.Context, expression expr.Expression, scope *Scope) (any, error) {
 	switch ex := expression.(type) {
 	case *expr.Literal:
 		return ex.Val, nil
 	case expr.SExpr:
 		return e.evalSExpr(ctx, ex, scope)
-	default:
-		return nil, fmt.Errorf("unknown expression type: %T", expression)
 	}
+	panic(fmt.Sprintf("eval: no expression of type %T", expression))
 }
 
-// operatorOps are the operators evalSExpr dispatches after it evaluates every child.
-var operatorOps = map[string]bool{
-	"+": true, "-": true, "*": true, "/": true, "%": true, "-x": true,
-	"==": true, "!=": true, "<": true, "<=": true, ">": true, ">=": true,
-	"=~": true, "!~": true, "in": true, "!": true,
-}
-
-func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope) (any, error) {
+func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope *Scope) (any, error) {
 	op := sexpr.Op()
 	children := sexpr.Children()
 
@@ -71,82 +57,32 @@ func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope Scope
 		return e.evalOr(ctx, children, scope)
 	case "?":
 		return e.evalTernary(ctx, children, scope)
-	case "$":
-		return e.evalVar(children, scope)
-	case "p":
-		return e.evalProperty(children, scope)
+	case "$", "p":
+		// Load refuses a name nothing binds, so a name not found is an unset member or positional variable.
+		if val, found := scope.Lookup(expr.StringLiteral(children[0])); found {
+			return val.Any(), nil
+		}
+		return nil, nil //nolint:nilnil // an unset member or positional variable is nil
 	case ".":
 		return e.evalMember(ctx, children, scope)
 	case "@":
 		return e.evalSlice(ctx, children, scope)
 	case "[]":
-		return e.evalList(ctx, children, scope)
+		return e.evalAll(ctx, children, scope)
 	}
 
 	if def, ok := lookupBuiltin(op); ok {
 		return e.evalBuiltin(ctx, def, children, scope)
 	}
 
-	// An unknown function is reported first: a parsed call carries a nil body, which is no expression to
-	// evaluate.
-	if !operatorOps[op] {
-		return nil, fmt.Errorf("unknown function: %s", op)
+	args, err := e.evalAll(ctx, children, scope)
+	if err != nil {
+		return nil, err
 	}
-
-	args := make([]any, len(children))
-	for i, child := range children {
-		val, err := e.evaluate(ctx, child, scope)
-		if err != nil {
-			return nil, err
-		}
-		args[i] = val
-	}
-
-	switch op {
-	case "+":
-		return e.add(args)
-	case "-":
-		return e.sub(args)
-	case "*":
-		return e.mul(args)
-	case "/":
-		return e.div(args)
-	case "%":
-		return e.mod(args)
-	case "-x":
-		return e.negate(args)
-
-	case "==":
-		return e.equal(args)
-	case "!=":
-		return e.notEqual(args)
-	case "<":
-		return e.lessThan(args)
-	case "<=":
-		return e.lessOrEqual(args)
-	case ">":
-		return e.greaterThan(args)
-	case ">=":
-		return e.greaterOrEqual(args)
-
-	case "=~", "!~":
-		matched, err := e.match(op, args)
-		if err != nil {
-			return nil, err
-		}
-		return matched == (op == "=~"), nil
-	case "in":
-		return e.inOp(args)
-
-	case "!":
-		return e.not(args)
-
-	default:
-		return nil, fmt.Errorf("unknown function: %s", op)
-	}
+	return operate(op, args)
 }
 
-func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
+func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, scope *Scope) (any, error) {
 	for i, child := range children {
 		val, err := e.evaluate(ctx, child, scope)
 		if err != nil {
@@ -163,7 +99,7 @@ func (e *Evaluator) evalAnd(ctx context.Context, children []expr.Expression, sco
 	return true, nil
 }
 
-func (e *Evaluator) evalOr(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
+func (e *Evaluator) evalOr(ctx context.Context, children []expr.Expression, scope *Scope) (any, error) {
 	for i, child := range children {
 		val, err := e.evaluate(ctx, child, scope)
 		if err != nil {
@@ -180,11 +116,7 @@ func (e *Evaluator) evalOr(ctx context.Context, children []expr.Expression, scop
 	return false, nil
 }
 
-func (e *Evaluator) evalTernary(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
-	if len(children) != 3 {
-		return nil, errors.New("ternary operator requires 3 operands")
-	}
-
+func (e *Evaluator) evalTernary(ctx context.Context, children []expr.Expression, scope *Scope) (any, error) {
 	cond, err := e.evaluate(ctx, children[0], scope)
 	if err != nil {
 		return nil, err
@@ -201,65 +133,18 @@ func (e *Evaluator) evalTernary(ctx context.Context, children []expr.Expression,
 	return e.evaluate(ctx, children[2], scope)
 }
 
-// evalVar reads a $ variable by [Scope.Lookup]. Load refuses a name nothing binds, so an unbound name here is
-// an unset member or an unset positional variable, and reads nil.
-func (e *Evaluator) evalVar(children []expr.Expression, scope Scope) (any, error) {
-	if len(children) != 1 {
-		return nil, errors.New("variable lookup requires 1 operand")
-	}
-
-	name, ok := expr.StringLiteral(children[0])
-	if !ok {
-		return nil, errors.New("variable name must be a string literal")
-	}
-
-	val, found := scope.Lookup(name)
-	if !found {
-		return nil, nil //nolint:nilnil // an unset member or positional variable is nil
-	}
-	return val.Any(), nil
-}
-
-// evalProperty reads a bare name by [Scope.Lookup], and an unset member reads nil.
-func (e *Evaluator) evalProperty(children []expr.Expression, scope Scope) (any, error) {
-	if len(children) != 1 {
-		return nil, errors.New("property lookup requires 1 operand")
-	}
-
-	name, ok := expr.StringLiteral(children[0])
-	if !ok {
-		return nil, errors.New("property name must be a string literal")
-	}
-
-	val, found := scope.Lookup(name)
-	if !found {
-		return nil, nil //nolint:nilnil // missing property → nil enables lest/then patterns
-	}
-	return val.Any(), nil
-}
-
 // evalMember reads a member of the receiver. A builtin's name after the dot is a member too, never a call.
-func (e *Evaluator) evalMember(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
-	if len(children) != 2 {
-		return nil, errors.New("member access requires exactly 2 operands")
-	}
-
+func (e *Evaluator) evalMember(ctx context.Context, children []expr.Expression, scope *Scope) (any, error) {
 	obj, err := e.evaluate(ctx, children[0], scope)
 	if err != nil {
 		return nil, err
 	}
-
-	memberName, ok := expr.StringLiteral(children[1])
-	if !ok {
-		return nil, errors.New("member name must be a string literal")
-	}
-
-	return e.accessMember(obj, memberName)
+	return accessMember(obj, expr.StringLiteral(children[1]))
 }
 
 // accessMember reads name from obj by its declared name. Nil reads nil, and a value that is no map is an
 // error.
-func (e *Evaluator) accessMember(obj any, name string) (any, error) {
+func accessMember(obj any, name string) (any, error) {
 	if obj == nil {
 		return nil, nil //nolint:nilnil // member access on nil returns nil
 	}
@@ -273,11 +158,7 @@ func (e *Evaluator) accessMember(obj any, name string) (any, error) {
 	return nil, nil //nolint:nilnil // missing key returns nil
 }
 
-func (e *Evaluator) evalSlice(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
-	if len(children) != 2 {
-		return nil, errors.New("index access requires exactly 2 operands")
-	}
-
+func (e *Evaluator) evalSlice(ctx context.Context, children []expr.Expression, scope *Scope) (any, error) {
 	obj, err := e.evaluate(ctx, children[0], scope)
 	if err != nil {
 		return nil, err
@@ -288,10 +169,10 @@ func (e *Evaluator) evalSlice(ctx context.Context, children []expr.Expression, s
 		return nil, err
 	}
 
-	return e.accessIndex(obj, idx)
+	return accessIndex(obj, idx)
 }
 
-func (e *Evaluator) accessIndex(obj, idx any) (any, error) {
+func accessIndex(obj, idx any) (any, error) {
 	if obj == nil {
 		return nil, nil //nolint:nilnil // indexing nil returns nil
 	}
@@ -328,7 +209,8 @@ func (e *Evaluator) accessIndex(obj, idx any) (any, error) {
 	return nil, fmt.Errorf("%s cannot be indexed", described(obj))
 }
 
-func (e *Evaluator) evalList(ctx context.Context, children []expr.Expression, scope Scope) (any, error) {
+// evalAll evaluates each expression in order, and stops at the first error.
+func (e *Evaluator) evalAll(ctx context.Context, children []expr.Expression, scope *Scope) ([]any, error) {
 	result := make([]any, len(children))
 	for i, child := range children {
 		val, err := e.evaluate(ctx, child, scope)
@@ -340,85 +222,75 @@ func (e *Evaluator) evalList(ctx context.Context, children []expr.Expression, sc
 	return result, nil
 }
 
-// callBuiltin checks a call against the builtin's spec and runs it.
-func (e *Evaluator) callBuiltin(ctx context.Context, def builtinDef, lhs any, args []any, params []string, body expr.Expression, scope Scope) (any, error) {
-	if len(args) < def.spec.MinArgs {
-		return nil, fmt.Errorf("%s requires at least %d arguments", def.spec.Name, def.spec.MinArgs)
+// evalBuiltin calls def on a call's children: the receiver, the arguments, the parameters and the body, which
+// is nil when the call has none.
+func (e *Evaluator) evalBuiltin(ctx context.Context, def builtinDef, children []expr.Expression, scope *Scope) (any, error) {
+	lhs, err := e.evaluate(ctx, children[0], scope)
+	if err != nil {
+		return nil, err
 	}
-	if def.spec.MaxArgs >= 0 && len(args) > def.spec.MaxArgs {
-		return nil, fmt.Errorf("%s accepts at most %d arguments", def.spec.Name, def.spec.MaxArgs)
+	argList, _ := expr.ArgsLiteral(children[1])
+	args, err := e.evalAll(ctx, argList, scope)
+	if err != nil {
+		return nil, err
 	}
-
-	// The order is the static checker's: a body the builtin never takes is reported before its parameters.
-	switch {
-	case body != nil && !def.spec.AcceptBody:
-		return nil, fmt.Errorf("%s does not accept a lambda expression", def.spec.Name)
-	case body == nil && def.spec.AcceptBody:
-		return nil, fmt.Errorf("%s requires a lambda expression", def.spec.Name)
-	case len(params) > def.spec.MaxParams:
-		return nil, fmt.Errorf("%s accepts at most %d parameters", def.spec.Name, def.spec.MaxParams)
-	}
-
-	return def.fn(ctx, e, lhs, args, params, body, scope)
+	params, _ := expr.ParamsLiteral(children[2])
+	return def.fn(ctx, e, lhs, args, params, children[3], scope)
 }
 
-func (e *Evaluator) evalBuiltin(ctx context.Context, def builtinDef, children []expr.Expression, scope Scope) (any, error) {
-	var lhs any
-	var err error
-	childStart := 0
-
-	if len(children) > 0 {
-		lhs, err = e.evaluate(ctx, children[0], scope)
-		if err != nil {
-			return nil, err
-		}
-		childStart = 1
-	}
-
-	var args []any
-	var params []string
-	var body expr.Expression
-
-	for i := childStart; i < len(children); i++ {
-		child := children[i]
-
-		if argList, ok := expr.ArgsLiteral(child); ok {
-			for _, arg := range argList {
-				val, err := e.evaluate(ctx, arg, scope)
-				if err != nil {
-					return nil, err
-				}
-				args = append(args, val)
-			}
-			continue
-		}
-
-		if paramList, ok := expr.ParamsLiteral(child); ok {
-			params = paramList
-			continue
-		}
-
-		// The parser leaves an absent body nil, and a nil literal is a body.
-		if child != nil {
-			body = child
-		}
-	}
-
-	return e.callBuiltin(ctx, def, lhs, args, params, body, scope)
-}
-
-func (e *Evaluator) add(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("+ requires 2 operands")
+func operate(op string, args []any) (any, error) {
+	switch op {
+	case "-x":
+		return negate(args[0])
+	case "!":
+		return not(args[0])
 	}
 
 	left, right := args[0], args[1]
+	switch op {
+	case "+":
+		return add(left, right)
+	case "-":
+		return arithmetic(op, left, right, expr.SubInt64, func(a, b float64) any { return a - b })
+	case "*":
+		return arithmetic(op, left, right, expr.MulInt64, func(a, b float64) any { return a * b })
+	case "/":
+		// expr.DivInt64 refuses a zero divisor; a float divides by IEEE 754, where zero gives ±Inf or NaN.
+		return arithmetic(op, left, right, expr.DivInt64, func(a, b float64) any { return a / b })
+	case "%":
+		return mod(left, right)
+	case "==":
+		// Equality never errs, for values the total order cannot rank too.
+		return value.Equal(left, right), nil
+	case "!=":
+		return !value.Equal(left, right), nil
+	case "<":
+		return compare(op, left, right, func(c int) bool { return c < 0 })
+	case "<=":
+		return compare(op, left, right, func(c int) bool { return c <= 0 })
+	case ">":
+		return compare(op, left, right, func(c int) bool { return c > 0 })
+	case ">=":
+		return compare(op, left, right, func(c int) bool { return c >= 0 })
+	case "=~", "!~":
+		matched, err := match(op, left, right)
+		if err != nil {
+			return nil, err
+		}
+		return matched == (op == "=~"), nil
+	case "in":
+		return in(left, right)
+	}
+	panic("eval: no operator " + op)
+}
+
+func add(left, right any) (any, error) {
 	if left == nil || right == nil {
 		// asSlice reads nil as empty, which holds for a collection builtin and not for an operator.
 		return nil, operandsError("+", "two numbers, two strings or two lists", left, right)
 	}
 
-	result, err := e.numericOp(left, right, expr.AddInt64, func(a, b float64) any { return a + b })
+	result, err := numericOp(left, right, expr.AddInt64, func(a, b float64) any { return a + b })
 	if err != nil {
 		return nil, err
 	}
@@ -444,92 +316,49 @@ func (e *Evaluator) add(args []any) (any, error) {
 	return nil, operandsError("+", "two numbers, two strings or two lists", left, right)
 }
 
-func (e *Evaluator) sub(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("- requires 2 operands")
-	}
-
-	result, err := e.numericOp(args[0], args[1], expr.SubInt64, func(a, b float64) any { return a - b })
+// arithmetic applies op, a numeric operator other than + and %, through numericOp.
+func arithmetic(op string, left, right any, intOp func(int64, int64) (int64, error), floatOp func(float64, float64) any) (any, error) {
+	result, err := numericOp(left, right, intOp, floatOp)
 	if err != nil {
 		return nil, err
 	}
 	if result == nil {
-		return nil, operandsError("-", "two numbers", args[0], args[1])
+		return nil, operandsError(op, "two numbers", left, right)
 	}
 	return result, nil
 }
 
-func (e *Evaluator) mul(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("* requires 2 operands")
-	}
-
-	result, err := e.numericOp(args[0], args[1], expr.MulInt64, func(a, b float64) any { return a * b })
-	if err != nil {
-		return nil, err
-	}
-	if result == nil {
-		return nil, operandsError("*", "two numbers", args[0], args[1])
-	}
-	return result, nil
-}
-
-// div divides integers through expr.DivInt64, which refuses a zero divisor, and floats by IEEE 754, where one
-// gives ±Inf or NaN.
-func (e *Evaluator) div(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("/ requires 2 operands")
-	}
-
-	result, err := e.numericOp(args[0], args[1], expr.DivInt64, func(a, b float64) any { return a / b })
-	if err != nil {
-		return nil, err
-	}
-	if result == nil {
-		return nil, operandsError("/", "two numbers", args[0], args[1])
-	}
-	return result, nil
-}
-
-func (e *Evaluator) mod(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("% requires 2 operands")
-	}
-
-	left, lok := value.GetInt64(args[0])
-	right, rok := value.GetInt64(args[1])
+func mod(left, right any) (any, error) {
+	l, lok := value.GetInt64(left)
+	r, rok := value.GetInt64(right)
 	if !lok || !rok {
-		return nil, operandsError("%", "two integers", args[0], args[1])
+		return nil, operandsError("%", "two integers", left, right)
 	}
 
-	r, err := expr.ModInt64(left, right)
+	m, err := expr.ModInt64(l, r)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the message names the fault
 	}
-	return r, nil
+	return m, nil
 }
 
-func (e *Evaluator) negate(args []any) (any, error) {
-	if len(args) != 1 {
-		return nil, errors.New("-x requires 1 operand")
-	}
-
-	if i, ok := value.GetInt64(args[0]); ok {
+func negate(v any) (any, error) {
+	if i, ok := value.GetInt64(v); ok {
 		n, err := expr.NegInt64(i)
 		if err != nil {
 			return nil, err //nolint:wrapcheck // the message names the fault
 		}
 		return n, nil
 	}
-	if f, ok := value.GetFloat64(args[0]); ok {
+	if f, ok := value.GetFloat64(v); ok {
 		return -f, nil
 	}
-	return nil, operandError("unary -", "a number", "its operand", args[0])
+	return nil, operandError("unary -", "a number", "its operand", v)
 }
 
 // numericOp applies intOp to two integers, and floatOp when either operand is a float. It returns (nil, nil)
 // when an operand is not numeric.
-func (e *Evaluator) numericOp(left, right any, intOp func(int64, int64) (int64, error), floatOp func(float64, float64) any) (any, error) {
+func numericOp(left, right any, intOp func(int64, int64) (int64, error), floatOp func(float64, float64) any) (any, error) {
 	li, liok := value.GetInt64(left)
 	ri, riok := value.GetInt64(right)
 	if liok && riok {
@@ -556,89 +385,27 @@ func (e *Evaluator) numericOp(left, right any, intOp func(int64, int64) (int64, 
 	return nil, nil //nolint:nilnil // neither operand is numeric; the caller names the operator
 }
 
-// equal never errors, for instances the total order cannot rank too.
-func (e *Evaluator) equal(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("== requires 2 operands")
-	}
-	return value.Equal(args[0], args[1]), nil
-}
-
-func (e *Evaluator) notEqual(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("!= requires 2 operands")
-	}
-	return !value.Equal(args[0], args[1]), nil
-}
-
-func (e *Evaluator) lessThan(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("< requires 2 operands")
-	}
-	cmp, err := value.Order(args[0], args[1])
+// compare reports whether holds accepts the total order's comparison of left and right.
+func compare(op string, left, right any, holds func(int) bool) (any, error) {
+	c, err := value.Order(left, right)
 	if err != nil {
-		return nil, orderError("<", err)
+		return nil, orderError(op, err)
 	}
-	return cmp < 0, nil
+	return holds(c), nil
 }
 
-func (e *Evaluator) lessOrEqual(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("<= requires 2 operands")
-	}
-	cmp, err := value.Order(args[0], args[1])
-	if err != nil {
-		return nil, orderError("<=", err)
-	}
-	return cmp <= 0, nil
-}
-
-func (e *Evaluator) greaterThan(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("> requires 2 operands")
-	}
-	cmp, err := value.Order(args[0], args[1])
-	if err != nil {
-		return nil, orderError(">", err)
-	}
-	return cmp > 0, nil
-}
-
-func (e *Evaluator) greaterOrEqual(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New(">= requires 2 operands")
-	}
-	cmp, err := value.Order(args[0], args[1])
-	if err != nil {
-		return nil, orderError(">=", err)
-	}
-	return cmp >= 0, nil
-}
-
-// match reports whether the string matches the pattern. An error names op, =~ or !~.
-func (e *Evaluator) match(op string, args []any) (bool, error) {
-	if len(args) != 2 {
-		return false, fmt.Errorf("%s requires 2 operands", op)
-	}
-
-	pattern, ok := args[1].(*regexp.Regexp)
+// match reports whether the string left matches right, a pattern literal as the load requires. An error names
+// op, =~ or !~.
+func match(op string, left, right any) (bool, error) {
+	pattern := right.(*regexp.Regexp) //nolint:errcheck // the load requires a pattern literal
+	s, ok := left.(string)
 	if !ok {
-		return false, operandError(op, "a pattern literal", "its right operand", args[1])
-	}
-	s, ok := args[0].(string)
-	if !ok {
-		return false, operandError(op, "a string", "its left operand", args[0])
+		return false, operandError(op, "a string", "its left operand", left)
 	}
 	return pattern.MatchString(s), nil
 }
 
-func (e *Evaluator) inOp(args []any) (any, error) {
-	if len(args) != 2 {
-		return nil, errors.New("in requires 2 operands")
-	}
-
-	left, right := args[0], args[1]
-
+func in(left, right any) (any, error) {
 	slice, err := asSlice("in", right)
 	if err != nil {
 		return nil, operandError("in", "a list", "its right operand", right)
@@ -652,13 +419,10 @@ func (e *Evaluator) inOp(args []any) (any, error) {
 	return false, nil
 }
 
-func (e *Evaluator) not(args []any) (any, error) {
-	if len(args) != 1 {
-		return nil, errors.New("! requires 1 operand")
-	}
-	b, ok := args[0].(bool)
+func not(v any) (any, error) {
+	b, ok := v.(bool)
 	if !ok {
-		return nil, operandError("!", "a boolean", "its operand", args[0])
+		return nil, operandError("!", "a boolean", "its operand", v)
 	}
 	return !b, nil
 }

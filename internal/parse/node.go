@@ -27,14 +27,9 @@ type File struct {
 
 	// Unparsed holds, in position order, the E_SYNTAX issues of constructs that did not parse and of escapes
 	// the language does not have, outside invariant expressions and annotation arguments. Beside any other
-	// issue the token stream is whole and the tree keeps its shape, save an invariant whose message has no
-	// value, which is left out, and a literal with no value, which a nil literal stands in for. A reader of
-	// those two alone refuses a source on Unparsed and on no other diagnostic.
+	// issue the token stream is whole and the tree keeps its shape, though a literal may have no value. A
+	// reader of those two alone refuses a source on Unparsed and on no other diagnostic.
 	Unparsed []diag.Issue
-
-	// Expressions holds the extent of every invariant expression the grammar matched, in source order. It
-	// holds the expression of an invariant that is not in the tree because its message has no value.
-	Expressions []location.Span
 
 	Imports   []*Import
 	DataTypes []*DataTypeDecl
@@ -209,13 +204,16 @@ type Property struct {
 	Span         location.Span
 }
 
-// Invariant is one '!' member. The extent of its expression alone is in [File.Expressions].
+// Invariant is one '!' member. MessageRefused reports that the message literal has no value, so Message is
+// empty.
 type Invariant struct {
-	Message     string
-	MessageRaw  string
-	MessageSpan location.Span
+	Message        string
+	MessageRefused bool
+	MessageRaw     string
+	MessageSpan    location.Span
 
-	Expr expr.Expression // never nil: no Invariant is built without one
+	Expr     expr.Expression // never nil: no Invariant is built without one
+	ExprSpan location.Span
 	// Text is the expression as written, with comments removed. A gap between two tokens is one line break
 	// when it holds one, else one space.
 	Text string

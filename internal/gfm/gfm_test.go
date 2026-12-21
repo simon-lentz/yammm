@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/gfm"
 )
@@ -64,9 +65,7 @@ func TestFencedBlocks(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if diff := cmp.Diff(tt.want, gfm.Parse([]byte(tt.doc)).FencedBlocks()); diff != "" {
-				t.Errorf("FencedBlocks(%q) (-want +got):\n%s", tt.doc, diff)
-			}
+			assert.Empty(t, cmp.Diff(tt.want, gfm.Parse([]byte(tt.doc)).FencedBlocks()), "%q", tt.doc)
 		})
 	}
 }
@@ -74,31 +73,21 @@ func TestFencedBlocks(t *testing.T) {
 func TestFencedBlock_LanguageAndText(t *testing.T) {
 	t.Parallel()
 	b := gfm.FencedBlock{Info: "yammm-schema\ttitle", Lines: []gfm.Line{{Text: "a"}, {Text: ""}}}
-	if got := b.Language(); got != "yammm-schema" {
-		t.Errorf("Language() = %q, want yammm-schema", got)
-	}
-	if got := b.Text(); got != "a\n\n" {
-		t.Errorf("Text() = %q, want each line ended", got)
-	}
+	assert.Equal(t, "yammm-schema", b.Language())
+	assert.Equal(t, "a\n\n", b.Text())
 }
 
 func TestDocument_Line(t *testing.T) {
 	t.Parallel()
 	d := gfm.Parse([]byte("ab\r\ncd\n\ne"))
 	for offset, want := range map[int]int{0: 0, 2: 0, 3: 1, 5: 1, 6: 2, 7: 3} {
-		if got := d.Line(offset); got != want {
-			t.Errorf("Line(%d) = %d, want %d", offset, got, want)
-		}
+		assert.Equal(t, want, d.Line(offset), "offset %d", offset)
 	}
 }
 
 func TestDocument_Text(t *testing.T) {
 	t.Parallel()
 	d := gfm.Parse([]byte("# a `b\\*&amp;` **c** [d](e) \\* &amp; <f@g.h> <i>j</i>\n\nk\nl\n"))
-	if got, want := d.Text(d.Root.FirstChild()), "a b\\*&amp; c d * & f@g.h j"; got != want {
-		t.Errorf("Text(heading) = %q, want %q", got, want)
-	}
-	if got, want := d.Text(d.Root.LastChild()), "k l"; got != want {
-		t.Errorf("Text(paragraph) = %q, want %q", got, want)
-	}
+	assert.Equal(t, "a b\\*&amp; c d * & f@g.h j", d.Text(d.Root.FirstChild()))
+	assert.Equal(t, "k l", d.Text(d.Root.LastChild()))
 }

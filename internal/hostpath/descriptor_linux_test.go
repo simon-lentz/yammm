@@ -1,4 +1,4 @@
-package hostpath
+package hostpath_test
 
 import (
 	"testing"
@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
+
+	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
 // procfs gives a memfd the target "/memfd:<name> (deleted)", which reaches no file.
@@ -14,6 +16,6 @@ func TestDescriptorName_AMemfdHasNoName(t *testing.T) {
 	fd, err := unix.MemfdCreate("x.ys", 0)
 	require.NoError(t, err)
 	defer unix.Close(fd)
-	name, ok := DescriptorName(fd)
-	assert.False(t, ok, "DescriptorName of a memfd = %q", name)
+	name, ok := hostpath.DescriptorName(fd)
+	assert.False(t, ok, "DescriptorName = %q", name)
 }

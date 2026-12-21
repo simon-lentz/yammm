@@ -43,7 +43,7 @@
 //     with a blank line or a comment on any line but its last keeps its lines. A long invariant written on
 //     one line is wrapped at its top-level logical operators.
 //  4. Column alignment: the names and trailing comments of each run of properties, of relationships and of
-//     datatype declarations.
+//     datatype declarations, and the first annotations of each run of properties.
 //  5. Text finalization: no white space ends a line, no blank line ends the file, and a newline does.
 //
 // Phase 1 records what the lexer and the parse tree say of each line as it emits it, and phases 2 to 4 read
@@ -53,6 +53,5 @@
 // # Annotations
 //
 // The formatter removes a space between the @ or @@ sigil and its name, and the whitespace between the name
-// and a "(" that follows it. A newline after the sigil and a comment before the "(" stay. An annotation
-// written on its property's line trails the property by one space and is in no column of its own.
+// and a "(" that follows it. A newline after the sigil and a comment before the "(" stay.
 package format

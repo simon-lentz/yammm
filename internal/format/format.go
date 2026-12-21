@@ -32,7 +32,6 @@ const (
 	kindRPAR       = "RPAR"
 	kindAT         = "AT"
 	kindATAT       = "ATAT"
-	kindSLASH      = "SLASH"
 	kindEQUALS     = "EQUALS"
 	kindPERIOD     = "PERIOD"
 	kindCOMMA      = "COMMA"
@@ -106,12 +105,10 @@ func tokenStream(text string, phases func([]line) string) (string, error) {
 	return out, nil
 }
 
-// lexicalLines runs phase 1 and returns its lines and the source's tokens.
+// lexicalLines runs phase 1 over text, whose line ends are LF, and returns its lines and the text's tokens.
 func lexicalLines(text string) ([]line, []parse.Token, error) {
-	normalized := lineEndingReplacer.Replace(text)
-
 	// Only a grammar failure is refused: a semantically invalid source still formats.
-	file, allTokens, _ := parse.LexAndParse(normalized, location.SourceID{})
+	file, allTokens, _ := parse.LexAndParse(text, location.SourceID{})
 	if len(file.Unparsed) > 0 {
 		return nil, nil, &SyntaxError{Issue: file.Unparsed[0]}
 	}
@@ -122,8 +119,8 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 	headWords := typeHeadWords(file, allTokens)
 
 	enumWords := enumStarts(file)
-	e := newEmitter(normalized, memberStarts(file), enumWords, parents, declarationEnds(file))
-	var pendingWS strings.Builder
+	e := newEmitter(text, memberStarts(file), enumWords, parents, declarationEnds(file))
+	pending := "" // the white space since prev, outside an expression
 	indentLevel := 0
 	// brackets holds the "[" open at this point, true for an Enum's. Its values, and the lines between
 	// "extends" and "{", stand one level deeper, so a formatted file passes phases 1 and 3 unchanged.
@@ -142,37 +139,23 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 
 		if tok.Kind == kindWS {
 			if inExpr {
-				if pendingWS.Len() > 0 {
-					e.writeExprWhitespace(pendingWS.String())
-					pendingWS.Reset()
-				}
 				e.writeExprWhitespace(tok.Value)
 			} else {
-				pendingWS.WriteString(tok.Value)
+				pending = tok.Value
 			}
 			continue
 		}
 
-		pendingStr := pendingWS.String()
-
 		if inExpr {
-			if pendingWS.Len() > 0 {
-				if prev != nil && !prevInExpr {
-					// wrapInvariantAtOps set this line's indentation, and the indent level tracks only
-					// braces.
-					if strings.Contains(pendingStr, "\n") {
-						e.writeExprWhitespace(pendingStr)
-					} else {
-						sep := declarationSeparator(prev, tok, pendingStr, indentLevel, true)
-						e.write(sep, chunkPlain)
-					}
+			if !prevInExpr {
+				// tryWrapInvariant set the indentation of an expression that starts a line, and the indent level
+				// tracks only braces.
+				if strings.Contains(pending, "\n") {
+					e.writeExprWhitespace(pending)
 				} else {
-					e.writeExprWhitespace(pendingStr)
+					e.write(" ", chunkPlain)
 				}
-				pendingWS.Reset()
-			} else if prev != nil && !prevInExpr {
-				sep := declarationSeparator(prev, tok, "", indentLevel, true)
-				e.write(sep, chunkPlain)
+				pending = ""
 			}
 
 			e.inExpr = true
@@ -193,13 +176,13 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 		if inParents {
 			listIndent++
 		}
-		if tok.Kind == kindRBRACK && len(brackets) > 0 && brackets[len(brackets)-1] {
+		if tok.Kind == kindRBRACK && brackets[len(brackets)-1] {
 			listIndent--
 		}
-		sep := declarationSeparator(prev, tok, pendingStr, indentLevel+listIndent, false)
+		sep := declarationSeparator(prev, tok, pending, indentLevel+listIndent)
 		// Two declarations on one line would move on a second pass. A member's doc comment keeps its place,
 		// since the token after it begins a line.
-		if prev != nil && starts[tok.Start] && (indentLevel == 0 || !isCommentToken(tok.Kind)) && !strings.Contains(sep, "\n") {
+		if starts[tok.Start] && (indentLevel == 0 || !isCommentToken(tok.Kind)) && !strings.Contains(sep, "\n") {
 			sep = newlineSeparator(1, indentLevel)
 		}
 		// The same (name, LPAR) pair is a relation multiplicity elsewhere and keeps its space there.
@@ -215,25 +198,25 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 				sep = " "
 			}
 		}
-		pendingWS.Reset()
+		pending = ""
 		e.write(sep, chunkPlain)
 		e.writeToken(tok)
 		if parents[tok.Start] {
 			inParents = true
 		}
 
-		switch {
-		case tok.Kind == kindLBRACE:
+		switch tok.Kind {
+		case kindLBRACE:
 			indentLevel++
-		case tok.Kind == kindRBRACE && indentLevel > 0:
+		case kindRBRACE:
 			indentLevel--
-		case tok.Kind == kindLBRACK:
+		case kindLBRACK:
 			enum := prevCode != nil && enumWords[prevCode.Start]
 			brackets = append(brackets, enum)
 			if enum {
 				listDepth++
 			}
-		case tok.Kind == kindRBRACK && len(brackets) > 0:
+		case kindRBRACK:
 			if brackets[len(brackets)-1] {
 				listDepth--
 			}
@@ -249,9 +232,7 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 		prevInExpr = false
 	}
 
-	if pendingWS.Len() > 0 {
-		e.write(pendingWS.String(), chunkPlain)
-	}
+	e.write(pending, chunkPlain)
 
 	return e.lines(), allTokens, nil
 }
@@ -328,52 +309,22 @@ func typeHeadWords(file *parse.File, tokens []parse.Token) map[int]bool {
 	return out
 }
 
-// invariantExpressionRanges returns the byte extent of every invariant expression, sorted and merged.
+// invariantExpressionRanges returns the byte extent of every invariant expression, in source order.
 func invariantExpressionRanges(file *parse.File) []tokenRange {
 	var ranges []tokenRange
-	for _, span := range file.Expressions {
-		if span.End.Offset <= span.Start.Offset {
-			continue
+	for _, t := range file.Types {
+		for _, inv := range t.Invariants {
+			ranges = append(ranges, tokenRange{start: inv.ExprSpan.Start.Offset, end: inv.ExprSpan.End.Offset})
 		}
-		ranges = append(ranges, tokenRange{start: span.Start.Offset, end: span.End.Offset})
 	}
-	if len(ranges) == 0 {
-		return nil
-	}
-
-	slices.SortFunc(ranges, func(a, b tokenRange) int {
-		return cmp.Or(
-			cmp.Compare(a.start, b.start),
-			cmp.Compare(a.end, b.end),
-		)
-	})
-
-	merged := make([]tokenRange, 0, len(ranges))
-	current := ranges[0]
-	for _, r := range ranges[1:] {
-		if r.start <= current.end {
-			if r.end > current.end {
-				current.end = r.end
-			}
-			continue
-		}
-		merged = append(merged, current)
-		current = r
-	}
-	return append(merged, current)
+	return ranges
 }
 
 func offsetInRanges(off int, ranges []tokenRange) bool {
-	if off < 0 || len(ranges) == 0 {
-		return false
-	}
 	i, _ := slices.BinarySearchFunc(ranges, off, func(r tokenRange, target int) int {
 		return cmp.Compare(r.end-1, target)
 	})
-	if i >= len(ranges) {
-		return false
-	}
-	return ranges[i].start <= off
+	return i < len(ranges) && ranges[i].start <= off
 }
 
 func declarationSeparator(
@@ -381,11 +332,10 @@ func declarationSeparator(
 	curr *parse.Token,
 	pendingWS string,
 	indentLevel int,
-	currInExpr bool,
 ) string {
 	newlineCount := strings.Count(pendingWS, "\n")
 	currIndent := indentLevel
-	if !currInExpr && curr.Kind == kindRBRACE && currIndent > 0 {
+	if curr.Kind == kindRBRACE {
 		currIndent--
 	}
 
@@ -417,10 +367,6 @@ func declarationSeparator(
 }
 
 func declarationSpacingAction(prev *parse.Token, curr *parse.Token) spacingAction {
-	if prev == nil {
-		return spacingNone
-	}
-
 	prevType := prev.Kind
 	currType := curr.Kind
 
@@ -450,9 +396,6 @@ func declarationSpacingAction(prev *parse.Token, curr *parse.Token) spacingActio
 	if currType == kindLBRACE {
 		return spacingSpace
 	}
-	if prevType == kindSLASH || currType == kindSLASH {
-		return spacingSpace
-	}
 	if prevType == kindEQUALS || currType == kindEQUALS {
 		return spacingSpace
 	}
@@ -468,7 +411,7 @@ func declarationSpacingAction(prev *parse.Token, curr *parse.Token) spacingActio
 	if prevType == kindMINUS {
 		return spacingNone
 	}
-	if prevType == kindLPAR || currType == kindRPAR {
+	if prevType == kindLPAR {
 		return spacingNone
 	}
 	if prevType == kindCOLON || currType == kindCOLON {
@@ -572,7 +515,7 @@ func keepsBlanks(lines []string) bool {
 		}
 		lead = line[0]
 	}
-	return lead != 0
+	return true
 }
 
 // docColumn returns the column the content of doc, a doc comment token of text, starts at, or 0 when its
@@ -633,10 +576,6 @@ func reindentDocs(src string, in []parse.Token, out string) string {
 // writeExprWhitespace keeps an expression's own spacing and normalizes only the indentation that starts a
 // line.
 func (e *emitter) writeExprWhitespace(ws string) {
-	if ws == "" {
-		return
-	}
-
 	i := 0
 	for i < len(ws) {
 		if ws[i] == '\n' {
@@ -676,26 +615,6 @@ func (e *emitter) writeToken(tok *parse.Token) {
 	e.endToken(tok)
 }
 
-func updateLineStart(lineStart bool, text string) bool {
-	state := lineStart
-	for i := range len(text) {
-		switch text[i] {
-		case '\n':
-			state = true
-		case ' ', '\t', '\r':
-		default:
-			state = false
-		}
-	}
-	return state
-}
-
 func newlineSeparator(count int, indentLevel int) string {
-	if count <= 0 {
-		count = 1
-	}
-	if indentLevel < 0 {
-		indentLevel = 0
-	}
 	return strings.Repeat("\n", count) + strings.Repeat("\t", indentLevel)
 }

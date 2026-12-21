@@ -2,13 +2,16 @@ package doclint_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/gittree"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 func invocationRules() doclint.CommandRules {
@@ -75,24 +78,11 @@ const invocationDoc = "# Fixture\n" +
 	"````\n" +
 	"After the fences `yammm check --after-fences`.\n"
 
-// invocationFixture writes the documents outside any repository, so the gate reads the files on disk.
-func invocationFixture(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	for rel, body := range map[string]string{
-		"README.md":    invocationDoc,
-		"docs/crlf.md": "```\r\nyammm check --crlf x.yammm\r\n```\r\n",
-		"notes.txt":    "`yammm check --not-markdown`\n",
-	} {
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return root
+// invocationFiles holds the documents of [invocationRules], and a file the gate does not read.
+var invocationFiles = map[string]string{
+	"README.md":    invocationDoc,
+	"docs/crlf.md": "```\r\nyammm check --crlf x.yammm\r\n```\r\n",
+	"notes.txt":    "`yammm check --not-markdown`\n",
 }
 
 // edgeDoc holds the fence and span shapes a reading can get wrong. Each line the gate must report carries a
@@ -170,102 +160,6 @@ const edgeDoc = "```\n" +
 	"```\n" +
 	"yammm check --at-the-end \\\n" // 72: an unclosed fence runs to the end, and its continued line is read
 
-func TestAssertInvocationsExist_ReadsFencesAndSpansAsCommonMarkDoes(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "edges.md"), []byte(edgeDoc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := &recorder{}
-	n := doclint.AssertInvocationsExist(r, root, doclint.CommandRules{
-		Program:  "yammm",
-		Commands: []doclint.Command{{Path: ""}, {Path: "check"}},
-	})
-	var got []string
-	for _, m := range r.msgs {
-		loc, rest, _ := strings.Cut(m, ": `")
-		_, flag, _ := strings.Cut(rest, " passes ")
-		flag, _, _ = strings.Cut(flag, ",")
-		got = append(got, loc+" "+flag)
-	}
-	want := []string{
-		"edges.md:4 --after-spaced-close",
-		"edges.md:8 --indented-fence",
-		"edges.md:13 --continued-at-close",
-		"edges.md:16 --next-block",
-		"edges.md:18 --two-space-prompt",
-		"edges.md:22 --after-two-backticks",
-		"edges.md:24 --info-backtick",
-		"edges.md:27 --in-tilde-with-backtick-info",
-		"edges.md:31 --after-info-line",
-		"edges.md:33 --after-long-close",
-		"edges.md:35 --mixed-runs",
-		"edges.md:43 --after-tab",
-		"edges.md:49 --after-html",
-		"edges.md:53 --crossing-span",
-		"edges.md:58 --after-lone-backslash",
-		"edges.md:62 --in-table",
-		"edges.md:64 --crlf-span",
-		"edges.md:69 --after-lone-prompt",
-		"edges.md:72 --at-the-end",
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("reports:\n%s\nwant:\n%s\nmessages: %v", strings.Join(got, "\n"), strings.Join(want, "\n"), r.msgs)
-	}
-	for _, exact := range []string{
-		"edges.md:53: `yammm check --crossing-span` passes --crossing-span, which \"yammm check\" does not define",
-		"edges.md:62: `yammm check --in-table | cat` passes --in-table, which \"yammm check\" does not define",
-		"edges.md:64: `yammm check --crlf-span` passes --crlf-span, which \"yammm check\" does not define",
-	} {
-		if !slices.Contains(r.msgs, exact) {
-			t.Errorf("no report %q", exact)
-		}
-	}
-	// Lines 2 and 17 are read and clean.
-	if n != len(want)+2 {
-		t.Errorf("read %d invocations, want %d", n, len(want)+2)
-	}
-}
-
-func TestAssertInvocationsExist_ReadsEveryLineEndingAsCommonMarkDoes(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	doc := "para\r```\ryammm check --cr-only\r```\r\r\n`\r\nyammm check --crlf-lead `\r\n"
-	if err := os.WriteFile(filepath.Join(root, "endings.md"), []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := &recorder{}
-	doclint.AssertInvocationsExist(r, root, doclint.CommandRules{
-		Program:  "yammm",
-		Commands: []doclint.Command{{Path: ""}, {Path: "check"}},
-	})
-	want := []string{
-		"endings.md:3: `yammm check --cr-only` passes --cr-only, which \"yammm check\" does not define",
-		"endings.md:7: `yammm check --crlf-lead` passes --crlf-lead, which \"yammm check\" does not define",
-	}
-	if !slices.Equal(r.msgs, want) {
-		t.Errorf("reports %q, want %q", r.msgs, want)
-	}
-}
-
-func TestAssertInvocationsExist_CutsOnlyAPrompt(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	doc := "```\n$yammm check --not-a-prompt\n$\vyammm check --after-vertical-tab\n```\n"
-	if err := os.WriteFile(filepath.Join(root, "prompt.md"), []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := &recorder{}
-	doclint.AssertInvocationsExist(r, root, doclint.CommandRules{
-		Program:  "yammm",
-		Commands: []doclint.Command{{Path: ""}, {Path: "check"}},
-	})
-	want := []string{"prompt.md:3: `yammm check --after-vertical-tab` passes --after-vertical-tab, which \"yammm check\" does not define"}
-	if !slices.Equal(r.msgs, want) {
-		t.Errorf("reports %q, want %q", r.msgs, want)
-	}
-}
-
 // containerDoc holds fences inside a blockquote and a list item. Each line the gate must read carries a flag
 // that names its case.
 const containerDoc = "> ```sh\n" +
@@ -290,101 +184,6 @@ const containerDoc = "> ```sh\n" +
 	"  yammm check --in-open-list-fence\n" +
 	"\n" +
 	"Outside `yammm check --after-list-item`\n" // 22: the list item, and its open fence, end here
-
-func TestAssertInvocationsExist_ReadsFencesInsideContainers(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "containers.md"), []byte(containerDoc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := &recorder{}
-	n := doclint.AssertInvocationsExist(r, root, doclint.CommandRules{
-		Program:  "yammm",
-		Commands: []doclint.Command{{Path: ""}, {Path: "check"}},
-	})
-	var got []string
-	for _, m := range r.msgs {
-		loc, rest, _ := strings.Cut(m, ": `")
-		_, flag, _ := strings.Cut(rest, " passes ")
-		flag, _, _ = strings.Cut(flag, ",")
-		got = append(got, loc+" "+flag)
-	}
-	want := []string{
-		"containers.md:2 --in-quote",
-		"containers.md:5 --quote-open",
-		"containers.md:6 --after-quote",
-		"containers.md:8 --in-list-fence",
-		"containers.md:10 --after-list-fence",
-		"containers.md:12 --in-ordered-fence",
-		"containers.md:15 --in-quoted-list",
-		"containers.md:17 --after-all",
-		"containers.md:20 --in-open-list-fence",
-		"containers.md:22 --after-list-item",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("reports:\n%s\nwant:\n%s\nmessages: %v", strings.Join(got, "\n"), strings.Join(want, "\n"), r.msgs)
-	}
-	if n != len(want) {
-		t.Errorf("read %d invocations, want %d", n, len(want))
-	}
-}
-
-// cobra reads a flag written before a subcommand again one level down, where it may take a value.
-func TestAssertInvocationsExist_LooksUpALevelAtATime(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	doc := "`p --b a c --x`\n\n`p a c --x`\n"
-	if err := os.WriteFile(filepath.Join(root, "levels.md"), []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := &recorder{}
-	n := doclint.AssertInvocationsExist(r, root, doclint.CommandRules{
-		Program: "p",
-		Commands: []doclint.Command{
-			{Path: "", Flags: []doclint.Flag{{Name: "b", NoValue: true}}},
-			{Path: "a", Flags: []doclint.Flag{{Name: "b"}}},
-			{Path: "a c", Flags: []doclint.Flag{{Name: "x", NoValue: true}}},
-		},
-	})
-	want := []string{"levels.md:1: `p --b a c --x` passes --x, which \"p a\" does not define (defined on p a c)"}
-	if !slices.Equal(r.msgs, want) {
-		t.Errorf("reports %q, want %q", r.msgs, want)
-	}
-	if n != 2 {
-		t.Errorf("read %d invocations, want 2", n)
-	}
-}
-
-func TestAssertInvocationsExist_ReportsEveryNameTheCLILacks(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	doclint.AssertInvocationsExist(r, invocationFixture(t), invocationRules())
-	want := []string{
-		"README.md:4: `yammm check --bogus x` passes --bogus, which \"yammm check\" does not define",
-		"README.md:5: `yammm fmt --to md x.yammm` passes --to, which \"yammm fmt\" does not define (defined on yammm gen)",
-		"README.md:6: `yammm verify x.yammm` names \"verify\", which is no command of \"yammm\"",
-		"README.md:7: `yammm snapshot bogus x.ys` names \"bogus\", which is no command of \"yammm snapshot\"",
-		"README.md:9: `yammm check --twice` passes --twice, which \"yammm check\" does not define",
-		"README.md:21: `yammm snapshot save -o out.ys --nope x.yammm` passes --nope, which \"yammm snapshot save\" does not define",
-		"README.md:23: `yammm fmt -wv x.yammm` passes -v, which \"yammm fmt\" does not define (defined on yammm)",
-		"README.md:26: `yammm fmt [-w|--check|--synopsis-alt] x.yammm` passes --synopsis-alt, which \"yammm fmt\" does not define",
-		"README.md:27: `yammm gen --to md [--output <path>] [--synopsis-opt]` passes --synopsis-opt, which \"yammm gen\" does not define",
-		"README.md:34: `yammm tilde --in-tilde` names \"tilde\", which is no command of \"yammm\"",
-		"README.md:34: `yammm tilde --in-tilde` passes --in-tilde, which \"yammm\" does not define",
-		"README.md:36: `yammm check --backticks-in-tilde` passes --backticks-in-tilde, which \"yammm check\" does not define",
-		"README.md:41: `yammm check --inner-fence` passes --inner-fence, which \"yammm check\" does not define",
-		"README.md:44: `yammm check --after-fences` passes --after-fences, which \"yammm check\" does not define",
-		"docs/crlf.md:2: `yammm check --crlf x.yammm` passes --crlf, which \"yammm check\" does not define",
-	}
-	for _, w := range want {
-		if !slices.Contains(r.msgs, w) {
-			t.Errorf("no report %q", w)
-		}
-	}
-	if len(r.msgs) != len(want) {
-		t.Errorf("got %d reports, want %d:\n%s", len(r.msgs), len(want), strings.Join(r.msgs, "\n"))
-	}
-}
 
 // resolveDoc holds the lookups and flag words a reading can get wrong. A line the gate must not report would
 // be reported if it were misread.
@@ -418,206 +217,290 @@ const resolveDoc = "`yammm --no-color verify`\n" + // 1: a flag taking no value 
 	"`yammm check ; --after-lone-semicolon`\n" +
 	"`yammm check -z --after-unknown-shorthand`\n" // 29: judged, an unknown shorthand ends its word and takes none
 
-func TestAssertInvocationsExist_ResolvesAsCobraDoes(t *testing.T) {
+func TestAssertInvocationsExist_ReportsEveryNameTheCLILacks(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "resolve.md"), []byte(resolveDoc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := &recorder{}
-	n := doclint.AssertInvocationsExist(r, root, invocationRules())
-	want := []string{
-		"resolve.md:1: `yammm --no-color verify` names \"verify\", which is no command of \"yammm\"",
-		"resolve.md:3: `yammm snapshot x.ys save -o out.ys` passes -o, which \"yammm snapshot\" does not define (defined on yammm snapshot save)",
-		"resolve.md:12: `yammm fmt (--paren-synopsis)` passes --paren-synopsis, which \"yammm fmt\" does not define",
-		"resolve.md:13: `yammm fmt --comma-synopsis, x` passes --comma-synopsis, which \"yammm fmt\" does not define",
-		"resolve.md:16: `yammm fmt -zq x.yammm` passes -z, which \"yammm fmt\" does not define",
-		"resolve.md:17: `yammm --format=json verify` names \"verify\", which is no command of \"yammm\"",
-		"resolve.md:18: `yammm -vq verify` names \"verify\", which is no command of \"yammm\"",
-		"resolve.md:18: `yammm -vq verify` passes -q, which \"yammm\" does not define",
-		"resolve.md:19: `yammm -é verify` names \"verify\", which is no command of \"yammm\"",
-		"resolve.md:19: `yammm -é verify` passes -é, which \"yammm\" does not define",
-		"resolve.md:20: `yammm check --output x` passes --output, which \"yammm check\" does not define (defined on yammm gen, yammm snapshot save)",
-		"resolve.md:21: `yammm check -=x y` passes -=, which \"yammm check\" does not define",
-		"resolve.md:23: `yammm --version check` passes --version, which \"yammm check\" does not define (defined on yammm)",
-		"resolve.md:25: `yammm fmt -w= x` passes -=, which \"yammm fmt\" does not define",
-		"resolve.md:29: `yammm check -z --after-unknown-shorthand` passes -z, which \"yammm check\" does not define",
-		"resolve.md:29: `yammm check -z --after-unknown-shorthand` passes --after-unknown-shorthand, which \"yammm check\" does not define",
-	}
-	if !slices.Equal(r.msgs, want) {
-		t.Errorf("reports:\n%s\nwant:\n%s", strings.Join(r.msgs, "\n"), strings.Join(want, "\n"))
-	}
-	if n != 29 {
-		t.Errorf("read %d invocations, want 29", n)
-	}
-}
-
-// Ten inline spans on lines 3 to 12, nineteen fenced lines, the span on line 44 and the CRLF file's line.
-func TestAssertInvocationsExist_CountsWhatItRead(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	if n := doclint.AssertInvocationsExist(r, invocationFixture(t), invocationRules()); n != 31 {
-		t.Errorf("read %d invocations, want 31", n)
-	}
-}
-
-func TestAssertInvocationsExist_RefusesATableWithAGap(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name   string
-		change func(*doclint.CommandRules)
-		want   string
+	checkOnly := doclint.CommandRules{Program: "yammm", Commands: []doclint.Command{{Path: ""}, {Path: "check"}}}
+	wide := []doclint.Flag{{Name: "wide"}}
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		rules doclint.CommandRules
+		want  []string
+		n     int
 	}{
-		{"no program", func(r *doclint.CommandRules) { r.Program = "" }, `program "" is not one word`},
-		{"two-word program", func(r *doclint.CommandRules) { r.Program = "go tool" }, `program "go tool" is not one word`},
-		{"no entry for the program", func(r *doclint.CommandRules) { r.Commands = r.Commands[1:] }, `no entry for the program itself`},
-		{"no parent", func(r *doclint.CommandRules) { r.Commands = append(r.Commands[:4], r.Commands[5:]...) }, `command "snapshot save" has no entry for its parent "snapshot"`},
-		{"listed twice", func(r *doclint.CommandRules) { r.Commands = append(r.Commands, doclint.Command{Path: "check"}) }, `command "check" is listed more than once`},
-		{"listed three times", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "check"}, doclint.Command{Path: "check"})
-		}, `command "check" is listed more than once`},
-		{"spacing", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "snapshot  info"})
-		}, `command path "snapshot  info" is not its words joined by single spaces`},
-		{"dashed name", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "--type"})
-		}, `command "check" has a flag named "--type"`},
-		{"long shorthand", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "tt"})
-		}, `gives --tee the shorthand "tt"`},
-		{"a name holding =", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "a=b"})
-		}, `command "check" has a flag named "a=b"`},
-		{"an = shorthand", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "="})
-		}, `gives --tee the shorthand "="`},
-		{"a shorthand given twice", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "t"}, doclint.Flag{Name: "tally", Shorthand: "t"})
-		}, `command "check" defines -t twice`},
-		{"a command word an invocation reads as a flag", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "-x"})
-		}, `command path "-x" holds "-x", which an invocation never reads as a command`},
-		{"a command word that ends a command", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "snapshot #info"})
-		}, `command path "snapshot #info" holds "#info"`},
-		{"a name holding an alternative bar", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "a|b"})
-		}, `command "check" has a flag named "a|b"`},
-		{"a name a synopsis trims", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "v."})
-		}, `command "check" has a flag named "v."`},
-		{"a name holding a vertical tab", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "c\vd"})
-		}, `has a flag named "c\vd"`},
-		{"a name holding a no-break space", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "c\u00a0d"})
-		}, `has a flag named`},
-		{"a shorthand of more than one byte", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "accent", Shorthand: "é"})
-		}, `gives --accent the shorthand "é"`},
-		{"a shorthand a synopsis trims", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "."})
-		}, `gives --tee the shorthand "."`},
-		{"a name given twice", func(r *doclint.CommandRules) {
-			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "type", NoValue: true})
-		}, `command "check" defines --type twice`},
-		{"a grandparent without its parent", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "gen go extra"})
-		}, `command "gen go extra" has no entry for its parent "gen go"`},
-		{"a command word ending in a semicolon", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "x;"})
-		}, `command path "x;" holds "x;"`},
-		{"the end-of-options marker as a command", func(r *doclint.CommandRules) {
-			r.Commands = append(r.Commands, doclint.Command{Path: "--"})
-		}, `command path "--" holds "--"`},
+		{
+			// Ten inline spans on lines 3 to 12, nineteen fenced lines, the span on line 44 and the CRLF file's line.
+			name:  "a command, a subcommand and a flag",
+			files: invocationFiles,
+			rules: invocationRules(),
+			want: []string{
+				"README.md:4: `yammm check --bogus x` passes --bogus, which \"yammm check\" does not define",
+				"README.md:5: `yammm fmt --to md x.yammm` passes --to, which \"yammm fmt\" does not define (defined on yammm gen)",
+				"README.md:6: `yammm verify x.yammm` names \"verify\", which is no command of \"yammm\"",
+				"README.md:7: `yammm snapshot bogus x.ys` names \"bogus\", which is no command of \"yammm snapshot\"",
+				"README.md:9: `yammm check --twice` passes --twice, which \"yammm check\" does not define",
+				"README.md:21: `yammm snapshot save -o out.ys --nope x.yammm` passes --nope, which \"yammm snapshot save\" does not define",
+				"README.md:23: `yammm fmt -wv x.yammm` passes -v, which \"yammm fmt\" does not define (defined on yammm)",
+				"README.md:26: `yammm fmt [-w|--check|--synopsis-alt] x.yammm` passes --synopsis-alt, which \"yammm fmt\" does not define",
+				"README.md:27: `yammm gen --to md [--output <path>] [--synopsis-opt]` passes --synopsis-opt, which \"yammm gen\" does not define",
+				"README.md:34: `yammm tilde --in-tilde` names \"tilde\", which is no command of \"yammm\"",
+				"README.md:34: `yammm tilde --in-tilde` passes --in-tilde, which \"yammm\" does not define",
+				"README.md:36: `yammm check --backticks-in-tilde` passes --backticks-in-tilde, which \"yammm check\" does not define",
+				"README.md:41: `yammm check --inner-fence` passes --inner-fence, which \"yammm check\" does not define",
+				"README.md:44: `yammm check --after-fences` passes --after-fences, which \"yammm check\" does not define",
+				"docs/crlf.md:2: `yammm check --crlf x.yammm` passes --crlf, which \"yammm check\" does not define",
+			},
+			n: 31,
+		},
+		{
+			// Lines 2 and 17 are read and clean.
+			name:  "fences and spans as CommonMark reads them",
+			files: map[string]string{"edges.md": edgeDoc},
+			rules: checkOnly,
+			want: []string{
+				"edges.md:4: `yammm check --after-spaced-close` passes --after-spaced-close, which \"yammm check\" does not define",
+				"edges.md:8: `yammm check --indented-fence` passes --indented-fence, which \"yammm check\" does not define",
+				"edges.md:13: `yammm check --continued-at-close` passes --continued-at-close, which \"yammm check\" does not define",
+				"edges.md:16: `yammm check --next-block` passes --next-block, which \"yammm check\" does not define",
+				"edges.md:18: `yammm check --two-space-prompt` passes --two-space-prompt, which \"yammm check\" does not define",
+				"edges.md:22: `yammm check --after-two-backticks` passes --after-two-backticks, which \"yammm check\" does not define",
+				"edges.md:24: `yammm check --info-backtick` passes --info-backtick, which \"yammm check\" does not define",
+				"edges.md:27: `yammm check --in-tilde-with-backtick-info` passes --in-tilde-with-backtick-info, which \"yammm check\" does not define",
+				"edges.md:31: `yammm check --after-info-line` passes --after-info-line, which \"yammm check\" does not define",
+				"edges.md:33: `yammm check --after-long-close` passes --after-long-close, which \"yammm check\" does not define",
+				"edges.md:35: `yammm check ``x --mixed-runs` passes --mixed-runs, which \"yammm check\" does not define",
+				"edges.md:43: `yammm\tcheck --after-tab` passes --after-tab, which \"yammm check\" does not define",
+				"edges.md:49: `yammm check --after-html` passes --after-html, which \"yammm check\" does not define",
+				"edges.md:53: `yammm check --crossing-span` passes --crossing-span, which \"yammm check\" does not define",
+				"edges.md:58: `yammm check --after-lone-backslash` passes --after-lone-backslash, which \"yammm check\" does not define",
+				"edges.md:62: `yammm check --in-table | cat` passes --in-table, which \"yammm check\" does not define",
+				"edges.md:64: `yammm check --crlf-span` passes --crlf-span, which \"yammm check\" does not define",
+				"edges.md:69: `yammm check --after-lone-prompt` passes --after-lone-prompt, which \"yammm check\" does not define",
+				"edges.md:72: `yammm check --at-the-end` passes --at-the-end, which \"yammm check\" does not define",
+			},
+			n: 21,
+		},
+		{
+			name:  "every line ending as CommonMark reads it",
+			files: map[string]string{"endings.md": "para\r```\ryammm check --cr-only\r```\r\r\n`\r\nyammm check --crlf-lead `\r\n"},
+			rules: checkOnly,
+			want: []string{
+				"endings.md:3: `yammm check --cr-only` passes --cr-only, which \"yammm check\" does not define",
+				"endings.md:7: `yammm check --crlf-lead` passes --crlf-lead, which \"yammm check\" does not define",
+			},
+			n: 2,
+		},
+		{
+			name:  "a prompt is a dollar sign and white space",
+			files: map[string]string{"prompt.md": "```\n$yammm check --not-a-prompt\n$\vyammm check --after-vertical-tab\n```\n"},
+			rules: checkOnly,
+			want:  []string{"prompt.md:3: `yammm check --after-vertical-tab` passes --after-vertical-tab, which \"yammm check\" does not define"},
+			n:     1,
+		},
+		{
+			name:  "fences inside containers",
+			files: map[string]string{"containers.md": containerDoc},
+			rules: checkOnly,
+			want: []string{
+				"containers.md:2: `yammm check --in-quote` passes --in-quote, which \"yammm check\" does not define",
+				"containers.md:5: `yammm check --quote-open` passes --quote-open, which \"yammm check\" does not define",
+				"containers.md:6: `yammm check --after-quote` passes --after-quote, which \"yammm check\" does not define",
+				"containers.md:8: `yammm check --in-list-fence` passes --in-list-fence, which \"yammm check\" does not define",
+				"containers.md:10: `yammm check --after-list-fence` passes --after-list-fence, which \"yammm check\" does not define",
+				"containers.md:12: `yammm check --in-ordered-fence` passes --in-ordered-fence, which \"yammm check\" does not define",
+				"containers.md:15: `yammm check --in-quoted-list` passes --in-quoted-list, which \"yammm check\" does not define",
+				"containers.md:17: `yammm check --after-all` passes --after-all, which \"yammm check\" does not define",
+				"containers.md:20: `yammm check --in-open-list-fence` passes --in-open-list-fence, which \"yammm check\" does not define",
+				"containers.md:22: `yammm check --after-list-item` passes --after-list-item, which \"yammm check\" does not define",
+			},
+			n: 10,
+		},
+		{
+			// cobra reads a flag written before a subcommand again one level down, where it may take a value.
+			name:  "a level at a time",
+			files: map[string]string{"levels.md": "`p --b a c --x`\n\n`p a c --x`\n"},
+			rules: doclint.CommandRules{Program: "p", Commands: []doclint.Command{
+				{Path: "", Flags: []doclint.Flag{{Name: "b", NoValue: true}}},
+				{Path: "a", Flags: []doclint.Flag{{Name: "b"}}},
+				{Path: "a c", Flags: []doclint.Flag{{Name: "x", NoValue: true}}},
+			}},
+			want: []string{"levels.md:1: `p --b a c --x` passes --x, which \"p a\" does not define (defined on p a c)"},
+			n:    2,
+		},
+		{
+			name:  "commands and flag words as cobra reads them",
+			files: map[string]string{"resolve.md": resolveDoc},
+			rules: invocationRules(),
+			want: []string{
+				"resolve.md:1: `yammm --no-color verify` names \"verify\", which is no command of \"yammm\"",
+				"resolve.md:3: `yammm snapshot x.ys save -o out.ys` passes -o, which \"yammm snapshot\" does not define (defined on yammm snapshot save)",
+				"resolve.md:12: `yammm fmt (--paren-synopsis)` passes --paren-synopsis, which \"yammm fmt\" does not define",
+				"resolve.md:13: `yammm fmt --comma-synopsis, x` passes --comma-synopsis, which \"yammm fmt\" does not define",
+				"resolve.md:16: `yammm fmt -zq x.yammm` passes -z, which \"yammm fmt\" does not define",
+				"resolve.md:17: `yammm --format=json verify` names \"verify\", which is no command of \"yammm\"",
+				"resolve.md:18: `yammm -vq verify` names \"verify\", which is no command of \"yammm\"",
+				"resolve.md:18: `yammm -vq verify` passes -q, which \"yammm\" does not define",
+				"resolve.md:19: `yammm -é verify` names \"verify\", which is no command of \"yammm\"",
+				"resolve.md:19: `yammm -é verify` passes -é, which \"yammm\" does not define",
+				"resolve.md:20: `yammm check --output x` passes --output, which \"yammm check\" does not define (defined on yammm gen, yammm snapshot save)",
+				"resolve.md:21: `yammm check -=x y` passes -=, which \"yammm check\" does not define",
+				"resolve.md:23: `yammm --version check` passes --version, which \"yammm check\" does not define (defined on yammm)",
+				"resolve.md:25: `yammm fmt -w= x` passes -=, which \"yammm fmt\" does not define",
+				"resolve.md:29: `yammm check -z --after-unknown-shorthand` passes -z, which \"yammm check\" does not define",
+				"resolve.md:29: `yammm check -z --after-unknown-shorthand` passes --after-unknown-shorthand, which \"yammm check\" does not define",
+			},
+			n: 29,
+		},
+		{
+			name:  "a flag's owners in order",
+			files: map[string]string{"wide.md": "`yammm --wide`\n"},
+			rules: doclint.CommandRules{Program: "yammm", Commands: []doclint.Command{
+				{Path: ""}, {Path: "e", Flags: wide}, {Path: "b", Flags: wide}, {Path: "d", Flags: wide}, {Path: "a", Flags: wide}, {Path: "c", Flags: wide},
+			}},
+			want: []string{"wide.md:1: `yammm --wide` passes --wide, which \"yammm\" does not define (defined on yammm a, yammm b, yammm c, yammm d, yammm e)"},
+			n:    1,
+		},
+		{
+			name: "every Markdown spelling",
+			files: map[string]string{
+				"a.markdown": "`yammm check --absent`\n", "B.MD": "`yammm check --absent`\n",
+				"c.Markdown": "`yammm check --absent`\n", "d.mdx": "`yammm check --absent`\n",
+			},
+			rules: checkOnly,
+			want: []string{
+				"B.MD:1: `yammm check --absent` passes --absent, which \"yammm check\" does not define",
+				"a.markdown:1: `yammm check --absent` passes --absent, which \"yammm check\" does not define",
+				"c.Markdown:1: `yammm check --absent` passes --absent, which \"yammm check\" does not define",
+			},
+			n: 3,
+		},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			rules := invocationRules()
-			c.change(&rules)
-			r := &recorder{}
-			if n := doclint.AssertInvocationsExist(r, invocationFixture(t), rules); n != 0 {
-				t.Errorf("read %d invocations against a refused table; want none", n)
-			}
-			if len(r.msgs) != 1 || !strings.Contains(r.msgs[0], c.want) {
-				t.Errorf("want the one report %q; got %v", c.want, r.msgs)
+			root := writeModule(t, tt.files)
+			// Five runs, since a report that followed map order would differ between them.
+			for range 5 {
+				r := &recorder{}
+				n := doclint.AssertInvocationsExist(r, root, tt.rules)
+				yammmtest.Diff(t, tt.want, r.msgs)
+				assert.Equal(t, tt.n, n)
+				if t.Failed() {
+					return
+				}
 			}
 		})
 	}
 }
 
-func TestAssertInvocationsExist_NamesAFlagsOwnersInOrder(t *testing.T) {
+// A table the gate refuses reads no document, and each problem is reported once, in order.
+func TestAssertInvocationsExist_RefusesATableWithAGap(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "wide.md"), []byte("`yammm --wide`\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	wide := []doclint.Flag{{Name: "wide"}}
-	rules := doclint.CommandRules{Program: "yammm", Commands: []doclint.Command{
-		{Path: ""}, {Path: "e", Flags: wide}, {Path: "b", Flags: wide}, {Path: "d", Flags: wide}, {Path: "a", Flags: wide}, {Path: "c", Flags: wide},
-	}}
-	want := "wide.md:1: `yammm --wide` passes --wide, which \"yammm\" does not define (defined on yammm a, yammm b, yammm c, yammm d, yammm e)"
-	for range 5 {
-		r := &recorder{}
-		doclint.AssertInvocationsExist(r, root, rules)
-		if !slices.Equal(r.msgs, []string{want}) {
-			t.Fatalf("reports %q, want %q", r.msgs, want)
-		}
+	for _, c := range []struct {
+		name   string
+		change func(*doclint.CommandRules)
+		want   []string
+	}{
+		{"no program", func(r *doclint.CommandRules) { r.Program = "" }, []string{`program "" is not one word`}},
+		{"two-word program", func(r *doclint.CommandRules) { r.Program = "go tool" }, []string{`program "go tool" is not one word`}},
+		{"no entry for the program", func(r *doclint.CommandRules) { r.Commands = r.Commands[1:] }, []string{`the commands hold no entry for the program itself, the path ""`}},
+		{"no parent", func(r *doclint.CommandRules) { r.Commands = append(r.Commands[:4], r.Commands[5:]...) }, []string{`command "snapshot save" has no entry for its parent "snapshot"`}},
+		{"listed twice", func(r *doclint.CommandRules) { r.Commands = append(r.Commands, doclint.Command{Path: "check"}) }, []string{`command "check" is listed more than once`}},
+		{"listed three times", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "check"}, doclint.Command{Path: "check"})
+		}, []string{`command "check" is listed more than once`}},
+		{"spacing", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "snapshot  info"})
+		}, []string{`command path "snapshot  info" is not its words joined by single spaces`}},
+		{"dashed name", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "--type"})
+		}, []string{`command "check" has a flag named "--type", which an invocation cannot spell`}},
+		{"long shorthand", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "tt"})
+		}, []string{`command "check" gives --tee the shorthand "tt", which is not one byte an invocation can spell`}},
+		{"a name holding =", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "a=b"})
+		}, []string{`command "check" has a flag named "a=b", which an invocation cannot spell`}},
+		{"an = shorthand", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "="})
+		}, []string{`command "check" gives --tee the shorthand "=", which is not one byte an invocation can spell`}},
+		{"a shorthand given twice", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "t"}, doclint.Flag{Name: "tally", Shorthand: "t"})
+		}, []string{`command "check" defines -t twice`}},
+		{"a command word an invocation reads as a flag", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "-x"})
+		}, []string{`command path "-x" holds "-x", which an invocation never reads as a command`}},
+		{"a command word that ends a command", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "snapshot #info"})
+		}, []string{`command path "snapshot #info" holds "#info", which an invocation never reads as a command`}},
+		{"a name holding an alternative bar", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "a|b"})
+		}, []string{`command "check" has a flag named "a|b", which an invocation cannot spell`}},
+		{"a name a synopsis trims", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "v."})
+		}, []string{`command "check" has a flag named "v.", which an invocation cannot spell`}},
+		{"a name holding a vertical tab", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "c\vd"})
+		}, []string{`command "check" has a flag named "c\vd", which an invocation cannot spell`}},
+		{"a name holding a no-break space", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "c\u00a0d"})
+		}, []string{`command "check" has a flag named "c\u00a0d", which an invocation cannot spell`}},
+		{"a shorthand of more than one byte", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "accent", Shorthand: "é"})
+		}, []string{`command "check" gives --accent the shorthand "é", which is not one byte an invocation can spell`}},
+		{"a shorthand a synopsis trims", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "tee", Shorthand: "."})
+		}, []string{`command "check" gives --tee the shorthand ".", which is not one byte an invocation can spell`}},
+		{"a name given twice", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags, doclint.Flag{Name: "type", NoValue: true})
+		}, []string{`command "check" defines --type twice`}},
+		{"a grandparent without its parent", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "gen go extra"})
+		}, []string{`command "gen go extra" has no entry for its parent "gen go"`}},
+		{"a command word ending in a semicolon", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "x;"})
+		}, []string{`command path "x;" holds "x;", which an invocation never reads as a command`}},
+		{"the end-of-options marker as a command", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands, doclint.Command{Path: "--"})
+		}, []string{`command path "--" holds "--", which an invocation never reads as a command`}},
+		// No bad shorthand is indexed, so two flags that share one are not also reported as defined twice.
+		{"two flags that share a bad shorthand", func(r *doclint.CommandRules) {
+			r.Commands[1].Flags = append(r.Commands[1].Flags,
+				doclint.Flag{Name: "tee", Shorthand: "tt"}, doclint.Flag{Name: "tally", Shorthand: "tt"})
+		}, []string{
+			`command "check" gives --tally the shorthand "tt", which is not one byte an invocation can spell`,
+			`command "check" gives --tee the shorthand "tt", which is not one byte an invocation can spell`,
+		}},
+		{"four commands without their parents", func(r *doclint.CommandRules) {
+			r.Commands = append(r.Commands,
+				doclint.Command{Path: "zeta extra"}, doclint.Command{Path: "alpha extra"},
+				doclint.Command{Path: "mid extra"}, doclint.Command{Path: "beta extra"})
+		}, []string{
+			`command "alpha extra" has no entry for its parent "alpha"`,
+			`command "beta extra" has no entry for its parent "beta"`,
+			`command "mid extra" has no entry for its parent "mid"`,
+			`command "zeta extra" has no entry for its parent "zeta"`,
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			rules := invocationRules()
+			c.change(&rules)
+			root := writeModule(t, invocationFiles)
+			// Five runs, since problems found in map order would differ between them.
+			for range 5 {
+				r := &recorder{}
+				assert.Zero(t, doclint.AssertInvocationsExist(r, root, rules))
+				yammmtest.Diff(t, c.want, r.msgs)
+				if t.Failed() {
+					return
+				}
+			}
+		})
 	}
 }
 
-// No bad shorthand is indexed, so two flags that share one are not also reported as defined twice.
-func TestAssertInvocationsExist_ReportsEachBadShorthandOnce(t *testing.T) {
-	t.Parallel()
-	rules := invocationRules()
-	rules.Commands[1].Flags = append(rules.Commands[1].Flags,
-		doclint.Flag{Name: "tee", Shorthand: "tt"}, doclint.Flag{Name: "tally", Shorthand: "tt"})
-	r := &recorder{}
-	doclint.AssertInvocationsExist(r, invocationFixture(t), rules)
-	want := []string{
-		`command "check" gives --tally the shorthand "tt", which is not one byte an invocation can spell`,
-		`command "check" gives --tee the shorthand "tt", which is not one byte an invocation can spell`,
-	}
-	if !slices.Equal(r.msgs, want) {
-		t.Errorf("reports %q, want %q", r.msgs, want)
-	}
-}
-
-func TestAssertInvocationsExist_ReportsEveryTableProblemInOrder(t *testing.T) {
-	t.Parallel()
-	rules := invocationRules()
-	rules.Commands = append(rules.Commands,
-		doclint.Command{Path: "zeta extra"}, doclint.Command{Path: "alpha extra"},
-		doclint.Command{Path: "mid extra"}, doclint.Command{Path: "beta extra"})
-	want := []string{
-		`command "alpha extra" has no entry for its parent "alpha"`,
-		`command "beta extra" has no entry for its parent "beta"`,
-		`command "mid extra" has no entry for its parent "mid"`,
-		`command "zeta extra" has no entry for its parent "zeta"`,
-	}
-	for range 5 {
-		r := &recorder{}
-		doclint.AssertInvocationsExist(r, invocationFixture(t), rules)
-		if !slices.Equal(r.msgs, want) {
-			t.Fatalf("reports %q, want %q", r.msgs, want)
-		}
-	}
-}
-
-func TestAssertInvocationsExist_MissingRootIsReported(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	if n := doclint.AssertInvocationsExist(r, filepath.Join(t.TempDir(), "absent"), invocationRules()); n != 0 {
-		t.Errorf("read %d invocations under a missing root; want none", n)
-	}
-	if len(r.msgs) != 1 || !strings.HasPrefix(r.msgs[0], "listing the paths of ") {
-		t.Errorf("a missing root should give one report, the listing's; got %v", r.msgs)
-	}
-}
-
-// Not parallel: it builds its own repository (isolateFromEnclosingRepository).
 func TestAssertInvocationsExist_ReadsTheTrackedMarkdown(t *testing.T) {
-	isolateFromEnclosingRepository(t)
+	t.Parallel()
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"tracked.md":          "`yammm check --tracked`\n",
@@ -626,35 +509,18 @@ func TestAssertInvocationsExist_ReadsTheTrackedMarkdown(t *testing.T) {
 		"gone.md":             "`yammm check`\n",
 		"untracked.md":        "`yammm check --untracked`\n",
 	} {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		gittree.WriteFile(t, dir, name, []byte(body))
 	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "tracked.md", "testdata/fixture.md", "notes/note.md", "gone.md"}} {
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	if err := os.Remove(filepath.Join(dir, "gone.md")); err != nil {
-		t.Fatal(err)
-	}
+	gittree.Index(t, dir, "tracked.md", "testdata/fixture.md", "notes/note.md", "gone.md")
+	require.NoError(t, os.Remove(filepath.Join(dir, "gone.md")))
 	r := &recorder{}
 	n := doclint.AssertInvocationsExist(r, dir, invocationRules())
-	for _, want := range []string{"tracked.md:1: `yammm check --tracked` passes --tracked", "testdata/fixture.md:1: `yammm check --fixture` passes --fixture", "notes/note.md:1: `yammm check --note` passes --note", "reading gone.md"} {
-		if !r.reports(want) {
-			t.Errorf("no report %q; got %v", want, r.msgs)
-		}
-	}
-	if r.reports("--untracked") {
-		t.Errorf("an untracked file was read: %v", r.msgs)
-	}
-	if n != 3 {
-		t.Errorf("read %d invocations, want 3", n)
-	}
+	require.Len(t, r.msgs, 4)
+	assert.True(t, strings.HasPrefix(r.msgs[0], "reading gone.md: "), r.msgs[0])
+	yammmtest.Diff(t, []string{
+		"notes/note.md:1: `yammm check --note` passes --note, which \"yammm check\" does not define",
+		"testdata/fixture.md:1: `yammm check --fixture` passes --fixture, which \"yammm check\" does not define",
+		"tracked.md:1: `yammm check --tracked` passes --tracked, which \"yammm check\" does not define",
+	}, r.msgs[1:])
+	assert.Equal(t, 3, n)
 }

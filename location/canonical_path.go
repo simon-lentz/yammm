@@ -2,6 +2,7 @@ package location
 
 import (
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -31,19 +32,10 @@ func identityOf(host string) canonicalPath {
 // looksLikeAbsolute reports whether s starts as an absolute path does on some host. The answer is the same on
 // every host, so a synthetic identifier cannot collide with a file-backed one.
 func looksLikeAbsolute(s string) bool {
-	if len(s) == 0 {
-		return false
-	}
-	if s[0] == '/' {
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\\`) {
 		return true
 	}
-	if len(s) >= 2 && s[0] == '\\' && s[1] == '\\' {
-		return true
-	}
-	if len(s) >= 3 && isLetter(s[0]) && s[1] == ':' && (s[2] == '/' || s[2] == '\\') {
-		return true
-	}
-	return false
+	return len(s) >= 3 && isLetter(s[0]) && s[1] == ':' && (s[2] == '/' || s[2] == '\\')
 }
 
 func isLetter(c byte) bool {

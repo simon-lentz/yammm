@@ -120,22 +120,17 @@ func classifyRune(r rune) runeClass {
 	}
 }
 
+// buildToken classes runes, digits and letters alone, as [splitIdentifier] cuts them.
 func buildToken(runes []rune) token {
 	isNumber := true
 	allUpper := true
 	for _, r := range runes {
-		switch {
-		case unicode.IsDigit(r):
+		if unicode.IsDigit(r) {
 			allUpper = false
-		case unicode.IsLetter(r):
-			isNumber = false
-			if !unicode.IsUpper(r) {
-				allUpper = false
-			}
-		default:
-			isNumber = false
-			allUpper = false
+			continue
 		}
+		isNumber = false
+		allUpper = allUpper && unicode.IsUpper(r)
 	}
 	return token{
 		text:      string(runes),

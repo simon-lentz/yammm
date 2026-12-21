@@ -211,7 +211,7 @@ func columnFromByteOffset(runeOffsets []int, lineStartByte, byteOffset, contentL
 	targetRune := findRuneIndex(runeOffsets, byteOffset)
 
 	// The end of the content is past the last rune, not on it.
-	if byteOffset >= contentLen && len(runeOffsets) > 0 {
+	if byteOffset >= contentLen {
 		targetRune = len(runeOffsets)
 	}
 
@@ -220,10 +220,6 @@ func columnFromByteOffset(runeOffsets []int, lineStartByte, byteOffset, contentL
 
 // findRuneIndex returns the index of the rune that holds byteOffset.
 func findRuneIndex(runeOffsets []int, byteOffset int) int {
-	if len(runeOffsets) == 0 {
-		return 0
-	}
-
 	lo, hi := 0, len(runeOffsets)-1
 	for lo < hi {
 		mid := (lo + hi + 1) / 2

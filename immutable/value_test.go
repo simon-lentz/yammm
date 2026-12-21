@@ -1,118 +1,123 @@
-package immutable
+package immutable_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
-	"reflect"
 	"slices"
-	"strings"
+	"strconv"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-func TestValue_Wrap_Scalars(t *testing.T) {
-	type check func(t *testing.T, v Value)
-	tests := []struct {
-		name  string
-		input any
-		check check
-	}{
-		{"nil", nil, func(t *testing.T, v Value) { t.Helper(); wantNil(t, v) }},
-		{"bool true", true, func(t *testing.T, v Value) { t.Helper(); wantBool(t, v, true) }},
-		{"bool false", false, func(t *testing.T, v Value) { t.Helper(); wantBool(t, v, false) }},
-		{"string", "hello", func(t *testing.T, v Value) { t.Helper(); wantString(t, v, "hello") }},
-		{"empty string", "", func(t *testing.T, v Value) { t.Helper(); wantString(t, v, "") }},
-		{"int64", int64(9999999999), func(t *testing.T, v Value) { t.Helper(); wantInt(t, v, 9999999999) }},
-		{"float64", 3.14, func(t *testing.T, v Value) {
-			t.Helper()
-			if f, ok := v.AsFloat(); !ok || f != 3.14 {
-				t.Errorf("AsFloat() = %v, %v; want 3.14, true", f, ok)
-			}
-		}},
+type label string
+
+func TestWrap_StoresAScalarAsGiven(t *testing.T) {
+	t.Parallel()
+	var carrier [16]byte
+	carrier[0], carrier[15] = 0xfe, 0xed
+	for name, in := range map[string]any{
+		"literal nil":     nil,
+		"true":            true,
+		"false":           false,
+		"a string":        "hello",
+		"an empty string": "",
+		"an int64":        int64(9999999999),
+		"a float64":       3.14,
+		"an int":          1,
+		"a uint64":        uint64(1),
+		"a float32":       float32(1),
+		"a named string":  label("s"),
+		"an array":        carrier,
+		"a struct":        struct{ A int }{1},
+		"a nil pointer":   (*int)(nil),
+		"a nil channel":   (chan int)(nil),
+	} {
+		assert.Equal(t, in, immutable.Wrap(in).Any(), name)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			v := Wrap(tt.input)
-			tt.check(t, v)
-			if v.Any() != tt.input {
-				t.Errorf("Any() = %#v, want %#v as given", v.Any(), tt.input)
-			}
-		})
-	}
+	p := new(int)
+	assert.Same(t, p, immutable.Wrap(p).Any())
+	var nilFunc func()
+	got := immutable.Wrap(nilFunc).Any()
+	assert.IsType(t, nilFunc, got)
+	assert.Nil(t, got)
 }
 
 func TestValue_AsReadsItsOneFormExactly(t *testing.T) {
-	type reads struct{ boolean, integer, float, str, slice bool }
-	tests := []struct {
+	t.Parallel()
+	rows := []struct {
 		name  string
 		input any
-		want  reads
+		want  []any // what the one As method that reads the value returns
 	}{
-		{"bool", true, reads{boolean: true}},
-		{"int64", int64(1), reads{integer: true}},
-		{"int64 minimum", int64(math.MinInt64), reads{integer: true}},
-		{"float64", 1.5, reads{float: true}},
-		{"a whole float64", float64(42), reads{float: true}},
-		{"string", "s", reads{str: true}},
-		{"slice", []any{1}, reads{slice: true}},
-		{"a typed slice", []string{"a"}, reads{slice: true}},
-		{"int", 1, reads{}},
-		{"int8", int8(1), reads{}},
-		{"int16", int16(1), reads{}},
-		{"int32", int32(1), reads{}},
-		{"uint", uint(1), reads{}},
-		{"uint8", uint8(1), reads{}},
-		{"uint16", uint16(1), reads{}},
-		{"uint32", uint32(1), reads{}},
-		{"uint64", uint64(1), reads{}},
-		{"float32", float32(1), reads{}},
-		{"a named string", label("s"), reads{}},
-		{"nil", nil, reads{}},
-		{"a string-keyed map", map[string]any{"a": 1}, reads{}},
-		{"an array", [1]int{1}, reads{}},
+		{"bool", true, []any{true}},
+		{"false", false, []any{false}},
+		{"int64", int64(1), []any{int64(1)}},
+		{"int64 minimum", int64(math.MinInt64), []any{int64(math.MinInt64)}},
+		{"float64", 3.14, []any{3.14}},
+		{"a whole float64", float64(42), []any{float64(42)}},
+		{"string", "s", []any{"s"}},
+		{"an empty string", "", []any{""}},
+		{"slice", []any{1}, []any{[]any{1}}},
+		{"a typed slice", []string{"a"}, []any{[]any{"a"}}},
+		{"a nil slice", []any(nil), []any{[]any(nil)}},
+		{"int", 1, nil},
+		{"int8", int8(1), nil},
+		{"int16", int16(1), nil},
+		{"int32", int32(1), nil},
+		{"uint", uint(1), nil},
+		{"uint8", uint8(1), nil},
+		{"uint16", uint16(1), nil},
+		{"uint32", uint32(1), nil},
+		{"uint64", uint64(1), nil},
+		{"float32", float32(1), nil},
+		{"a named string", label("s"), nil},
+		{"literal nil", nil, nil},
+		{"a string-keyed map", map[string]any{"a": 1}, nil},
+		{"an array", [1]int{1}, nil},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			v := Wrap(tt.input)
-			var got reads
-			_, got.boolean = v.AsBool()
-			_, got.integer = v.AsInt()
-			_, got.float = v.AsFloat()
-			_, got.str = v.AsString()
-			_, got.slice = v.AsSlice()
-			if got != tt.want {
-				t.Errorf("reads %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-type label string
-
-func TestValue_AsMissReturnsZero(t *testing.T) {
-	v := Wrap(map[string]any{"a": 1})
-	if b, ok := v.AsBool(); b || ok {
-		t.Errorf("AsBool() = %v, %v", b, ok)
-	}
-	if n, ok := v.AsInt(); n != 0 || ok {
-		t.Errorf("AsInt() = %v, %v", n, ok)
-	}
-	if f, ok := v.AsFloat(); f != 0 || ok {
-		t.Errorf("AsFloat() = %v, %v", f, ok)
-	}
-	if s, ok := v.AsString(); s != "" || ok {
-		t.Errorf("AsString() = %q, %v", s, ok)
-	}
-	if s, ok := v.AsSlice(); !IsNilContainer(s) || ok {
-		t.Errorf("AsSlice() = %v, %v; want the zero Slice, false", s, ok)
+	for _, row := range rows {
+		v := immutable.Wrap(row.input)
+		var got []any
+		if b, ok := v.AsBool(); ok {
+			got = append(got, b)
+		} else {
+			assert.False(t, b, row.name)
+		}
+		if n, ok := v.AsInt(); ok {
+			got = append(got, n)
+		} else {
+			assert.Zero(t, n, row.name)
+		}
+		if f, ok := v.AsFloat(); ok {
+			got = append(got, f)
+		} else {
+			assert.Zero(t, f, row.name)
+		}
+		if s, ok := v.AsString(); ok {
+			got = append(got, s)
+		} else {
+			assert.Empty(t, s, row.name)
+		}
+		if s, ok := v.AsSlice(); ok {
+			got = append(got, s.Clone())
+		} else {
+			assert.True(t, immutable.IsNilContainer(s), row.name)
+		}
+		assert.Equal(t, row.want, got, row.name)
 	}
 }
 
 func TestValue_String(t *testing.T) {
-	tests := []struct {
+	t.Parallel()
+	rows := []struct {
 		name  string
 		input any
 		want  string
@@ -125,395 +130,299 @@ func TestValue_String(t *testing.T) {
 		{"a nil slice", []any(nil), "[]"},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			v := Wrap(tt.input)
-			if got := v.String(); got != tt.want {
-				t.Errorf("String() = %q, want %q", got, tt.want)
-			}
-			if got := fmt.Sprint(v); got != tt.want {
-				t.Errorf("fmt.Sprint(v) = %q, want %q", got, tt.want)
-			}
-		})
+	for _, row := range rows {
+		v := immutable.Wrap(row.input)
+		assert.Equal(t, row.want, v.String(), row.name)
+		assert.Equal(t, row.want, fmt.Sprint(v), row.name)
 	}
 }
 
-func TestValue_Wrap_Map(t *testing.T) {
-	v := Wrap(map[string]any{"name": "Alice", "age": int64(30)})
-
-	m, ok := v.Any().(Properties)
-	if !ok {
-		t.Fatalf("Wrap stored %T, want Properties", v.Any())
-	}
-	if m.Len() != 2 {
-		t.Errorf("Len() = %d, want 2", m.Len())
-	}
-	name, _ := m.Get("name")
-	wantString(t, name, "Alice")
-	age, _ := m.Get("age")
-	wantInt(t, age, 30)
-}
-
-func TestValue_Wrap_NamedStringKeyIsProperties(t *testing.T) {
-	v := Wrap(map[label]int{"a": 1})
-	m, ok := v.Any().(Properties)
-	if !ok {
-		t.Fatalf("Wrap stored %T, want Properties", v.Any())
-	}
-	if got, _ := m.Get("a"); got.Any() != 1 {
-		t.Errorf("Get(a) = %#v, want 1", got.Any())
-	}
-}
-
-func TestValue_Wrap_Slice(t *testing.T) {
-	v := Wrap([]string{"a", "b", "c"})
-
-	s, ok := v.AsSlice()
-	if !ok {
-		t.Fatalf("Wrap stored %T, want Slice", v.Any())
-	}
-	if s.Len() != 3 {
-		t.Errorf("Len() = %d, want 3", s.Len())
-	}
-	wantString(t, s.At(0), "a")
-}
-
-func TestValue_NestedStructures(t *testing.T) {
-	v := Wrap(map[string]any{
-		"level1": map[string]any{
-			"level2": map[string]any{"level3": []any{"deep", "value"}},
-		},
-	})
-
-	m1 := v.Any().(Properties)
-	l1, _ := m1.Get("level1")
-	m2, ok := l1.Any().(Properties)
-	if !ok {
-		t.Fatalf("level1 holds %T, want Properties", l1.Any())
-	}
-	l2, _ := m2.Get("level2")
-	m3, ok := l2.Any().(Properties)
-	if !ok {
-		t.Fatalf("level2 holds %T, want Properties", l2.Any())
-	}
-	l3, _ := m3.Get("level3")
-	s, ok := l3.AsSlice()
-	if !ok {
-		t.Fatalf("level3 holds %T, want Slice", l3.Any())
-	}
-	if s.Len() != 2 {
-		t.Errorf("Len() = %d, want 2", s.Len())
-	}
-	wantString(t, s.At(0), "deep")
-}
-
-func TestWrap_NonStringKeyedMapIsDeepCopied(t *testing.T) {
-	inner := []any{"x"}
-	in := map[int]any{1: "one", 2: inner, 3: map[string]any{"k": "v"}}
-	v := Wrap(in)
-
-	got, ok := v.Any().(map[int]any)
-	if !ok {
-		t.Fatalf("Wrap stored %T, want map[int]any", v.Any())
-	}
-	if !reflect.DeepEqual(got, in) {
-		t.Fatalf("Any() = %#v, want %#v", got, in)
-	}
-	if reflect.ValueOf(got).Pointer() == reflect.ValueOf(in).Pointer() {
-		t.Error("Wrap stored the caller's map")
-	}
-	if reflect.ValueOf(got[2]).Pointer() == reflect.ValueOf(inner).Pointer() {
-		t.Error("Wrap stored the caller's slice inside the map")
-	}
-}
-
-// A nil map or slice element stays that typed nil, and a nil interface element stays nil.
-func TestWrap_NonStringKeyedMapKeepsNilElements(t *testing.T) {
-	m, ok := Wrap(map[int]any{
-		1: map[string]any(nil),
-		2: []any(nil),
-		3: nil,
-		4: []any{nil, "hello", nil},
-	}).Any().(map[int]any)
-	if !ok {
-		t.Fatal("Wrap did not store a map[int]any")
-	}
-	if len(m) != 4 {
-		t.Fatalf("len = %d, want 4: a nil element was dropped", len(m))
-	}
-	if v, ok := m[1].(map[string]any); !ok || v != nil {
-		t.Errorf("element 1 = %#v, want the typed nil map[string]any", m[1])
-	}
-	if v, ok := m[2].([]any); !ok || v != nil {
-		t.Errorf("element 2 = %#v, want the typed nil []any", m[2])
-	}
-	if v, ok := m[3]; !ok || v != nil {
-		t.Errorf("element 3 = %#v, %v; want a present nil", v, ok)
-	}
-	if s, ok := m[4].([]any); !ok || !reflect.DeepEqual(s, []any{nil, "hello", nil}) {
-		t.Errorf("element 4 = %#v, want []any{nil, hello, nil}", m[4])
-	}
-}
-
-func TestWrap_NilInStringKeyedMap(t *testing.T) {
-	m := Wrap(map[string]any{"a": nil, "b": "value", "c": nil}).Any().(Properties)
-
-	for _, k := range []string{"a", "c"} {
-		v, ok := m.Get(k)
-		if !ok {
-			t.Errorf("key %s was dropped", k)
-		}
-		wantNil(t, v)
-	}
-	b, _ := m.Get("b")
-	wantString(t, b, "value")
-}
-
-func TestWrap_NilInSlice(t *testing.T) {
-	s, ok := Wrap([]any{nil, "hello", nil, int64(42), nil}).AsSlice()
-	if !ok || s.Len() != 5 {
-		t.Fatalf("AsSlice() = %v, %v; want five elements", s, ok)
-	}
-	for _, i := range []int{0, 2, 4} {
-		wantNil(t, s.At(i))
-	}
-	wantString(t, s.At(1), "hello")
-	wantInt(t, s.At(3), 42)
-}
-
-func TestWrap_NilForms(t *testing.T) {
-	var nilPtr *int
-	var nilChan chan int
-	var nilFunc func()
-
-	for name, tt := range map[string]struct {
-		input        any
-		literal      bool
-		nilContainer bool
+func TestWrap_ConvertsMapsAndSlices(t *testing.T) {
+	t.Parallel()
+	rows := []struct {
+		name  string
+		input any
+		form  any
+		clone any
 	}{
-		"literal nil":       {nil, true, false},
-		"a nil map":         {map[string]any(nil), false, true},
-		"a nil slice":       {[]any(nil), false, true},
-		"an empty map":      {map[string]any{}, false, false},
-		"an empty slice":    {[]any{}, false, false},
-		"a nil pointer":     {nilPtr, false, false},
-		"a nil channel":     {nilChan, false, false},
-		"a nil function":    {nilFunc, false, false},
-		"a non-nil pointer": {new(int), false, false},
-	} {
-		v := Wrap(tt.input)
-		if got := v.Any() == nil; got != tt.literal {
-			t.Errorf("%s: Any() == nil is %v, want %v", name, got, tt.literal)
-		}
-		if got := IsNilContainer(v.Any()); got != tt.nilContainer {
-			t.Errorf("%s: IsNilContainer(Any()) = %v, want %v", name, got, tt.nilContainer)
-		}
+		{
+			"a string-keyed map",
+			map[string]any{"name": "Alice", "age": int64(30), "a": nil, "c": nil},
+			immutable.Properties{},
+			map[string]any{"name": "Alice", "age": int64(30), "a": nil, "c": nil},
+		},
+		{"a named string key", map[label]int{"a": 1}, immutable.Properties{}, map[string]any{"a": 1}},
+		{"a typed slice", []string{"a", "b", "c"}, immutable.Slice{}, []any{"a", "b", "c"}},
+		{
+			"a slice with nils",
+			[]any{nil, "hello", nil, int64(42), nil},
+			immutable.Slice{},
+			[]any{nil, "hello", nil, int64(42), nil},
+		},
+		{
+			"nested containers",
+			map[string]any{"level1": []any{map[string]any{"level3": []any{"deep", "value"}}}},
+			immutable.Properties{},
+			map[string]any{"level1": []any{map[string]any{"level3": []any{"deep", "value"}}}},
+		},
+		{
+			"a map with an int key, a nil element of each kind among its elements",
+			map[int]any{1: map[string]any(nil), 2: []any(nil), 3: nil, 4: []any{nil, "hello", nil}, 5: map[string]any{"k": "v"}},
+			map[int]any{},
+			map[int]any{1: map[string]any(nil), 2: []any(nil), 3: nil, 4: []any{nil, "hello", nil}, 5: map[string]any{"k": "v"}},
+		},
 	}
 
-	if _, ok := Wrap(map[string]any(nil)).Any().(Properties); !ok {
-		t.Error("a nil map is not a Properties")
-	}
-	if _, ok := Wrap([]any(nil)).AsSlice(); !ok {
-		t.Error("a nil slice is not a Slice")
-	}
-	if _, ok := Wrap(nil).AsSlice(); ok {
-		t.Error("literal nil reads as a Slice")
-	}
-	if got := Wrap(nilFunc).Any(); reflect.ValueOf(got).Kind() != reflect.Func || !reflect.ValueOf(got).IsNil() {
-		t.Errorf("a nil function is stored as %#v, want the typed nil", got)
+	for _, row := range rows {
+		v := immutable.Wrap(row.input)
+		assert.IsType(t, row.form, v.Any(), row.name)
+		assert.Equal(t, row.clone, v.Clone(), row.name)
 	}
 }
 
-func TestWrap_CopiesNestedContainers(t *testing.T) {
-	level5 := map[string]any{"deepValue": "leaf"}
-	level4 := map[string]any{"level5": level5}
-	level3 := []any{level4}
-	level2 := map[string]any{"level3": level3}
-	level1 := []any{level2}
-	root := map[string]any{"level1": level1}
+func TestWrap_HoldsEachNestedContainerImmutably(t *testing.T) {
+	t.Parallel()
+	v := immutable.Wrap(map[string]any{"level1": []any{map[string]any{"level3": []any{"deep"}}}})
 
-	p := WrapProperties(root)
+	root, ok := v.Any().(immutable.Properties)
+	require.True(t, ok)
+	level1, ok := root.Get("level1")
+	require.True(t, ok)
+	list, ok := level1.AsSlice()
+	require.True(t, ok)
+	level2, ok := list.At(0).Any().(immutable.Properties)
+	require.True(t, ok)
+	level3, ok := level2.Get("level3")
+	require.True(t, ok)
+	leaves, ok := level3.AsSlice()
+	require.True(t, ok)
+	assert.Equal(t, "deep", leaves.At(0).Any())
+}
 
-	level5["deepValue"] = "mutated"
-	level4["new4"] = "added"
-	level3[0] = "replaced"
-	level2["new2"] = "added"
-	level1[0] = "replaced"
-	root["new0"] = "added"
-
-	want := map[string]any{"level1": []any{map[string]any{"level3": []any{map[string]any{"level5": map[string]any{"deepValue": "leaf"}}}}}}
-	if got := p.Clone(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Clone() = %#v after the caller's changes, want %#v", got, want)
+// copyInput holds every container kind a constructor walks.
+func copyInput() map[string]any {
+	return map[string]any{
+		"name":   "a",
+		"tags":   []any{"x", "y"},
+		"nested": map[string]any{"k": "v"},
+		"byID":   map[int]any{1: "one", 2: []any{"deep"}},
+		"typed":  []string{"s"},
+		"deep":   []any{map[string]any{"k": []any{map[string]any{"leaf": "v"}}}},
+		"list":   []any{"c", []any{"d"}},
 	}
+}
+
+// mutateCopyInput changes every map and slice copyInput holds, in place.
+func mutateCopyInput(m map[string]any) {
+	m["name"] = "changed"
+	m["added"] = true
+	m["tags"].([]any)[0] = "changed"
+	m["nested"].(map[string]any)["k"] = "changed"
+	byID := m["byID"].(map[int]any)
+	byID[1] = "changed"
+	byID[2].([]any)[0] = "changed"
+	byID[3] = "added"
+	m["typed"].([]string)[0] = "changed"
+	deep := m["deep"].([]any)[0].(map[string]any)
+	deep["added"] = true
+	inner := deep["k"].([]any)
+	inner[0].(map[string]any)["leaf"] = "changed"
+	inner[0] = "replaced"
+	m["deep"].([]any)[0] = "replaced"
+	list := m["list"].([]any)
+	list[1].([]any)[0] = "changed"
+	list[0] = "changed"
+}
+
+func TestWrap_CopiesItsInput(t *testing.T) {
+	t.Parallel()
+	rows := []struct {
+		name  string
+		build func(in map[string]any) func() any
+	}{
+		{"Wrap", func(in map[string]any) func() any {
+			return immutable.Wrap(in).Clone
+		}},
+		{"WrapProperties", func(in map[string]any) func() any {
+			p := immutable.WrapProperties(in)
+			return func() any { return p.Clone() }
+		}},
+		{"WrapSlice", func(in map[string]any) func() any {
+			s := immutable.WrapSlice([]any{in, in["byID"]})
+			return func() any { return s.Clone() }
+		}},
+		{"WrapSlice of the caller's slice", func(in map[string]any) func() any {
+			s := immutable.WrapSlice(in["list"].([]any))
+			return func() any { return s.Clone() }
+		}},
+		{"WrapKey", func(in map[string]any) func() any {
+			k := immutable.WrapKey([]any{in["byID"], in["tags"]})
+			return func() any { return []any{k.Clone(), k.String()} }
+		}},
+		{"WrapKey of the caller's slice", func(in map[string]any) func() any {
+			k := immutable.WrapKey(in["list"].([]any))
+			return func() any { return []any{k.At(0).Any(), k.Clone(), k.String()} }
+		}},
+	}
+
+	for _, row := range rows {
+		in := copyInput()
+		read := row.build(in)
+		mutateCopyInput(in)
+		assert.Equal(t, row.build(copyInput())(), read(), "%s: the wrapped value after the caller changed its input", row.name)
+	}
+}
+
+func TestValue_Any_CopiesAMapWithANonStringKey(t *testing.T) {
+	t.Parallel()
+	v := immutable.Wrap(map[int]any{1: "a", 2: []any{"b"}})
+	got, ok := v.Any().(map[int]any)
+	require.True(t, ok)
+	assert.Equal(t, map[int]any{1: "a", 2: []any{"b"}}, got)
+	got[1] = "changed"
+	got[2].([]any)[0] = "changed"
+	assert.Equal(t, map[int]any{1: "a", 2: []any{"b"}}, v.Clone())
+
+	k := immutable.WrapKey([]any{map[int]any{1: "a"}})
+	k.At(0).Any().(map[int]any)[1] = "changed"
+	data, err := json.Marshal(k.Clone())
+	require.NoError(t, err)
+	assert.Equal(t, string(data), k.String())
 }
 
 func TestWrap_StoresAPointerAsGiven(t *testing.T) {
+	t.Parallel()
 	type holder struct{ M map[string]any }
 	h := &holder{M: map[string]any{"k": "v"}}
-	v := Wrap(map[string]any{"h": h})
+	v := immutable.Wrap(map[string]any{"h": h})
 
 	h.M["k"] = "changed"
 
-	got, _ := v.Any().(Properties).Get("h")
-	if got.Any().(*holder).M["k"] != "changed" {
-		t.Error("Wrap copied what a pointer refers to")
-	}
+	got, ok := v.Any().(immutable.Properties).Get("h")
+	require.True(t, ok)
+	assert.Same(t, h, got.Any())
 }
 
+// Each row clones one wrapped value three times, so a change to one clone may reach neither the next clone nor
+// the value.
 func TestValue_Clone_Independence(t *testing.T) {
-	tests := []struct {
+	t.Parallel()
+	value := immutable.Wrap(map[string]any{"n": map[string]any{"k": "v"}})
+	props := immutable.WrapProperties(map[string]any{"n": map[string]any{"k": "v"}})
+	slice := immutable.WrapSlice([]any{map[string]any{"k": "v"}, "x"})
+	key := immutable.WrapKey([]any{"us", []any{"x"}})
+	byID := immutable.Wrap(map[int]any{1: []any{"x"}})
+	rows := []struct {
 		name   string
 		clone  func() any
 		mutate func(any)
 	}{
-		{"Value", func() any { return Wrap(map[string]any{"n": map[string]any{"k": "v"}}).Clone() }, func(c any) {
+		{"Value", value.Clone, func(c any) {
 			c.(map[string]any)["n"].(map[string]any)["k"] = "modified"
 		}},
-		{"Properties", func() any { return WrapProperties(map[string]any{"n": map[string]any{"k": "v"}}).Clone() }, func(c any) {
+		{"Properties", func() any { return props.Clone() }, func(c any) {
 			c.(map[string]any)["n"].(map[string]any)["k"] = "modified"
+			c.(map[string]any)["added"] = true
 		}},
-		{"Slice", func() any { return WrapSlice([]any{map[string]any{"k": "v"}}).Clone() }, func(c any) {
+		{"Slice", func() any { return slice.Clone() }, func(c any) {
 			c.([]any)[0].(map[string]any)["k"] = "modified"
+			c.([]any)[1] = "modified"
 		}},
-		{"Key", func() any { return WrapKey([]any{"component", int64(123)}).Clone() }, func(c any) {
-			c.([]any)[0] = "modified"
+		{"Key", func() any { return key.Clone() }, func(c any) {
+			c.([]any)[1].([]any)[0] = "modified"
+			c.([]any)[0] = "eu"
 		}},
-		{"a map with an int key", func() any { return Wrap(map[int]any{1: []any{"x"}}).Clone() }, func(c any) {
+		{"a map with an int key", byID.Clone, func(c any) {
 			c.(map[int]any)[1].([]any)[0] = "modified"
 		}},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			want := tt.clone()
-			cloned := tt.clone()
-			tt.mutate(cloned)
-			if reflect.DeepEqual(cloned, want) {
-				t.Fatal("the mutation changed nothing; the test is vacuous")
-			}
-			if again := tt.clone(); !reflect.DeepEqual(again, want) {
-				t.Errorf("a change to one clone reached the next: %#v", again)
-			}
+	for _, row := range rows {
+		want := row.clone()
+		cloned := row.clone()
+		row.mutate(cloned)
+		require.NotEqual(t, want, cloned, "%s: the mutation changed nothing", row.name)
+		assert.Equal(t, want, row.clone(), "%s: a change to a clone reached the value", row.name)
+	}
+	assert.Equal(t, "us", key.At(0).Any())
+}
+
+func TestWrap_KeepsAnImmutableElementOfATypedMap(t *testing.T) {
+	t.Parallel()
+	rows := map[string]any{
+		"map[int]Value":               map[int]immutable.Value{1: immutable.Wrap("x")},
+		"map[int]Value of a map":      map[int]immutable.Value{1: immutable.Wrap(map[string]any{"a": "x"})},
+		"map[int]Value of nil":        map[int]immutable.Value{1: immutable.Wrap(nil)},
+		"map[int]Properties":          map[int]immutable.Properties{1: immutable.WrapProperties(map[string]any{"a": "x"})},
+		"map[int][]Value":             map[int][]immutable.Value{1: {immutable.Wrap(int64(2))}},
+		"map[int]fmt.Stringer of Key": map[int]fmt.Stringer{1: immutable.WrapKey([]any{"k"})},
+	}
+	for name, in := range rows {
+		assert.Equal(t, in, immutable.Wrap(in).Clone(), name)
+		assert.Equal(t, in, immutable.WrapProperties(map[string]any{"m": in}).Clone()["m"], name)
+		assert.Equal(t, in, immutable.WrapKey([]any{in}).Clone()[0], name)
+	}
+}
+
+// The cost of a kept element does not grow with what the element holds.
+func TestWrap_AKeptElementCostsNoClone(t *testing.T) {
+	allocsAt := func(n int) float64 {
+		src := make(map[string]any, n)
+		for i := range n {
+			src[strconv.Itoa(i)] = []any{int64(i)}
+		}
+		in := map[int]immutable.Properties{1: immutable.WrapProperties(src)}
+		return testing.AllocsPerRun(10, func() { _ = immutable.Wrap(in).Any() })
+	}
+	assert.Equal(t, allocsAt(10), allocsAt(400), "allocations at 10 entries and at 400")
+}
+
+// A Properties sorts its names at its first sorted read, once for each fresh value. Each round reads fresh values
+// from many goroutines, so the race detector sees that first read more than once.
+func TestReadsAreSafeConcurrently(t *testing.T) {
+	t.Parallel()
+	for range 3 {
+		v := immutable.Wrap(map[string]any{"name": "Alice", "age": int64(30), "items": []any{1, 2, 3}})
+		s := immutable.WrapSlice([]any{1, 2, 3, map[string]any{"key": "value"}, []any{"a", "b"}})
+		k := immutable.WrapKey([]any{"us", int64(12345), "suffix"})
+		p := immutable.WrapProperties(map[string]any{
+			"c":       int64(3),
+			"Alpha":   int64(1),
+			"beta":    int64(2),
+			"Address": map[string]any{"city": "NYC"},
 		})
-	}
+		nested, ok := v.Any().(immutable.Properties)
+		require.True(t, ok)
 
-	v := Wrap(map[int]any{1: []any{"x"}})
-	v.Clone().(map[int]any)[1].([]any)[0] = "modified"
-	if got := v.Clone().(map[int]any)[1].([]any)[0]; got != "x" {
-		t.Errorf("a change to a clone reached the Value: %v", got)
-	}
-}
-
-func TestConcurrent_Value_Read(t *testing.T) {
-	v := Wrap(map[string]any{"name": "Alice", "age": int64(30), "items": []any{1, 2, 3}})
-
-	yammmtest.RunConcurrent(100, 1000, func() {
-		_ = v.Any()
-		_ = v.String()
-		_, _ = v.AsBool()
-		_, _ = v.AsInt()
-		_, _ = v.AsFloat()
-		_, _ = v.AsString()
-		_, _ = v.AsSlice()
-		_ = v.Clone()
-	})
-}
-
-func TestConcurrent_Slice_Read(t *testing.T) {
-	s := WrapSlice([]any{1, 2, 3, map[string]any{"key": "value"}, []any{"a", "b"}})
-
-	yammmtest.RunConcurrent(100, 1000, func() {
-		_ = s.Len()
-		_ = s.At(0)
-		for v := range s.Values() {
-			_ = v
-		}
-		_ = s.Clone()
-	})
-}
-
-func TestConcurrent_Properties_Read(t *testing.T) {
-	p := WrapProperties(map[string]any{
-		"Name":    "Alice",
-		"AGE":     int64(30),
-		"email":   "alice@example.com",
-		"Address": map[string]any{"city": "NYC"},
-	})
-
-	yammmtest.RunConcurrent(100, 1000, func() {
-		_ = p.Len()
-		_, _ = p.Get("Name")
-		_, _ = p.Get("nonexistent")
-		for k := range p.Keys() {
-			_ = k
-		}
-		for k, v := range p.All() {
-			_, _ = k, v
-		}
-		_ = p.Clone()
-	})
-}
-
-func TestConcurrent_Key_Read(t *testing.T) {
-	k := WrapKey([]any{"us", int64(12345), "suffix"})
-
-	yammmtest.RunConcurrent(100, 1000, func() {
-		_ = k.Len()
-		_ = k.At(0)
-		_ = k.String()
-		for v := range k.Values() {
-			_ = v
-		}
-		_ = k.Clone()
-	})
-}
-
-func TestConcurrent_IteratorConsistency(t *testing.T) {
-	p := WrapProperties(map[string]any{"c": 3, "a": 1, "b": 2})
-
-	results := make(chan string, 100)
-	yammmtest.RunConcurrent(100, 1, func() {
-		results <- strings.Join(slices.Collect(p.Keys()), "")
-	})
-	close(results)
-
-	for got := range results {
-		if got != "abc" {
-			t.Errorf("Keys() = %q, want abc", got)
-		}
-	}
-}
-
-func TestIterators_RangeAllocatesNothing(t *testing.T) {
-	p := WrapProperties(map[string]any{"b": int64(2), "a": int64(1)})
-	s := WrapSlice([]any{"x", "y"})
-	k := WrapKey([]any{"x", int64(1)})
-	_ = slices.Collect(p.Keys())
-
-	for name, f := range map[string]func(){
-		"Properties.Keys": func() {
-			for name := range p.Keys() {
-				_ = name
+		yammmtest.RunConcurrent(100, 100, func() {
+			_ = v.Any()
+			_ = v.String()
+			_, _ = v.AsBool()
+			_, _ = v.AsInt()
+			_, _ = v.AsFloat()
+			_, _ = v.AsString()
+			_, _ = v.AsSlice()
+			_ = v.Clone()
+			for range nested.All() {
 			}
-		},
-		"Properties.All": func() {
-			for name, v := range p.All() {
-				_, _ = name, v
+			_ = s.Len()
+			_ = s.At(0)
+			for range s.Values() {
 			}
-		},
-		"Slice.Values": func() {
-			for v := range s.Values() {
-				_ = v
+			_ = s.Clone()
+			_ = k.Len()
+			_ = k.At(0)
+			_ = k.String()
+			for range k.Values() {
 			}
-		},
-		"Key.Values": func() {
-			for v := range k.Values() {
-				_ = v
+			_ = k.Clone()
+			_ = p.Len()
+			_, _ = p.Get("c")
+			_, _ = p.Get("nonexistent")
+			assert.Equal(t, []string{"Address", "Alpha", "beta", "c"}, slices.Collect(p.Keys()))
+			for range p.All() {
 			}
-		},
-	} {
-		if n := testing.AllocsPerRun(100, f); n != 0 {
-			t.Errorf("a range over %s allocates %v times, want 0", name, n)
-		}
+			_ = p.Clone()
+		})
 	}
 }

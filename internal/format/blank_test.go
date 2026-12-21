@@ -1,21 +1,13 @@
-package format
+package format_test
 
-import (
-	"testing"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-)
+import "testing"
 
 // The blank line goes after the line on which the header or the last import ends, whatever lines the
 // declaration spans.
-func TestSource_ABlankLineFollowsASplitHeaderAndTheLastSplitImport(t *testing.T) {
+func TestSource_PutsABlankLineAfterTheHeaderAndTheLastImport(t *testing.T) {
 	t.Parallel()
-
 	const body = "type T {\n\tid String primary\n}\n"
-	for _, tt := range []struct {
-		name, in, want string
-	}{
+	checkLayouts(t, []layout{
 		{
 			"the header's name on its own line",
 			"schema\n\"x\"\n" + body,
@@ -41,9 +33,5 @@ func TestSource_ABlankLineFollowsASplitHeaderAndTheLastSplitImport(t *testing.T)
 			"schema \"x\"\n\nimport \"./a\"\nas a // c\n" + body,
 			"schema \"x\"\n\nimport \"./a\"\nas a // c\n\n" + body,
 		},
-	} {
-		got, err := formatText(tt.in)
-		require.NoError(t, err, tt.name)
-		assert.Equal(t, tt.want, got, tt.name)
-	}
+	})
 }

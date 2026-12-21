@@ -1,76 +1,68 @@
-package immutable
+package immutable_test
 
 import (
 	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/immutable"
 )
 
-func TestSlice_WrapSlice(t *testing.T) {
-	s := WrapSlice([]any{"a", "b", "c"})
+func TestWrapSlice_HoldsItsElements(t *testing.T) {
+	t.Parallel()
+	in := []any{"string", int64(42), 3.14, true, nil, map[string]any{"key": "value"}, []any{int64(1), int64(2)}}
+	s := immutable.WrapSlice(in)
 
-	if s.Len() != 3 {
-		t.Errorf("Len() = %d, want 3", s.Len())
+	require.Equal(t, 7, s.Len())
+	for i, want := range in[:5] {
+		assert.Equal(t, want, s.At(i).Any(), "element %d", i)
 	}
-	wantString(t, s.At(0), "a")
-	wantString(t, s.At(2), "c")
+	assert.IsType(t, immutable.Properties{}, s.At(5).Any())
+	nested, ok := s.At(6).AsSlice()
+	require.True(t, ok)
+	assert.Equal(t, 2, nested.Len())
+	assert.Equal(t, int64(1), nested.At(0).Any())
+	assert.Equal(t, in, s.Clone())
 }
 
 func TestSlice_NilAndEmpty(t *testing.T) {
-	for name, tt := range map[string]struct {
-		s       Slice
+	t.Parallel()
+	for name, row := range map[string]struct {
+		s       immutable.Slice
 		wantNil bool
 	}{
-		"a nil slice":          {WrapSlice(nil), true},
-		"the zero value":       {Slice{}, true},
-		"an empty slice":       {WrapSlice([]any{}), false},
-		"a nil slice, Wrap":    {Wrap([]string(nil)).Any().(Slice), true},
-		"an empty slice, Wrap": {Wrap([]string{}).Any().(Slice), false},
+		"a nil slice":          {immutable.WrapSlice(nil), true},
+		"the zero value":       {immutable.Slice{}, true},
+		"an empty slice":       {immutable.WrapSlice([]any{}), false},
+		"a nil slice, Wrap":    {immutable.Wrap([]string(nil)).Any().(immutable.Slice), true},
+		"an empty slice, Wrap": {immutable.Wrap([]string{}).Any().(immutable.Slice), false},
 	} {
-		if tt.s.Len() != 0 {
-			t.Errorf("%s: Len() = %d, want 0", name, tt.s.Len())
-		}
-		if got := IsNilContainer(tt.s); got != tt.wantNil {
-			t.Errorf("%s: IsNilContainer = %v, want %v", name, got, tt.wantNil)
-		}
-		if got := tt.s.Clone() == nil; got != tt.wantNil {
-			t.Errorf("%s: Clone() == nil is %v, want %v", name, got, tt.wantNil)
-		}
-		for range tt.s.Values() {
-			t.Errorf("%s: Values yielded an element", name)
-		}
+		assert.Zero(t, row.s.Len(), name)
+		assert.Equal(t, row.wantNil, immutable.IsNilContainer(row.s), name)
+		assert.Equal(t, row.wantNil, row.s.Clone() == nil, name)
+		assert.Empty(t, slices.Collect(row.s.Values()), name)
 	}
 }
 
 func TestSlice_At_PanicsOutOfRange(t *testing.T) {
-	s := WrapSlice([]any{"a", "b"})
-
+	t.Parallel()
+	s := immutable.WrapSlice([]any{"a", "b"})
 	for _, i := range []int{-1, 2, 5} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("At(%d) did not panic", i)
-				}
-			}()
-			_ = s.At(i)
-		}()
+		assert.Panics(t, func() { _ = s.At(i) }, "At(%d)", i)
 	}
 }
 
 func TestSlice_Values(t *testing.T) {
-	s := WrapSlice([]any{int64(1), int64(2), int64(3)})
+	s := immutable.WrapSlice([]any{int64(1), int64(2), int64(3)})
 
 	for pass := range 2 {
-		var values []int64
+		var got []any
 		for v := range s.Values() {
-			n, ok := v.AsInt()
-			if !ok {
-				t.Fatalf("element %v is not an int64", v.Any())
-			}
-			values = append(values, n)
+			got = append(got, v.Any())
 		}
-		if !slices.Equal(values, []int64{1, 2, 3}) {
-			t.Errorf("pass %d: Values() = %v, want [1 2 3]", pass, values)
-		}
+		assert.Equal(t, []any{int64(1), int64(2), int64(3)}, got, "pass %d", pass)
 	}
 
 	count := 0
@@ -80,75 +72,11 @@ func TestSlice_Values(t *testing.T) {
 			break
 		}
 	}
-	if count != 2 {
-		t.Errorf("Values: %d elements after a break at 2", count)
-	}
-}
+	assert.Equal(t, 2, count, "elements after a break at 2")
 
-func TestSlice_Clone(t *testing.T) {
-	s := WrapSlice([]any{
-		map[string]any{"key": "value"},
-		"string",
-		int64(42),
-	})
-	cloned := s.Clone()
-
-	if len(cloned) != 3 {
-		t.Fatalf("Clone() has %d elements, want 3", len(cloned))
-	}
-	nested, ok := cloned[0].(map[string]any)
-	if !ok || nested["key"] != "value" {
-		t.Fatalf("element 0 clones to %#v, want map[string]any{key: value}", cloned[0])
-	}
-
-	nested["key"] = "modified"
-	cloned[1] = "changed"
-
-	first, _ := s.At(0).Any().(Properties)
-	if v, _ := first.Get("key"); v.Any() != "value" {
-		t.Error("a change to a clone reached the Slice")
-	}
-	wantString(t, s.At(1), "string")
-}
-
-func TestSlice_NestedSlices(t *testing.T) {
-	s := WrapSlice([]any{[]any{int64(1), int64(2)}, []any{int64(3), int64(4)}})
-
-	first, ok := s.At(0).AsSlice()
-	if !ok {
-		t.Fatalf("element 0 holds %T, want Slice", s.At(0).Any())
-	}
-	if first.Len() != 2 {
-		t.Errorf("nested Len() = %d, want 2", first.Len())
-	}
-	wantInt(t, first.At(0), 1)
-}
-
-func TestSlice_MixedTypes(t *testing.T) {
-	s := WrapSlice([]any{
-		"string",
-		int64(42),
-		3.14,
-		true,
-		nil,
-		map[string]any{"key": "value"},
-		[]any{1, 2, 3},
-	})
-
-	if s.Len() != 7 {
-		t.Errorf("Len() = %d, want 7", s.Len())
-	}
-	wantString(t, s.At(0), "string")
-	wantInt(t, s.At(1), 42)
-	if f, ok := s.At(2).AsFloat(); !ok || f != 3.14 {
-		t.Errorf("element 2 = %v, want 3.14", s.At(2).Any())
-	}
-	wantBool(t, s.At(3), true)
-	wantNil(t, s.At(4))
-	if _, ok := s.At(5).Any().(Properties); !ok {
-		t.Errorf("element 5 holds %T, want Properties", s.At(5).Any())
-	}
-	if _, ok := s.At(6).AsSlice(); !ok {
-		t.Errorf("element 6 holds %T, want Slice", s.At(6).Any())
-	}
+	assert.Zero(t, testing.AllocsPerRun(100, func() {
+		for v := range s.Values() {
+			_ = v
+		}
+	}))
 }

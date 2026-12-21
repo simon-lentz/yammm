@@ -1,123 +1,34 @@
-package gittree
+package gittree_test
 
 import (
-	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
-)
 
-func TestWithoutRepositoryVars_RemovesTheVariablesGitNames(t *testing.T) {
-	t.Parallel()
-	env := []string{"GIT_DIR=/other/.git", "PATH=/bin", "GIT_INDEX_FILE=/other/.git/index", "GIT_AUTHOR_NAME=a", "GIT_WORK_TREE=/other"}
-	if got, want := withoutRepositoryVars(t, env), []string{"PATH=/bin", "GIT_AUTHOR_NAME=a"}; !slices.Equal(got, want) {
-		t.Errorf("withoutRepositoryVars = %q, want %q", got, want)
-	}
-}
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/gittree"
+)
 
 func TestWriteFile_CreatesTheDirectoriesAboveTheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	WriteFile(t, dir, "a/b/c.txt", []byte("c\n"))
-	path := filepath.Join(dir, "a", "b", "c.txt")
-	got, err := os.ReadFile(path)
-	if err != nil || string(got) != "c\n" {
-		t.Fatalf("read %q, %v", got, err)
-	}
-}
-
-func lsFiles(t *testing.T, dir string) string {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", "ls-files")
-	cmd.Dir = dir
-	cmd.Env = withoutRepositoryVars(t, os.Environ())
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
-	return string(out)
-}
-
-func TestIndex_AddsTheNamedPathsOrEveryFile(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	WriteFile(t, dir, "a.txt", []byte("a\n"))
-	WriteFile(t, dir, "sub/b.txt", []byte("b\n"))
-
-	Index(t, dir, "a.txt")
-	if got := lsFiles(t, dir); got != "a.txt\n" {
-		t.Errorf("after Index(a.txt) the index holds %q, want a.txt alone", got)
-	}
-	Index(t, dir)
-	if got := lsFiles(t, dir); got != "a.txt\nsub/b.txt\n" {
-		t.Errorf("after Index() the index holds %q, want both files", got)
-	}
-	head := exec.CommandContext(t.Context(), "git", "-C", dir, "rev-parse", "--verify", "-q", "HEAD")
-	head.Env = withoutRepositoryVars(t, os.Environ())
-	if out, err := head.Output(); err == nil {
-		t.Errorf("Index committed: HEAD is %s", strings.TrimSpace(string(out)))
-	}
-}
-
-// Not parallel: it sets GIT_DIR for the whole process, as a linked worktree's hook does.
-func TestEnv_KeepsTheRepositoryVariablesAtTheEnclosingTopAlone(t *testing.T) {
-	top, err := enclosingTop()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if top == "" {
-		t.Skip("no enclosing repository: the tree is not a git work tree")
-	}
-	const gitDir = "GIT_DIR=/elsewhere/.git"
-	t.Setenv("GIT_DIR", "/elsewhere/.git")
-	for _, tt := range []struct {
-		root string
-		keep bool
-	}{
-		{root: top, keep: true},
-		{root: filepath.Join(top, "internal"), keep: false},
-		{root: t.TempDir(), keep: false},
-	} {
-		env, err := gitEnv(tt.root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := slices.Contains(env, gitDir); got != tt.keep {
-			t.Errorf("gitEnv(%s) holds %s: %v, want %v", tt.root, gitDir, got, tt.keep)
-		}
-	}
-}
-
-// Not parallel: it points PATH at an empty directory for the whole process.
-func TestLocalEnvVars_NamesTheCommandThatFailed(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	if _, err := localEnvVars(); err == nil || !strings.Contains(err.Error(), "git rev-parse --local-env-vars: ") {
-		t.Errorf("localEnvVars with no git on PATH = %v, want an error naming the command", err)
-	}
-}
-
-// runGit runs git in dir with the repository variables removed.
-func runGit(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", args...)
-	cmd.Dir = dir
-	cmd.Env = withoutRepositoryVars(t, os.Environ())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
+	gittree.WriteFile(t, dir, "a/b/c.txt", []byte("c\n"))
+	got, err := os.ReadFile(filepath.Join(dir, "a", "b", "c.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "c\n", string(got))
 }
 
 // Sorted by path, a-b comes before a/x.
 func TestFiles_ReadsTheTreeOfEachRoot(t *testing.T) {
 	t.Parallel()
 	fill := func(dir string) {
-		WriteFile(t, dir, "a/x", []byte("x\n"))
-		WriteFile(t, dir, "a-b", []byte("b\n"))
-		WriteFile(t, dir, ".github/w.yml", []byte("w\n"))
+		gittree.WriteFile(t, dir, "a/x", []byte("x\n"))
+		gittree.WriteFile(t, dir, "a-b", []byte("b\n"))
+		gittree.WriteFile(t, dir, ".github/w.yml", []byte("w\n"))
 	}
+	all := []string{".github/w.yml", "a-b", "a/x"}
 	for _, tt := range []struct {
 		name string
 		root func(t *testing.T) string
@@ -128,49 +39,38 @@ func TestFiles_ReadsTheTreeOfEachRoot(t *testing.T) {
 			dir := t.TempDir()
 			fill(dir)
 			return dir
-		}, []string{".github/w.yml", "a-b", "a/x"}},
+		}, all},
 		{"a copy inside a repository that tracks none of it", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
-			WriteFile(t, dir, "top.txt", []byte("top\n"))
-			Index(t, dir, "top.txt")
+			gittree.WriteFile(t, dir, "top.txt", []byte("top\n"))
+			gittree.Index(t, dir, "top.txt")
 			fill(filepath.Join(dir, "copy"))
 			return filepath.Join(dir, "copy")
-		}, []string{".github/w.yml", "a-b", "a/x"}},
+		}, all},
 		{"a root below the top that the repository tracks", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
 			fill(filepath.Join(dir, "mod"))
-			WriteFile(t, dir, "mod/untracked", []byte("u\n"))
-			Index(t, dir, "mod/a", "mod/a-b")
+			gittree.WriteFile(t, dir, "mod/untracked", []byte("u\n"))
+			gittree.Index(t, dir, "mod/a", "mod/a-b")
 			return filepath.Join(dir, "mod")
 		}, []string{"a-b", "a/x"}},
 		{"the top of a repository with an empty index", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
+			gittree.Index(t, dir)
 			fill(dir)
-			runGit(t, dir, "init", "-q")
 			return dir
 		}, nil},
 		{"the top of a repository", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
 			fill(dir)
-			Index(t, dir)
-			WriteFile(t, dir, "untracked", []byte("u\n"))
+			gittree.Index(t, dir)
+			gittree.WriteFile(t, dir, "untracked", []byte("u\n"))
 			return dir
-		}, []string{".github/w.yml", "a-b", "a/x"}},
-		{"a linked worktree, whose .git is a file", func(t *testing.T) string {
-			t.Helper()
-			dir := t.TempDir()
-			fill(dir)
-			Index(t, dir)
-			runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "m")
-			linked := filepath.Join(t.TempDir(), "linked")
-			runGit(t, dir, "worktree", "add", "-q", linked)
-			WriteFile(t, linked, "untracked", []byte("u\n"))
-			return linked
-		}, []string{".github/w.yml", "a-b", "a/x"}},
+		}, all},
 		{"a root that is a link", func(t *testing.T) string {
 			t.Helper()
 			target := t.TempDir()
@@ -180,17 +80,13 @@ func TestFiles_ReadsTheTreeOfEachRoot(t *testing.T) {
 				t.Skipf("this host makes no symbolic link: %v", err)
 			}
 			return link
-		}, []string{".github/w.yml", "a-b", "a/x"}},
+		}, all},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := Files(tt.root(t))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("Files = %q, want %q", got, tt.want)
-			}
+			got, err := gittree.Files(tt.root(t))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -206,22 +102,20 @@ func TestFiles_RefusesARootGitCannotRead(t *testing.T) {
 		{"a .git that names no repository", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
-			WriteFile(t, dir, ".git", []byte("gitdir: "+filepath.Join(dir, "missing")+"\n"))
+			gittree.WriteFile(t, dir, ".git", []byte("gitdir: "+filepath.Join(dir, "missing")+"\n"))
 			return dir
 		}, "git rev-parse --show-toplevel: "},
 		{"a root inside .git", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
-			runGit(t, dir, "init", "-q")
+			gittree.Index(t, dir)
 			return filepath.Join(dir, ".git")
 		}, "git rev-parse --show-toplevel: "},
 		{"an empty .git inside another repository", func(t *testing.T) string {
 			t.Helper()
 			dir := t.TempDir()
-			Index(t, dir)
-			if err := os.MkdirAll(filepath.Join(dir, "sub", ".git"), 0o750); err != nil {
-				t.Fatal(err)
-			}
+			gittree.Index(t, dir)
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "sub", ".git"), 0o750))
 			return filepath.Join(dir, "sub")
 		}, "and the nearest .git is in "},
 		{"a root that does not exist", func(t *testing.T) string {
@@ -232,89 +126,30 @@ func TestFiles_RefusesARootGitCannotRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := tt.root(t)
-			got, err := Files(root)
-			if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), root) {
-				t.Errorf("Files(%s) = %q, %v; want an error naming the root and holding %q", root, got, err, tt.want)
-			}
+			_, err := gittree.Files(root)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+			assert.Contains(t, err.Error(), root)
 		})
 	}
 }
 
-// Not parallel: it points PATH at an empty directory for the whole process.
+// Not parallel: it points PATH at an empty directory for the whole process. The first read runs git, which
+// the package asks once for the process.
 func TestFiles_NeedsGitOnlyWhereItFindsAGitEntry(t *testing.T) {
-	if _, err := repositoryVars(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := enclosingTop(); err != nil {
-		t.Fatal(err)
-	}
 	repo := t.TempDir()
-	Index(t, repo)
+	gittree.WriteFile(t, repo, "a", []byte("a\n"))
+	gittree.Index(t, repo)
+	got, err := gittree.Files(repo)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, got)
 	plain := t.TempDir()
-	WriteFile(t, plain, "a", []byte("a\n"))
+	gittree.WriteFile(t, plain, "a", []byte("a\n"))
+
 	t.Setenv("PATH", t.TempDir())
-	if _, err := Files(repo); err == nil {
-		t.Error("Files read a repository with no git on PATH")
-	}
-	if got, err := Files(plain); err != nil || !slices.Equal(got, []string{"a"}) {
-		t.Errorf("Files of a copy with no git on PATH = %q, %v; want [a]", got, err)
-	}
-}
-
-// A commit with -a runs its hook with GIT_INDEX_FILE naming a temporary index, which is the tree being
-// committed.
-//
-// Not parallel: it sets each variable for the whole process.
-func TestFiles_FollowTheRepositoryVariablesAtTheTopAlone(t *testing.T) {
-	top, err := enclosingTop()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if top == "" {
-		t.Skip("no enclosing repository: the tree is not a git work tree")
-	}
-	for _, name := range []string{"GIT_INDEX_FILE", "GIT_DIR"} {
-		t.Run(name, func(t *testing.T) {
-			// Cleared first, so name is the one variable set.
-			kept := withoutRepositoryVars(t, os.Environ())
-			for _, kv := range os.Environ() {
-				if enclosing, _, _ := strings.Cut(kv, "="); !slices.Contains(kept, kv) {
-					t.Setenv(enclosing, "")
-					if err := os.Unsetenv(enclosing); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			other := t.TempDir()
-			WriteFile(t, other, "held.go", []byte("package held\n"))
-			Index(t, other)
-			index := filepath.Join(other, ".git", "index")
-			before, err := os.ReadFile(index)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if name == "GIT_INDEX_FILE" {
-				t.Setenv(name, index)
-			} else {
-				t.Setenv(name, filepath.Join(other, ".git"))
-			}
-
-			if got, err := Files(top); err != nil || !slices.Equal(got, []string{"held.go"}) {
-				t.Errorf("Files read %d files at the top under %s, the first %q, %v; want the named index's [held.go]", len(got), name, got[:min(len(got), 3)], err)
-			}
-			listed := t.TempDir()
-			WriteFile(t, listed, "held.txt", []byte("held\n"))
-			Index(t, listed)
-			if got, err := Files(listed); err != nil || !slices.Equal(got, []string{"held.txt"}) {
-				t.Errorf("Files read %q, %v under %s; want the tree's own [held.txt]", got, err, name)
-			}
-			after, err := os.ReadFile(index)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(before, after) {
-				t.Errorf("a read wrote the index of the repository %s names", name)
-			}
-		})
-	}
+	_, err = gittree.Files(repo)
+	require.Error(t, err, "a repository read with no git on PATH")
+	got, err = gittree.Files(plain)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, got)
 }

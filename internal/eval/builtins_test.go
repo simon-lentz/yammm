@@ -1,1311 +1,399 @@
 package eval_test
 
 import (
-	"regexp"
+	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/eval"
-	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/instance"
+	"github.com/simon-lentz/yammm/internal/eval"
+	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/schema"
 )
 
-// makeBuiltinCall builds the call the parser emits: absent args and params are empty lists, and an absent
-// body is nil.
-func makeBuiltinCall(receiver expr.Expression, name string, args []expr.Expression, params []string, body expr.Expression) expr.SExpr {
-	if args == nil {
-		args = []expr.Expression{}
-	}
-	if params == nil {
-		params = []string{}
-	}
-	return expr.SExpr{expr.Op(name), receiver, expr.NewLiteral(args), expr.NewLiteral(params), body}
-}
-
-func TestBuiltin_Len(t *testing.T) {
-	tests := []struct {
-		name     string
-		val      any
-		expected int64
-	}{
-		{"string", "hello", 5},
-		{"empty_string", "", 0},
-		{"nil", nil, 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := makeBuiltinCall(expr.NewLiteral(tt.val), "Len", nil, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_Abs(t *testing.T) {
-	tests := []struct {
-		name     string
-		val      any
-		expected any
-	}{
-		{"positive_int", int64(5), int64(5)},
-		{"negative_int", int64(-5), int64(5)},
-		{"positive_float", 3.14, 3.14},
-		{"negative_float", -3.14, 3.14},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := makeBuiltinCall(expr.NewLiteral(tt.val), "Abs", nil, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_Floor(t *testing.T) {
-	tests := []struct {
-		name     string
-		val      any
-		expected any
-	}{
-		{"positive", 3.7, 3.0},
-		{"negative", -3.2, -4.0},
-		{"integer", int64(5), int64(5)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := makeBuiltinCall(expr.NewLiteral(tt.val), "Floor", nil, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_Ceil(t *testing.T) {
-	tests := []struct {
-		name     string
-		val      any
-		expected any
-	}{
-		{"positive", 3.2, 4.0},
-		{"negative", -3.7, -3.0},
-		{"integer", int64(5), int64(5)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := makeBuiltinCall(expr.NewLiteral(tt.val), "Ceil", nil, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_Round(t *testing.T) {
-	tests := []struct {
-		name     string
-		val      any
-		expected any
-	}{
-		{"down", 3.4, 3.0},
-		{"up", 3.6, 4.0},
-		{"even_half", 3.5, 4.0},
-		{"integer", int64(5), int64(5)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := makeBuiltinCall(expr.NewLiteral(tt.val), "Round", nil, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_Compact(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(nil),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(nil),
-		expr.NewLiteral(int64(3)),
-	}
-
-	e := makeBuiltinCall(list, "Compact", nil, nil, nil)
-	evalEq(t, e, []any{int64(1), int64(2), int64(3)})
-}
-
-func TestBuiltin_Unique(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(3)),
-		expr.NewLiteral(int64(2)),
-	}
-
-	e := makeBuiltinCall(list, "Unique", nil, nil, nil)
-	evalEq(t, e, []any{int64(1), int64(2), int64(3)})
-}
-
-func TestBuiltin_Then(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	body := expr.SExpr{
-		expr.Op("+"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(" world"),
-	}
-
-	t.Run("non_nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "Then", nil, []string{"x"}, body)
-		evalEq(t, e, "hello world")
-	})
-
-	t.Run("nil_short_circuits", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Then", nil, []string{"x"}, body)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
-	})
-}
-
-func TestBuiltin_Lest(t *testing.T) {
-	defaultVal := expr.NewLiteral("default")
-
-	t.Run("non_nil_returns_value", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("actual"), "Lest", nil, nil, defaultVal)
-		evalEq(t, e, "actual")
-	})
-
-	t.Run("nil_evaluates_default", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Lest", nil, nil, defaultVal)
-		evalEq(t, e, "default")
-	})
-}
-
-func TestBuiltin_With(t *testing.T) {
-	body := expr.SExpr{
-		expr.Op("*"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(2)),
-	}
-
-	e := makeBuiltinCall(expr.NewLiteral(int64(5)), "With", nil, []string{"x"}, body)
-	evalEq(t, e, int64(10))
-}
-
-func TestBuiltin_match(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	pattern := regexp.MustCompile(`hello (\w+)`)
-
-	receiver := expr.NewLiteral("hello world")
-	e := makeBuiltinCall(receiver, "Match", []expr.Expression{expr.NewLiteral(pattern)}, nil, nil)
-
-	result, err := ev.Evaluate(t.Context(), e, scope)
-	require.NoError(t, err)
-	Matches := result.([]any)
-	assert.Len(t, Matches, 2)
-	assert.Equal(t, "hello world", Matches[0])
-	assert.Equal(t, "world", Matches[1])
-}
-
-func TestBuiltin_Compare(t *testing.T) {
-	tests := []struct {
-		name     string
-		left     any
-		right    any
-		expected int64
-	}{
-		{"equal", int64(5), int64(5), 0},
-		{"less", int64(3), int64(5), -1},
-		{"greater", int64(7), int64(5), 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			receiver := expr.NewLiteral(tt.left)
-			e := makeBuiltinCall(receiver, "Compare", []expr.Expression{expr.NewLiteral(tt.right)}, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_Min(t *testing.T) {
-	t.Run("two_args", func(t *testing.T) {
-		receiver := expr.NewLiteral(int64(5))
-		e := makeBuiltinCall(receiver, "Min", []expr.Expression{expr.NewLiteral(int64(3))}, nil, nil)
-		evalEq(t, e, int64(3))
-	})
-
-	t.Run("slice", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(5)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(8)),
-			expr.NewLiteral(int64(1)),
-		}
-		e := makeBuiltinCall(list, "Min", nil, nil, nil)
-		evalEq(t, e, int64(1))
-	})
-}
-
-func TestBuiltin_Max(t *testing.T) {
-	t.Run("two_args", func(t *testing.T) {
-		receiver := expr.NewLiteral(int64(5))
-		e := makeBuiltinCall(receiver, "Max", []expr.Expression{expr.NewLiteral(int64(3))}, nil, nil)
-		evalEq(t, e, int64(5))
-	})
-
-	t.Run("slice", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(5)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(8)),
-			expr.NewLiteral(int64(1)),
-		}
-		e := makeBuiltinCall(list, "Max", nil, nil, nil)
-		evalEq(t, e, int64(8))
-	})
-}
-
-func TestBuiltin_Reduce(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-		expr.NewLiteral(int64(4)),
-	}
-
-	body := expr.SExpr{
-		expr.Op("+"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("acc")},
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-	}
-
-	t.Run("sum", func(t *testing.T) {
-		e := makeBuiltinCall(list, "Reduce", nil, []string{"acc", "x"}, body)
-		evalEq(t, e, int64(10))
-	})
-
-	t.Run("empty_list_returns_error", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "Reduce", nil, []string{"acc", "x"}, body)
-		evalErr(t, e, "empty sequence")
-	})
-
-	t.Run("single_element", func(t *testing.T) {
-		singleList := expr.SExpr{expr.Op("[]"), expr.NewLiteral(int64(42))}
-		e := makeBuiltinCall(singleList, "Reduce", nil, []string{"acc", "x"}, body)
-		evalEq(t, e, int64(42))
-	})
-}
-
-func TestBuiltin_Map(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-	}
-
-	body := expr.SExpr{
-		expr.Op("*"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(2)),
-	}
-
-	t.Run("double", func(t *testing.T) {
-		e := makeBuiltinCall(list, "Map", nil, []string{"x"}, body)
-		evalEq(t, e, []any{int64(2), int64(4), int64(6)})
-	})
-
-	t.Run("empty_list", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "Map", nil, []string{"x"}, body)
-		evalEq(t, e, []any{})
-	})
-
-	t.Run("nil_receiver", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Map", nil, []string{"x"}, body)
-		evalEq(t, e, []any{})
-	})
-}
-
-func TestBuiltin_Filter(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-		expr.NewLiteral(int64(4)),
-		expr.NewLiteral(int64(5)),
-	}
-
-	body := expr.SExpr{
-		expr.Op(">"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(2)),
-	}
-
-	t.Run("Filter_greater_than_2", func(t *testing.T) {
-		e := makeBuiltinCall(list, "Filter", nil, []string{"x"}, body)
-		evalEq(t, e, []any{int64(3), int64(4), int64(5)})
-	})
-
-	t.Run("empty_list", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "Filter", nil, []string{"x"}, body)
-		evalEq(t, e, []any{})
-	})
-
-	t.Run("Filter_none", func(t *testing.T) {
-		smAllList := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-		}
-		e := makeBuiltinCall(smAllList, "Filter", nil, []string{"x"}, body)
-		evalEq(t, e, []any{})
-	})
-}
-
-func TestBuiltin_Count(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-		expr.NewLiteral(int64(4)),
-		expr.NewLiteral(int64(5)),
-	}
-
-	body := expr.SExpr{
-		expr.Op(">"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(2)),
-	}
-
-	t.Run("Count_greater_than_2", func(t *testing.T) {
-		e := makeBuiltinCall(list, "Count", nil, []string{"x"}, body)
-		evalEq(t, e, int64(3))
-	})
-
-	t.Run("empty_list", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "Count", nil, []string{"x"}, body)
-		evalEq(t, e, int64(0))
-	})
-
-	t.Run("nil_receiver", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Count", nil, []string{"x"}, body)
-		evalEq(t, e, int64(0))
-	})
-}
-
-func TestBuiltin_All(t *testing.T) {
-	body := expr.SExpr{
-		expr.Op(">"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(0)),
-	}
-
-	t.Run("All_positive", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "All", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-
-	t.Run("one_negative", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(-2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "All", nil, []string{"x"}, body)
-		evalEq(t, e, false)
-	})
-
-	t.Run("empty_list_returns_true_vacuous", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "All", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-
-	t.Run("nil_receiver_returns_true_vacuous", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "All", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-}
-
-func TestBuiltin_Any(t *testing.T) {
-	body := expr.SExpr{
-		expr.Op(">"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(5)),
-	}
-
-	t.Run("one_matches", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(10)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "Any", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-
-	t.Run("none_match", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "Any", nil, []string{"x"}, body)
-		evalEq(t, e, false)
-	})
-
-	t.Run("empty_list_is_false", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "Any", nil, []string{"x"}, body)
-		evalEq(t, e, false)
-	})
-
-	t.Run("nil_receiver", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Any", nil, []string{"x"}, body)
-		evalEq(t, e, false)
-	})
-}
-
-func TestBuiltin_AllOrNone(t *testing.T) {
-	body := expr.SExpr{
-		expr.Op(">"),
-		expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-		expr.NewLiteral(int64(0)),
-	}
-
-	t.Run("all_match", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "AllOrNone", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-
-	t.Run("none_match", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(-1)),
-			expr.NewLiteral(int64(-2)),
-			expr.NewLiteral(int64(-3)),
-		}
-		e := makeBuiltinCall(list, "AllOrNone", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-
-	t.Run("some_match_fails", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(-2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "AllOrNone", nil, []string{"x"}, body)
-		evalEq(t, e, false)
-	})
-
-	t.Run("empty_list_is_true", func(t *testing.T) {
-		emptyList := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(emptyList, "AllOrNone", nil, []string{"x"}, body)
-		evalEq(t, e, true)
-	})
-}
-
-func TestBuiltin_Len_WithSlice(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-	}
-
-	e := makeBuiltinCall(list, "Len", nil, nil, nil)
-	evalEq(t, e, int64(3))
-}
-
-func TestBuiltin_Len_Unsupported(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral(int64(42)), "Len", nil, nil, nil)
-	evalErr(t, e, "Len takes a string, a list or a map, and its receiver is an integer")
-}
-
-func TestBuiltin_Floor_Error(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	e := makeBuiltinCall(expr.NewLiteral("not-a-number"), "Floor", nil, nil, nil)
-	_, err := ev.Evaluate(t.Context(), e, scope)
-	assert.Error(t, err)
-}
-
-func TestBuiltin_Ceil_Error(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	e := makeBuiltinCall(expr.NewLiteral("not-a-number"), "Ceil", nil, nil, nil)
-	_, err := ev.Evaluate(t.Context(), e, scope)
-	assert.Error(t, err)
-}
-
-func TestBuiltin_Round_Error(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	e := makeBuiltinCall(expr.NewLiteral("not-a-number"), "Round", nil, nil, nil)
-	_, err := ev.Evaluate(t.Context(), e, scope)
-	assert.Error(t, err)
-}
-
-func TestBuiltin_Min_Floats(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(3.5),
-		expr.NewLiteral(1.2),
-		expr.NewLiteral(2.8),
-	}
-
-	e := makeBuiltinCall(list, "Min", nil, nil, nil)
-	evalEq(t, e, 1.2)
-}
-
-func TestBuiltin_Max_Floats(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(3.5),
-		expr.NewLiteral(1.2),
-		expr.NewLiteral(2.8),
-	}
-
-	e := makeBuiltinCall(list, "Max", nil, nil, nil)
-	evalEq(t, e, 3.5)
-}
-
-func TestBuiltin_Compare_Strings(t *testing.T) {
-	makeBuiltinCallWithArgs := func(receiver expr.Expression, method string, args []expr.Expression) expr.SExpr {
-		return makeBuiltinCall(receiver, method, args, nil, nil)
-	}
-
-	t.Run("less", func(t *testing.T) {
-		e := makeBuiltinCallWithArgs(
-			expr.NewLiteral("apple"),
-			"Compare",
-			[]expr.Expression{expr.NewLiteral("banana")},
-		)
-		evalEq(t, e, int64(-1))
-	})
-
-	t.Run("equal", func(t *testing.T) {
-		e := makeBuiltinCallWithArgs(
-			expr.NewLiteral("test"),
-			"Compare",
-			[]expr.Expression{expr.NewLiteral("test")},
-		)
-		evalEq(t, e, int64(0))
-	})
-
-	t.Run("greater", func(t *testing.T) {
-		e := makeBuiltinCallWithArgs(
-			expr.NewLiteral("zebra"),
-			"Compare",
-			[]expr.Expression{expr.NewLiteral("apple")},
-		)
-		evalEq(t, e, int64(1))
-	})
-}
-
-func TestBuiltin_match_NoMatch(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	pattern := regexp.MustCompile(`^abc$`)
-
-	receiver := expr.NewLiteral("xyz")
-	e := makeBuiltinCall(receiver, "Match", []expr.Expression{expr.NewLiteral(pattern)}, nil, nil)
-
-	result, err := ev.Evaluate(t.Context(), e, scope)
-	require.NoError(t, err)
-	assert.Equal(t, []any{}, result)
-}
-
-func TestBuiltin_match_NonStringReceiver(t *testing.T) {
-	pattern := regexp.MustCompile(`\d+`)
-
-	receiver := expr.NewLiteral(int64(123))
-	e := makeBuiltinCall(receiver, "Match", []expr.Expression{expr.NewLiteral(pattern)}, nil, nil)
-
-	evalErr(t, e, "string")
-}
-
-func TestBuiltin_match_InvalidPattern(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	receiver := expr.NewLiteral("test")
-	e := makeBuiltinCall(receiver, "Match", []expr.Expression{expr.NewLiteral(int64(42))}, nil, nil)
-
-	_, err := ev.Evaluate(t.Context(), e, scope)
-	assert.Error(t, err)
-}
-
-func TestBuiltin_Count_WithPredicate(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-		expr.NewLiteral(int64(4)),
-		expr.NewLiteral(int64(5)),
-	}
-
-	body := expr.SExpr{
-		expr.Op("=="),
-		expr.SExpr{
-			expr.Op("%"),
-			expr.SExpr{expr.Op("$"), expr.NewLiteral("x")},
-			expr.NewLiteral(int64(2)),
-		},
-		expr.NewLiteral(int64(0)),
-	}
-
-	e := makeBuiltinCall(list, "Count", nil, []string{"x"}, body)
-	evalEq(t, e, int64(2))
-}
-
-func TestBuiltin_Sum(t *testing.T) {
-	t.Run("integers", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "Sum", nil, nil, nil)
-		evalEq(t, e, int64(6))
-	})
-
-	t.Run("floats", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(1.5),
-			expr.NewLiteral(2.5),
-			expr.NewLiteral(3.0),
-		}
-		e := makeBuiltinCall(list, "Sum", nil, nil, nil)
-		evalEq(t, e, 7.0)
-	})
-
-	t.Run("empty", func(t *testing.T) {
-		list := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(list, "Sum", nil, nil, nil)
-		evalEq(t, e, int64(0))
-	})
-
-	t.Run("nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Sum", nil, nil, nil)
-		evalEq(t, e, int64(0))
-	})
-}
-
-func TestBuiltin_First(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("non_empty", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral("apple"),
-			expr.NewLiteral("banana"),
-		}
-		e := makeBuiltinCall(list, "First", nil, nil, nil)
-		evalEq(t, e, "apple")
-	})
-
-	t.Run("empty", func(t *testing.T) {
-		list := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(list, "First", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
-	})
-
-	t.Run("nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "First", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
-	})
-}
-
-func TestBuiltin_Last(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("non_empty", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral("apple"),
-			expr.NewLiteral("banana"),
-		}
-		e := makeBuiltinCall(list, "Last", nil, nil, nil)
-		evalEq(t, e, "banana")
-	})
-
-	t.Run("empty", func(t *testing.T) {
-		list := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(list, "Last", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
-	})
-}
-
-func TestBuiltin_Sort(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("integers", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(3)),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-		}
-		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
-		evalEq(t, e, []any{int64(1), int64(2), int64(3)})
-	})
-
-	t.Run("strings", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral("banana"),
-			expr.NewLiteral("apple"),
-			expr.NewLiteral("cherry"),
-		}
-		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
-		evalEq(t, e, []any{"apple", "banana", "cherry"})
-	})
-
-	t.Run("empty", func(t *testing.T) {
-		list := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
-		evalEq(t, e, []any{})
-	})
-
-	t.Run("mixed_types_sorted_by_strata", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral("two"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Equal(t, []any{int64(1), int64(3), "two"}, result)
-	})
-
-	t.Run("unsupported_map_type_error", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(map[string]any{"a": 1}),
-			expr.NewLiteral(map[string]any{"b": 2}),
-		}
-		e := makeBuiltinCall(list, "Sort", nil, nil, nil)
-		evalErr(t, e, "Sort cannot rank a map against a map")
-	})
-}
-
-func TestBuiltin_Reverse(t *testing.T) {
-	t.Run("non_empty", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "Reverse", nil, nil, nil)
-		evalEq(t, e, []any{int64(3), int64(2), int64(1)})
-	})
-
-	t.Run("empty", func(t *testing.T) {
-		list := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(list, "Reverse", nil, nil, nil)
-		evalEq(t, e, []any{})
-	})
-}
-
-func TestBuiltin_Flatten(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("nested", func(t *testing.T) {
-		inner1 := []any{int64(1), int64(2)}
-		inner2 := []any{int64(3), int64(4)}
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(inner1),
-			expr.NewLiteral(inner2),
-		}
-		e := makeBuiltinCall(list, "Flatten", nil, nil, nil)
-		evalEq(t, e, []any{int64(1), int64(2), int64(3), int64(4)})
-	})
-
-	t.Run("empty", func(t *testing.T) {
-		list := expr.SExpr{expr.Op("[]")}
-		e := makeBuiltinCall(list, "Flatten", nil, nil, nil)
-		evalEq(t, e, []any{})
-	})
-
-	t.Run("typed_nested_slice", func(t *testing.T) {
-		// A typed nested slice takes the reflect path.
-		e := makeBuiltinCall(expr.NewLiteral([][]int{{1, 2}, {3, 4}}), "Flatten", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Len(t, result.([]any), 4)
-	})
-
-	t.Run("non_nested_passthrough", func(t *testing.T) {
-		list := expr.SExpr{
-			expr.Op("[]"),
-			expr.NewLiteral(int64(1)),
-			expr.NewLiteral(int64(2)),
-			expr.NewLiteral(int64(3)),
-		}
-		e := makeBuiltinCall(list, "Flatten", nil, nil, nil)
-		evalEq(t, e, []any{int64(1), int64(2), int64(3)})
-	})
-}
-
-func TestBuiltin_Contains(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral(int64(1)),
-		expr.NewLiteral(int64(2)),
-		expr.NewLiteral(int64(3)),
-	}
-
-	t.Run("found", func(t *testing.T) {
-		e := makeBuiltinCall(list, "Contains", []expr.Expression{expr.NewLiteral(int64(2))}, nil, nil)
-		evalEq(t, e, true)
-	})
-
-	t.Run("not_found", func(t *testing.T) {
-		e := makeBuiltinCall(list, "Contains", []expr.Expression{expr.NewLiteral(int64(5))}, nil, nil)
-		evalEq(t, e, false)
-	})
-}
-
-func TestBuiltin_Upper(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("hello"), "Upper", nil, nil, nil)
-	evalEq(t, e, "HELLO")
-}
-
-func TestBuiltin_Lower(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("HELLO"), "Lower", nil, nil, nil)
-	evalEq(t, e, "hello")
-}
-
-func TestBuiltin_Trim(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("  hello  "), "Trim", nil, nil, nil)
-	evalEq(t, e, "hello")
-}
-
-func TestBuiltin_TrimPrefix(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("hello world"), "TrimPrefix", []expr.Expression{expr.NewLiteral("hello ")}, nil, nil)
-	evalEq(t, e, "world")
-}
-
-func TestBuiltin_TrimSuffix(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("hello world"), "TrimSuffix", []expr.Expression{expr.NewLiteral(" world")}, nil, nil)
-	evalEq(t, e, "hello")
-}
-
-func TestBuiltin_Split(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("a,b,c"), "Split", []expr.Expression{expr.NewLiteral(",")}, nil, nil)
-	evalEq(t, e, []any{"a", "b", "c"})
-}
-
-func TestBuiltin_Join(t *testing.T) {
-	list := expr.SExpr{
-		expr.Op("[]"),
-		expr.NewLiteral("a"),
-		expr.NewLiteral("b"),
-		expr.NewLiteral("c"),
-	}
-
-	e := makeBuiltinCall(list, "Join", []expr.Expression{expr.NewLiteral(",")}, nil, nil)
-	evalEq(t, e, "a,b,c")
-}
-
-func TestBuiltin_StartsWith(t *testing.T) {
-	t.Run("true", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello world"), "StartsWith", []expr.Expression{expr.NewLiteral("hello")}, nil, nil)
-		evalEq(t, e, true)
-	})
-
-	t.Run("false", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello world"), "StartsWith", []expr.Expression{expr.NewLiteral("world")}, nil, nil)
-		evalEq(t, e, false)
-	})
-}
-
-func TestBuiltin_EndsWith(t *testing.T) {
-	t.Run("true", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello world"), "EndsWith", []expr.Expression{expr.NewLiteral("world")}, nil, nil)
-		evalEq(t, e, true)
-	})
-
-	t.Run("false", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello world"), "EndsWith", []expr.Expression{expr.NewLiteral("hello")}, nil, nil)
-		evalEq(t, e, false)
-	})
-}
-
-func TestBuiltin_Replace(t *testing.T) {
-	e := makeBuiltinCall(expr.NewLiteral("hello world world"), "Replace", []expr.Expression{expr.NewLiteral("world"), expr.NewLiteral("there")}, nil, nil)
-	evalEq(t, e, "hello there there")
-}
-
-func TestBuiltin_Substring(t *testing.T) {
-	t.Run("with_end", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello world"), "Substring", []expr.Expression{expr.NewLiteral(int64(0)), expr.NewLiteral(int64(5))}, nil, nil)
-		evalEq(t, e, "hello")
-	})
-
-	t.Run("without_end", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello world"), "Substring", []expr.Expression{expr.NewLiteral(int64(6))}, nil, nil)
-		evalEq(t, e, "world")
-	})
-
-	t.Run("unicode", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("日本語"), "Substring", []expr.Expression{expr.NewLiteral(int64(0)), expr.NewLiteral(int64(2))}, nil, nil)
-		evalEq(t, e, "日本")
-	})
-}
-
-func TestBuiltin_TypeOf(t *testing.T) {
-	// The table spans the evaluator's whole value domain.
-	tests := []struct {
-		name     string
-		val      any
-		expected string
-	}{
-		{"string", "hello", "string"},
-		{"int64", int64(42), "integer"},
-		{"int", int(1), "integer"},
-		{"int32", int32(1), "integer"},
-		{"uint8", uint8(1), "integer"},
-		{"float64", 3.14, "float"},
-		{"float32", float32(1.5), "float"},
-		{"bool", true, "boolean"},
-		{"nil", nil, "nil"},
-		// A pattern is no value an expression holds.
-		{"regexp", regexp.MustCompile("a"), "unknown"},
-		{"slice", []any{1, 2, 3}, "list"},
-		{"typed_slice", []string{"a"}, "list"},
-		// An array is not a list.
-		{"array", [2]int{1, 2}, "unknown"},
-		{"immutable_slice", immutable.WrapSlice([]any{int64(1)}), "list"},
-		{"map", map[string]any{"a": 1}, "map"},
-		{"typed_map", map[int]string{}, "map"},
-		{"immutable_map", immutable.WrapProperties(map[string]any{}), "map"},
-		{"func", func() {}, "unknown"},
-		{"struct", struct{}{}, "unknown"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := makeBuiltinCall(expr.NewLiteral(tt.val), "TypeOf", nil, nil, nil)
-			evalEq(t, e, tt.expected)
-		})
-	}
-}
-
-func TestBuiltin_IsNil(t *testing.T) {
-	t.Run("nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "IsNil", nil, nil, nil)
-		evalEq(t, e, true)
-	})
-
-	t.Run("non_nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "IsNil", nil, nil, nil)
-		evalEq(t, e, false)
-	})
-
-	// A pointer, a channel or a function is a value of no form, a nil one too.
-	for name, tc := range map[string]struct {
-		val  any
-		want bool
-	}{
-		"a nil slice":               {[]any(nil), true},
-		"a nil slice of strings":    {[]string(nil), true},
-		"a nil map":                 {map[string]any(nil), true},
-		"a nil immutable container": {immutable.Wrap([]any(nil)).Any(), true},
-		"an empty list":             {[]any{}, false},
-		"an empty string":           {"", false},
-		"a nil pointer":             {(*string)(nil), false},
-		"a pointer to a string":     {new("x"), false},
-		"a nil channel":             {(chan int)(nil), false},
-		"a nil function":            {(func())(nil), false},
+// A collection function reads a nil receiver as empty, and a receiver that is no list is an error.
+func TestCollectionFunctions_ReadNilAsEmpty(t *testing.T) {
+	t.Parallel()
+	var rows []row
+	for _, call := range []string{
+		"Reduce(0) |$a, $x| { $a }", "Map |$x| { $x }", "Filter |$x| { true }", "Count |$x| { true }",
+		"All |$x| { true }", "Any |$x| { true }", "AllOrNone |$x| { true }", "Compact", "Unique", "Sum", "First",
+		"Last", "Sort", "Reverse", "Flatten", "Contains(1)", "Join(\",\")", "Min", "Max",
 	} {
-		t.Run(name, func(t *testing.T) {
-			evalEq(t, makeBuiltinCall(expr.NewLiteral(tc.val), "IsNil", nil, nil, nil), tc.want)
+		name := strings.FieldsFunc(call, func(r rune) bool { return r == ' ' || r == '(' })[0]
+		rows = append(rows, row{anInteger + " -> " + call + " == nil", name + " takes a list, and its receiver is an integer"})
+	}
+	rows = append(rows,
+		row{"absentList -> Map |$x| { $x } == []", "true"},
+		row{"absentList -> Filter |$x| { true } == []", "true"},
+		row{"absentList -> Count |$x| { true } == 0", "true"},
+		row{"absentList -> All |$x| { false }", "true"},
+		row{"absentList -> Any |$x| { true }", "false"},
+		row{"absentList -> AllOrNone |$x| { false }", "true"},
+		row{"absentList -> Compact == []", "true"},
+		row{"absentList -> Unique == []", "true"},
+		row{"absentList -> Sum == 0", "true"},
+		row{"absentList -> Sum -> TypeOf == \"integer\"", "true"},
+		row{"absentList -> First == nil", "true"},
+		row{"absentList -> Last == nil", "true"},
+		row{"absentList -> Sort == []", "true"},
+		row{"absentList -> Reverse == []", "true"},
+		row{"absentList -> Flatten == []", "true"},
+		row{"absentList -> Contains(1)", "false"},
+		row{"absentList -> Reduce(5) |$a, $x| { $a } == 5", "true"},
+		row{"absentList -> Reduce |$a, $x| { $a } == nil", "reduce of empty sequence with no initial value"},
+		row{"absentList -> Min == nil", "min of empty sequence"},
+		row{"absentList -> Max == nil", "max of empty sequence"},
+	)
+	check(t, rows)
+}
+
+// Reduce starts from its initial value, or else from the first element, and binds $0 and $1 to any
+// parameter a call leaves unnamed.
+func TestReduce(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"xs -> Reduce(0) |$a, $x| { $a + $x } == 6", "true"},
+		{"xs -> Reduce(10) { $0 + $1 } == 16", "true"},
+		{"xs -> Reduce |$a, $x| { $a + $x } == 6", "true"},
+		{"xs -> Reduce |$a| { $a + $1 } == 6", "true"},
+		{"[1] -> Reduce |$a, $x| { $a + $x } == 1", "true"},
+		{"ss -> Reduce |$a, $x| { $x + $a } == \"cba\"", "true"},
+		{"xs -> Reduce(absentInt) |$a, $x| { $a + $x } == 0", plusNil},
+	})
+}
+
+// Map, Filter and Count bind $0 to an element when the call names no parameter. A predicate's body is a
+// boolean.
+func TestMapFilterCount(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"xs -> Map |$x| { $x * 2 } == [6, 2, 4]", "true"},
+		{"xs -> Map { $0 * 2 } == [6, 2, 4]", "true"},
+		{"xs -> Filter |$x| { $x > 1 } == [3, 2]", "true"},
+		{"xs -> Filter { $0 > 1 } == [3, 2]", "true"},
+		{"xs -> Filter { $0 > 5 } == []", "true"},
+		{"xs -> Count |$x| { $x > 1 } == 2", "true"},
+		{"xs -> Count { $0 % 2 == 0 } == 1", "true"},
+		{"xs -> Map |$x| { $x + absentInt } == []", "+ takes two numbers, two strings or two lists, and its operands are an integer and nil"},
+		{"xs -> Filter { absentFlag } == []", "Filter takes a boolean as its body, and it is nil"},
+		{"xs -> Filter |$x| { [$x] -> Reduce(0) |$a, $y| { $y } } == []", "Filter takes a boolean as its body, and it is an integer"},
+		{"xs -> Filter |$x| { $x + absentInt > 0 } == []", "+ takes two numbers, two strings or two lists, and its operands are an integer and nil"},
+		{"xs -> Count { absentFlag } == 0", "Count takes a boolean as its body, and it is nil"},
+		{"xs -> Count |$x| { $x + absentInt > 0 } == 0", "+ takes two numbers, two strings or two lists, and its operands are an integer and nil"},
+	})
+}
+
+// All and Any stop at the first element that decides, and All and AllOrNone hold on an empty list.
+func TestAllAnyAllOrNone(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"xs -> All |$x| { $x > 0 }", "true"},
+		{"xs -> All |$x| { $x > 1 }", "false"},
+		{"xs -> All |$x| { $x < 3 ? { absentFlag : false } }", "false"},
+		{"xs -> Any |$x| { $x > 2 }", "true"},
+		{"xs -> Any |$x| { $x > 3 }", "false"},
+		{"xs -> Any |$x| { $x > 2 ? { true : absentFlag } }", "true"},
+		{"xs -> AllOrNone |$x| { $x > 0 }", "true"},
+		{"xs -> AllOrNone |$x| { $x > 5 }", "true"},
+		{"xs -> AllOrNone |$x| { $x > 1 }", "false"},
+		{"xs -> All { absentFlag }", "All takes a boolean as its body, and it is nil"},
+		{"xs -> Any { absentFlag }", "Any takes a boolean as its body, and it is nil"},
+		{"xs -> AllOrNone { absentFlag }", "AllOrNone takes a boolean as its body, and it is nil"},
+		{"xs -> All |$x| { $x + absentInt > 0 }", "+ takes two numbers, two strings or two lists, and its operands are an integer and nil"},
+		{"xs -> Any |$x| { $x + absentInt > 0 }", "+ takes two numbers, two strings or two lists, and its operands are an integer and nil"},
+		{"xs -> AllOrNone |$x| { $x + absentInt > 0 }", "+ takes two numbers, two strings or two lists, and its operands are an integer and nil"},
+	})
+}
+
+// Unique compares by ==, keeping each first occurrence in order.
+func TestListFunctions(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"[1, nil, 2, nil] -> Compact == [1, 2]", "true"},
+		{"xs -> Compact == [3, 1, 2]", "true"},
+		{"[1, 1.0, 2, 1] -> Unique == [1, 2]", "true"},
+		{"[LINES[0], LINES[1], LINES[0]] -> Unique == LINES", "true"},
+		{"xs -> First == 3", "true"},
+		{"xs -> Last == 2", "true"},
+		{"xs -> Sort == [1, 2, 3]", "true"},
+		{"[\"b\", \"c\", \"a\"] -> Sort == [\"a\", \"b\", \"c\"]", "true"},
+		{"[\"two\", 1, nil, 3] -> Sort == [nil, 1, 3, \"two\"]", "true"},
+		{"xs -> Reverse == [2, 1, 3]", "true"},
+		{"matrix -> Flatten == [1, 2, 3]", "true"},
+		{"[xs, [4]] -> Flatten == [3, 1, 2, 4]", "true"},
+		{"[[1], 2, [[3]]] -> Flatten == [1, 2, [3]]", "true"},
+		{"xs -> Contains(2)", "true"},
+		{"xs -> Contains(2.0)", "true"},
+		{"xs -> Contains(5)", "false"},
+		{maps + " -> Sort == []", "Sort cannot rank a map against a map"},
+		{"(" + maps + " + " + maps + ") -> Sort == []", "Sort cannot rank a map against a map"},
+		{"xs -> Contains(" + anError + ")", plusNil},
+	})
+}
+
+// Len counts runes, elements or members, and reads nil as zero.
+func TestLen(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"s -> Len == 5", "true"},
+		{"\"日本\" -> Len == 2", "true"},
+		{"xs -> Len == 3", "true"},
+		{"[1, 2] -> Len == 2", "true"},
+		{"LINES[1] -> Len == 3", "true"},
+		{"absent -> Len == 0", "true"},
+		{anInteger + " -> Len == 0", "Len takes a string, a list or a map, and its receiver is an integer"},
+	})
+}
+
+// One float makes the sum a float, and integers sum exactly within int64.
+func TestSum(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"xs -> Sum == 6", "true"},
+		{"xs -> Sum -> TypeOf == \"integer\"", "true"},
+		{"fs -> Sum == 4.0", "true"},
+		{"fs -> Sum -> TypeOf == \"float\"", "true"},
+		{"vec -> Sum == 7.0", "true"},
+		{"[1, 2.5] -> Sum == 3.5", "true"},
+		{"[big, big, 0.5] -> Sum == big * 2.0", "true"},
+		{"[0.5, big, big] -> Sum == big * 2.0", "true"},
+		{"[big, 1] -> Sum == 0", "integer overflow in Sum"},
+		{"[1, absentInt] -> Sum == 0", "Sum takes a list of numbers, and element 1 of its receiver is nil"},
+		{"[1, " + aString + "] -> Sum == 0", "Sum takes a list of numbers, and element 1 of its receiver is a string"},
+	})
+}
+
+// Sum classifies in one pass and adds in another, so it allocates nothing for each element.
+func TestSum_AllocatesNothingPerElement(t *testing.T) {
+	// AllocsPerRun refuses to run in a parallel test.
+	s := yammmtest.Must(schema.LoadString(t.Context(), `schema "sum"
+
+type T {
+	id String primary
+	ns List<Integer>
+	fs List<Float>
+	! "ns" ns -> Sum >= 0
+	! "fs" fs -> Sum >= 0
+	! "sum" [0, 0, 0] -> Sum >= 0
+	! "len" [0, 0, 0] -> Len >= 0
+}
+`, "sum.yammm"))
+	typ, ok := s.ResolveTypeName("T")
+	require.True(t, ok)
+	trees := map[string]expr.Expression{}
+	for inv := range typ.Invariants() {
+		trees[inv.Name()] = expr.InvariantExpression(inv)
+	}
+	scope := func(n int) *eval.Scope {
+		ns, fs := make([]any, n), make([]any, n)
+		for i := range n {
+			ns[i], fs[i] = int64(0), float64(i)+0.5
+		}
+		inst, err := instance.NewValidator(s).ValidateOne(t.Context(), "T", instance.RawInstance{Properties: map[string]any{"id": "t", "ns": ns, "fs": fs}})
+		require.NoError(t, err)
+		return eval.PropertyScopeOf(inst.Properties())
+	}
+	ev := eval.NewEvaluator()
+	allocs := func(tree expr.Expression, scope *eval.Scope) float64 {
+		return testing.AllocsPerRun(100, func() {
+			holds, err := ev.EvaluateBool(t.Context(), tree, scope)
+			if err != nil || !holds {
+				t.Fatal(holds, err)
+			}
 		})
 	}
+	small, large := scope(3), scope(300)
+	for name, tree := range trees {
+		assert.Equal(t, allocs(tree, small), allocs(tree, large), name)
+	}
+	assert.Equal(t, allocs(trees["len"], small), allocs(trees["sum"], small), "Sum allocates no more than Len over a list literal")
 }
 
-func TestBuiltin_Default(t *testing.T) {
-	t.Run("nil_uses_default", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Default", []expr.Expression{expr.NewLiteral("fallback")}, nil, nil)
-		evalEq(t, e, "fallback")
-	})
-
-	t.Run("non_nil_uses_value", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("actual"), "Default", []expr.Expression{expr.NewLiteral("fallback")}, nil, nil)
-		evalEq(t, e, "actual")
-	})
-}
-
-func TestBuiltin_Coalesce(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("first_non_nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Coalesce", []expr.Expression{
-			expr.NewLiteral(nil),
-			expr.NewLiteral("found"),
-			expr.NewLiteral("ignored"),
-		}, nil, nil)
-		evalEq(t, e, "found")
-	})
-
-	t.Run("lhs_non_nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("first"), "Coalesce", []expr.Expression{expr.NewLiteral("second")}, nil, nil)
-		evalEq(t, e, "first")
-	})
-
-	t.Run("all_nil", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(nil), "Coalesce", []expr.Expression{expr.NewLiteral(nil)}, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
+// Then and Lest evaluate their body only when they yield it, and With always does.
+func TestThenLestWith(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"s -> Then |$v| { $v + \"!\" } == \"north!\"", "true"},
+		{"s -> Then { $0 + \"!\" } == \"north!\"", "true"},
+		{"absent -> Then |$v| { absentInt + 1 } == nil", "true"},
+		{"absent -> Lest { \"d\" } == \"d\"", "true"},
+		{"s -> Lest { absent + \"x\" } == \"north\"", "true"},
+		{"i -> With |$v| { $v * 2 } == 14", "true"},
+		{"i -> With { $0 * 2 } == 14", "true"},
+		{"absent -> With |$v| { $v == nil }", "true"},
 	})
 }
 
-func TestBuiltin_StringErrorPaths(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("upper_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "Upper", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("lower_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "Lower", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("trim_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "Trim", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("trim_prefix_non_string_receiver", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "TrimPrefix", []expr.Expression{expr.NewLiteral("prefix")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("trim_prefix_non_string_arg", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "TrimPrefix", []expr.Expression{expr.NewLiteral(int64(123))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("trim_suffix_non_string_receiver", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "TrimSuffix", []expr.Expression{expr.NewLiteral("suffix")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("trim_suffix_non_string_arg", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "TrimSuffix", []expr.Expression{expr.NewLiteral(int64(123))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("starts_with_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "StartsWith", []expr.Expression{expr.NewLiteral("prefix")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("starts_with_non_string_arg", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "StartsWith", []expr.Expression{expr.NewLiteral(int64(123))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("ends_with_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "EndsWith", []expr.Expression{expr.NewLiteral("suffix")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("ends_with_non_string_arg", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "EndsWith", []expr.Expression{expr.NewLiteral(int64(123))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("replace_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "Replace", []expr.Expression{expr.NewLiteral("old"), expr.NewLiteral("new")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("replace_non_string_old", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "Replace", []expr.Expression{expr.NewLiteral(int64(1)), expr.NewLiteral("new")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("replace_non_string_new", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "Replace", []expr.Expression{expr.NewLiteral("old"), expr.NewLiteral(int64(1))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("substring_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "Substring", []expr.Expression{expr.NewLiteral(int64(0)), expr.NewLiteral(int64(5))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("substring_non_int_start", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "Substring", []expr.Expression{expr.NewLiteral("not int"), expr.NewLiteral(int64(5))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("substring_non_int_length", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("hello"), "Substring", []expr.Expression{expr.NewLiteral(int64(0)), expr.NewLiteral("not int")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("split_non_string", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral(int64(123)), "Split", []expr.Expression{expr.NewLiteral(",")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("split_non_string_separator", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("a,b,c"), "Split", []expr.Expression{expr.NewLiteral(int64(1))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("join_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "Join", []expr.Expression{expr.NewLiteral(",")}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("join_non_string_separator", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral([]any{"a", "b"}), "Join", []expr.Expression{expr.NewLiteral(int64(1))}, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
+// Floor, Ceil and Round leave an integer one, and Round rounds half to even.
+func TestNumericFunctions(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"i -> Abs == 7 && i -> Abs -> TypeOf == \"integer\"", "true"},
+		{"-i -> Abs == 7 && -i -> Abs -> TypeOf == \"integer\"", "true"},
+		{"-f -> Abs == 2.5", "true"},
+		{"(small + 1) -> Abs == big", "true"},
+		{"small -> Abs == 0", "integer overflow in Abs"},
+		{"i -> Floor == 7 && i -> Floor -> TypeOf == \"integer\"", "true"},
+		{"f -> Floor == 2.0 && f -> Floor -> TypeOf == \"float\"", "true"},
+		{"-f -> Floor == -3.0", "true"},
+		{"i -> Ceil == 7 && i -> Ceil -> TypeOf == \"integer\"", "true"},
+		{"f -> Ceil == 3.0", "true"},
+		{"i -> Round == 7 && i -> Round -> TypeOf == \"integer\"", "true"},
+		{"f -> Round == 2.0", "true"},
+		{"(f + 1) -> Round == 4.0", "true"},
+		{"(f + 0.1) -> Round == 3.0", "true"},
+		{"absentInt -> Abs == 0", "Abs takes a number, and its receiver is nil"},
+		{"absentInt -> Floor == 0", "Floor takes a number, and its receiver is nil"},
+		{"absentInt -> Ceil == 0", "Ceil takes a number, and its receiver is nil"},
+		{"absentInt -> Round == 0", "Round takes a number, and its receiver is nil"},
+		{aString + " -> Abs == 0", "Abs takes a number, and its receiver is a string"},
+		{aBoolean + " -> Floor == 0", "Floor takes a number, and its receiver is a boolean"},
+		{aList + " -> Ceil == 0", "Ceil takes a number, and its receiver is a list"},
+		{aMap + " -> Round == 0", "Round takes a number, and its receiver is a map"},
 	})
 }
 
-func TestBuiltin_Min_Max_Errors(t *testing.T) {
-	ev := eval.NewEvaluator()
-	scope := eval.EmptyScope()
-
-	t.Run("min_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "Min", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
+// Nil ranks below every value, so a -> Min(nil) is nil and a -> Max(nil) is a. With an argument both sides
+// are scalars.
+func TestMinMaxCompare(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"i -> Min(3) == 3", "true"},
+		{"i -> Min(9) == 7", "true"},
+		{"i -> Min(7.0) -> TypeOf == \"integer\"", "true"},
+		{"i -> Max(9) == 9", "true"},
+		{"i -> Max(3) == 7", "true"},
+		{"i -> Max(7.0) -> TypeOf == \"integer\"", "true"},
+		{"\"a\" -> Min(1) == 1", "true"},
+		{"absentInt -> Min(3) == nil", "true"},
+		{"i -> Max(absentInt) == 7", "true"},
+		{"xs -> Min == 1", "true"},
+		{"xs -> Max == 3", "true"},
+		{"fs -> Min == 1.5", "true"},
+		{"[\"b\", 2] -> Max == \"b\"", "true"},
+		{"[1, 3, 2] -> Max == 3", "true"},
+		{"i -> Compare(8) == -1", "true"},
+		{"i -> Compare(7.0) == 0", "true"},
+		{"\"b\" -> Compare(\"a\") == 1", "true"},
+		{"[1, 2] -> Compare([1]) == 1", "true"},
+		{aList + " -> Min(1) == 1", "Min takes a scalar when it has an argument, and its receiver is a list"},
+		{aList + " -> Max(1) == 1", "Max takes a scalar when it has an argument, and its receiver is a list"},
+		{"i -> Min(" + aList + ") == 1", "Min takes a scalar the total order ranks as its argument, and argument 1 is a list"},
+		{"i -> Max(" + aList + ") == 1", "Max takes a scalar the total order ranks as its argument, and argument 1 is a list"},
+		{aMap + " -> Min(1) == 1", "Min cannot rank a map against an integer"},
+		{aMap + " -> Max(1) == 1", "Max cannot rank a map against an integer"},
+		{maps + " -> Min == nil", "Min cannot rank a map against a map"},
+		{maps + " -> Max == nil", "Max cannot rank a map against a map"},
+		{aMap + " -> Compare(1) == 0", "Compare cannot rank a map against an integer"},
 	})
+}
 
-	t.Run("max_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "Max", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
+// A string function errs on a receiver or an argument that is no string, nil included.
+func TestStringFunctions(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"s -> Upper == \"NORTH\"", "true"},
+		{"\"NoRth\" -> Lower == \"north\"", "true"},
+		{"\" x \" -> Trim == \"x\"", "true"},
+		{"s -> TrimPrefix(\"no\") == \"rth\"", "true"},
+		{"s -> TrimSuffix(\"th\") == \"nor\"", "true"},
+		{"\"a,b\" -> Split(\",\") == [\"a\", \"b\"]", "true"},
+		{"ss -> Join(\"-\") == \"a-b-c\"", "true"},
+		{"[] -> Join(\"-\") == \"\"", "true"},
+		{"s -> StartsWith(\"no\")", "true"},
+		{"s -> StartsWith(\"th\")", "false"},
+		{"s -> EndsWith(\"th\")", "true"},
+		{"s -> EndsWith(\"no\")", "false"},
+		{"\"aXbX\" -> Replace(\"X\", \"-\") == \"a-b-\"", "true"},
+		{"absent -> Upper == \"\"", "Upper takes a string, and its receiver is nil"},
+		{"absent -> Lower == \"\"", "Lower takes a string, and its receiver is nil"},
+		{"absent -> Trim == \"\"", "Trim takes a string, and its receiver is nil"},
+		{"absent -> TrimPrefix(\"a\") == \"\"", "TrimPrefix takes a string, and its receiver is nil"},
+		{"absent -> TrimSuffix(\"a\") == \"\"", "TrimSuffix takes a string, and its receiver is nil"},
+		{"absent -> Split(\",\") == []", "Split takes a string, and its receiver is nil"},
+		{"absent -> StartsWith(\"a\")", "StartsWith takes a string, and its receiver is nil"},
+		{"absent -> EndsWith(\"a\")", "EndsWith takes a string, and its receiver is nil"},
+		{"absent -> Replace(\"a\", \"b\") == \"\"", "Replace takes a string, and its receiver is nil"},
+		{aFloat + " -> Upper == \"\"", "Upper takes a string, and its receiver is a float"},
+		{"s -> TrimPrefix(absent) == \"\"", "TrimPrefix takes a string as its argument, and argument 1 is nil"},
+		{"s -> TrimSuffix(absent) == \"\"", "TrimSuffix takes a string as its argument, and argument 1 is nil"},
+		{"s -> Split(absent) == []", "Split takes a string as its argument, and argument 1 is nil"},
+		{"ss -> Join(absent) == \"\"", "Join takes a string as its argument, and argument 1 is nil"},
+		{"s -> StartsWith(absent)", "StartsWith takes a string as its argument, and argument 1 is nil"},
+		{"s -> EndsWith(absent)", "EndsWith takes a string as its argument, and argument 1 is nil"},
+		{"s -> Replace(absent, \"-\") == \"\"", "Replace takes a string as its argument, and argument 1 is nil"},
+		{"s -> Replace(\"X\", absent) == \"\"", "Replace takes a string as its argument, and argument 2 is nil"},
+		{"[s, absent] -> Join(\",\") == \"\"", "Join takes a list of strings, and element 1 of its receiver is nil"},
 	})
+}
 
-	t.Run("abs_non_numeric", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not numeric"), "Abs", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
+// An index counts runes, a negative one counts from the end, and an index out of range clamps.
+func TestSubstring(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"s -> Substring(1) == \"orth\"", "true"},
+		{"s -> Substring(1, 3) == \"or\"", "true"},
+		{"s -> Substring(-3) == \"rth\"", "true"},
+		{"s -> Substring(1, -1) == \"ort\"", "true"},
+		{"s -> Substring(-99) == \"north\"", "true"},
+		{"s -> Substring(0, 99) == \"north\"", "true"},
+		{"s -> Substring(7, 9) == \"\"", "true"},
+		{"s -> Substring(3, 1) == \"\"", "true"},
+		{"s -> Substring(big) == \"\"", "true"},
+		{"s -> Substring(0, big) == \"north\"", "true"},
+		{"s -> Substring(small) == \"north\"", "true"},
+		{"s -> Substring(0, small) == \"\"", "true"},
+		{"\"日本語\" -> Substring(1, 2) == \"本\"", "true"},
+		{"absent -> Substring(0) == \"\"", "Substring takes a string, and its receiver is nil"},
+		{"s -> Substring(absentInt) == \"\"", "Substring takes an integer as its argument, and argument 1 is nil"},
+		{"s -> Substring(0, absentInt) == \"\"", "Substring takes an integer as its argument, and argument 2 is nil"},
 	})
+}
 
-	t.Run("first_empty_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral([]any{}), "First", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
+// Match is the matched text and then each group, "" for a group that took no part, and empty when nothing
+// matches.
+func TestMatch(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"s -> Match(/n(o)(x)?/) == [\"no\", \"o\", \"\"]", "true"},
+		{"s -> Match(/z/) == []", "true"},
+		{"absent -> Match(/z/) == []", "Match takes a string, and its receiver is nil"},
+		{anInteger + " -> Match(/z/) == []", "Match takes a string, and its receiver is an integer"},
 	})
+}
 
-	t.Run("last_empty_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral([]any{}), "Last", nil, nil, nil)
-		result, err := ev.Evaluate(t.Context(), e, scope)
-		require.NoError(t, err)
-		assert.Nil(t, result)
-	})
+// TypeOf names a Timestamp, a Date and a UUID "string", since an invariant reads stored values.
+func TestTypeOf(t *testing.T) {
+	t.Parallel()
+	var rows []row
+	for value, kind := range map[string]string{
+		"absent": "nil", "b": "boolean", "i": "integer", "f": "float", "s": "string", "when": "string",
+		"day": "string", "uid": "string", "xs": "list", "vec": "list", "[1]": "list", "LINES": "list",
+		"LINES[0]": "map", "PLACED_BY": "string", "REGION": "list",
+	} {
+		rows = append(rows, row{value + " -> TypeOf == \"" + kind + "\"", "true"})
+	}
+	check(t, rows)
+}
 
-	t.Run("first_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "First", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("last_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "Last", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("sort_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "Sort", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
-	})
-
-	t.Run("reverse_non_slice", func(t *testing.T) {
-		e := makeBuiltinCall(expr.NewLiteral("not a slice"), "Reverse", nil, nil, nil)
-		_, err := ev.Evaluate(t.Context(), e, scope)
-		require.Error(t, err)
+// IsNil holds for nil alone, so an empty list and an empty string are present.
+func TestNilGuards(t *testing.T) {
+	t.Parallel()
+	check(t, []row{
+		{"absent -> IsNil", "true"},
+		{"absentList -> IsNil", "true"},
+		{"s -> IsNil", "false"},
+		{"[] -> IsNil", "false"},
+		{"\"\" -> IsNil", "false"},
+		{"absent -> Default(\"d\") == \"d\"", "true"},
+		{"s -> Default(\"d\") == \"north\"", "true"},
+		{"absent -> Coalesce(nil, \"c\", \"d\") == \"c\"", "true"},
+		{"s -> Coalesce(\"c\") == \"north\"", "true"},
+		{"absent -> Coalesce(absent, nil) == nil", "true"},
+		{anError + " -> IsNil", plusNil},
 	})
 }

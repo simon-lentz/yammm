@@ -1,0 +1,7 @@
+schema "numbers"
+
+type T {
+	id String primary
+	n Integer
+	f Float
+}

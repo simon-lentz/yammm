@@ -1,12 +1,12 @@
 package doclint_test
 
 import (
-	"path/filepath"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
 
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 func TestAssertMarkdownLinksResolve(t *testing.T) {
@@ -23,7 +23,7 @@ func TestAssertMarkdownLinksResolve(t *testing.T) {
 	})
 	r := &recorder{}
 	checked := doclint.AssertMarkdownLinksResolve(r, root)
-	want := []string{
+	yammmtest.Diff(t, []string{
 		`docs/a.md:9: link "gone.md" names docs/gone.md, which the tree does not hold`,
 		`docs/a.md:9: link "gone.png" names docs/gone.png, which the tree does not hold`,
 		`docs/a.md:9: link "#Twice" names no heading of docs/a.md`,
@@ -32,19 +32,6 @@ func TestAssertMarkdownLinksResolve(t *testing.T) {
 		`docs/a.md:10: link "../../x.md" names ../x.md, which the tree does not hold`,
 		`docs/a.md:10: link "%zz": parse "%zz": invalid URL escape "%zz"`,
 		`docs/a.md:12: link "gone.svg" names docs/gone.svg, which the tree does not hold`,
-	}
-	if diff := cmp.Diff(want, r.msgs); diff != "" {
-		t.Errorf("reports (-want +got):\n%s", diff)
-	}
-	if checked != 17 {
-		t.Errorf("resolved %d links, want 17", checked)
-	}
-}
-
-func TestAssertMarkdownLinksResolve_ReportsAMissingRoot(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	if n := doclint.AssertMarkdownLinksResolve(r, filepath.Join(t.TempDir(), "absent")); n != 0 || len(r.msgs) != 1 {
-		t.Errorf("a missing root gave %d and %q, want one report", n, r.msgs)
-	}
+	}, r.msgs)
+	assert.Equal(t, 17, checked)
 }

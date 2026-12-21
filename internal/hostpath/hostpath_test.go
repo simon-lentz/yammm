@@ -1,134 +1,23 @@
-package hostpath
+package hostpath_test
 
 import (
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
-func TestParent_KeepsEveryComponentBeforeTheLast(t *testing.T) {
-	sep := string(filepath.Separator)
-	cases := []struct{ in, want string }{
-		{"f", "."},
-		{"d" + sep + "f", "d"},
-		{"d" + sep + sep + "f", "d"},
-		{"d" + sep + "f" + sep, "d"},
-		{"d" + sep + "link" + sep + ".." + sep + "f", "d" + sep + "link" + sep + ".."},
-		{".." + sep + "f", ".."},
-		{sep + "f", sep},
-		{sep, sep},
-		{sep + "d" + sep + "." + sep + "f", sep + "d" + sep + "."},
-	}
-	if runtime.GOOS == "windows" {
-		cases = append(cases,
-			struct{ in, want string }{`C:\f`, `C:\`},
-			struct{ in, want string }{`C:f`, `C:.`},
-			struct{ in, want string }{`C:\d\f`, `C:\d`},
-		)
-	}
-	for _, c := range cases {
-		if got := Parent(c.in); got != c.want {
-			t.Errorf("Parent(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
-func TestFollowLink_ReadsATargetFromTheLinksDirectoryUncleaned(t *testing.T) {
-	sep := string(filepath.Separator)
-	abs := filepath.Join(t.TempDir(), "x")
-	cases := []struct{ link, dest, want string }{
-		{"d" + sep + "l", "t", "d" + sep + "t"},
-		{"d" + sep + "l", ".." + sep + "t", "d" + sep + ".." + sep + "t"},
-		{"d" + sep + "m" + sep + ".." + sep + "l", "t", "d" + sep + "m" + sep + ".." + sep + "t"},
-		{"l", "t", "." + sep + "t"},
-		{sep + "l", "t", sep + "t"},
-		{"d" + sep + "l", abs, abs},
-	}
-	if runtime.GOOS == "windows" {
-		cases = append(cases, struct{ link, dest, want string }{`D:\d\l`, `\t`, `D:\t`})
-	}
-	for _, c := range cases {
-		if got := followLink(c.link, c.dest); got != c.want {
-			t.Errorf("followLink(%q, %q) = %q, want %q", c.link, c.dest, got, c.want)
-		}
-	}
-}
-
-// The judge is the kernel: a file created at p is found in Parent(p) under p's last element.
-func TestParent_NamesTheDirectoryTheKernelWritesIn(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "real", "deep", "x"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(root, "link")
-	if err := os.Symlink(filepath.Join("real", "deep", "x"), link); err != nil {
-		t.Skipf("symlink: %v", err)
-	}
-	sep := string(filepath.Separator)
-	for _, p := range []string{
-		link + sep + ".." + sep + "f",
-		link + sep + "." + sep + ".." + sep + "g",
-		root + sep + "real" + sep + "deep" + sep + "x" + sep + ".." + sep + "h",
-	} {
-		if err := os.WriteFile(p, []byte("k"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		want, err := os.Stat(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.Stat(Parent(p) + sep + filepath.Base(p))
-		if err != nil {
-			t.Fatalf("Parent(%q) = %q: %v", p, Parent(p), err)
-		}
-		if !os.SameFile(want, got) {
-			t.Errorf("Parent(%q) = %q names another directory", p, Parent(p))
-		}
-	}
-}
-
-func TestFollowLink_NamesTheFileTheKernelReaches(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "real", "deep", "x"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join("real", "deep", "x"), filepath.Join(root, "lr")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	sep := string(filepath.Separator)
-	for name, dest := range map[string]string{
-		"u.json": "lr" + sep + ".." + sep + "e.json",
-		"a.json": root + sep + "lr" + sep + ".." + sep + "f.json",
-	} {
-		link := filepath.Join(root, name)
-		if err := os.Symlink(dest, link); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(link, []byte("k"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		want, err := os.Stat(link)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.Lstat(followLink(link, dest))
-		if err != nil {
-			t.Fatalf("followLink(%q, %q) = %q: %v", link, dest, followLink(link, dest), err)
-		}
-		if !os.SameFile(want, got) {
-			t.Errorf("followLink(%q, %q) = %q names another file", link, dest, followLink(link, dest))
-		}
-	}
-}
-
 func TestText_EvaluatesADotDotOnTheText(t *testing.T) {
+	t.Parallel()
 	sep := string(filepath.Separator)
 	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cases := []struct{ in, want string }{
+	require.NoError(t, err)
+	for _, c := range []struct{ in, want string }{
 		{"", ""},
 		{"f", "f"},
 		{"d" + sep + ".." + sep + "f", "f"},
@@ -146,65 +35,67 @@ func TestText_EvaluatesADotDotOnTheText(t *testing.T) {
 		{".." + sep + "f", filepath.Join(filepath.Dir(wd), "f")},
 		{"..f", "..f"},
 		{sep + "a" + sep + ".." + sep + "b", sep + "b"},
-	}
-	for _, c := range cases {
-		got, err := Text(c.in)
-		if err != nil || got != c.want {
-			t.Errorf("Text(%q) = %q, %v; want %q", c.in, got, err, c.want)
-		}
+	} {
+		got, err := hostpath.Text(c.in)
+		require.NoError(t, err, c.in)
+		assert.Equal(t, c.want, got, c.in)
 	}
 }
 
 // The kernel would climb from the directory the link reached.
 func TestText_ClimbsFromTheWorkingDirectoryAsSpelled(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "phys", "inner"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "logical"), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "phys", "inner"), 0o750))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "logical"), 0o750))
 	cwd := filepath.Join(root, "logical", "cwd")
-	if err := os.Symlink(filepath.Join(root, "phys", "inner"), cwd); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	symlink(t, filepath.Join(root, "phys", "inner"), cwd)
 	t.Chdir(cwd)
-	got, err := Text(".." + string(filepath.Separator) + "x.ys")
-	if err != nil {
-		t.Fatal(err)
+	got, err := hostpath.Text(".." + string(filepath.Separator) + "x.ys")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "logical", "x.ys"), got)
+}
+
+func TestParent_KeepsEveryComponentBeforeTheLast(t *testing.T) {
+	t.Parallel()
+	sep := string(filepath.Separator)
+	type row struct{ in, want string }
+	rows := []row{
+		{"f", "."},
+		{"d" + sep + "f", "d"},
+		{"d" + sep + sep + "f", "d"},
+		{"d" + sep + "f" + sep, "d"},
+		{"d" + sep + "link" + sep + ".." + sep + "f", "d" + sep + "link" + sep + ".."},
+		{".." + sep + "f", ".."},
+		{sep + "f", sep},
+		{sep, sep},
+		{sep + "d" + sep + "." + sep + "f", sep + "d" + sep + "."},
 	}
-	if want := filepath.Join(root, "logical", "x.ys"); got != want {
-		t.Errorf("Text(../x.ys) from %s = %q, want %q", cwd, got, want)
+	if runtime.GOOS == "windows" {
+		rows = append(rows, row{`C:\f`, `C:\`}, row{`C:f`, `C:.`}, row{`C:\d\f`, `C:\d`})
+	}
+	for _, r := range rows {
+		assert.Equal(t, r.want, hostpath.Parent(r.in), r.in)
 	}
 }
 
-func TestDirectoryForm_CarriesTheDirectoryAnswerPastAClean(t *testing.T) {
+// The judge is the kernel: a file created at p is found in Parent(p) under p's last element.
+func TestParent_NamesTheDirectoryTheKernelWritesIn(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "real", "deep", "x"), 0o750))
+	link := filepath.Join(root, "link")
+	symlink(t, filepath.Join("real", "deep", "x"), link)
 	sep := string(filepath.Separator)
-	for _, c := range []struct{ p, cleaned, want string }{
-		{"f", "/r/f", "/r/f"},
-		{"f" + sep, "/r/f", "/r/f" + sep},
-		{"f" + sep + ".", "/r/f", "/r/f" + sep},
-		{"f" + sep + sep, "/r/f", "/r/f" + sep},
-		{"d" + sep + ".." + sep, "/r", "/r" + sep},
-		{".", "/r", "/r"},
-		{sep, sep, sep},
+	for _, p := range []string{
+		link + sep + ".." + sep + "f",
+		link + sep + "." + sep + ".." + sep + "g",
+		root + sep + "real" + sep + "deep" + sep + "x" + sep + ".." + sep + "h",
 	} {
-		if got := DirectoryForm(c.p, c.cleaned); got != c.want {
-			t.Errorf("DirectoryForm(%q, %q) = %q, want %q", c.p, c.cleaned, got, c.want)
-		}
-	}
-}
-
-func TestNamesDirectory_ARootAloneDoesNotAsk(t *testing.T) {
-	sep := string(filepath.Separator)
-	for _, p := range []string{"", sep, sep + sep, "/", "."} {
-		if NamesDirectory(p) {
-			t.Errorf("NamesDirectory(%q) = true", p)
-		}
-	}
-	for _, p := range []string{"a" + sep, "a" + sep + ".", "." + sep} {
-		if !NamesDirectory(p) {
-			t.Errorf("NamesDirectory(%q) = false", p)
-		}
+		require.NoError(t, os.WriteFile(p, []byte("k"), 0o600))
+		want, err := os.Stat(p)
+		require.NoError(t, err)
+		got, err := os.Stat(hostpath.Parent(p) + sep + filepath.Base(p))
+		require.NoError(t, err, "Parent(%q) = %q", p, hostpath.Parent(p))
+		assert.True(t, os.SameFile(want, got), "Parent(%q) = %q names another directory", p, hostpath.Parent(p))
 	}
 }

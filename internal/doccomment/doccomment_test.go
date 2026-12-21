@@ -1,4 +1,4 @@
-package doccomment
+package doccomment_test
 
 import (
 	"go/doc/comment"
@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/yuin/goldmark/ast"
 
+	"github.com/simon-lentz/yammm/internal/doccomment"
 	"github.com/simon-lentz/yammm/internal/gfm"
 )
 
@@ -19,17 +20,14 @@ func TestMarkdown_EscapesWhatThePrinterLeaves(t *testing.T) {
 	const text = "Pay $5 ~~now~~ &amp; mail a@b.c, www.x.org or http://x.y \uE000.\n\n> Not a quote.\n\n# Heading #1"
 	for _, c := range []struct {
 		name string
-		e    Escapes
+		e    doccomment.Escapes
 		want string
 	}{
-		{"HTML", HTML, "Pay <span>$</span>5 \\~\\~now\\~\\~ \\&amp; mail a<span></span>@b.c, www<span></span>.x.org or [http://x.y](<http://x.y>) \uE000.\n\n\\> Not a quote.\n\n### Heading \\#1\n"},
-		{"Backslash", Backslash, "Pay \\$5 \\~\\~now\\~\\~ \\&amp; mail a\\@b.c, www\\.x.org or [http://x.y](<http://x.y>) \uE000.\n\n\\> Not a quote.\n\n### Heading \\#1\n"},
+		{"HTML", doccomment.HTML, "Pay <span>$</span>5 \\~\\~now\\~\\~ \\&amp; mail a<span></span>@b.c, www<span></span>.x.org or [http://x.y](<http://x.y>) \uE000.\n\n\\> Not a quote.\n\n### Heading \\#1\n"},
+		{"Backslash", doccomment.Backslash, "Pay \\$5 \\~\\~now\\~\\~ \\&amp; mail a\\@b.c, www\\.x.org or [http://x.y](<http://x.y>) \uE000.\n\n\\> Not a quote.\n\n### Heading \\#1\n"},
 	} {
 		var p comment.Parser
-		got := Markdown(&comment.Printer{HeadingID: func(*comment.Heading) string { return "" }}, p.Parse(text), c.e)
-		if got != c.want {
-			t.Errorf("%s: Markdown = %q, want %q", c.name, got, c.want)
-		}
+		assert.Equal(t, c.want, doccomment.Markdown(&comment.Printer{HeadingID: func(*comment.Heading) string { return "" }}, p.Parse(text), c.e), c.name)
 	}
 }
 
@@ -44,9 +42,7 @@ func TestMarkdown_EscapesABangBeforeALink(t *testing.T) {
 		comment.Plain("!"),
 	}}}}
 	p := &comment.Printer{DocLinkURL: func(*comment.DocLink) string { return "#t" }}
-	if got, want := Markdown(p, d, Backslash), "See \\![it](<http://x.y>) and \\![T](#t)!\n"; got != want {
-		t.Errorf("Markdown = %q, want %q", got, want)
-	}
+	assert.Equal(t, "See \\![it](<http://x.y>) and \\![T](#t)!\n", doccomment.Markdown(p, d, doccomment.Backslash))
 }
 
 // Each link Go reads from a link definition reads back from the Markdown as one link to the same URL.
@@ -69,8 +65,8 @@ func TestMarkdown_ALinkReadsBackAsItsURL(t *testing.T) {
 		"https://x.y/a\uE000b",
 	} {
 		d := new(comment.Parser).Parse("See [Spec].\n\n[Spec]: " + url)
-		for _, e := range []Escapes{HTML, Backslash} {
-			md := Markdown(&comment.Printer{}, d, e)
+		for _, e := range []doccomment.Escapes{doccomment.HTML, doccomment.Backslash} {
+			md := doccomment.Markdown(&comment.Printer{}, d, e)
 			var got []string
 			require.NoError(t, ast.Walk(gfm.Parse([]byte(md)).Root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 				if l, ok := n.(*ast.Link); ok && entering {
@@ -95,7 +91,7 @@ func destination(t *testing.T, dest []byte) string {
 			i++
 			b.WriteByte(dest[i])
 		case c == '&' || c == '<':
-			t.Errorf("the destination %q holds an unescaped %q", dest, c)
+			assert.Failf(t, "an unescaped character", "the destination %q holds an unescaped %q", dest, c)
 			b.WriteByte(c)
 		default:
 			b.WriteByte(c)
@@ -130,7 +126,7 @@ func TestParse_KeepsADocLinkItsJudgeRejectsAsText(t *testing.T) {
 			"See \\[time], \\[io.Reader], \\[encoding/json], \\[a/b.C], \\[far], \\[far.T], \\[Far.T], \\[Foo], \\[\\*T], \\[T] and \\[T.M].\n\n  - \\[os.File] and \\[T]\n",
 		},
 	} {
-		assert.Equal(t, c.want, Markdown(p, Parse(doc, c.resolves), Backslash), c.name)
+		assert.Equal(t, c.want, doccomment.Markdown(p, doccomment.Parse(doc, c.resolves), doccomment.Backslash), c.name)
 	}
 }
 
@@ -139,9 +135,7 @@ func TestParse_ARejectedDocLinkJoinsItsText(t *testing.T) {
 	t.Parallel()
 
 	want := []comment.Block{&comment.Paragraph{Text: []comment.Text{comment.Plain("See [time] and [a/b.C].")}}}
-	if diff := cmp.Diff(want, Parse("See [time] and [a/b.C].", nil).Content); diff != "" {
-		t.Errorf("Parse (-want +got):\n%s", diff)
-	}
+	assert.Empty(t, cmp.Diff(want, doccomment.Parse("See [time] and [a/b.C].", nil).Content))
 }
 
 func TestBreaksLinkAt(t *testing.T) {
@@ -160,8 +154,6 @@ func TestBreaksLinkAt(t *testing.T) {
 		{"ww.x", 2, false},
 		{"xwww", 3, false},
 	} {
-		if got := BreaksLinkAt(c.s, c.i); got != c.want {
-			t.Errorf("BreaksLinkAt(%q, %d) = %v, want %v", c.s, c.i, got, c.want)
-		}
+		assert.Equal(t, c.want, doccomment.BreaksLinkAt(c.s, c.i), "%q at %d", c.s, c.i)
 	}
 }

@@ -2,13 +2,16 @@ package doclint_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/simon-lentz/yammm/internal/doclint"
+	"github.com/simon-lentz/yammm/internal/gittree"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 func codeRules() doclint.CodeRules {
@@ -19,199 +22,81 @@ func codeRules() doclint.CodeRules {
 	}
 }
 
-// runCodeGate runs the gate over a copy of testdata/codefixture. It fails on a run that read no name, so an
-// absent report is evidence.
-func runCodeGate(t *testing.T, rules doclint.CodeRules) (*recorder, doclint.CodeCitations) {
-	t.Helper()
-	r := &recorder{}
-	n := doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), rules)
-	if n.Comments+n.Markdown+n.Shell == 0 {
-		t.Fatalf("the gate read no name in the fixture: %v", r.msgs)
-	}
-	return r, n
-}
-
 func TestAssertCitedCodesExist_ReportsEveryUnregisteredName(t *testing.T) {
 	t.Parallel()
-	r, _ := runCodeGate(t, codeRules())
-	for _, want := range []string{
-		"cited/cited.go:4: cites the diagnostic code E_VANISHED,",                                        // package doc
-		"cited/cited.go:4: cites the diagnostic code E_GONE_, which is the prefix of no registered code", // a family no code starts
-		"cited/cited.go:9: cites the diagnostic code E_TRAILING_GONE,",                                   // an inline comment
-		"cited/tagged.go:5: cites the diagnostic code E_TAGGED_GONE,",                                    // behind a build constraint
-		"README.md:3: cites the diagnostic code E_DOC_GONE, which is not a registered code",              // Markdown
-		"README.md:4: cites the diagnostic code E_EM_GONE,",                                              // in emphasis
-		"README.md:4: cites the diagnostic code E_STRONG_GONE,",                                          // in strong emphasis
-		"README.md:5: cites the diagnostic code E_ESCAPED_GONE,",                                         // escaped
-		"README.md:6: cites the diagnostic code E_PLURAL_GONE, which is not a registered code",           // the capitals opening a longer word
-		"README.md:6: cites the diagnostic code E_BOGUS2,",                                               // capitals and a digit, then lowercase
-		"README.md:7: cites the diagnostic code E_OPEN_GONE, which is not a registered code",             // a closing underscore with no asterisk
-		"README.md:9: cites the diagnostic code E_AB, which is not a registered code",                    // two characters after the prefix, then lowercase
-		"README.md:9: cites the diagnostic code E_ODD, which is not a registered code",                   // an underscore before the lowercase
-	} {
-		if !r.reports(want) {
-			t.Errorf("no report %q; got %v", want, r.msgs)
-		}
-	}
-	if len(r.msgs) != 13 {
-		t.Errorf("got %d reports, want 13: %v", len(r.msgs), r.msgs)
-	}
-}
-
-func TestAssertCitedCodesExist_ReadsRegisteredNamesSilently(t *testing.T) {
-	t.Parallel()
-	r, _ := runCodeGate(t, codeRules())
-	for _, silent := range []string{
-		"E_KNOWN,", "W_KNOWN_WARNING", "E_KNOWN_,", // registered, qualified, a family
-		"E_IN_A_STRING",   // a Go string literal
-		"E_EMBEDDED",      // inside a longer word
-		"E_1ST",           // no capital after the prefix
-		"E_EXCLUDED_GONE", // an excluded path
-		"E_TESTDATA_GONE", // under testdata
-		"E_EXAMPLE_CODE",  // a placeholder
-		"E_K,", "W_F,",    // a capitalized word, E_Known or W_Foo_bar, is no code
-		"E_KNOWN_ONE_", // unbalanced emphasis closes on no family
-		"E__DOUBLE",    // an underscore where the capital goes
-	} {
-		if r.reports(silent) {
-			t.Errorf("reported %s: %v", silent, r.msgs)
-		}
-	}
-}
-
-func TestAssertCitedCodesExist_CountsWhatItRead(t *testing.T) {
-	t.Parallel()
-	_, n := runCodeGate(t, codeRules())
-	if n.Comments != 8 || n.Markdown != 14 || n.Shell != 0 {
-		t.Errorf("counted %+v, want 8 in comments, 14 in Markdown and none in shell", n)
-	}
-}
-
-// An exclusion shadowed by another is still used. One that matches only a file the gate never reads is stale.
-func TestAssertCitedCodesExist_MarksEveryExclusionThatMatches(t *testing.T) {
-	t.Parallel()
-	rules := codeRules()
-	rules.Exclude = append(rules.Exclude, "notes/excluded.md", "testdata/*.md", "go.mod")
-	r, _ := runCodeGate(t, rules)
-	for _, stale := range []string{`exclusion "testdata/*.md" matches no tracked`, `exclusion "go.mod" matches no tracked`} {
-		if !r.reports(stale) {
-			t.Errorf("no report %q; got %v", stale, r.msgs)
-		}
-	}
-	for _, used := range []string{`exclusion "notes/*.md"`, `exclusion "notes/excluded.md"`} {
-		if r.reports(used) {
-			t.Errorf("reported %s as stale: %v", used, r.msgs)
-		}
-	}
-}
-
-// Not parallel: it builds its own repository (isolateFromEnclosingRepository).
-func TestAssertCitedCodesExist_ReadsShellComments(t *testing.T) {
-	isolateFromEnclosingRepository(t)
-	dir := t.TempDir()
-	script := "#!/usr/bin/env -S bash E_SHEBANG_GONE\n# Reports E_SHELL_GONE and E_KNOWN.\n  # indented: W_INDENTED_GONE\n#! a later line: E_BANG_GONE\n\t# tabbed: E_TABBED_GONE\necho E_COMMAND_GONE # trailing: E_TRAILING_SHELL_GONE\n"
-	if err := os.WriteFile(filepath.Join(dir, "hook.sh"), []byte(script), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "hook.sh"}} {
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
 	r := &recorder{}
-	n := doclint.AssertCitedCodesExist(r, dir, doclint.CodeRules{Codes: []string{"E_KNOWN"}})
-	for _, want := range []string{
-		"hook.sh:2: cites the diagnostic code E_SHELL_GONE,",
-		"hook.sh:3: cites the diagnostic code W_INDENTED_GONE,",
-		"hook.sh:4: cites the diagnostic code E_BANG_GONE,",
-		"hook.sh:5: cites the diagnostic code E_TABBED_GONE,",
-	} {
-		if !r.reports(want) {
-			t.Errorf("no report %q; got %v", want, r.msgs)
-		}
-	}
-	if len(r.msgs) != 4 {
-		t.Errorf("got %d reports, want 4: %v", len(r.msgs), r.msgs)
-	}
-	if n.Shell != 5 {
-		t.Errorf("counted %+v, want 5 in shell", n)
-	}
+	n := doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), codeRules())
+	yammmtest.Diff(t, []string{
+		"README.md:3: cites the diagnostic code E_DOC_GONE, which is not a registered code",
+		"README.md:4: cites the diagnostic code E_EM_GONE, which is not a registered code",
+		"README.md:4: cites the diagnostic code E_STRONG_GONE, which is not a registered code",
+		"README.md:5: cites the diagnostic code E_ESCAPED_GONE, which is not a registered code",
+		"README.md:6: cites the diagnostic code E_PLURAL_GONE, which is not a registered code",
+		"README.md:6: cites the diagnostic code E_BOGUS2, which is not a registered code",
+		"README.md:7: cites the diagnostic code E_OPEN_GONE, which is not a registered code",
+		"README.md:9: cites the diagnostic code E_AB, which is not a registered code",
+		"README.md:9: cites the diagnostic code E_ODD, which is not a registered code",
+		"cited/cited.go:4: cites the diagnostic code E_VANISHED, which is not a registered code",
+		"cited/cited.go:4: cites the diagnostic code E_GONE_, which is the prefix of no registered code",
+		"cited/cited.go:9: cites the diagnostic code E_TRAILING_GONE, which is not a registered code",
+		"cited/tagged.go:5: cites the diagnostic code E_TAGGED_GONE, which is not a registered code",
+	}, r.msgs)
+	yammmtest.Diff(t, doclint.CodeCitations{Comments: 8, Markdown: 14}, n)
 }
 
 func TestAssertCitedCodesExist_ReportsStaleRules(t *testing.T) {
 	t.Parallel()
-	rules := codeRules()
-	rules.Exclude = append(rules.Exclude, "gone/*.md")
-	rules.Placeholders = append(rules.Placeholders, "E_UNCITED", "E_KNOWN")
-	r, _ := runCodeGate(t, rules)
-	for _, want := range []string{
-		`exclusion "gone/*.md" matches no tracked`,
-		"placeholder E_UNCITED is cited nowhere",
-		"placeholder E_KNOWN is a registered code",
+	for _, tt := range []struct {
+		name         string
+		exclude      []string
+		placeholders []string
+		want         []string
+	}{
+		{
+			name:    "an exclusion shadowed by another is used, and one that matches only a file the gate skips is stale",
+			exclude: []string{"notes/excluded.md", "testdata/*.md", "go.mod"},
+			want: []string{
+				`exclusion "go.mod" matches no tracked Go, Markdown or shell file`,
+				`exclusion "testdata/*.md" matches no tracked Go, Markdown or shell file`,
+			},
+		},
+		{
+			name:         "a rule given twice is reported once",
+			exclude:      []string{"gone/*.md", "gone/*.md"},
+			placeholders: []string{"E_UNCITED", "E_KNOWN", "E_UNCITED", "E_KNOWN"},
+			want: []string{
+				"placeholder E_KNOWN is a registered code; cite it as one",
+				`exclusion "gone/*.md" matches no tracked Go, Markdown or shell file`,
+				"placeholder E_UNCITED is cited nowhere",
+			},
+		},
+		{
+			name:         "stale rules are reported in order",
+			exclude:      []string{"z/*.md", "a/*.md"},
+			placeholders: []string{"E_UNCITED_Z", "E_UNCITED_A"},
+			want: []string{
+				`exclusion "a/*.md" matches no tracked Go, Markdown or shell file`,
+				`exclusion "z/*.md" matches no tracked Go, Markdown or shell file`,
+				"placeholder E_UNCITED_A is cited nowhere",
+				"placeholder E_UNCITED_Z is cited nowhere",
+			},
+		},
 	} {
-		if !r.reports(want) {
-			t.Errorf("no report %q; got %v", want, r.msgs)
-		}
-	}
-}
-
-func TestAssertCitedCodesExist_ReportsADuplicatedRuleOnce(t *testing.T) {
-	t.Parallel()
-	rules := codeRules()
-	rules.Exclude = append(rules.Exclude, "gone/*.md", "gone/*.md")
-	rules.Placeholders = append(rules.Placeholders, "E_UNCITED", "E_KNOWN", "E_UNCITED", "E_KNOWN")
-	r, _ := runCodeGate(t, rules)
-	for _, want := range []string{
-		`exclusion "gone/*.md" matches no tracked`,
-		"placeholder E_UNCITED is cited nowhere",
-		"placeholder E_KNOWN is a registered code",
-	} {
-		reported := 0
-		for _, m := range r.msgs {
-			if strings.Contains(m, want) {
-				reported++
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rules := codeRules()
+			rules.Exclude = append(rules.Exclude, tt.exclude...)
+			rules.Placeholders = append(rules.Placeholders, tt.placeholders...)
+			r := &recorder{}
+			doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), rules)
+			var got []string
+			for _, m := range r.msgs {
+				if !strings.Contains(m, ": cites the diagnostic code ") {
+					got = append(got, m)
+				}
 			}
-		}
-		if reported != 1 {
-			t.Errorf("reported %q %d times, want once: %v", want, reported, r.msgs)
-		}
-	}
-}
-
-func TestAssertCitedCodesExist_ReportsStaleRulesInOrder(t *testing.T) {
-	t.Parallel()
-	rules := codeRules()
-	rules.Exclude = append(rules.Exclude, "z/*.md", "a/*.md")
-	rules.Placeholders = append(rules.Placeholders, "E_UNCITED_Z", "E_UNCITED_A")
-	r, _ := runCodeGate(t, rules)
-	var got []string
-	for _, m := range r.msgs {
-		if strings.Contains(m, " matches no tracked ") || strings.Contains(m, " is cited nowhere") {
-			got = append(got, m)
-		}
-	}
-	want := []string{
-		`exclusion "a/*.md" matches no tracked Go, Markdown or shell file`,
-		`exclusion "z/*.md" matches no tracked Go, Markdown or shell file`,
-		"placeholder E_UNCITED_A is cited nowhere",
-		"placeholder E_UNCITED_Z is cited nowhere",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("stale rules reported as %q, want %q", got, want)
-	}
-}
-
-func TestAssertCitedCodesExist_MissingRootIsReported(t *testing.T) {
-	t.Parallel()
-	r := &recorder{}
-	n := doclint.AssertCitedCodesExist(r, "testdata/does-not-exist", codeRules())
-	if n != (doclint.CodeCitations{}) {
-		t.Errorf("counted %+v over a missing root; want none", n)
-	}
-	if len(r.msgs) == 0 {
-		t.Error("a missing root passed silently")
+			yammmtest.Diff(t, tt.want, got)
+		})
 	}
 }
 
@@ -221,82 +106,95 @@ func TestAssertCitedCodesExist_RefusesAMalformedExclusion(t *testing.T) {
 	rules.Exclude = append(rules.Exclude, "notes/[")
 	r := &recorder{}
 	n := doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), rules)
-	if !r.reports(`exclusion "notes/[" is not a valid pattern`) {
-		t.Errorf("a malformed exclusion was not reported: %v", r.msgs)
-	}
-	if n != (doclint.CodeCitations{}) {
-		t.Errorf("counted %+v under a malformed exclusion; want nothing read", n)
-	}
+	yammmtest.Diff(t, []string{`exclusion "notes/[" is not a valid pattern: syntax error in pattern`}, r.msgs)
+	yammmtest.Diff(t, doclint.CodeCitations{}, n)
 }
 
-// Not parallel: it builds its own repository (isolateFromEnclosingRepository).
-func TestAssertCitedCodesExist_ReadsATrackedTreeBelowTheRepositoryTop(t *testing.T) {
-	isolateFromEnclosingRepository(t)
-	dir := t.TempDir()
-	root := filepath.Join(dir, "sub")
-	if err := os.Mkdir(root, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{
-		"tracked.md":   "E_TRACKED_GONE\n",
-		"untracked.md": "E_UNTRACKED_GONE\n",
+func TestAssertCitedCodesExist_ReadsTheFilesOnDisk(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		files map[string]string
+		// link reads the files through a link to their directory.
+		link  bool
+		want  []string
+		count doclint.CodeCitations
+	}{
+		{
+			name: "shell comments",
+			files: map[string]string{"hook.sh": "#!/usr/bin/env -S bash E_SHEBANG_GONE\n# Reports E_SHELL_GONE and E_KNOWN.\n" +
+				"  # indented: W_INDENTED_GONE\n#! a later line: E_BANG_GONE\n\t# tabbed: E_TABBED_GONE\n" +
+				"echo E_COMMAND_GONE # trailing: E_TRAILING_SHELL_GONE\n"},
+			want: []string{
+				"hook.sh:2: cites the diagnostic code E_SHELL_GONE, which is not a registered code",
+				"hook.sh:3: cites the diagnostic code W_INDENTED_GONE, which is not a registered code",
+				"hook.sh:4: cites the diagnostic code E_BANG_GONE, which is not a registered code",
+				"hook.sh:5: cites the diagnostic code E_TABBED_GONE, which is not a registered code",
+			},
+			count: doclint.CodeCitations{Shell: 5},
+		},
+		{
+			name: "every Markdown spelling",
+			files: map[string]string{
+				"a.markdown": "E_GONE\n", "B.MD": "E_GONE\n", "c.Markdown": "E_GONE\n", "d.mdx": "E_GONE\n",
+			},
+			want: []string{
+				"B.MD:1: cites the diagnostic code E_GONE, which is not a registered code",
+				"a.markdown:1: cites the diagnostic code E_GONE, which is not a registered code",
+				"c.Markdown:1: cites the diagnostic code E_GONE, which is not a registered code",
+			},
+			count: doclint.CodeCitations{Markdown: 3},
+		},
+		{
+			name:  "a root that is a link",
+			files: map[string]string{"docs/a.md": "E_GONE\n"},
+			link:  true,
+			want:  []string{"docs/a.md:1: cites the diagnostic code E_GONE, which is not a registered code"},
+			count: doclint.CodeCitations{Markdown: 1},
+		},
 	} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "top.md"), []byte("E_TOP_GONE\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "top.md", "sub/tracked.md"}} {
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	r := &recorder{}
-	n := doclint.AssertCitedCodesExist(r, root, doclint.CodeRules{Codes: []string{"E_KNOWN"}})
-	if !r.reports("tracked.md:1: cites the diagnostic code E_TRACKED_GONE") {
-		t.Errorf("the tracked file under the root was not read; got %v", r.msgs)
-	}
-	for _, unread := range []string{"E_UNTRACKED_GONE", "E_TOP_GONE"} {
-		if r.reports(unread) {
-			t.Errorf("read %s, from a file untracked or outside the root: %v", unread, r.msgs)
-		}
-	}
-	if n.Markdown != 1 {
-		t.Errorf("read %d names in Markdown, want 1", n.Markdown)
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for name, body := range tt.files {
+				gittree.WriteFile(t, root, name, []byte(body))
+			}
+			if tt.link {
+				link := filepath.Join(t.TempDir(), "link")
+				if err := os.Symlink(root, link); err != nil {
+					t.Skipf("this host makes no symbolic link: %v", err)
+				}
+				root = link
+			}
+			r := &recorder{}
+			n := doclint.AssertCitedCodesExist(r, root, doclint.CodeRules{Codes: []string{"E_KNOWN"}})
+			yammmtest.Diff(t, tt.want, r.msgs)
+			yammmtest.Diff(t, tt.count, n)
+		})
 	}
 }
 
-// Not parallel: it builds its own repository (isolateFromEnclosingRepository).
-func TestAssertCitedCodesExist_ReportsAFileItCannotRead(t *testing.T) {
-	isolateFromEnclosingRepository(t)
+// The root is below the repository's top. A tracked file the gate cannot parse or read is reported, and an
+// untracked file and one above the root are not read.
+func TestAssertCitedCodesExist_ReadsTheTrackedTreeBelowTheRepositoryTop(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	write := func(name, body string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	for name, body := range map[string]string{
+		"top.md":           "E_TOP_GONE\n",
+		"sub/tracked.md":   "E_TRACKED_GONE\n",
+		"sub/untracked.md": "E_UNTRACKED_GONE\n",
+		"sub/broken.go":    "package broken\n\nfunc {\n",
+		"sub/gone.md":      "E_KNOWN\n",
+	} {
+		gittree.WriteFile(t, dir, name, []byte(body))
 	}
-	write("broken.go", "package broken\n\nfunc {\n")
-	write("gone.md", "E_KNOWN\n")
-	for _, args := range [][]string{{"init", "-q"}, {"add", "broken.go", "gone.md"}} {
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	if err := os.Remove(filepath.Join(dir, "gone.md")); err != nil {
-		t.Fatal(err)
-	}
+	gittree.Index(t, dir, "top.md", "sub/tracked.md", "sub/broken.go", "sub/gone.md")
+	require.NoError(t, os.Remove(filepath.Join(dir, "sub", "gone.md")))
 	r := &recorder{}
-	doclint.AssertCitedCodesExist(r, dir, doclint.CodeRules{Codes: []string{"E_KNOWN"}})
-	for _, want := range []string{"parsing broken.go", "reading gone.md"} {
-		if !r.reports(want) {
-			t.Errorf("no report %q; got %v", want, r.msgs)
-		}
-	}
+	n := doclint.AssertCitedCodesExist(r, filepath.Join(dir, "sub"), doclint.CodeRules{Codes: []string{"E_KNOWN"}})
+	require.Len(t, r.msgs, 3)
+	assert.True(t, strings.HasPrefix(r.msgs[0], "parsing broken.go: "), r.msgs[0])
+	assert.True(t, strings.HasPrefix(r.msgs[1], "reading gone.md: "), r.msgs[1])
+	assert.Equal(t, "tracked.md:1: cites the diagnostic code E_TRACKED_GONE, which is not a registered code", r.msgs[2])
+	yammmtest.Diff(t, doclint.CodeCitations{Markdown: 1}, n)
 }
