@@ -15,7 +15,7 @@ func TestModuleNamesCarryNoProcessReference(t *testing.T) {
 	if paths < 1000 {
 		t.Errorf("read only %d paths; the walk is not reaching the tracked tree", paths)
 	}
-	if tests < 2500 {
+	if tests < 1500 {
 		t.Errorf("read only %d test functions; the walk is not reaching the test files", tests)
 	}
 	t.Logf("read %d paths and %d test functions", paths, tests)

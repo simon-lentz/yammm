@@ -1,76 +1,59 @@
-package location
+package location_test
 
 import (
 	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/location"
 )
 
-// The table holds the pairs no other test pins.
 func TestSentinels_ReturnedByTheirConstructors(t *testing.T) {
 	t.Parallel()
 
 	sentinels := []error{
-		ErrEmptySourceID,
-		ErrAbsolutePathSourceID,
-		ErrEmptyPath,
-		ErrInvalidUTF8Path,
-		ErrUnprintableSourceID,
+		location.ErrEmptySourceID,
+		location.ErrAbsolutePathSourceID,
+		location.ErrEmptyPath,
+		location.ErrInvalidUTF8Path,
+		location.ErrUnprintableSourceID,
 	}
 	const bad = "caf\xff.yammm"
+	resolve := func(p string) (location.SourceID, error) {
+		id, _, err := location.ResolveSourcePath(p)
+		return id, err
+	}
 
 	rows := []struct {
 		name string
-		call func() error
+		call func() (location.SourceID, error)
 		want error
 	}{
-		{
-			name: "ResolveSourcePath refuses invalid UTF-8",
-			call: func() error { _, _, err := ResolveSourcePath(bad); return err },
-			want: ErrInvalidUTF8Path,
-		},
-		{
-			name: "ResolveSourcePath refuses an empty path",
-			call: func() error { _, _, err := ResolveSourcePath(""); return err },
-			want: ErrEmptyPath,
-		},
-		{
-			name: "SourceIDFromPath refuses an empty path",
-			call: func() error { _, err := SourceIDFromPath(""); return err },
-			want: ErrEmptyPath,
-		},
-		{
-			name: "SourceIDFromPath refuses invalid UTF-8",
-			call: func() error { _, err := SourceIDFromPath(bad); return err },
-			want: ErrInvalidUTF8Path,
-		},
-		{
-			name: "NewSourceID refuses invalid UTF-8",
-			call: func() error { _, err := NewSourceID("inline:" + bad); return err },
-			want: ErrInvalidUTF8Path,
-		},
-		{
-			name: "NewSourceID refuses an empty name",
-			call: func() error { _, err := NewSourceID(""); return err },
-			want: ErrEmptySourceID,
-		},
+		{"ResolveSourcePath refuses invalid UTF-8", func() (location.SourceID, error) { return resolve(bad) }, location.ErrInvalidUTF8Path},
+		{"ResolveSourcePath refuses an empty path", func() (location.SourceID, error) { return resolve("") }, location.ErrEmptyPath},
+		{"SourceIDFromPath refuses an empty path", func() (location.SourceID, error) { return location.SourceIDFromPath("") }, location.ErrEmptyPath},
+		{"SourceIDFromPath refuses invalid UTF-8", func() (location.SourceID, error) { return location.SourceIDFromPath(bad) }, location.ErrInvalidUTF8Path},
+		{"NewSourceID refuses an empty name", func() (location.SourceID, error) { return location.NewSourceID("") }, location.ErrEmptySourceID},
+		{"NewSourceID refuses an absolute path", func() (location.SourceID, error) { return location.NewSourceID("/absolute") }, location.ErrAbsolutePathSourceID},
+		{"NewSourceID refuses invalid UTF-8", func() (location.SourceID, error) { return location.NewSourceID("inline:" + bad) }, location.ErrInvalidUTF8Path},
+		{"NewSourceID refuses a character that does not print", func() (location.SourceID, error) { return location.NewSourceID("inline:a\nb") }, location.ErrUnprintableSourceID},
 	}
 
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			err := row.call()
-			if !errors.Is(err, row.want) {
-				t.Fatalf("error = %v; want %v", err, row.want)
-			}
+			id, err := row.call()
+			require.ErrorIs(t, err, row.want)
+			assert.True(t, id.IsZero())
 			var matched []error
 			for _, s := range sentinels {
 				if errors.Is(err, s) {
 					matched = append(matched, s)
 				}
 			}
-			if len(matched) != 1 {
-				t.Errorf("error = %v matches %d sentinels %v; want only %v", err, len(matched), matched, row.want)
-			}
+			assert.Len(t, matched, 1, "%v matches %v", err, matched)
 		})
 	}
 }

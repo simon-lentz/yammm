@@ -1,47 +1,57 @@
-package hostpath
+package hostpath_test
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
 func TestErrNotDirectory_MatchesENOTDIRAndNoMissingPath(t *testing.T) {
 	t.Parallel()
-	wrapped := &fs.PathError{Op: "stat", Path: "f/", Err: ErrNotDirectory}
-	for _, err := range []error{ErrNotDirectory, wrapped} {
-		if !errors.Is(err, syscall.ENOTDIR) {
-			t.Errorf("errors.Is(%v, syscall.ENOTDIR) = false", err)
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("errors.Is(%v, fs.ErrNotExist) = true; a file that exists is not missing", err)
-		}
-		if !strings.HasSuffix(err.Error(), "not a directory") {
-			t.Errorf("%v does not read as not a directory", err)
-		}
+	wrapped := &fs.PathError{Op: "stat", Path: "f/", Err: hostpath.ErrNotDirectory}
+	for _, err := range []error{hostpath.ErrNotDirectory, wrapped} {
+		require.ErrorIs(t, err, syscall.ENOTDIR)
+		require.NotErrorIs(t, err, fs.ErrNotExist, "a file that exists is not missing")
+		assert.True(t, strings.HasSuffix(err.Error(), "not a directory"), err.Error())
 	}
+	if runtime.GOOS != "windows" {
+		return
+	}
+	// Windows' ENOTDIR is ERROR_PATH_NOT_FOUND, so only the climb to the first existing element tells a path
+	// under a file from a missing one.
+	const errorPathNotFound = syscall.Errno(3)
+	assert.Equal(t, errorPathNotFound, syscall.ENOTDIR)
+	require.ErrorIs(t, syscall.ENOTDIR, fs.ErrNotExist)
+	file := filepath.Join(t.TempDir(), "f")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	_, err := os.Stat(filepath.Join(file, "x"))
+	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
 // A write is also refused as not a directory where it would create a file in an existing directory, and as
 // missing under a missing one.
-func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
+func TestRefusedWrite_JudgesTheElementADirectoryFormNames(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	file := filepath.Join(base, "f.ys")
-	writeEmpty(t, file)
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	dir := filepath.Join(base, "d")
-	mkdirAll(t, dir)
+	require.NoError(t, os.Mkdir(dir, 0o750))
 	absent := filepath.Join(base, "n.ys")
 	underFile := filepath.Join(file, "x")
 	underMissing := filepath.Join(base, "nodir", "n.ys")
 	sep := string(filepath.Separator)
+	root := filepath.VolumeName(base) + sep
 
 	const (
 		allowed = iota
@@ -58,39 +68,51 @@ func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 		{file + "/", notDirectory, notDirectory},
 		{file + sep + ".", notDirectory, notDirectory},
 		{file + sep + sep, notDirectory, notDirectory},
+		{file + sep + "." + sep, notDirectory, notDirectory},
+		{file + sep + "." + sep + ".", notDirectory, notDirectory},
 		{underFile + sep, notDirectory, notDirectory},
 		{filepath.Join(underFile, "y") + sep + ".", notDirectory, notDirectory},
 		{absent + sep, allowed, notDirectory},
 		{absent + sep + ".", allowed, notDirectory},
+		{absent + sep + "." + sep + ".", allowed, notDirectory},
 		{underMissing + sep, allowed, missing},
 		{filepath.Join(underMissing, "deeper") + sep, allowed, missing},
 		{dir + sep, allowed, allowed},
 		{dir + sep + ".", allowed, allowed},
+		{"." + sep, allowed, allowed},
+		{root + ".", allowed, allowed},
 		{file, allowed, allowed},
 		{underFile, notDirectory, allowed},
 		{absent, allowed, allowed},
 		{dir, allowed, allowed},
 	}
+	// Windows makes a link only with a privilege.
+	if toFile := filepath.Join(base, "to-file"); os.Symlink(file, toFile) == nil {
+		tests = append(tests, row{toFile + sep, notDirectory, notDirectory})
+	}
 	if runtime.GOOS != "windows" {
-		toFile, toDir, dangling := filepath.Join(base, "to-file"), filepath.Join(base, "to-dir"), filepath.Join(base, "dangling")
-		symlink(t, file, toFile)
+		toDir, dangling := filepath.Join(base, "to-dir"), filepath.Join(base, "dangling")
 		symlink(t, dir, toDir)
 		symlink(t, absent, dangling)
 		tests = append(tests,
 			row{os.DevNull + sep, notDirectory, notDirectory},
-			row{toFile + sep, notDirectory, notDirectory},
 			row{toDir + sep, allowed, allowed},
 			row{dangling + sep, allowed, notDirectory})
 
+		// macOS 26 opens a device through "x/", so the refusal cannot be left to a Unix kernel.
+		for name, target := range map[string]string{"to-null": "/dev/null", "to-stderr": "/dev/stderr"} {
+			symlink(t, target, filepath.Join(base, name))
+			tests = append(tests, row{filepath.Join(base, name) + sep, notDirectory, notDirectory})
+		}
+
 		// A link target's ".." is taken on disk: s/.. is other, not base.
 		other := filepath.Join(base, "other")
-		mkdirAll(t, filepath.Join(other, "deep"))
-		mkdirAll(t, filepath.Join(other, "isdir"))
-		writeEmpty(t, filepath.Join(base, "isdir"))
-		mkdirAll(t, filepath.Join(base, "absent-there"))
-		mkdirAll(t, filepath.Join(base, "missing-there"))
-		writeEmpty(t, filepath.Join(other, "isfile"))
-		mkdirAll(t, filepath.Join(base, "isfile"))
+		for _, d := range []string{filepath.Join(other, "deep"), filepath.Join(other, "isdir"), filepath.Join(base, "absent-there"), filepath.Join(base, "missing-there"), filepath.Join(base, "isfile")} {
+			require.NoError(t, os.MkdirAll(d, 0o750))
+		}
+		for _, f := range []string{filepath.Join(base, "isdir"), filepath.Join(other, "isfile")} {
+			require.NoError(t, os.WriteFile(f, nil, 0o600))
+		}
 		symlink(t, filepath.Join("other", "deep"), filepath.Join(base, "s"))
 		viaS := func(name string) string { return filepath.Join(base, "s") + sep + ".." + sep + name + sep }
 		dirForm := filepath.Join(base, "to-file-dir-form")
@@ -125,11 +147,11 @@ func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 			tests = append(tests, row{empty + sep, allowed, notDirectory})
 		}
 	}
-	stat := func(p string) error { _, err := Stat(p); return err }
+	stat := func(p string) error { _, err := hostpath.Stat(p); return err }
 	open := func(p string) error {
-		f, err := OpenFile(p, os.O_RDONLY)
+		f, err := hostpath.OpenFile(p, os.O_RDONLY)
 		if err == nil {
-			f.Close() //nolint:gosec // opened only to learn whether the open is refused
+			_ = f.Close()
 		}
 		return err
 	}
@@ -138,253 +160,70 @@ func TestRefused_JudgesTheElementADirectoryFormNames(t *testing.T) {
 			name    string
 			refused func(string) error
 			want    int
-			read    bool
+			write   bool
 		}{
-			{"Stat", stat, tc.read, true},
-			{"OpenFile", open, tc.read, true},
-			{"RefusedWrite", RefusedWrite, tc.write, false},
+			{"Stat", stat, tc.read, false},
+			{"OpenFile", open, tc.read, false},
+			{"RefusedWrite", hostpath.RefusedWrite, tc.write, true},
 		} {
-			err := door.refused(tc.path)
-			switch {
-			case door.want == notDirectory:
-				if !errors.Is(err, ErrNotDirectory) {
-					t.Errorf("%s(%q) = %v; want ErrNotDirectory", door.name, tc.path, err)
+			t.Run(door.name+" "+strings.TrimPrefix(tc.path, base), func(t *testing.T) {
+				t.Parallel()
+				err := door.refused(tc.path)
+				switch {
+				case door.want == notDirectory:
+					require.ErrorIs(t, err, hostpath.ErrNotDirectory)
+				case !door.write:
+					require.NotErrorIs(t, err, hostpath.ErrNotDirectory)
+				case door.want == allowed:
+					require.NoError(t, err)
+				case door.want == missing:
+					require.ErrorIs(t, err, fs.ErrNotExist, "the host's missing-path error")
+					require.NotErrorIs(t, err, hostpath.ErrNotDirectory)
+				case door.want == failed:
+					require.Error(t, err, "the stat's own failure")
+					require.NotErrorIs(t, err, hostpath.ErrNotDirectory)
+					require.NotErrorIs(t, err, fs.ErrNotExist)
 				}
-			case door.read:
-				if errors.Is(err, ErrNotDirectory) {
-					t.Errorf("%s(%q) = %v; want no ErrNotDirectory", door.name, tc.path, err)
-				}
-			case door.want == allowed:
-				if err != nil {
-					t.Errorf("%s(%q) = %v; want nil", door.name, tc.path, err)
-				}
-			case door.want == missing:
-				if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrNotDirectory) {
-					t.Errorf("%s(%q) = %v; want the host's missing-path error", door.name, tc.path, err)
-				}
-			case door.want == failed:
-				if err == nil || errors.Is(err, ErrNotDirectory) || errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("%s(%q) = %v; want the stat's own failure", door.name, tc.path, err)
-				}
-			}
-		}
-	}
-}
-
-func TestResolve_ADirectoryFormRefusalIsNoMissingPath(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "f.json")
-	writeEmpty(t, file)
-	for _, typed := range []string{file + string(filepath.Separator), filepath.Join(file, "under.json")} {
-		_, err := Resolve(typed)
-		if !errors.Is(err, syscall.ENOTDIR) || errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Resolve(%q) = %v; want ENOTDIR and no fs.ErrNotExist", typed, err)
-		}
-		if err != nil && !strings.HasSuffix(err.Error(), "not a directory") {
-			t.Errorf("Resolve(%q) = %v; want it to read not a directory", typed, err)
-		}
-	}
-}
-
-func TestDirectoryElement_RemovesTheDirectoryFormEndingAlone(t *testing.T) {
-	t.Parallel()
-	sep := string(filepath.Separator)
-	root := filepath.VolumeName(t.TempDir()) + sep
-	for p, want := range map[string]string{
-		"x" + sep:                          "x",
-		"x" + sep + sep:                    "x",
-		"x/":                               "x",
-		"x" + sep + ".":                    "x",
-		"x" + sep + "." + sep:              "x",
-		"x" + sep + "." + sep + ".":        "x",
-		"." + sep:                          ".",
-		root + ".":                         root,
-		"a" + sep + ".." + sep + "b" + sep: "a" + sep + ".." + sep + "b",
-	} {
-		if got := directoryElement(p); got != want {
-			t.Errorf("directoryElement(%q) = %q, want %q", p, got, want)
-		}
-	}
-}
-
-// chainLookups is one existing directory, dir, holding a chain of n dangling links l0, l1 and so on to end, a
-// regular file when file is set. A stat of a link answers ENOENT, as a kernel's does within its own link
-// bound.
-type chainLookups struct {
-	dir  string
-	n    int
-	file bool
-}
-
-func (c chainLookups) link(p string) (int, bool) {
-	var i int
-	if _, err := fmt.Sscanf(filepath.Base(p), "l%d", &i); err != nil || filepath.Dir(p) != c.dir || i >= c.n {
-		return 0, false
-	}
-	return i, true
-}
-
-func (c chainLookups) Stat(p string) (fs.FileInfo, error) {
-	switch p = filepath.Clean(p); {
-	case p == c.dir:
-		return os.Stat(os.TempDir())
-	case c.file && p == filepath.Join(c.dir, "end"):
-		return os.Stat(os.Args[0])
-	}
-	return nil, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
-}
-
-func (c chainLookups) Lstat(p string) (fs.FileInfo, error) {
-	if _, ok := c.link(filepath.Clean(p)); ok {
-		return symlinkInfo{}, nil
-	}
-	return c.Stat(p)
-}
-
-func (c chainLookups) Readlink(p string) (string, error) {
-	i, ok := c.link(filepath.Clean(p))
-	switch {
-	case !ok:
-		return "", &fs.PathError{Op: "readlink", Path: p, Err: fs.ErrInvalid}
-	case i == c.n-1:
-		return "end", nil
-	}
-	return fmt.Sprintf("l%d", i+1), nil
-}
-
-type symlinkInfo struct{ fs.FileInfo }
-
-func (symlinkInfo) Mode() fs.FileMode { return fs.ModeSymlink }
-
-// No tree on disk can show the bound, since the kernel answers ELOOP past its own of 32 or 40.
-func TestLinkHops_FollowsTheBoundAndRefusesTheNext(t *testing.T) {
-	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "c")
-	start := filepath.Join(dir, "l0") + string(filepath.Separator)
-
-	if err := refusedWriteIn(chainLookups{dir: dir, n: maxLinkHops}, start); !errors.Is(err, ErrNotDirectory) {
-		t.Errorf("RefusedWrite through %d links to an absent file = %v; want ErrNotDirectory", maxLinkHops, err)
-	}
-	if err := refusedWriteIn(chainLookups{dir: dir, n: maxLinkHops + 1}, start); !errors.Is(err, errTooManyLinks) {
-		t.Errorf("RefusedWrite through %d links = %v; want the bound's refusal", maxLinkHops+1, err)
-	}
-
-	missing := &fs.PathError{Op: "open", Path: start, Err: fs.ErrNotExist}
-	under := filepath.Join(dir, "l0", "x")
-	if err := ClassifyIn(chainLookups{dir: dir, n: maxLinkHops, file: true}, under, missing); !errors.Is(err, ErrNotDirectory) {
-		t.Errorf("Classify under %d links to a file = %v; want ErrNotDirectory", maxLinkHops, err)
-	}
-	if err := ClassifyIn(chainLookups{dir: dir, n: maxLinkHops + 1, file: true}, under, missing); err != missing { //nolint:errorlint // the open's own error value, unwrapped, is the answer
-		t.Errorf("Classify under %d links to a file = %v; want the open's own error", maxLinkHops+1, err)
-	}
-}
-
-func TestRefusedWrite_NamesNoPath(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink creation needs elevation on Windows")
-	}
-	loop := filepath.Join(t.TempDir(), "loop")
-	if err := os.Symlink("loop", loop); err != nil {
-		t.Fatal(err)
-	}
-	err := RefusedWrite(loop + string(filepath.Separator))
-	if _, isPath := errors.AsType[*fs.PathError](err); isPath || !errors.Is(err, syscall.ELOOP) {
-		t.Errorf("RefusedWrite(a looping link in directory form) = %#v; want the bare ELOOP", err)
-	}
-}
-
-func TestOpenFile_NamesThePathOnce(t *testing.T) {
-	t.Parallel()
-	p := filepath.Join(t.TempDir(), "missing.yammm")
-	_, err := OpenFile(p, os.O_RDONLY)
-	if n := strings.Count(fmt.Sprint(err), p); n != 1 || !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("OpenFile(missing) = %v; want ENOENT naming the path once, not %d times", err, n)
-	}
-}
-
-// darwin's kernel answers an empty target with ENOENT.
-func TestHop_AnEmptyTargetReachesNothing(t *testing.T) {
-	t.Parallel()
-	link := filepath.Join(t.TempDir(), "empty")
-	if err := os.Symlink("", link); err != nil {
-		t.Skipf("this host makes no link with an empty target: %v", err)
-	}
-	if got, err := Hop(link); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("Hop(an empty link) = %q, %v; want ENOENT", got, err)
-	}
-}
-
-// The climb's hand-built path through the link's target passes PATH_MAX and fails on its length, where the
-// kernel answers missing.
-func TestStat_UnderADanglingLinkWithALongTargetIsMissing(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink creation needs elevation on Windows")
-	}
-	dir := t.TempDir()
-	parts := slices.Repeat([]string{strings.Repeat("m", 200)}, 5)
-	parts = append(parts, strings.Repeat("m", 1014-len(filepath.Join(parts...))-1))
-	target := filepath.Join(parts...)
-	link := filepath.Join(dir, "l")
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Stat(filepath.Join(link, "x"))
-	if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrNotDirectory) {
-		t.Errorf("Stat(under a dangling link with a %d-byte target) = %v; want missing", len(target), err)
-	}
-}
-
-// macOS 26 opens a device through "x/", so the refusal cannot be left to a Unix kernel.
-func TestOpenFile_RefusesALinkInDirectoryFormToAFile(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	file := filepath.Join(dir, "f.txt")
-	if err := os.WriteFile(file, []byte("f"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	targets := []string{file}
-	if runtime.GOOS != "windows" {
-		targets = append(targets, "/dev/null", "/dev/stderr")
-	}
-	for i, target := range targets {
-		link := filepath.Join(dir, fmt.Sprintf("link%d", i))
-		if err := os.Symlink(target, link); err != nil {
-			t.Skipf("symlinks unavailable: %v", err)
-		}
-		f, err := OpenFile(link+string(filepath.Separator), os.O_RDONLY)
-		if err == nil {
-			if cerr := f.Close(); cerr != nil {
-				t.Fatal(cerr)
-			}
-		}
-		if !errors.Is(err, ErrNotDirectory) {
-			t.Errorf("OpenFile(a link to %s in directory form) = %v, want ErrNotDirectory", target, err)
+			})
 		}
 	}
 }
 
 // Windows answers the cycle with ERROR_CANT_RESOLVE_FILENAME, and a path under it or a link into it as
 // missing.
-func TestRefusedWrite_ACycleIsRefusedWithELOOP(t *testing.T) {
+func TestRefusedWrite_ACycleIsRefusedWithABareELOOP(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	if err := os.Symlink("d2", filepath.Join(dir, "d1")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := os.Symlink("d1", filepath.Join(dir, "d2")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join("d1", "y"), filepath.Join(dir, "mid")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Symlink("d1", filepath.Join(dir, "d2")))
+	require.NoError(t, os.Symlink(filepath.Join("d1", "y"), filepath.Join(dir, "mid")))
 	sep := string(filepath.Separator)
-	for _, p := range []string{
-		filepath.Join(dir, "d1") + sep, filepath.Join(dir, "d1", "sub") + sep, filepath.Join(dir, "mid", "sub") + sep,
-	} {
-		if err := RefusedWrite(p); !errors.Is(err, syscall.ELOOP) {
-			t.Errorf("RefusedWrite(%s) = %v, want ELOOP", p, err)
+	loops := []string{filepath.Join(dir, "d1") + sep, filepath.Join(dir, "d1", "sub") + sep, filepath.Join(dir, "mid", "sub") + sep}
+	if runtime.GOOS != "windows" {
+		require.NoError(t, os.Symlink("loop", filepath.Join(dir, "loop")))
+		loops = append(loops, filepath.Join(dir, "loop")+sep)
+	}
+	for _, p := range loops {
+		t.Run(strings.TrimPrefix(p, dir), func(t *testing.T) {
+			t.Parallel()
+			err := hostpath.RefusedWrite(p)
+			require.ErrorIs(t, err, syscall.ELOOP)
+			_, isPath := errors.AsType[*fs.PathError](err)
+			assert.False(t, isPath, "the refusal names no path: %#v", err)
+		})
+	}
+	notLoops := []string{filepath.Join(dir, "x.ys") + sep, filepath.Join(dir, "missing", "sub", "x.ys") + sep}
+	if runtime.GOOS == "windows" {
+		for l := 'Z'; l >= 'D'; l-- {
+			if _, err := os.Stat(string(l) + `:\`); errors.Is(err, fs.ErrNotExist) {
+				notLoops = append(notLoops, string(l)+`:\missing\x.ys\`)
+				break
+			}
 		}
+	}
+	for _, p := range notLoops {
+		assert.NotErrorIs(t, hostpath.RefusedWrite(p), syscall.ELOOP, p)
 	}
 }

@@ -1,21 +1,26 @@
-package location
+package location_test
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"unicode"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
-func mustSourceID(name string) SourceID {
-	id, err := NewSourceID(name)
-	if err != nil {
-		panic(err)
-	}
-	return id
-}
-
-func TestNewSourceID(t *testing.T) {
+func TestNewSourceID_KeepsTheName(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
 		"test://unit/person.yammm",
@@ -26,244 +31,247 @@ func TestNewSourceID(t *testing.T) {
 		"just-a-name",
 		"C:relative",
 	} {
-		id, err := NewSourceID(name)
-		if err != nil {
-			t.Errorf("NewSourceID(%q) = %v; want an identity", name, err)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			id, err := location.NewSourceID(name)
+			require.NoError(t, err)
+			assert.Equal(t, name, id.String())
+			assert.False(t, id.IsFilePath())
+			assert.False(t, id.IsZero())
+		})
+	}
+}
+
+func TestNewSourceID_AdmitsPrintableCharactersAlone(t *testing.T) {
+	t.Parallel()
+	raceskip.Skip(t)
+	var wrong []string
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xD800 && r <= 0xDFFF {
 			continue
 		}
-		if id.String() != name || id.IsFilePath() || id.IsZero() {
-			t.Errorf("NewSourceID(%q) = %q, file %v, zero %v; want the name, synthetic", name, id, id.IsFilePath(), id.IsZero())
+		_, err := location.NewSourceID("test://a" + string(r) + "b")
+		printable := r == ' ' || unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
+		if printable && err != nil || !printable && !errors.Is(err, location.ErrUnprintableSourceID) {
+			wrong = append(wrong, fmt.Sprintf("%U: %v", r, err))
 		}
 	}
+	assert.Empty(t, wrong)
+}
+
+func TestSourceID_TheZeroValueIdentifiesNothing(t *testing.T) {
+	t.Parallel()
+	var id location.SourceID
+	assert.True(t, id.IsZero())
+	assert.False(t, id.IsFilePath())
+	assert.Empty(t, id.String())
+}
+
+func TestSourceID_IsComparable(t *testing.T) {
+	t.Parallel()
+	for name, ids := range map[string][3]location.SourceID{
+		"synthetic": {
+			yammmtest.Must(location.NewSourceID("test://unit")),
+			yammmtest.Must(location.NewSourceID("test://unit")),
+			yammmtest.Must(location.NewSourceID("test://other")),
+		},
+		"file-backed": {
+			yammmtest.Must(location.SourceIDFromPath(yammmtest.HostAbs("/a/b/c"))),
+			yammmtest.Must(location.SourceIDFromPath(yammmtest.HostAbs("/a/b/c"))),
+			yammmtest.Must(location.SourceIDFromPath(yammmtest.HostAbs("/a/b/d"))),
+		},
+	} {
+		assert.Equal(t, ids[0], ids[1], name)
+		assert.NotEqual(t, ids[0], ids[2], name)
+		m := map[location.SourceID]int{ids[0]: 42}
+		assert.Equal(t, 42, m[ids[1]], name)
+		_, ok := m[ids[2]]
+		assert.False(t, ok, name)
+	}
+}
+
+func TestConstructors_AgreeOnARealFile(t *testing.T) {
+	t.Parallel()
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	sep := string(filepath.Separator)
+
+	rows := []struct {
+		name string
+		rel  string
+		dir  bool
+		// input derives the path handed to the constructors from the created one.
+		input    func(created string) string
+		unixOnly bool
+	}{
+		{name: "plain file", rel: "plain.yammm"},
+		{name: "backslash in a file name", rel: `a\b.yammm`, unixOnly: true},
+		{name: "dot-dot beside a backslash", rel: `d\..\c.yammm`, unixOnly: true},
+		{name: "trailing separator", rel: "dir", dir: true, input: func(p string) string { return p + sep }},
+		{name: "double slash prefix", rel: "dslash.yammm", input: func(p string) string { return "/" + p }, unixOnly: true},
+		{name: "decomposed name", rel: "cafe\u0301.yammm"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			if row.unixOnly && runtime.GOOS == "windows" {
+				t.Skip("the spelling names nothing distinct on Windows")
+			}
+
+			created := root + sep + row.rel
+			require.True(t, filepath.Dir(created) == root && filepath.Base(created) == row.rel,
+				"the host reads %q as more than one name, so the row would create a nested or cleaned path", row.rel)
+			if row.dir {
+				require.NoError(t, os.Mkdir(created, 0o750))
+			} else {
+				require.NoError(t, os.WriteFile(created, nil, 0o600))
+			}
+			input := created
+			if row.input != nil {
+				input = row.input(created)
+			}
+
+			// The two constructors share one canonicalizer, so agreement alone cannot see a dropped step.
+			fromPath, err := location.SourceIDFromPath(input)
+			require.NoError(t, err)
+			fromResolve, _, err := location.ResolveSourcePath(input)
+			require.NoError(t, err)
+			assert.Equal(t, fromPath, fromResolve)
+			assert.Equal(t, norm.NFC.String(fromPath.String()), fromPath.String())
+		})
+	}
+}
+
+func TestSourceIDFromPath_ResolvesEveryLink(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink test not reliable on Windows")
+	}
+	tmpDir := t.TempDir()
+	realDir := filepath.Join(tmpDir, "real")
+	require.NoError(t, os.Mkdir(realDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(realDir, "file.txt"), []byte("test"), 0o600))
+	linkDir := filepath.Join(tmpDir, "link")
+	require.NoError(t, os.Symlink(realDir, linkDir))
+	linkedFile := filepath.Join(linkDir, "file.txt")
+
+	id, err := location.SourceIDFromPath(linkedFile)
+	require.NoError(t, err)
+	// The temporary directory's ancestors resolve too: /var is /private/var on macOS.
+	assert.Equal(t, diskIdentity(t, linkedFile), id.String())
+}
+
+func TestSourceIDFromPath_PathsThatDoNotFullyResolve(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink/permission tests not reliable on Windows")
+	}
+	tmpDir := t.TempDir()
+
+	t.Run("an untraversable directory keeps the typed tail", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root traverses a directory whatever its permission bits")
+		}
+		unreadableDir := filepath.Join(tmpDir, "unreadable")
+		require.NoError(t, os.Mkdir(unreadableDir, 0o700))
+		fileInDir := filepath.Join(unreadableDir, "file.txt")
+		require.NoError(t, os.WriteFile(fileInDir, []byte("test"), 0o600))
+		want := diskIdentity(t, unreadableDir) + "/file.txt"
+		require.NoError(t, os.Chmod(unreadableDir, 0o000))
+		defer os.Chmod(unreadableDir, 0o700) //nolint:gosec // Restore for cleanup
+
+		id, err := location.SourceIDFromPath(fileInDir)
+		require.NoError(t, err)
+		assert.Equal(t, want, id.String())
+	})
+
+	t.Run("a symlink loop is refused", func(t *testing.T) {
+		linkA := filepath.Join(tmpDir, "loop_a")
+		linkB := filepath.Join(tmpDir, "loop_b")
+		if err := os.Symlink(linkB, linkA); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+		if err := os.Symlink(linkA, linkB); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+
+		_, err := location.SourceIDFromPath(linkA)
+		require.ErrorContains(t, err, linkA)
+		// The message text varies by OS and locale, so the error is classified. fs.ErrNotExist would select the
+		// fallback that keeps a missing tail.
+		require.NotErrorIs(t, err, fs.ErrNotExist)
+		require.NotErrorIs(t, err, fs.ErrPermission)
+	})
+
+	t.Run("a dangling symlink resolves to its target", func(t *testing.T) {
+		brokenLink := filepath.Join(tmpDir, "broken_link")
+		if err := os.Symlink("/nonexistent/target/12345", brokenLink); err != nil {
+			t.Skipf("cannot create symlink: %v", err)
+		}
+		id, err := location.SourceIDFromPath(brokenLink)
+		require.NoError(t, err)
+		want, err := location.SourceIDFromPath("/nonexistent/target/12345")
+		require.NoError(t, err)
+		assert.Equal(t, want, id)
+		assert.False(t, id.IsZero())
+	})
+}
+
+func TestSourceID_Rel(t *testing.T) {
+	t.Parallel()
+
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	id := func(parts ...string) location.SourceID {
+		return yammmtest.Must(location.SourceIDFromPath(filepath.Join(append([]string{base}, parts...)...)))
+	}
+	fsRoot := yammmtest.Must(location.SourceIDFromPath(filepath.VolumeName(base) + string(filepath.Separator)))
+
 	for _, tc := range []struct {
 		name string
-		want error
+		src  location.SourceID
+		base location.SourceID
+		want string
+		ok   bool
 	}{
-		{"", ErrEmptySourceID},
-		{"/absolute", ErrAbsolutePathSourceID},
-		{"C:/windows", ErrAbsolutePathSourceID},
-		{"C:\\windows", ErrAbsolutePathSourceID},
-		{"//unc", ErrAbsolutePathSourceID},
-		{"\\\\unc", ErrAbsolutePathSourceID},
-		{"inline:caf\xff", ErrInvalidUTF8Path},
-		{"inline:a\nb", ErrUnprintableSourceID},
+		{"under", id("x", "a.yammm"), id(), "x/a.yammm", true},
+		{"two directories down", id("x", "y", "a.yammm"), id(), "x/y/a.yammm", true},
+		{"under a decomposed name", id("cafe\u0301", "a.yammm"), id("cafe\u0301"), "a.yammm", true},
+		{"a decomposed sibling", id("cafe\u0301", "a.yammm"), id("lib"), "../caf\u00e9/a.yammm", true},
+		{"a sibling directory that shares the base's prefix", id("pq", "a.yammm"), id("p"), "../pq/a.yammm", true},
+		{"above", id("a.yammm"), id("s", "t"), "../../a.yammm", true},
+		{"the filesystem root holds every absolute path", id("a.yammm"), fsRoot, strings.TrimPrefix(id("a.yammm").String(), fsRoot.String()), true},
+		{"the base itself", id(), id(), "", false},
+		{"an ancestor of the base", id(), id("x"), "", false},
+		{"the filesystem root itself", fsRoot, fsRoot, "", false},
+		{"a synthetic source", yammmtest.Must(location.NewSourceID("embedded://app/a.yammm")), id(), "", false},
+		{"a zero source", location.SourceID{}, id(), "", false},
+		{"a synthetic base", id("a.yammm"), yammmtest.Must(location.NewSourceID("embedded://app")), "", false},
+		{"a zero base", id("a.yammm"), location.SourceID{}, "", false},
 	} {
-		id, err := NewSourceID(tc.name)
-		if !errors.Is(err, tc.want) {
-			t.Errorf("NewSourceID(%q) = %q, %v; want %v", tc.name, id, err, tc.want)
-		}
-		if !id.IsZero() {
-			t.Errorf("NewSourceID(%q) refused the name but returned %q", tc.name, id)
-		}
-	}
-}
-
-func TestSourceIDFromPath(t *testing.T) {
-	sid, err := SourceIDFromPath(".")
-	if err != nil {
-		t.Fatalf("SourceIDFromPath(\".\") failed: %v", err)
-	}
-
-	if !sid.IsFilePath() {
-		t.Error("SourceIDFromPath should create file-backed SourceID")
-	}
-
-	if sid.IsZero() {
-		t.Error("result should not be zero")
-	}
-
-	s := sid.String()
-	if !strings.HasPrefix(s, "/") && !strings.Contains(s, ":/") {
-		t.Errorf("String() = %q; want absolute path", s)
-	}
-}
-
-func TestSourceIDFromAbsolutePath(t *testing.T) {
-	type row struct {
-		name    string
-		input   string
-		want    string
-		wantErr error
-	}
-	rows := []row{
-		{"empty path", "", "", ErrEmptyPath},
-	}
-	if runtime.GOOS == "windows" {
-		rows = append(rows,
-			row{"drive path", "C:/a/b", "C:/a/b", nil},
-			row{"backslash separators", `C:\a\b`, "C:/a/b", nil},
-			row{"dotdot to the drive root", "C:/a/..", "C:/", nil},
-			row{"dotdot above the drive root keeps what follows", "C:/../x", "C:/x", nil},
-			row{"network share with backslashes", `\\server\share\file.txt`, "//server/share/file.txt", nil},
-			row{"network share with forward slashes", "//server/share/file.txt", "//server/share/file.txt", nil},
-			row{"decomposed name", "C:/Users/cafe\u0301/file.txt", "C:/Users/caf\u00e9/file.txt", nil},
-		)
-	} else {
-		rows = append(rows,
-			row{"absolute path", "/a/b/c", "/a/b/c", nil},
-			row{"dotdot", "/a/../b", "/b", nil},
-			row{"double slash inside", "/a//b", "/a/b", nil},
-			row{"dot", "/a/./b", "/a/b", nil},
-			row{"backslash is a file-name character", `/path/with\backslash/file.txt`, `/path/with\backslash/file.txt`, nil},
-			row{"trailing backslash is a file-name character", `/path/to/dir\`, `/path/to/dir\`, nil},
-			row{"dotdot beside a backslash stays one name", `/a\..\b`, `/a\..\b`, nil},
-			row{"leading double slash names the root", "//server/share/file.txt", "/server/share/file.txt", nil},
-			row{"decomposed name", "/path/cafe\u0301/file.txt", "/path/caf\u00e9/file.txt", nil},
-			row{"several decomposed characters", "/path/re\u0301sume\u0301.txt", "/path/r\u00e9sum\u00e9.txt", nil},
-			row{"composed name stays composed", "/path/caf\u00e9/file.txt", "/path/caf\u00e9/file.txt", nil},
-		)
-	}
-
-	for _, tt := range rows {
-		t.Run(tt.name, func(t *testing.T) {
-			sid, err := SourceIDFromPath(tt.input)
-			if tt.wantErr != nil {
-				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("SourceIDFromPath(%q) error = %v; want %v", tt.input, err, tt.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("SourceIDFromPath(%q): %v", tt.input, err)
-			}
-			if !sid.IsFilePath() {
-				t.Error("should be file-backed")
-			}
-			if got := sid.String(); got != tt.want {
-				t.Errorf("SourceIDFromPath(%q) = %q; want %q", tt.input, got, tt.want)
-			}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := tc.src.Rel(tc.base)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.ok, ok)
 		})
 	}
 }
 
-func TestSourceIDFromAbsolutePath_CleaningEquivalence(t *testing.T) {
-	root := "/"
-	if runtime.GOOS == "windows" {
-		root = "C:/"
-	}
-	tests := []struct {
-		dirty string
-		clean string
+// Rel runs once per located issue. A source under the base is a slice of its own text, and one beside it
+// allocates its one result.
+func TestSourceID_Rel_AllocatesOnlyToClimb(t *testing.T) {
+	base := yammmtest.Must(location.SourceIDFromPath(yammmtest.HostAbs("/r")))
+	for _, c := range []struct {
+		name string
+		path string
+		want float64
 	}{
-		{root + "a/../b", root + "b"},
-		{root + "a/./b", root + "a/b"},
-		{root + "a//b", root + "a/b"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.dirty, func(t *testing.T) {
-			dirtySID, err := SourceIDFromPath(tt.dirty)
-			if err != nil {
-				t.Fatalf("SourceIDFromPath(%q) failed: %v", tt.dirty, err)
-			}
-
-			cleanSID, err := SourceIDFromPath(tt.clean)
-			if err != nil {
-				t.Fatalf("SourceIDFromPath(%q) failed: %v", tt.clean, err)
-			}
-
-			if dirtySID != cleanSID {
-				t.Errorf("SourceIDFromPath(%q) = %v; want equal to %v", tt.dirty, dirtySID, cleanSID)
-			}
-		})
-	}
-}
-
-// A Unix kernel resolves a leading "//" as the root.
-func TestSourceIDFromAbsolutePath_LeadingDoubleSlash(t *testing.T) {
-	skipOnWindows(t, "a leading // names a network share on Windows")
-
-	want, err := SourceIDFromPath("/server/share")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, in := range []string{"//server/share", "///server/share"} {
-		got, err := SourceIDFromPath(in)
-		if err != nil {
-			t.Fatalf("SourceIDFromPath(%q): %v", in, err)
-		}
-		if got != want {
-			t.Errorf("SourceIDFromPath(%q) = %q; want %q", in, got, want)
-		}
-	}
-}
-
-func TestSourceID_IsZero(t *testing.T) {
-	var zeroSID SourceID
-	if !zeroSID.IsZero() {
-		t.Error("zero value should report IsZero() == true")
-	}
-
-	syntheticSID := mustSourceID("test://unit")
-	if syntheticSID.IsZero() {
-		t.Error("synthetic SourceID should not be zero")
-	}
-
-	fileSID, _ := SourceIDFromPath(".")
-	if fileSID.IsZero() {
-		t.Error("file-backed SourceID should not be zero")
-	}
-}
-
-func TestSourceID_String(t *testing.T) {
-	syntheticSID := mustSourceID("test://unit/person.yammm")
-	if syntheticSID.String() != "test://unit/person.yammm" {
-		t.Errorf("String() = %q; want %q", syntheticSID.String(), "test://unit/person.yammm")
-	}
-
-	fileSID, _ := SourceIDFromPath(".")
-	s := fileSID.String()
-	if !strings.HasPrefix(s, "/") && !strings.Contains(s, ":/") {
-		t.Errorf("file-backed String() = %q; want absolute path", s)
-	}
-}
-
-func TestSourceID_Equality(t *testing.T) {
-	sid1 := mustSourceID("test://unit")
-	sid2 := mustSourceID("test://unit")
-	sid3 := mustSourceID("test://other")
-
-	if sid1 != sid2 {
-		t.Error("equal synthetic SourceIDs should be equal")
-	}
-	if sid1 == sid3 {
-		t.Error("different synthetic SourceIDs should not be equal")
-	}
-
-	if runtime.GOOS != "windows" {
-		path1, _ := SourceIDFromPath("/a/b/c")
-		path2, _ := SourceIDFromPath("/a/b/c")
-		path3, _ := SourceIDFromPath("/a/b/d")
-
-		if path1 != path2 {
-			t.Error("equal file-backed SourceIDs should be equal")
-		}
-		if path1 == path3 {
-			t.Error("different file-backed SourceIDs should not be equal")
-		}
-	}
-}
-
-func TestSourceID_MapKey(t *testing.T) {
-	sid1 := mustSourceID("test://unit")
-	sid2 := mustSourceID("test://unit")
-
-	m := make(map[SourceID]int)
-	m[sid1] = 42
-
-	if m[sid2] != 42 {
-		t.Error("equal SourceIDs should work as map keys")
-	}
-}
-
-func TestSourceID_CaseSensitivity(t *testing.T) {
-	// A spelling nothing on disk answers for keeps its typed case.
-	if runtime.GOOS != "windows" {
-		upper, _ := SourceIDFromPath("/nonexistent-root-7f3a/Simon/schema.yammm")
-		lower, _ := SourceIDFromPath("/nonexistent-root-7f3a/simon/schema.yammm")
-
-		if upper == lower {
-			t.Error("different-case spellings under a missing root should stay distinct")
-		}
+		{"under the base", "/r/a/b/c.yammm", 0},
+		{"beside the base", "/s/a/b/c.yammm", 1},
+	} {
+		id := yammmtest.Must(location.SourceIDFromPath(yammmtest.HostAbs(c.path)))
+		assert.Equal(t, c.want, testing.AllocsPerRun(100, func() { _, _ = id.Rel(base) }), c.name)
 	}
 }

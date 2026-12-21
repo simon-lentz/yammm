@@ -1,50 +1,44 @@
-package location
+package location_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/simon-lentz/yammm/location"
+)
 
 func TestPosition_IsValid(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
+	for _, tt := range []struct {
 		name string
-		pos  Position
+		pos  location.Position
 		want bool
 	}{
-		{"the zero value", Position{}, false},
-		{"an offset with no line", Position{Offset: 12}, false},
-		{"a column with no line", Position{Column: 3}, false},
-		{"a negative line", Position{Line: -1, Column: 1}, false},
-		{"the first byte", Position{Line: 1, Column: 1, Offset: 0}, true},
-		{"a later position", Position{Line: 10, Column: 5, Offset: 42}, true},
-		{"a line with no column", Position{Line: 2}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tt.pos.IsValid(); got != tt.want {
-				t.Errorf("%#v.IsValid() = %v; want %v", tt.pos, got, tt.want)
-			}
-		})
+		{"the zero value", location.Position{}, false},
+		{"an offset with no line", location.Position{Offset: 12}, false},
+		{"a column with no line", location.Position{Column: 3}, false},
+		{"a negative line", location.Position{Line: -1, Column: 1}, false},
+		{"the first byte", location.Position{Line: 1, Column: 1, Offset: 0}, true},
+		{"a later position", location.Position{Line: 10, Column: 5, Offset: 42}, true},
+		{"a line with no column", location.Position{Line: 2}, true},
+	} {
+		assert.Equal(t, tt.want, tt.pos.IsValid(), tt.name)
 	}
 }
 
 func TestPosition_String(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
+	for _, tt := range []struct {
 		name string
-		pos  Position
+		pos  location.Position
 		want string
 	}{
-		{"the zero value", Position{}, "<unknown>"},
-		{"an offset with no line", Position{Offset: 7}, "<unknown>"},
-		{"the first byte", Position{Line: 1, Column: 1}, "1:1"},
-		{"a later position", Position{Line: 10, Column: 5, Offset: 42}, "10:5"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tt.pos.String(); got != tt.want {
-				t.Errorf("String() = %q; want %q", got, tt.want)
-			}
-		})
+		{"the zero value", location.Position{}, "<unknown>"},
+		{"an offset with no line", location.Position{Offset: 7}, "<unknown>"},
+		{"the first byte", location.Position{Line: 1, Column: 1}, "1:1"},
+		{"a later position", location.Position{Line: 10, Column: 5, Offset: 42}, "10:5"},
+	} {
+		assert.Equal(t, tt.want, tt.pos.String(), tt.name)
 	}
 }
