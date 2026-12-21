@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,14 +15,9 @@ import (
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
-// builtinEvaluator lets a builtin evaluate its lambda body.
-type builtinEvaluator interface {
-	evaluate(ctx context.Context, e expr.Expression, scope Scope) (any, error)
-}
-
 // builtinFunc implements one builtin. lhs is the receiver, args are evaluated, and params and body are the
 // lambda's, its body unevaluated.
-type builtinFunc func(ctx context.Context, ev builtinEvaluator, lhs any, args []any, params []string, body expr.Expression, scope Scope) (any, error)
+type builtinFunc func(ctx context.Context, ev *Evaluator, lhs any, args []any, params []string, body expr.Expression, scope *Scope) (any, error)
 
 // builtinDef pairs a builtin's implementation with its catalogue spec.
 type builtinDef struct {
@@ -102,7 +96,7 @@ func lookupBuiltin(name string) (builtinDef, bool) {
 	return def, ok
 }
 
-func builtinReduce(ctx context.Context, ev builtinEvaluator, lhs any, args []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinReduce(ctx context.Context, ev *Evaluator, lhs any, args []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("Reduce", lhs)
 	if err != nil {
 		return nil, err
@@ -145,7 +139,7 @@ func builtinReduce(ctx context.Context, ev builtinEvaluator, lhs any, args []any
 	return memo, nil
 }
 
-func builtinMap(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinMap(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("Map", lhs)
 	if err != nil {
 		return nil, err
@@ -168,7 +162,7 @@ func builtinMap(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, para
 	return result, nil
 }
 
-func builtinFilter(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinFilter(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("Filter", lhs)
 	if err != nil {
 		return nil, err
@@ -197,7 +191,7 @@ func builtinFilter(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, p
 	return result, nil
 }
 
-func builtinCount(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinCount(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("Count", lhs)
 	if err != nil {
 		return nil, err
@@ -226,7 +220,7 @@ func builtinCount(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, pa
 	return count, nil
 }
 
-func builtinAll(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinAll(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("All", lhs)
 	if err != nil {
 		return nil, err
@@ -258,7 +252,7 @@ func builtinAll(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, para
 	return true, nil
 }
 
-func builtinAny(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinAny(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("Any", lhs)
 	if err != nil {
 		return nil, err
@@ -286,7 +280,7 @@ func builtinAny(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, para
 	return false, nil
 }
 
-func builtinAllOrNone(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinAllOrNone(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	slice, err := asSlice("AllOrNone", lhs)
 	if err != nil {
 		return nil, err
@@ -319,7 +313,7 @@ func builtinAllOrNone(ctx context.Context, ev builtinEvaluator, lhs any, _ []any
 	return count == 0 || count == len(slice), nil
 }
 
-func builtinCompact(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinCompact(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Compact", lhs)
 	if err != nil {
 		return nil, err
@@ -334,7 +328,7 @@ func builtinCompact(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ [
 	return result, nil
 }
 
-func builtinUnique(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinUnique(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Unique", lhs)
 	if err != nil {
 		return nil, err
@@ -361,7 +355,7 @@ func builtinUnique(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []
 	return result, nil
 }
 
-func builtinLen(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinLen(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	switch v := lhs.(type) {
 	case nil:
 		return int64(0), nil
@@ -373,28 +367,12 @@ func builtinLen(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	case immutable.Slice:
 		return int64(v.Len()), nil
 	case immutable.Properties:
-		// Properties is a struct, so the reflect.Map arm below never sees it.
 		return int64(v.Len()), nil
 	}
-
-	rv := reflect.ValueOf(lhs)
-	switch rv.Kind() {
-	case reflect.Slice:
-		if rv.IsNil() {
-			return int64(0), nil
-		}
-		return int64(rv.Len()), nil
-	case reflect.Map:
-		if rv.IsNil() {
-			return int64(0), nil
-		}
-		return int64(rv.Len()), nil
-	}
-
 	return nil, receiverError("Len", "a string, a list or a map", lhs)
 }
 
-func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinSum(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Sum", lhs)
 	if err != nil {
 		return nil, err
@@ -440,7 +418,7 @@ func builtinSum(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	return sum, nil
 }
 
-func builtinFirst(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinFirst(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("First", lhs)
 	if err != nil {
 		return nil, err
@@ -452,7 +430,7 @@ func builtinFirst(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	return slice[0], nil
 }
 
-func builtinLast(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinLast(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Last", lhs)
 	if err != nil {
 		return nil, err
@@ -464,7 +442,7 @@ func builtinLast(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 	return slice[len(slice)-1], nil
 }
 
-func builtinSort(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinSort(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Sort", lhs)
 	if err != nil {
 		return nil, err
@@ -497,7 +475,7 @@ func builtinSort(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 	return result, nil
 }
 
-func builtinReverse(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinReverse(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Reverse", lhs)
 	if err != nil {
 		return nil, err
@@ -514,7 +492,7 @@ func builtinReverse(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ [
 	return result, nil
 }
 
-func builtinFlatten(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinFlatten(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Flatten", lhs)
 	if err != nil {
 		return nil, err
@@ -535,7 +513,7 @@ func builtinFlatten(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ [
 	return result, nil
 }
 
-func builtinContains(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinContains(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Contains", lhs)
 	if err != nil {
 		return nil, err
@@ -550,7 +528,7 @@ func builtinContains(_ context.Context, _ builtinEvaluator, lhs any, args []any,
 	return false, nil
 }
 
-func builtinThen(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinThen(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	if lhs == nil {
 		return nil, nil //nolint:nilnil // short-circuit: nothing to evaluate
 	}
@@ -564,14 +542,14 @@ func builtinThen(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, par
 	return ev.evaluate(ctx, body, childScope)
 }
 
-func builtinLest(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, _ []string, body expr.Expression, scope Scope) (any, error) {
+func builtinLest(ctx context.Context, ev *Evaluator, lhs any, _ []any, _ []string, body expr.Expression, scope *Scope) (any, error) {
 	if lhs != nil {
 		return lhs, nil
 	}
 	return ev.evaluate(ctx, body, scope)
 }
 
-func builtinWith(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, params []string, body expr.Expression, scope Scope) (any, error) {
+func builtinWith(ctx context.Context, ev *Evaluator, lhs any, _ []any, params []string, body expr.Expression, scope *Scope) (any, error) {
 	paramName := "0"
 	if len(params) > 0 {
 		paramName = params[0]
@@ -581,7 +559,7 @@ func builtinWith(ctx context.Context, ev builtinEvaluator, lhs any, _ []any, par
 	return ev.evaluate(ctx, body, childScope)
 }
 
-func builtinAbs(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinAbs(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if i, ok := value.GetInt64(lhs); ok {
 		if i == math.MinInt64 {
 			return nil, errors.New("integer overflow in Abs")
@@ -597,7 +575,7 @@ func builtinAbs(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []str
 	return nil, receiverError("Abs", "a number", lhs)
 }
 
-func builtinFloor(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinFloor(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if i, ok := value.GetInt64(lhs); ok {
 		return i, nil
 	}
@@ -607,7 +585,7 @@ func builtinFloor(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	return nil, receiverError("Floor", "a number", lhs)
 }
 
-func builtinCeil(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinCeil(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if i, ok := value.GetInt64(lhs); ok {
 		return i, nil
 	}
@@ -617,7 +595,7 @@ func builtinCeil(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 	return nil, receiverError("Ceil", "a number", lhs)
 }
 
-func builtinRound(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinRound(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if i, ok := value.GetInt64(lhs); ok {
 		return i, nil
 	}
@@ -627,7 +605,7 @@ func builtinRound(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	return nil, receiverError("Round", "a number", lhs)
 }
 
-func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinMin(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if len(args) == 1 {
 		if err := refuseListOperand("Min", lhs, args[0]); err != nil {
 			return nil, err
@@ -663,7 +641,7 @@ func builtinMin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []
 	return result, nil
 }
 
-func builtinMax(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinMax(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if len(args) == 1 {
 		if err := refuseListOperand("Max", lhs, args[0]); err != nil {
 			return nil, err
@@ -716,7 +694,7 @@ func isList(v any) bool {
 	return ok
 }
 
-func builtinCompare(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinCompare(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	cmp, err := value.Order(lhs, args[0])
 	if err != nil {
 		return nil, orderError("Compare", err)
@@ -724,7 +702,7 @@ func builtinCompare(_ context.Context, _ builtinEvaluator, lhs any, args []any, 
 	return int64(cmp), nil
 }
 
-func builtinUpper(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinUpper(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Upper", "a string", lhs)
@@ -732,7 +710,7 @@ func builtinUpper(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	return strings.ToUpper(s), nil
 }
 
-func builtinLower(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinLower(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Lower", "a string", lhs)
@@ -740,7 +718,7 @@ func builtinLower(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []s
 	return strings.ToLower(s), nil
 }
 
-func builtinTrim(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinTrim(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Trim", "a string", lhs)
@@ -748,7 +726,7 @@ func builtinTrim(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []st
 	return strings.TrimSpace(s), nil
 }
 
-func builtinTrimPrefix(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinTrimPrefix(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("TrimPrefix", "a string", lhs)
@@ -760,7 +738,7 @@ func builtinTrimPrefix(_ context.Context, _ builtinEvaluator, lhs any, args []an
 	return strings.TrimPrefix(s, prefix), nil
 }
 
-func builtinTrimSuffix(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinTrimSuffix(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("TrimSuffix", "a string", lhs)
@@ -772,7 +750,7 @@ func builtinTrimSuffix(_ context.Context, _ builtinEvaluator, lhs any, args []an
 	return strings.TrimSuffix(s, suffix), nil
 }
 
-func builtinSplit(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinSplit(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Split", "a string", lhs)
@@ -789,7 +767,7 @@ func builtinSplit(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 	return result, nil
 }
 
-func builtinJoin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinJoin(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Join", lhs)
 	if err != nil {
 		return nil, err
@@ -809,7 +787,7 @@ func builtinJoin(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ [
 	return strings.Join(parts, sep), nil
 }
 
-func builtinStartsWith(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinStartsWith(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("StartsWith", "a string", lhs)
@@ -821,7 +799,7 @@ func builtinStartsWith(_ context.Context, _ builtinEvaluator, lhs any, args []an
 	return strings.HasPrefix(s, prefix), nil
 }
 
-func builtinEndsWith(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinEndsWith(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("EndsWith", "a string", lhs)
@@ -833,7 +811,7 @@ func builtinEndsWith(_ context.Context, _ builtinEvaluator, lhs any, args []any,
 	return strings.HasSuffix(s, suffix), nil
 }
 
-func builtinReplace(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinReplace(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Replace", "a string", lhs)
@@ -849,7 +827,7 @@ func builtinReplace(_ context.Context, _ builtinEvaluator, lhs any, args []any, 
 	return strings.ReplaceAll(s, old, replacement), nil
 }
 
-func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinSubstring(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Substring", "a string", lhs)
@@ -894,12 +872,8 @@ func builtinSubstring(_ context.Context, _ builtinEvaluator, lhs any, args []any
 	return string(runes[int(start):int(end)]), nil
 }
 
-func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
-	re, ok := args[0].(*regexp.Regexp)
-	if !ok {
-		return nil, argumentError("Match", "a pattern literal", 1, args[0])
-	}
-
+func builtinMatch(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
+	re := args[0].(*regexp.Regexp) //nolint:errcheck // the load requires a pattern literal
 	s, ok := lhs.(string)
 	if !ok {
 		return nil, receiverError("Match", "a string", lhs)
@@ -913,7 +887,7 @@ func builtinMatch(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ 
 	return result, nil
 }
 
-func builtinTypeOf(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinTypeOf(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	return dslTypeName(lhs), nil
 }
 
@@ -953,12 +927,10 @@ func operandsError(op, what string, left, right any) error {
 	return fmt.Errorf("%s takes %s, and its operands are %s and %s", op, what, described(left), described(right))
 }
 
-// orderError names the kinds of a pair the total order does not rank, and wraps any other error.
+// orderError names the kinds of a pair the total order does not rank, the one error [value.Order] gives.
 func orderError(name string, err error) error {
-	if ue, ok := errors.AsType[*value.UnorderedError](err); ok {
-		return fmt.Errorf("%s cannot rank %s against %s", name, described(ue.Left), described(ue.Right))
-	}
-	return fmt.Errorf("%s: %w", name, err)
+	ue, _ := errors.AsType[*value.UnorderedError](err)
+	return fmt.Errorf("%s cannot rank %s against %s", name, described(ue.Left), described(ue.Right))
 }
 
 // described names v's kind with its article: "nil", "an integer", "a list".
@@ -968,8 +940,6 @@ func described(v any) string {
 		return name
 	case "integer":
 		return "an integer"
-	case "unknown":
-		return "a value of unknown kind"
 	default:
 		return "a " + name
 	}
@@ -978,11 +948,10 @@ func described(v any) string {
 // dslTypeName returns v's kind as TypeOf reports it. A Timestamp, Date or UUID is a "string", since
 // invariants read coerced values.
 func dslTypeName(v any) string {
-	if v == nil {
-		return "nil"
-	}
 	switch v.(type) {
-	case immutable.Slice:
+	case nil:
+		return "nil"
+	case immutable.Slice, []any:
 		return "list"
 	case immutable.Properties:
 		return "map"
@@ -998,29 +967,21 @@ func dslTypeName(v any) string {
 		return "string"
 	case value.UnspecifiedKind:
 	}
-	if t := reflect.TypeOf(v); t != nil {
-		switch t.Kind() {
-		case reflect.Slice:
-			return "list"
-		case reflect.Map:
-			return "map"
-		}
-	}
-	return "unknown"
+	panic(fmt.Sprintf("eval: a value of type %T", v))
 }
 
-func builtinIsNil(_ context.Context, _ builtinEvaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinIsNil(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	return value.Absent(lhs), nil
 }
 
-func builtinDefault(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinDefault(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if lhs == nil {
 		return args[0], nil
 	}
 	return lhs, nil
 }
 
-func builtinCoalesce(_ context.Context, _ builtinEvaluator, lhs any, args []any, _ []string, _ expr.Expression, _ Scope) (any, error) {
+func builtinCoalesce(_ context.Context, _ *Evaluator, lhs any, args []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	if lhs != nil {
 		return lhs, nil
 	}

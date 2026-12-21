@@ -206,7 +206,7 @@ func (p *exprParser) operators(minPrec int) (expr.Expression, int, error) {
 			if h, err = p.level(t, h); err != nil {
 				return nil, 0, err
 			}
-			left = expr.SExpr{expr.Op("."), left, expr.NewLiteral(name.Value)}
+			left = expr.SExpr{expr.Op("."), left, &expr.Literal{Val: name.Value}}
 
 		case t.Type == p.tok.qmark && precIf >= minPrec:
 			p.next()
@@ -323,10 +323,10 @@ func (p *exprParser) prefix() (expr.Expression, int, error) {
 		return append(expr.SExpr{expr.Op("[]")}, elems...), h, nil
 	case p.tok.variable:
 		p.next()
-		return expr.SExpr{expr.Op("$"), expr.NewLiteral(t.Value[1:])}, 1, nil
+		return expr.SExpr{expr.Op("$"), &expr.Literal{Val: t.Value[1:]}}, 1, nil
 	case p.tok.uscore:
 		p.next()
-		return expr.NewLiteral(nil), 1, nil
+		return &expr.Literal{Val: nil}, 1, nil
 	case p.tok.integer, p.tok.float:
 		return p.number(t, nil), 1, nil
 	case p.tok.str, p.tok.regexp:
@@ -336,7 +336,7 @@ func (p *exprParser) prefix() (expr.Expression, int, error) {
 			return nil, 0, p.errf(t, "unexpected keyword %q in an expression", t.Value)
 		}
 		p.next()
-		return expr.SExpr{expr.Op("p"), expr.NewLiteral(t.Value)}, 1, nil
+		return expr.SExpr{expr.Op("p"), &expr.Literal{Val: t.Value}}, 1, nil
 	case p.tok.lcWord:
 		e, err := p.lcWord(t)
 		return e, 1, err
@@ -360,14 +360,14 @@ func (p *exprParser) number(t, sign *lexer.Token) expr.Expression {
 			p.diagf(start, end, "invalid integer literal: %v", err)
 			return p.literalWithNoValue(IntegerLiteral)
 		}
-		return expr.NewLiteral(i)
+		return &expr.Literal{Val: i}
 	}
 	f, err := strconv.ParseFloat(text, 64)
 	if err != nil {
 		p.diagf(start, end, "invalid float literal: %v", err)
 		return p.literalWithNoValue(FloatLiteral)
 	}
-	return expr.NewLiteral(f)
+	return &expr.Literal{Val: f}
 }
 
 // literal converts a string or a pattern token. When the conversion fails it substitutes a nil literal, so
@@ -386,7 +386,7 @@ func (p *exprParser) literal(t *lexer.Token) expr.Expression {
 			p.diagf(start, end, "invalid string literal: %s", strings.TrimPrefix(err.Error(), unquotePrefix))
 			return p.literalWithNoValue(StringLiteral)
 		}
-		return expr.NewLiteral(s)
+		return &expr.Literal{Val: s}
 	}
 	// A byte that is no part of a character leaves no text to compile. regexp reads a NUL and a byte order
 	// mark as characters, so a compile error beside one is the pattern's own.
@@ -401,7 +401,7 @@ func (p *exprParser) literal(t *lexer.Token) expr.Expression {
 	if _, refused := nextTextFault(t.Value, 0); refused {
 		return p.literalWithNoValue(RegexLiteral)
 	}
-	return expr.NewLiteral(re)
+	return &expr.Literal{Val: re}
 }
 
 // literalWithNoValue stands in for a literal of kind that has no value. noValue names the nil literal, so no
@@ -416,17 +416,17 @@ func (p *exprParser) lcWord(t *lexer.Token) (expr.Expression, error) {
 	switch t.Value {
 	case "nil":
 		p.next()
-		return expr.NewLiteral(nil), nil
+		return &expr.Literal{Val: nil}, nil
 	case "true", "false":
 		p.next()
-		return expr.NewLiteral(t.Value == "true"), nil
+		return &expr.Literal{Val: t.Value == "true"}, nil
 	case "as", "part":
 		return nil, p.errf(t, "unexpected keyword %q in an expression", t.Value)
 	case "in":
 		return nil, p.errf(t, "unexpected 'in' in an expression")
 	}
 	p.next()
-	return expr.SExpr{expr.Op("p"), expr.NewLiteral(t.Value)}, nil
+	return expr.SExpr{expr.Op("p"), &expr.Literal{Val: t.Value}}, nil
 }
 
 // fcall parses the optional (args), |params| and { body } tail of a pipeline call, and returns the height of
@@ -441,14 +441,14 @@ func (p *exprParser) fcall(lhs expr.Expression, name string) (expr.Expression, i
 		if err != nil {
 			return nil, 0, err
 		}
-		args, h = expr.NewLiteral(list), ah
+		args, h = &expr.Literal{Val: list}, ah
 	}
 	if p.lx.Peek().Type == p.tok.pipe {
 		names, err := p.lambdaParams()
 		if err != nil {
 			return nil, 0, err
 		}
-		params = expr.NewLiteral(names)
+		params = &expr.Literal{Val: names}
 	}
 	if p.lx.Peek().Type == p.tok.lbrace {
 		p.next()
@@ -462,10 +462,10 @@ func (p *exprParser) fcall(lhs expr.Expression, name string) (expr.Expression, i
 		body, h = inner, max(h, bh)
 	}
 	if args == nil {
-		args = expr.NewLiteral([]expr.Expression{})
+		args = &expr.Literal{Val: []expr.Expression{}}
 	}
 	if params == nil {
-		params = expr.NewLiteral([]string{})
+		params = &expr.Literal{Val: []string{}}
 	}
 	return expr.SExpr{expr.Op(name), lhs, args, params, body}, h, nil
 }

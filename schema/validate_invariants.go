@@ -842,7 +842,7 @@ func (c *completer) typeStrayBody(params []string, body expr.Expression, sc *sta
 // typeProperty resolves a bare name as the evaluator's scope does: a lambda variable, else a member of the
 // owner. An unknown name is silent on a type whose merged view may lack the member.
 func (c *completer) typeProperty(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
-	name, _ := expr.StringLiteral(children[0])
+	name := expr.StringLiteral(children[0])
 	if t, found := sc.lookupVar(name); found {
 		return t
 	}
@@ -873,7 +873,7 @@ func (c *completer) relationMiscased(owner, t Type, name string, inv Invariant) 
 // typeVariable resolves a lambda parameter, a member of the owner, or a numeric variable, in the evaluator's
 // order. A numeric variable no lambda binds is nil.
 func (c *completer) typeVariable(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
-	name, _ := expr.StringLiteral(children[0])
+	name := expr.StringLiteral(children[0])
 	if t, found := sc.lookupVar(name); found {
 		return t
 	}
@@ -902,7 +902,7 @@ func isNumericVar(name string) bool {
 
 func (c *completer) typeMember(children []expr.Expression, sc *staticScope, owner Type, inv Invariant) staticType {
 	recv := c.typeExpr(children[0], sc, owner, inv)
-	name, _ := expr.StringLiteral(children[1])
+	name := expr.StringLiteral(children[1])
 
 	memberless := recv.kind != kindUnknown && recv.kind != kindInstance
 	switch part := recv.memberlessPart(); {

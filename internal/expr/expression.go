@@ -26,15 +26,9 @@ type Expression interface {
 // SExpr is an operation and its operands: (+ 1 2) is SExpr{Op("+"), Literal{1}, Literal{2}}.
 type SExpr []Expression
 
-// Op returns the operation name, or "" when the first element is no Op or there is none.
+// Op returns the operation name, the first element.
 func (e SExpr) Op() string {
-	if len(e) == 0 {
-		return ""
-	}
-	if op, ok := e[0].(Op); ok {
-		return string(op)
-	}
-	return ""
+	return string(e[0].(Op)) //nolint:errcheck // every SExpr starts with its Op
 }
 
 // Children returns a copy of the operands.
@@ -53,14 +47,6 @@ type Literal struct {
 	Val any
 }
 
-// NewLiteral wraps val in a [*Literal], and returns a val that is one already.
-func NewLiteral(val any) Expression {
-	if lit, ok := val.(*Literal); ok {
-		return lit
-	}
-	return &Literal{Val: val}
-}
-
 func (*Literal) expression() {}
 
 // Op is an operation name: an operator's spelling, a builtin's name, or one of "-x" (unary minus), "?"
@@ -69,21 +55,13 @@ type Op string
 
 func (Op) expression() {}
 
-// StringLiteral returns the string a [*Literal] wraps, and false for any other node.
-func StringLiteral(expr Expression) (string, bool) {
-	lit, ok := expr.(*Literal)
-	if !ok {
-		return "", false
-	}
-	str, ok := lit.Val.(string)
-	return str, ok
+// StringLiteral returns the name a variable, a property or a member reads: the string its [*Literal] wraps.
+func StringLiteral(expr Expression) string {
+	return expr.(*Literal).Val.(string) //nolint:errcheck // a name is a string literal
 }
 
 // ArgsLiteral returns the call arguments a [*Literal] wraps, and false for any other node.
 func ArgsLiteral(expr Expression) ([]Expression, bool) {
-	if expr == nil {
-		return nil, false
-	}
 	lit, ok := expr.(*Literal)
 	if !ok {
 		return nil, false
@@ -94,9 +72,6 @@ func ArgsLiteral(expr Expression) ([]Expression, bool) {
 
 // ParamsLiteral returns the lambda parameter names a [*Literal] wraps, and false for any other node.
 func ParamsLiteral(expr Expression) ([]string, bool) {
-	if expr == nil {
-		return nil, false
-	}
 	lit, ok := expr.(*Literal)
 	if !ok {
 		return nil, false

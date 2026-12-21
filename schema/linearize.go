@@ -1112,7 +1112,7 @@ func unifyNode(a, b expr.Expression, noValue map[*expr.Literal]parse.LiteralKind
 				}
 				args[i] = arg
 			}
-			return expr.NewLiteral(args), true
+			return &expr.Literal{Val: args}, true
 		}
 		return a, sameExpression(litA, litB)
 	}

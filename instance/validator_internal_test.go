@@ -17,6 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/diagtest"
 	"github.com/simon-lentz/yammm/internal/eval"
+	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -58,7 +59,7 @@ func orderText(tb testing.TB, invariants []string) string {
 
 // judgeAll judges every source by the load and by its evaluation over each scope. A batch's issues stay under
 // the load's issue limit.
-func judgeAll(tb testing.TB, sources []string, scopes ...eval.Scope) []judged {
+func judgeAll(tb testing.TB, sources []string, scopes ...*eval.Scope) []judged {
 	tb.Helper()
 	var out []judged
 	for batch := range slices.Chunk(sources, 20) {
@@ -67,7 +68,7 @@ func judgeAll(tb testing.TB, sources []string, scopes ...eval.Scope) []judged {
 	return out
 }
 
-func judgeBatch(tb testing.TB, sources []string, scopes []eval.Scope) []judged {
+func judgeBatch(tb testing.TB, sources []string, scopes []*eval.Scope) []judged {
 	tb.Helper()
 	text := orderText(tb, sources)
 	_, res := diagtest.Capture(tb, func(warn func(diag.Issue)) (schema.Schema, error) {
@@ -91,15 +92,26 @@ func judgeBatch(tb testing.TB, sources []string, scopes []eval.Scope) []judged {
 	for i, invariant := range order.Invariants {
 		out[i].source = sources[i]
 		for _, scope := range scopes {
-			holds, err := evaluator.EvaluateBool(tb.Context(), invariant.Expr, scope)
-			out[i].answers = append(out[i].answers, answer{holds, err})
+			out[i].answers = append(out[i].answers, evaluate(tb, evaluator, invariant.Expr, scope))
 		}
 	}
 	return out
 }
 
+// evaluate reads a panic as an error: the evaluator takes only trees the load accepts.
+func evaluate(tb testing.TB, evaluator *eval.Evaluator, tree expr.Expression, scope *eval.Scope) (a answer) {
+	tb.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			a = answer{err: fmt.Errorf("panic: %v", r)}
+		}
+	}()
+	holds, err := evaluator.EvaluateBool(tb.Context(), tree, scope)
+	return answer{holds, err}
+}
+
 // orderScope returns the scope of testdata/schemas/order.json with over's members in place of its own.
-func orderScope(tb testing.TB, over map[string]any) eval.Scope {
+func orderScope(tb testing.TB, over map[string]any) *eval.Scope {
 	tb.Helper()
 	var props map[string]any
 	decoder := json.NewDecoder(strings.NewReader(string(yammmtest.Must(os.ReadFile("testdata/schemas/order.json")))))
@@ -112,7 +124,7 @@ func orderScope(tb testing.TB, over map[string]any) eval.Scope {
 	return eval.PropertyScopeOf(v.scopeOf(inst))
 }
 
-func scopeOfProperties(props map[string]any) eval.Scope {
+func scopeOfProperties(props map[string]any) *eval.Scope {
 	return eval.PropertyScopeOf(immutable.WrapProperties(props))
 }
 
@@ -120,6 +132,9 @@ const (
 	answersFalse = "the evaluator answers false"
 	// holds marks an expression that holds without reading the instance, so it holds on an empty one too.
 	holds = "the evaluator holds"
+
+	// unevaluable marks a row whose evaluation is not checked: the evaluator is not built for its tree.
+	unevaluable = "the evaluator takes no such tree"
 
 	strayPattern = "a pattern literal stands only on the right of =~ or !~ and as the argument of Match"
 )
@@ -143,7 +158,7 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		{`$self.nonexistent != ""`, schema.E_UNKNOWN_PROPERTY, "nonexistent", holds},
 		{`nonexistent != ""`, schema.E_UNKNOWN_PROPERTY, "nonexistent", holds},
 		{`LINES -> Map |$l| { $l.ITEM } -> All |$x| { $x.qty > 0 }`, schema.E_UNKNOWN_PROPERTY, "qty", answersFalse},
-		{`name -> Slice(nonexistent, 2) != ""`, schema.E_INVALID_INVARIANT, "Slice", "unknown function"},
+		{`name -> Slice(nonexistent, 2) != ""`, schema.E_INVALID_INVARIANT, "Slice", unevaluable},
 		{`name -> TrimPrefix(nonexistent) != ""`, schema.E_UNKNOWN_PROPERTY, "nonexistent", "takes a string as its argument, and argument 1 is"},
 		{`LINES -> All |$l| { $l.nonexistent -> Len > 0 }`, schema.E_UNKNOWN_PROPERTY, "nonexistent", answersFalse},
 		{`name.length > 0`, schema.E_INVALID_INVARIANT, "no members", "which has no members"},
@@ -153,10 +168,10 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		{`tags -> All |$myVar| { $myvar -> Len > 0 }`, schema.E_INVALID_INVARIANT, "undefined variable", answersFalse},
 		{`$nAme -> Len > 0`, schema.E_INVALID_INVARIANT, "undefined variable", answersFalse},
 		{`$lInes -> Len > 0`, schema.E_INVALID_NAME, "a relation is read by its declared name LINES", answersFalse},
-		{`LINES -> Bogus > 0`, schema.E_INVALID_INVARIANT, "Bogus", "unknown function"},
-		{`LINES -> Len |$l| { $l.qty } > 0`, schema.E_INVALID_INVARIANT, "lambda", "does not accept a lambda"},
-		{`LINES -> All > 0`, schema.E_INVALID_INVARIANT, "lambda", "requires a lambda"},
-		{`name -> Substring(1, 2, 3) != ""`, schema.E_INVALID_INVARIANT, "argument", "at most"},
+		{`LINES -> Bogus > 0`, schema.E_INVALID_INVARIANT, "Bogus", unevaluable},
+		{`LINES -> Len |$l| { $l.qty } > 0`, schema.E_INVALID_INVARIANT, "lambda", unevaluable},
+		{`LINES -> All > 0`, schema.E_INVALID_INVARIANT, "lambda", unevaluable},
+		{`name -> Substring(1, 2, 3) != ""`, schema.E_INVALID_INVARIANT, "argument", unevaluable},
 		{`name -> TrimPrefix(1) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "takes a string as its argument, and argument 1 is"},
 		{`name -> TrimSuffix(1) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "takes a string as its argument, and argument 1 is"},
 		{`name -> StartsWith(1)`, schema.E_INVALID_INVARIANT, "as its argument", "takes a string as its argument, and argument 1 is"},
@@ -167,16 +182,16 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		{`name -> Replace("a", 1) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "takes a string as its argument, and argument 2 is"},
 		{`name -> Substring("a") != ""`, schema.E_INVALID_INVARIANT, "as its argument", "Substring takes an integer as its argument, and argument 1"},
 		{`name -> Substring(1, "b") != ""`, schema.E_INVALID_INVARIANT, "as its argument", "Substring takes an integer as its argument, and argument 2"},
-		{`name -> Match("nor") -> Len > 0`, schema.E_INVALID_INVARIANT, "as its argument", "takes a pattern literal as its argument, and argument 1 is"},
+		{`name -> Match("nor") -> Len > 0`, schema.E_INVALID_INVARIANT, "as its argument", unevaluable},
 		{`name -> TrimPrefix(nil) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "takes a string as its argument, and argument 1 is"},
 		{`name -> Substring(nil) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "Substring takes an integer as its argument, and argument 1"},
 		{`name -> Substring(1, nil) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "Substring takes an integer as its argument, and argument 2"},
-		{`name -> Match(nil) -> Len > 0`, schema.E_INVALID_INVARIANT, "as its argument", "takes a pattern literal as its argument, and argument 1 is"},
+		{`name -> Match(nil) -> Len > 0`, schema.E_INVALID_INVARIANT, "as its argument", unevaluable},
 		{`tags -> Join(nil) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "takes a string as its argument, and argument 1 is"},
 		{`name -> Compare(MAIN_LINE) > 0`, schema.E_INVALID_INVARIANT, "as its argument", "cannot rank a string against a map"},
 		{`name -> Min(MAIN_LINE) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "cannot rank a string against a map"},
 		{`name -> Max(MAIN_LINE) != ""`, schema.E_INVALID_INVARIANT, "as its argument", "cannot rank a string against a map"},
-		{`note -> Lest |$x| { true }`, schema.E_INVALID_INVARIANT, "lambda parameter", "at most 0 parameters"},
+		{`note -> Lest |$x| { true }`, schema.E_INVALID_INVARIANT, "lambda parameter", unevaluable},
 		{`name -> Filter |$c| { true } -> Len > 0`, schema.E_INVALID_INVARIANT, "takes a list", "takes a list, and its receiver is"},
 		{`"abc" -> Contains("b")`, schema.E_INVALID_INVARIANT, "takes a list", "takes a list, and its receiver is"},
 		{`1 -> All |$x| { true }`, schema.E_INVALID_INVARIANT, "takes a list", "takes a list, and its receiver is"},
@@ -194,7 +209,7 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		{`(name != "" ? { MAIN_LINE.qty : MAIN_LINE.qty }) -> Upper != ""`, schema.E_INVALID_INVARIANT, "takes a string", "takes a string, and its receiver is"},
 		{`MAIN_LINE -> Max(1) != nil`, schema.E_INVALID_INVARIANT, "cannot be ordered", "cannot rank"},
 		{`(name == "n")[0] != nil`, schema.E_INVALID_INVARIANT, "a boolean cannot be indexed", "cannot be indexed"},
-		{`/re/[0] != nil`, schema.E_INVALID_INVARIANT, strayPattern, "cannot be indexed"},
+		{`/re/[0] != nil`, schema.E_INVALID_INVARIANT, strayPattern, unevaluable},
 		// The receiver is absent, so the evaluator refuses the stage after the fallback.
 		{`(extras -> Default("none") -> First) == nil`, schema.E_INVALID_INVARIANT, "Default", "takes a list, and its receiver is"},
 		{`(note -> Default(1)) -> Upper == "A"`, schema.E_INVALID_INVARIANT, "Default", "takes a string, and its receiver is"},
@@ -300,18 +315,18 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		{`MAIN_LINE.qty =~ /9/`, schema.E_INVALID_INVARIANT, "=~ takes a string as its left operand", "=~ takes a string as its left operand"},
 		{`nil =~ /a/`, schema.E_INVALID_INVARIANT, "=~ takes a string as its left operand", "=~ takes a string as its left operand"},
 		{`tags !~ /a/`, schema.E_INVALID_INVARIANT, "!~ takes a string as its left operand", "!~ takes a string as its left operand"},
-		{`name =~ "nor"`, schema.E_INVALID_INVARIANT, "=~ takes a pattern literal as its right operand", "=~ takes a pattern literal as its right operand"},
-		{`name !~ name`, schema.E_INVALID_INVARIANT, "!~ takes a pattern literal as its right operand", "!~ takes a pattern literal as its right operand"},
-		{`name =~ nil`, schema.E_INVALID_INVARIANT, "=~ takes a pattern literal as its right operand", "=~ takes a pattern literal as its right operand"},
+		{`name =~ "nor"`, schema.E_INVALID_INVARIANT, "=~ takes a pattern literal as its right operand", unevaluable},
+		{`name !~ name`, schema.E_INVALID_INVARIANT, "!~ takes a pattern literal as its right operand", unevaluable},
+		{`name =~ nil`, schema.E_INVALID_INVARIANT, "=~ takes a pattern literal as its right operand", unevaluable},
 		{`name =~ (f1 ? { /a/ : /b/ })`, schema.E_INVALID_INVARIANT, "=~ takes a pattern literal as its right operand", answersFalse},
 		{`/a/ == "a"`, schema.E_INVALID_INVARIANT, strayPattern, answersFalse},
 		{`"a" in [/a/]`, schema.E_INVALID_INVARIANT, strayPattern, answersFalse},
-		{`(/x/ -> TypeOf) == "pattern"`, schema.E_INVALID_INVARIANT, strayPattern, answersFalse},
-		{`/a/ < "b"`, schema.E_INVALID_INVARIANT, strayPattern, "< cannot rank"},
-		{`[/b/, /a/] -> Sort -> Len == 2`, schema.E_INVALID_INVARIANT, strayPattern, "cannot rank"},
-		{`(/a/ -> Compare("a")) == 0`, schema.E_INVALID_INVARIANT, strayPattern, "cannot rank"},
+		{`(/x/ -> TypeOf) == "pattern"`, schema.E_INVALID_INVARIANT, strayPattern, unevaluable},
+		{`/a/ < "b"`, schema.E_INVALID_INVARIANT, strayPattern, unevaluable},
+		{`[/b/, /a/] -> Sort -> Len == 2`, schema.E_INVALID_INVARIANT, strayPattern, unevaluable},
+		{`(/a/ -> Compare("a")) == 0`, schema.E_INVALID_INVARIANT, strayPattern, unevaluable},
 		{`(note -> Default(/a/)) == "a"`, schema.E_INVALID_INVARIANT, strayPattern, answersFalse},
-		{`/a/`, schema.E_INVALID_INVARIANT, strayPattern, "evaluates to a value of unknown kind"},
+		{`/a/`, schema.E_INVALID_INVARIANT, strayPattern, unevaluable},
 		{`name`, schema.E_INVALID_INVARIANT, `on type "Order" evaluates to a string, and an invariant evaluates to a boolean`, "evaluates to a string"},
 		{`MAIN_LINE.qty + 1`, schema.E_INVALID_INVARIANT, `evaluates to a number, and an invariant evaluates to a boolean`, "evaluates to an integer"},
 		{`vec[0]`, schema.E_INVALID_INVARIANT, `evaluates to a number, and an invariant evaluates to a boolean`, "evaluates to a float"},
@@ -319,17 +334,17 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		{`MAIN_LINE`, schema.E_INVALID_INVARIANT, `evaluates to an instance, and an invariant evaluates to a boolean`, "evaluates to a map"},
 		{`name -> Len`, schema.E_INVALID_INVARIANT, `evaluates to a number, and an invariant evaluates to a boolean`, "evaluates to an integer"},
 		{`f1 ? { name : name }`, schema.E_INVALID_INVARIANT, `evaluates to a string, and an invariant evaluates to a boolean`, "evaluates to a string"},
-		{`name -> len > 0`, schema.E_INVALID_INVARIANT, `unknown function "len"`, "unknown function: len"},
-		{`name -> LEN > 0`, schema.E_INVALID_INVARIANT, `unknown function "LEN"`, "unknown function: LEN"},
-		{`name -> typeOf == "string"`, schema.E_INVALID_INVARIANT, `unknown function "typeOf"`, "unknown function: typeOf"},
-		{`tags -> all |$t| { true }`, schema.E_INVALID_INVARIANT, `unknown function "all"`, "unknown function: all"},
-		// Any word after -> is a function's name. The evaluator reads a call named in or p as that form.
-		{`name -> in > 0`, schema.E_INVALID_INVARIANT, `unknown function "in"`, "unknown expression type"},
-		{`name -> p > 0`, schema.E_INVALID_INVARIANT, `unknown function "p"`, "property lookup requires 1 operand"},
-		{`name -> nil > 0`, schema.E_INVALID_INVARIANT, `unknown function "nil"`, "unknown function: nil"},
-		{`name -> String > 0`, schema.E_INVALID_INVARIANT, `unknown function "String"`, "unknown function: String"},
-		{`name -> type > 0`, schema.E_INVALID_INVARIANT, `unknown function "type"`, "unknown function: type"},
-		{`name -> primary > 0`, schema.E_INVALID_INVARIANT, `unknown function "primary"`, "unknown function: primary"},
+		{`name -> len > 0`, schema.E_INVALID_INVARIANT, `unknown function "len"`, unevaluable},
+		{`name -> LEN > 0`, schema.E_INVALID_INVARIANT, `unknown function "LEN"`, unevaluable},
+		{`name -> typeOf == "string"`, schema.E_INVALID_INVARIANT, `unknown function "typeOf"`, unevaluable},
+		{`tags -> all |$t| { true }`, schema.E_INVALID_INVARIANT, `unknown function "all"`, unevaluable},
+		// Any word after -> is a function's name.
+		{`name -> in > 0`, schema.E_INVALID_INVARIANT, `unknown function "in"`, unevaluable},
+		{`name -> p > 0`, schema.E_INVALID_INVARIANT, `unknown function "p"`, unevaluable},
+		{`name -> nil > 0`, schema.E_INVALID_INVARIANT, `unknown function "nil"`, unevaluable},
+		{`name -> String > 0`, schema.E_INVALID_INVARIANT, `unknown function "String"`, unevaluable},
+		{`name -> type > 0`, schema.E_INVALID_INVARIANT, `unknown function "type"`, unevaluable},
+		{`name -> primary > 0`, schema.E_INVALID_INVARIANT, `unknown function "primary"`, unevaluable},
 		{`(LINES -> Reduce(0) |$x, $x| { $x }) == 0`, schema.E_INVALID_INVARIANT, "Reduce binds $x twice", answersFalse},
 		{`(LINES -> Reduce(0) |$1| { $1 }) == 0`, schema.E_INVALID_INVARIANT, "Reduce binds $1 twice", answersFalse},
 		{`(LINES -> Reduce(0) |$0, $0| { $0 }) == 0`, schema.E_INVALID_INVARIANT, "Reduce binds $0 twice", answersFalse},
@@ -409,6 +424,7 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 		case holds:
 			assert.Equal(t, answer{holds: true}, got, row.invariant)
 			held = append(held, row.invariant)
+		case unevaluable:
 		default:
 			require.ErrorContains(t, got.err, row.evaluator, row.invariant)
 		}
@@ -520,7 +536,7 @@ func TestEvaluator_ErrsOnEveryInstanceWhereTheLoadRefusesAnOperand(t *testing.T)
 		alone[i] = "(" + v + ") == nil || true"
 	}
 	// A full order, one with its lists empty, and one that holds little but its key.
-	scopes := []eval.Scope{
+	scopes := []*eval.Scope{
 		orderScope(t, nil),
 		orderScope(t, map[string]any{"tags": []any{}, "matrix": []any{[]any{}}, "f1": false}),
 		scopeOfProperties(map[string]any{"id": "o1", "f1": true, "LINES": []any{}, "CUSTOMERS": []any{}}),

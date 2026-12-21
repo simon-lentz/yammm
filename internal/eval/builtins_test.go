@@ -188,7 +188,7 @@ type T {
 	for inv := range typ.Invariants() {
 		trees[inv.Name()] = expr.InvariantExpression(inv)
 	}
-	scope := func(n int) eval.Scope {
+	scope := func(n int) *eval.Scope {
 		ns, fs := make([]any, n), make([]any, n)
 		for i := range n {
 			ns[i], fs[i] = int64(0), float64(i)+0.5
@@ -198,7 +198,7 @@ type T {
 		return eval.PropertyScopeOf(inst.Properties())
 	}
 	ev := eval.NewEvaluator()
-	allocs := func(tree expr.Expression, scope eval.Scope) float64 {
+	allocs := func(tree expr.Expression, scope *eval.Scope) float64 {
 		return testing.AllocsPerRun(100, func() {
 			holds, err := ev.EvaluateBool(t.Context(), tree, scope)
 			if err != nil || !holds {

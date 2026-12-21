@@ -40,11 +40,7 @@ func TestSExpr_ReadsACall(t *testing.T) {
 	receiver, ok := parts[0].(expr.SExpr)
 	require.True(t, ok)
 	assert.Equal(t, "p", receiver.Op())
-	name, ok := expr.StringLiteral(receiver.Children()[0])
-	assert.True(t, ok)
-	assert.Equal(t, "xs", name)
-	_, ok = expr.StringLiteral(receiver)
-	assert.False(t, ok)
+	assert.Equal(t, "xs", expr.StringLiteral(receiver.Children()[0]))
 	_, ok = expr.ArgsLiteral(receiver)
 	assert.False(t, ok)
 	_, ok = expr.ParamsLiteral(receiver)
@@ -64,10 +60,7 @@ func TestSExpr_ReadsACall(t *testing.T) {
 	body, ok := parts[3].(expr.SExpr)
 	require.True(t, ok)
 	assert.Equal(t, "+", body.Op())
-	one := body.Children()[1]
-	assert.Equal(t, expr.NewLiteral(int64(1)), one)
-	_, ok = expr.StringLiteral(one)
-	assert.False(t, ok)
+	assert.Equal(t, &expr.Literal{Val: int64(1)}, body.Children()[1])
 }
 
 // The parser leaves an absent body nil, and nil holds no arguments and no parameters.
@@ -90,7 +83,7 @@ func TestSExpr_ChildrenIsACopy(t *testing.T) {
 	root := tree(t, "xs == [1]")
 	children := root.Children()
 	first := children[0]
-	children[0] = expr.NewLiteral(nil)
+	children[0] = &expr.Literal{Val: nil}
 	assert.Equal(t, first, root.Children()[0])
 }
 
@@ -100,13 +93,4 @@ func TestSExpr_AnEmptyListHasNoOperand(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "[]", list.Op())
 	assert.Nil(t, list.Children())
-}
-
-func TestNewLiteral_HoldsTheValue(t *testing.T) {
-	t.Parallel()
-	for _, v := range []any{"s", int64(1), 1.5, true, nil} {
-		lit, ok := expr.NewLiteral(v).(*expr.Literal)
-		require.True(t, ok)
-		assert.Equal(t, v, lit.Val)
-	}
 }
