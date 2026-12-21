@@ -36,12 +36,8 @@ func load(text string) loadResult {
 
 	var res loadResult
 	if err != nil {
-		re, ok := errors.AsType[*diag.ResultError](err)
-		if !ok {
-			// The synthetic failure matches no documented code.
-			iss := diag.NewIssue(diag.Fatal, diag.E_INTERNAL, err.Error()).Build()
-			return loadResult{failures: []diag.Issue{iss}, all: []diag.Issue{iss}}
-		}
+		// With a synthetic root alone, every failure is a *diag.ResultError.
+		re, _ := errors.AsType[*diag.ResultError](err)
 		res.failures = slices.Collect(re.Result.Errors())
 		issues.Merge(re.Result)
 	}
