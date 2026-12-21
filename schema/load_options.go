@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
@@ -51,7 +51,7 @@ type loadConfig struct {
 	// moduleRootOrigin is the origin loadopt.ModuleRoot states. WithModuleRoot clears it, so the option
 	// passed last names both the root and its origin.
 	moduleRootOrigin string
-	warnings         func(diag.Issue)
+	warnings         func(diagnostic.Issue)
 	// syntheticRootSet tells an empty root, which is an error, from no option.
 	syntheticRootSet bool
 }
@@ -170,7 +170,7 @@ func moduleRootFrom(root, origin string) Option {
 // WithWarnings sets fn to receive every Warning, Info and Hint the load draws. fn is called as each is found,
 // on the goroutine that called the load and before it returns. No such issue is ever in the load's error.
 // Without the option, and with a nil fn, they are discarded.
-func WithWarnings(fn func(diag.Issue)) Option {
+func WithWarnings(fn func(diagnostic.Issue)) Option {
 	return func(c *loadConfig) {
 		c.given = append(c.given, optWarnings)
 		c.warnings = fn

@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -23,7 +23,7 @@ var orderSchema = testdataSchema("order")
 // the message before " in invariant".
 func invariantIssues(t *testing.T, inv string) []string {
 	t.Helper()
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), strings.TrimSuffix(orderSchema, "}\n")+"\t! \"m\" "+inv+"\n}\n", "s.yammm", schema.WithWarnings(warn))
 	})
 	var got []string
@@ -1224,19 +1224,19 @@ func TestLoad_AnUnsettledKeyTypesNoAssociationKey(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		target string
-		want   map[diag.Code]int
+		want   map[diagnostic.Code]int
 	}{
 		"a refused key": {
 			target: "type T {\n    id Integer primary\n    k String primary\n}\n",
-			want:   map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1},
+			want:   map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1},
 		},
 		"an unresolved supertype": {
 			target: "type T extends Nope {\n    k String primary\n}\n",
-			want:   map[diag.Code]int{schema.E_UNKNOWN_TYPE: 1},
+			want:   map[diagnostic.Code]int{schema.E_UNKNOWN_TYPE: 1},
 		},
 		"a member lost to a syntax error": {
 			target: "type T {\n    k String primary\n    %%% lost\n}\n",
-			want:   map[diag.Code]int{schema.E_SYNTAX: 1},
+			want:   map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 	}
 	for name, tt := range tests {
@@ -1259,7 +1259,7 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 	const rejected = typeTTwoKeys
 	tests := map[string]struct {
 		target, read string
-		cause        diag.Code
+		cause        diagnostic.Code
 	}{
 		"an unresolved supertype":        {"type T extends Nope {\n    id String primary\n}\n", "R.id", schema.E_UNKNOWN_TYPE},
 		"through Default":                {rejected, "(R -> Default(\"x\")).name", schema.E_INVALID_PRIMARY_KEY_TYPE},
@@ -1273,7 +1273,7 @@ func TestLoad_AMemberReadThroughAnUnsettledKeyIsRefused(t *testing.T) {
 			body := "schema \"main\"\n" + tt.target +
 				"type S {\n    id String primary\n    --> R (one) T\n    ! \"k\" " + tt.read + " == \"x\"\n}\n"
 			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, schema.E_INVALID_INVARIANT: 1})
+			wantCounts(t, res, map[diagnostic.Code]int{tt.cause: 1, schema.E_INVALID_INVARIANT: 1})
 		})
 	}
 }
@@ -1290,27 +1290,27 @@ func TestLoad_AMemberIsNotReadFromAValueThatMayBeAKey(t *testing.T) {
 	)
 	tests := map[string]struct {
 		target, read string
-		want         map[diag.Code]int
+		want         map[diagnostic.Code]int
 	}{
-		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
-		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
-		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
-		"a settled key beside an instance":            {settled, "(true ? { R : P }).q", map[diag.Code]int{schema.E_INVALID_INVARIANT: 1}},
-		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
-		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"a conditional over a settled key":            {settled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diagnostic.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a conditional, the key second":               {settled, "(true ? { (PS -> Reduce { $1 }) : R }).q", map[diagnostic.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a guard over a settled key":                  {settled, "(R -> Default(PS -> Reduce { $1 })).q", map[diagnostic.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a settled key beside an instance":            {settled, "(true ? { R : P }).q", map[diagnostic.Code]int{schema.E_INVALID_INVARIANT: 1}},
+		"a conditional over an unsettled key":         {unsettled, "(true ? { R : (PS -> Reduce { $1 }) }).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside a list":              {unsettled, "(true ? { R : PS }).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key after a scalar and a list":  {unsettled, "([1, PS, R] -> First).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key before a scalar and a list": {unsettled, "([R, 1, PS] -> First).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside nil":                 {unsettled, "(true ? { R : nil }).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"keys flattened":                              {unsettled, "([R] -> Flatten -> First).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside instances flattened": {unsettled, "([R, PS] -> Flatten -> First).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
+		"an unsettled key beside an instance":         {unsettled, "(true ? { R : P }).q", map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			body := "schema \"main\"\n" + tt.target + part +
 				"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    *-> PS (many) Q\n    ! \"k\" " + tt.read + " == \"x\"\n}\n"
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadString(t.Context(), body, "main.yammm", schema.WithWarnings(warn))
 			})
 			wantCounts(t, res, tt.want)
@@ -1334,7 +1334,7 @@ func TestLoad_AnUnsettledKeyIsJudgedByNoPosition(t *testing.T) {
 			body := twoKeysSchema +
 				"type S {\n    id String primary\n    --> R (one) T\n    --> RS (many) T\n    ! \"k\" " + read + "\n}\n"
 			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-			wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1})
+			wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1})
 		})
 	}
 }
@@ -1347,7 +1347,7 @@ func TestLoad_AnUnsettledKeyTakesNoInstanceFallback(t *testing.T) {
 			"type S {\n    id String primary\n    --> R (one) T\n    *-> P (one) Q\n    ! \"m\" " + read + "\n}\n" +
 			qDecl
 		res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte(body)})
-		wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1})
+		wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_PRIMARY_KEY_TYPE: 1, schema.E_INVALID_INVARIANT: 1})
 	}
 }
 
@@ -1356,7 +1356,7 @@ func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		body  string
-		cause diag.Code
+		cause diagnostic.Code
 	}{
 		"a filter that keeps nothing of an unsettled key": {
 			"type T {\n    id String primary\n    n Integer primary\n}\ntype S {\n    id String primary\n    --> R (one) T\n    ! \"k\" (R -> Filter { false } -> Min) == nil\n}\n",
@@ -1371,7 +1371,7 @@ func TestLoad_AnIncompleteTypeIsStillJudgedByItsFacts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			res := loadSourcesErr(t, map[string][]byte{"main.yammm": []byte("schema \"main\"\n" + tt.body)})
-			wantCounts(t, res, map[diag.Code]int{tt.cause: 1, schema.E_INVALID_INVARIANT: 1})
+			wantCounts(t, res, map[diagnostic.Code]int{tt.cause: 1, schema.E_INVALID_INVARIANT: 1})
 		})
 	}
 }
@@ -1416,8 +1416,8 @@ func unionLayoutMessages(t *testing.T, entryPath string) []string {
 		entryPath:        []byte(unionLayoutEntry),
 		"lib/item.yammm": []byte(unionLayoutLib),
 	}, entryPath, schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
-	var re *diag.ResultError
-	require.ErrorAs(t, err, &re, "load with the entry at %s: %v, want a *diag.ResultError", entryPath, err)
+	var re *diagnostic.ResultError
+	require.ErrorAs(t, err, &re, "load with the entry at %s: %v, want a *diagnostic.ResultError", entryPath, err)
 	var messages []string
 	for issue := range re.Result.Issues() {
 		messages = append(messages, issue.Message())
@@ -1488,8 +1488,8 @@ func TestLoad_AnInvariantNamesATypeAsAReferenceWritesIt(t *testing.T) {
 		"lib/item.yammm": []byte("schema \"lib\"\n\nimport \"lib/deep\" as d\n\npart type Item {\n\tid String primary\n\t*-> DEEP (_:one) d.Deep\n}\n"),
 		"lib/deep.yammm": []byte(deeplibSchema),
 	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
-	var re *diag.ResultError
-	require.ErrorAs(t, err, &re, "load: %v, want a *diag.ResultError", err)
+	var re *diagnostic.ResultError
+	require.ErrorAs(t, err, &re, "load: %v, want a *diagnostic.ResultError", err)
 	var messages []string
 	for issue := range re.Result.Issues() {
 		messages = append(messages, issue.Message())
@@ -1528,8 +1528,8 @@ part type Local {
 		"lib/item.yammm": []byte("schema \"lib\"\n\nimport \"lib/deep\" as d\n\npart type Item {\n\tid String primary\n\tname String\n\t*-> DEEP (_:one) d.Deep\n}\n"),
 		"lib/deep.yammm": []byte(deeplibSchema),
 	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("/project"))
-	var re *diag.ResultError
-	require.ErrorAs(t, err, &re, "load: %v, want a *diag.ResultError", err)
+	var re *diagnostic.ResultError
+	require.ErrorAs(t, err, &re, "load: %v, want a *diagnostic.ResultError", err)
 	messages := map[string]string{}
 	for issue := range re.Result.Issues() {
 		for _, inv := range []string{"miscased", "lacking", "disjoint", "indexed", "indexed union"} {

@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // OutputFormat is how diagnostic results are rendered: text, or under --json one JSON document.
@@ -24,7 +24,7 @@ func isTTY(fd uintptr) bool {
 
 // RenderResult writes result to w in format. JSON writes one document for every result, a clean one included.
 // Text writes every retained issue, warnings too, and a note when the collector dropped issues.
-func RenderResult(w io.Writer, renderer *diag.Renderer, format OutputFormat, result diag.Result) error {
+func RenderResult(w io.Writer, renderer *diagnostic.Renderer, format OutputFormat, result diagnostic.Result) error {
 	switch format {
 	case FormatJSON:
 		// An empty stream would read the same for a clean run and for a process that died before it rendered.
@@ -44,7 +44,7 @@ func RenderResult(w io.Writer, renderer *diag.Renderer, format OutputFormat, res
 	}
 }
 
-func writeResultJSON(w io.Writer, renderer *diag.Renderer, result diag.Result) error {
+func writeResultJSON(w io.Writer, renderer *diagnostic.Renderer, result diagnostic.Result) error {
 	data := renderer.FormatResultJSON(result)
 	if _, err := w.Write(data); err != nil {
 		return err
@@ -53,7 +53,7 @@ func writeResultJSON(w io.Writer, renderer *diag.Renderer, result diag.Result) e
 	return err
 }
 
-func writeTruncationNote(w io.Writer, result diag.Result) error {
+func writeTruncationNote(w io.Writer, result diagnostic.Result) error {
 	_, err := fmt.Fprintf(w, "note: %s\n", result.TruncationNote())
 	return err
 }

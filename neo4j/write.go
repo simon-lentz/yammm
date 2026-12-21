@@ -12,7 +12,7 @@ import (
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/schema"
@@ -83,7 +83,7 @@ type config struct {
 	nodeChunkSize int
 	edgeChunkSize int
 
-	warnings func(diag.Issue)
+	warnings func(diagnostic.Issue)
 }
 
 const (
@@ -155,7 +155,7 @@ func WithEdgeChunkSize(size int) Option {
 // generation's warnings. fn is called as each is found, on the goroutine that made the call and before it
 // returns, and no such issue is ever in the call's error. Without the option, and with a nil fn, such issues
 // are discarded. Only [Diff] takes it.
-func WithWarnings(fn func(diag.Issue)) Option {
+func WithWarnings(fn func(diagnostic.Issue)) Option {
 	return func(c *config) {
 		c.given = append(c.given, optWarnings)
 		c.warnings = fn

@@ -82,7 +82,7 @@ func (r *Registry) ContentBySource(sourceID location.SourceID) ([]byte, bool) {
 }
 
 // Content returns a copy of the content of the span's source, or false when it is not registered. It
-// implements [diag.SourceProvider].
+// implements diagnostic.SourceProvider.
 func (r *Registry) Content(span location.Span) ([]byte, bool) {
 	return r.ContentBySource(span.Source)
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -310,7 +310,7 @@ func marshalDiagnostics(view *writerView, s schema.Schema, tt *typeTable) (diagW
 			key, err := graph.ParseKey(u.TargetKey())
 			if err != nil {
 				return diagWire{}, fmt.Errorf("unresolved record %s[%s].%s: target key %s: graph.ParseKey: %w",
-					tt.ref(sourceID), diag.CutValue(u.Source().PrimaryKey().String()), u.Relation(), diag.CutValue(u.TargetKey()), err)
+					tt.ref(sourceID), diagnostic.CutValue(u.Source().PrimaryKey().String()), u.Relation(), diagnostic.CutValue(u.TargetKey()), err)
 			}
 			uw.TargetKey = key
 			var rel schema.Relation
@@ -335,7 +335,7 @@ func marshalProvenance(inst graph.Instance) (*provenanceWire, error) {
 	pathStr := prov.Path().String()
 	if !utf8.ValidString(prov.SourceName()) || !utf8.ValidString(pathStr) {
 		return nil, fmt.Errorf("%w: source name %s, path %s of %s[%s]", errInvalidProvenance,
-			diag.QuoteValue(prov.SourceName()), diag.QuoteValue(pathStr), inst.TypeName(), diag.CutValue(inst.PrimaryKey().String()))
+			diagnostic.QuoteValue(prov.SourceName()), diagnostic.QuoteValue(pathStr), inst.TypeName(), diagnostic.CutValue(inst.PrimaryKey().String()))
 	}
 	return &provenanceWire{SourceName: prov.SourceName(), Path: pathStr}, nil
 }
@@ -405,8 +405,8 @@ func assembleIndented(headerJSON, typesJSON, instancesJSON, diagJSON []byte, ind
 // other failure is a broken invariant of the snapshot.
 func marshalFatalErr(section string, err error) error {
 	if errors.Is(err, errInvalidProvenance) {
-		return failure(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
+		return failure(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, "snapshot.Marshal: "+err.Error()).Build())
 	}
-	return failure(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
+	return failure(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
 		fmt.Sprintf("snapshot.Marshal: failed to serialize %s: %v", section, err)).Build())
 }

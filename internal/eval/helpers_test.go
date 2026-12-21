@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -70,10 +70,10 @@ func check(t *testing.T, rows []row) {
 	probeFailed := make([]bool, len(rows))
 	_, err = instance.NewValidator(s, instance.WithIssueLimit(0)).ValidateOne(t.Context(), "Values", instance.RawInstance{Properties: values(t)})
 	if err != nil {
-		re, ok := errors.AsType[*diag.ResultError](err)
+		re, ok := errors.AsType[*diagnostic.ResultError](err)
 		require.True(t, ok, err)
 		for issue := range re.Result.Issues() {
-			name := detail(issue, diag.DetailKeyInvariant)
+			name := detail(issue, diagnostic.DetailKeyInvariant)
 			if probe, ok := strings.CutPrefix(name, "p"); ok {
 				i, err := strconv.Atoi(probe)
 				require.NoError(t, err, issue.Message())
@@ -111,7 +111,7 @@ func values(t *testing.T) map[string]any {
 	return props
 }
 
-func detail(issue diag.Issue, key string) string {
+func detail(issue diagnostic.Issue, key string) string {
 	for _, d := range issue.Details() {
 		if d.Key == key {
 			return d.Value

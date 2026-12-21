@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -163,7 +163,7 @@ func TestUpdateMetadata_RefusesAHeaderItCannotSign(t *testing.T) {
 		schema.StructuralHash(s))
 	for name, c := range map[string]struct {
 		doc  []byte
-		want diag.Code
+		want diagnostic.Code
 	}{
 		"an unknown version":        {headerDoc(t, s, 5, `[]`), snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION},
 		"null features":             {headerDoc(t, s, 4, `null`), snapshot.E_SNAPSHOT_MALFORMED},
@@ -174,7 +174,7 @@ func TestUpdateMetadata_RefusesAHeaderItCannotSign(t *testing.T) {
 			t.Parallel()
 			out, res := updateIssues(t, c.doc, noEdit(t))
 			assert.Nil(t, out)
-			require.Error(t, diagtest.Err(res))
+			require.Error(t, diagnostictest.Err(res))
 			assert.True(t, res.HasCode(c.want), "%s, want %s", res, c.want)
 		})
 	}
@@ -196,7 +196,7 @@ func TestUpdateMetadata_RefusesADocumentWhoseHashDoesNotVerify(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			require.NotEqual(t, data, doc, "the edit changed nothing")
-			want := map[diag.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
+			want := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
 			vres := verifyIssues(t, doc, s)
 			require.Equal(t, want, errorCodes(vres), "Verify; the fixture holds another fault")
 
@@ -219,7 +219,7 @@ func TestUpdateMetadata_UpdatesASealedBodyItDoesNotDecode(t *testing.T) {
 	edited := editOnce(t, data, `"name":"Alice"`, `"nickname":"Alice"`)
 	sealed := rehashDocument(t, edited)
 	_, before := loadIssues(t, sealed, s)
-	require.Error(t, diagtest.Err(before), "Unmarshal accepted the fixture; it tests nothing")
+	require.Error(t, diagnostictest.Err(before), "Unmarshal accepted the fixture; it tests nothing")
 
 	out, err := snapshot.UpdateMetadata(ctx, sealed, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	require.NoError(t, err)

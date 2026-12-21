@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
@@ -57,7 +57,7 @@ func openFile(t *testing.T, name string) analysis.Document {
 func load(dir string) analysis.Load { return analysis.Load{ModuleRoot: dir} }
 
 // diagnosticsOf returns the snapshot's diagnostics of one code.
-func diagnosticsOf(s *analysis.Snapshot, code diag.Code) []analysis.URIDiagnostic {
+func diagnosticsOf(s *analysis.Snapshot, code diagnostic.Code) []analysis.URIDiagnostic {
 	var found []analysis.URIDiagnostic
 	for _, d := range s.LSPDiagnostics {
 		if d.Diagnostic.Code == code.String() {
@@ -394,12 +394,12 @@ func TestAnalyze_AnExplicitRootThatIsNotOnDiskFailsTheLoad(t *testing.T) {
 	open := []analysis.Document{first, second}
 	absent := filepath.Join(dir, "absent")
 
-	snapshot, err := analyzer.Analyze(t.Context(), first, open, analysis.Load{ModuleRoot: absent, Origin: diag.ModuleRootDiscovered})
+	snapshot, err := analyzer.Analyze(t.Context(), first, open, analysis.Load{ModuleRoot: absent, Origin: diagnostic.ModuleRootDiscovered})
 	require.NoError(t, err)
 	assert.False(t, snapshot.Schema.IsZero())
 
 	for _, entry := range open {
-		for _, origin := range []string{"", diag.ModuleRootExplicit} {
+		for _, origin := range []string{"", diagnostic.ModuleRootExplicit} {
 			snapshot, err := analyzer.Analyze(t.Context(), entry, open, analysis.Load{ModuleRoot: absent, Origin: origin})
 			require.Error(t, err)
 			assert.True(t, snapshot.Schema.IsZero())
@@ -441,16 +441,16 @@ func TestSnapshotForResult(t *testing.T) {
 	t.Parallel()
 	resolved := testutil.DocumentAt(filepath.Join(t.TempDir(), "main.yammm"), []byte("schema \"main\"\n"))
 	refused := analysis.Document{URI: yammmtest.FileURI("/%FF.yammm"), Text: []byte("schema \"main\"\n")}
-	issue := func(severity diag.Severity, code diag.Code) diag.Result {
-		collector := diag.NewCollector(diag.NoLimit)
-		collector.Collect(diag.NewIssue(severity, code, "refused").Build())
+	issue := func(severity diagnostic.Severity, code diagnostic.Code) diagnostic.Result {
+		collector := diagnostic.NewCollector(diagnostic.NoLimit)
+		collector.Collect(diagnostic.NewIssue(severity, code, "refused").Build())
 		return collector.Result()
 	}
-	malformed, unreadable := issue(diag.Error, schema.E_LOAD_MODULE_ROOT_MALFORMED), issue(diag.Fatal, schema.E_LOAD_IO_FAILURE)
+	malformed, unreadable := issue(diagnostic.Error, schema.E_LOAD_MODULE_ROOT_MALFORMED), issue(diagnostic.Fatal, schema.E_LOAD_IO_FAILURE)
 	for _, tt := range []struct {
 		name    string
 		entry   analysis.Document
-		result  diag.Result
+		result  diagnostic.Result
 		outline bool
 	}{
 		{"an error", resolved, malformed, true},

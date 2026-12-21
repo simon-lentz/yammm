@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -22,7 +22,7 @@ func (v *Validator) validateCompositions(
 	ctx context.Context,
 	typ schema.Type,
 	props map[string]any,
-	collector *diag.Collector,
+	collector *diagnostic.Collector,
 	prov Provenance,
 	base path.Path,
 	depth int,
@@ -37,14 +37,14 @@ func (v *Validator) validateCompositions(
 		raw := props[rel.FieldName()]
 		if value.Absent(raw) {
 			if !rel.IsOptional() {
-				issue := diag.NewIssue(
-					diag.Error,
+				issue := diagnostic.NewIssue(
+					diagnostic.Error,
 					E_UNRESOLVED_REQUIRED_COMPOSITION,
 					fmt.Sprintf("missing required composition %q", rel.Name()),
-				).WithDetail(diag.DetailKeyReason, "absent").
-					WithDetail(diag.DetailKeyRelation, rel.Name()).
-					WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-				diagbuild.PlaceAt(issue, prov, base)
+				).WithDetail(diagnostic.DetailKeyReason, "absent").
+					WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+					WithDetail(diagnostic.DetailKeyJSONField, rel.FieldName())
+				diagnosticbuild.PlaceAt(issue, prov, base)
 				collector.Collect(issue.Build())
 			}
 			continue
@@ -67,7 +67,7 @@ func (v *Validator) validateComposition(
 	ctx context.Context,
 	rel schema.Relation,
 	rawValue any,
-	collector *diag.Collector,
+	collector *diagnostic.Collector,
 	prov Provenance,
 	relPath path.Path,
 	depth int,
@@ -81,14 +81,14 @@ func (v *Validator) validateComposition(
 
 	if len(arr) == 0 {
 		if !rel.IsOptional() {
-			issue := diag.NewIssue(
-				diag.Error,
+			issue := diagnostic.NewIssue(
+				diagnostic.Error,
 				E_UNRESOLVED_REQUIRED_COMPOSITION,
 				fmt.Sprintf("composition %q: required composition cannot be empty", rel.Name()),
-			).WithDetail(diag.DetailKeyReason, "empty").
-				WithDetail(diag.DetailKeyRelation, rel.Name()).
-				WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-			diagbuild.PlaceAt(issue, prov, relPath)
+			).WithDetail(diagnostic.DetailKeyReason, "empty").
+				WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+				WithDetail(diagnostic.DetailKeyJSONField, rel.FieldName())
+			diagnosticbuild.PlaceAt(issue, prov, relPath)
 			collector.Collect(issue.Build())
 			return nil
 		}
@@ -97,28 +97,28 @@ func (v *Validator) validateComposition(
 
 	// A composition always arrives as an array, so its shape does not settle its multiplicity.
 	if !rel.IsMany() && len(arr) > 1 {
-		issue := diag.NewIssue(
-			diag.Error,
+		issue := diagnostic.NewIssue(
+			diagnostic.Error,
 			E_DUPLICATE_COMPOSED_PK,
 			fmt.Sprintf("composition %q: (one) cardinality violated, got %d children", rel.Name(), len(arr)),
 		).WithDetails(expectedGot("1 child", fmt.Sprintf("%d children", len(arr)))...).
-			WithDetail(diag.DetailKeyRelation, rel.Name()).
-			WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-		diagbuild.PlaceAt(issue, prov, relPath)
+			WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+			WithDetail(diagnostic.DetailKeyJSONField, rel.FieldName())
+		diagnosticbuild.PlaceAt(issue, prov, relPath)
 		collector.Collect(issue.Build())
 		return nil
 	}
 
 	childDepth := depth + 1
 	if childDepth > MaxComposedDepth {
-		issue := diag.NewIssue(
-			diag.Error,
+		issue := diagnostic.NewIssue(
+			diagnostic.Error,
 			E_COMPOSITION_DEPTH_EXCEEDED,
 			fmt.Sprintf("composition %q: composed nesting depth %d exceeds limit %d", rel.Name(), childDepth, MaxComposedDepth),
-		).WithDetail(diag.DetailKeyDepth, strconv.Itoa(childDepth)).
-			WithDetail(diag.DetailKeyRelation, rel.Name()).
-			WithDetail(diag.DetailKeyJSONField, rel.FieldName())
-		diagbuild.PlaceAt(issue, prov, relPath)
+		).WithDetail(diagnostic.DetailKeyDepth, strconv.Itoa(childDepth)).
+			WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+			WithDetail(diagnostic.DetailKeyJSONField, rel.FieldName())
+		diagnosticbuild.PlaceAt(issue, prov, relPath)
 		collector.Collect(issue.Build())
 		return nil
 	}
@@ -147,12 +147,12 @@ func (v *Validator) validateComposition(
 
 	// The relation detail is the innermost one, so an outer level adds no second entry under the same keys.
 	relationDetails := pathRelation(rel.Name(), rel.FieldName())
-	validChildren, childType := v.validateComposedBatch(ctx, rel, childRaws, childBases, childDepth, func(res diag.Result) {
-		collector.MergeFunc(res, func(issue diag.Issue) diag.Issue {
-			if hasDetailKey(issue, diag.DetailKeyRelation) || hasDetailKey(issue, diag.DetailKeyJSONField) {
+	validChildren, childType := v.validateComposedBatch(ctx, rel, childRaws, childBases, childDepth, func(res diagnostic.Result) {
+		collector.MergeFunc(res, func(issue diagnostic.Issue) diagnostic.Issue {
+			if hasDetailKey(issue, diagnostic.DetailKeyRelation) || hasDetailKey(issue, diagnostic.DetailKeyJSONField) {
 				return issue
 			}
-			return diag.FromIssue(issue).WithDetails(relationDetails...).Build()
+			return diagnostic.FromIssue(issue).WithDetails(relationDetails...).Build()
 		})
 	})
 
@@ -166,14 +166,14 @@ func (v *Validator) validateComposition(
 				}
 				pkStr := child.PrimaryKey().String()
 				if firstIdx, exists := seenPKs[pkStr]; exists {
-					issue := diag.NewIssue(
-						diag.Error,
+					issue := diagnostic.NewIssue(
+						diagnostic.Error,
 						E_DUPLICATE_COMPOSED_PK,
 						fmt.Sprintf("duplicate primary key in composed children at indices %d and %d", firstIdx, inputIndex[i]),
-					).WithDetail(diag.DetailKeyRelation, rel.Name()).
-						WithDetail(diag.DetailKeyJSONField, rel.FieldName()).
-						WithDetail(diag.DetailKeyPK, pkStr)
-					diagbuild.PlaceAt(issue, prov, relPath.Index(inputIndex[i]))
+					).WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+						WithDetail(diagnostic.DetailKeyJSONField, rel.FieldName()).
+						WithDetail(diagnostic.DetailKeyPK, pkStr)
+					diagnosticbuild.PlaceAt(issue, prov, relPath.Index(inputIndex[i]))
 					collector.Collect(issue.Build())
 				} else {
 					seenPKs[pkStr] = inputIndex[i]
@@ -188,7 +188,7 @@ func (v *Validator) validateComposition(
 	return validChildren
 }
 
-func hasDetailKey(issue diag.Issue, key string) bool {
+func hasDetailKey(issue diagnostic.Issue, key string) bool {
 	for _, d := range issue.Details() {
 		if d.Key == key {
 			return true

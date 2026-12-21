@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/clicode"
 )
 
@@ -40,7 +40,7 @@ func tagFault(t *testing.T, tag string) string {
 	require.Len(t, issues, 1, describe(result))
 	require.Equal(t, clicode.InvalidTypeTag, issues[0].Code(), issues[0].Message())
 	for _, d := range issues[0].Details() {
-		if d.Key == diag.DetailKeyDetail {
+		if d.Key == diagnostic.DetailKeyDetail {
 			return d.Value
 		}
 	}
@@ -134,7 +134,7 @@ func TestParse_ARefusedTypeNameStatesTheReason(t *testing.T) {
 	issue := issues[0]
 	require.Equal(t, clicode.InvalidTypeTag, issue.Code(), issue.Message())
 	assert.Equal(t, `invalid type name "person": `+mustStartUpper, issue.Message())
-	assert.Equal(t, []diag.Detail{{Key: diag.DetailKeyGot, Value: "person"}, {Key: diag.DetailKeyDetail, Value: mustStartUpper}}, issue.Details())
+	assert.Equal(t, []diagnostic.Detail{{Key: diagnostic.DetailKeyGot, Value: "person"}, {Key: diagnostic.DetailKeyDetail, Value: mustStartUpper}}, issue.Details())
 }
 
 func TestParse_ReadsOnPastARefusedTypeName(t *testing.T) {

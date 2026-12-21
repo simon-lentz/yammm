@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 
@@ -234,7 +234,7 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 		moduleRoot, origin, rootErr = w.FindModuleRoot(entry.Key)
 	}
 	if rootErr != nil {
-		result := diag.NewCollector(diag.NoLimit)
+		result := diagnostic.NewCollector(diagnostic.NoLimit)
 		result.Collect(moduleroot.Issue(rootErr))
 		run.snapshot, run.err = w.sched.analyzer.SnapshotForResult(entry, open, result.Result())
 	} else {

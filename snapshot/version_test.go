@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -26,7 +26,7 @@ func TestReaders_RefuseEveryVersionButTheOneWritten(t *testing.T) {
 		t.Run("v"+strconv.Itoa(v), func(t *testing.T) {
 			t.Parallel()
 			bad := []byte(editOnce(t, doc, `"version":4`, `"version":`+strconv.Itoa(v)))
-			results := map[string]diag.Result{}
+			results := map[string]diagnostic.Result{}
 			for _, r := range wholeDocumentReaders {
 				results[r.name] = r.read(t, bad, s)
 			}
@@ -52,15 +52,15 @@ func TestUnmarshal_RefusesAnOldShapeForItsVersionAlone(t *testing.T) {
 	assertOnlyUnsupportedVersion(t, res, 1, "Unmarshal")
 }
 
-func assertOnlyUnsupportedVersion(t *testing.T, res diag.Result, v int, reader string) {
+func assertOnlyUnsupportedVersion(t *testing.T, res diagnostic.Result, v int, reader string) {
 	t.Helper()
 	issues := slices.Collect(res.Issues())
 	require.Len(t, issues, 1, "%s: %s", reader, res)
 	iss := issues[0]
 	assert.Equal(t, snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION, iss.Code(), reader)
-	assert.Equal(t, diag.Error, iss.Severity(), reader)
+	assert.Equal(t, diagnostic.Error, iss.Severity(), reader)
 	assert.Equal(t, fmt.Sprintf("unsupported snapshot format version %d (supported: 4)", v), iss.Message(), reader)
-	got, ok := detailOf(res, snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION, diag.DetailKeyVersion)
+	got, ok := detailOf(res, snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION, diagnostic.DetailKeyVersion)
 	assert.True(t, ok, "%s: no version detail", reader)
 	assert.Equal(t, strconv.Itoa(v), got, reader)
 }

@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -169,7 +169,7 @@ func (b *builder) warnPointlessMinus(neg bool, at int) {
 		return
 	}
 	span := b.spanFromOffsets(at, at+1)
-	b.report(diag.Warning, InvalidConstraint, span,
+	b.report(diagnostic.Warning, InvalidConstraint, span,
 		"minus sign before '_' (unbounded) has no effect")
 }
 
@@ -235,7 +235,7 @@ func (b *builder) enumConstraint(c *enuC, span location.Span) *Constraint {
 		case err != nil:
 			b.reportUnquote(lit.Span, "invalid enum value", err)
 		case text == "":
-			b.report(diag.Error, InvalidConstraint, lit.Span, "enum value cannot be empty")
+			b.report(diagnostic.Error, InvalidConstraint, lit.Span, "enum value cannot be empty")
 		case seen[text]:
 			b.reportf(InvalidConstraint, lit.Span, "duplicate enum value %q", text)
 		default:
@@ -350,7 +350,7 @@ func (b *builder) reportUnquote(span location.Span, what string, err error) {
 	switch {
 	case errors.Is(err, errRefusedText):
 	case errors.Is(err, errUnquoteSyntax):
-		b.reportUnparsed(diag.Error, span, fmt.Sprintf("%s: %v", what, err))
+		b.reportUnparsed(diagnostic.Error, span, fmt.Sprintf("%s: %v", what, err))
 	default:
 		b.reportf(InvalidSyntax, span, "%s: %v", what, err)
 	}

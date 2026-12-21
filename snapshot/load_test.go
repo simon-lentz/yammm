@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/schematest"
@@ -41,7 +41,7 @@ func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 		revalEdit{`"count":5`, `"count":99`})
 	for name, call := range map[string]func(ctx context.Context) error{
 		"Unmarshal past a store its Fatal findings fill": func(ctx context.Context) error {
-			_, err := snapshot.Unmarshal(ctx, fatal, s, snapshot.WithRevalidation(diag.Fatal), snapshot.WithIssueLimit(1))
+			_, err := snapshot.Unmarshal(ctx, fatal, s, snapshot.WithRevalidation(diagnostic.Fatal), snapshot.WithIssueLimit(1))
 			return err
 		},
 		"Marshal": func(ctx context.Context) error {
@@ -49,11 +49,11 @@ func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 			return err
 		},
 		"Unmarshal": func(ctx context.Context) error {
-			_, err := snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diag.Warning))
+			_, err := snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diagnostic.Warning))
 			return err
 		},
 		"Verify": func(ctx context.Context) error {
-			return snapshot.Verify(ctx, data, s, snapshot.WithRevalidation(diag.Error))
+			return snapshot.Verify(ctx, data, s, snapshot.WithRevalidation(diagnostic.Error))
 		},
 		"Stat": func(ctx context.Context) error {
 			_, err := snapshot.Stat(ctx, data)
@@ -129,8 +129,8 @@ func TestRead_TheIssueLimitBoundsTheStoredIssuesAlone(t *testing.T) {
 		"no limit":    {[]snapshot.Option{snapshot.WithIssueLimit(0)}, total},
 		"a limit":     {[]snapshot.Option{snapshot.WithIssueLimit(3)}, 3},
 	} {
-		opts := append([]snapshot.Option{snapshot.WithRevalidation(diag.Error)}, c.opts...)
-		for surface, res := range map[string]diag.Result{"Load": refusedLoad(t, s, data, c.opts...), "Verify": verifyIssues(t, data, s, opts...)} {
+		opts := append([]snapshot.Option{snapshot.WithRevalidation(diagnostic.Error)}, c.opts...)
+		for surface, res := range map[string]diagnostic.Result{"Load": refusedLoad(t, s, data, c.opts...), "Verify": verifyIssues(t, data, s, opts...)} {
 			assert.Equal(t, c.want, res.Len(), "%s, %s", name, surface)
 			assert.Equal(t, total-c.want, res.DroppedCount(), "%s, %s", name, surface)
 			assert.Equal(t, c.want < total, res.LimitReached(), "%s, %s", name, surface)
@@ -139,14 +139,14 @@ func TestRead_TheIssueLimitBoundsTheStoredIssuesAlone(t *testing.T) {
 	}
 }
 
-func findingProperties(res diag.Result) []string {
+func findingProperties(res diagnostic.Result) []string {
 	var props []string
 	for issue := range res.Issues() {
 		if issue.Code() != instance.E_CONSTRAINT_FAIL {
 			continue
 		}
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyProperty {
+			if d.Key == diagnostic.DetailKeyProperty {
 				props = append(props, d.Value)
 			}
 		}
@@ -203,11 +203,11 @@ func TestLoad_WarningsArriveInTheOrderFound(t *testing.T) {
 	var order []string
 	inCall := true
 	_, err := snapshot.Unmarshal(t.Context(), data, s,
-		snapshot.WithRevalidation(diag.Warning), snapshot.WithIssueLimit(1),
-		snapshot.WithWarnings(func(issue diag.Issue) {
+		snapshot.WithRevalidation(diagnostic.Warning), snapshot.WithIssueLimit(1),
+		snapshot.WithWarnings(func(issue diagnostic.Issue) {
 			assert.True(t, inCall, "a warning arrived after Unmarshal returned")
 			for _, d := range issue.Details() {
-				if issue.Code() == instance.E_CONSTRAINT_FAIL && d.Key == diag.DetailKeyProperty {
+				if issue.Code() == instance.E_CONSTRAINT_FAIL && d.Key == diagnostic.DetailKeyProperty {
 					order = append(order, d.Value)
 				}
 			}

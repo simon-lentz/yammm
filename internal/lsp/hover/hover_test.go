@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/hover"
@@ -179,7 +179,7 @@ func TestAtPosition_ATypeNamesItsFileUnderTheModuleRoot(t *testing.T) {
 func TestAtPosition_ARefusedDocumentHasNoHover(t *testing.T) {
 	t.Parallel()
 	doc := analysis.Document{URI: "file:///refused.yammm", Text: []byte("schema \"main\"\n")}
-	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diag.NewCollector(diag.NoLimit).Result())
+	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diagnostic.NewCollector(diagnostic.NoLimit).Result())
 	require.NoError(t, err)
 	assert.Empty(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{URI: doc.URI, Text: string(doc.Text)}, "‸main")))
 }
@@ -202,7 +202,7 @@ func TestAtPosition_WithNoModuleRoot(t *testing.T) {
 	t.Parallel()
 	const text = "schema \"main\"\ntype A {\n\tid String primary\n}\n"
 	doc := testutil.DocumentAt(yammmtest.HostAbs("/p/main.yammm"), []byte(text))
-	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diag.NewCollector(diag.NoLimit).Result())
+	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diagnostic.NewCollector(diagnostic.NoLimit).Result())
 	require.NoError(t, err)
 	assert.Equal(t, "**schema** `main`\n", shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "schema \"‸main")))
 	assert.Empty(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "a declaration with no loaded record")

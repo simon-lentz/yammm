@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -243,7 +243,7 @@ func TestResolve(t *testing.T) {
 			configured:   "configured",
 			parentMarker: content("module foo\n"),
 			wantRoot:     func(*testing.T, string) string { return "configured" },
-			wantOrigin:   diag.ModuleRootExplicit,
+			wantOrigin:   diagnostic.ModuleRootExplicit,
 		},
 		{
 			name:         "a marker above the entry",
@@ -252,12 +252,12 @@ func TestResolve(t *testing.T) {
 				t.Helper()
 				return canonicalPath(t, filepath.Dir(entryDir))
 			},
-			wantOrigin: diag.ModuleRootDiscovered,
+			wantOrigin: diagnostic.ModuleRootDiscovered,
 		},
 		{
 			name:       "no marker: the entry's directory",
 			wantRoot:   func(_ *testing.T, entryDir string) string { return entryDir },
-			wantOrigin: diag.ModuleRootDefault,
+			wantOrigin: diagnostic.ModuleRootDefault,
 		},
 	}
 	for _, row := range rows {
@@ -304,45 +304,45 @@ func TestIssue(t *testing.T) {
 		return err
 	}
 	marker := func(dir string) string { return filepath.Join(canonicalPath(t, dir), moduleroot.Marker) }
-	rootDetails := func(dir string) []diag.Detail {
+	rootDetails := func(dir string) []diagnostic.Detail {
 		id, err := location.SourceIDFromPath(dir)
 		require.NoError(t, err)
-		return []diag.Detail{
-			{Key: diag.DetailKeyModuleRoot, Value: id.String()},
-			{Key: diag.DetailKeyModuleRootOrigin, Value: diag.ModuleRootDiscovered},
+		return []diagnostic.Detail{
+			{Key: diagnostic.DetailKeyModuleRoot, Value: id.String()},
+			{Key: diagnostic.DetailKeyModuleRootOrigin, Value: diagnostic.ModuleRootDiscovered},
 		}
 	}
 
 	rows := []struct {
 		name     string
 		err      error
-		severity diag.Severity
-		code     diag.Code
+		severity diagnostic.Severity
+		code     diagnostic.Code
 		message  string
-		details  []diag.Detail
+		details  []diagnostic.Detail
 	}{
 		{
 			// A marker is user content, so it is reported as an invalid schema is.
 			name: "a line that breaks the marker rule", err: findErr(lineDir),
-			severity: diag.Error, code: moduleroot.MalformedMarker,
+			severity: diagnostic.Error, code: moduleroot.MalformedMarker,
 			message: "malformed module root marker " + marker(lineDir) + ": line 2: " + notBlankOrComment,
 			details: rootDetails(lineDir),
 		},
 		{
 			name: "a marker that breaks the rule as a whole", err: findErr(fileDir),
-			severity: diag.Error, code: moduleroot.MalformedMarker,
+			severity: diagnostic.Error, code: moduleroot.MalformedMarker,
 			message: "malformed module root marker " + marker(fileDir) + ": is a directory, not a marker file",
 			details: rootDetails(fileDir),
 		},
 		{
 			name: "a root whose host spelling is not its identity", err: findErr(nfdDir),
-			severity: diag.Error, code: moduleroot.MalformedMarker,
+			severity: diagnostic.Error, code: moduleroot.MalformedMarker,
 			message: "malformed module root marker " + marker(nfdDir) + ": line 2: " + notBlankOrComment,
 			details: rootDetails(nfdDir),
 		},
 		{
 			name: "any other error", err: errors.New("permission denied"),
-			severity: diag.Fatal, code: moduleroot.LoadIOFailure,
+			severity: diagnostic.Fatal, code: moduleroot.LoadIOFailure,
 			message: "permission denied",
 		},
 	}

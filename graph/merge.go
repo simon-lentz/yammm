@@ -7,9 +7,9 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -156,7 +156,7 @@ func (h *heldRecords) targets() int {
 
 // planMerge returns the records of a merge that held does not already have, or an issue for each (one)
 // association the merge would overfill. The caller holds g.mu.
-func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Provenance, staged []stagedEdge) ([]stagedEdge, []diag.Issue) {
+func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Provenance, staged []stagedEdge) ([]stagedEdge, []diagnostic.Issue) {
 	g.sourceIndex()
 	var plan []stagedEdge
 	added := make(map[recordSlot]int)
@@ -172,7 +172,7 @@ func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Prov
 		added[slot]++
 		plan = append(plan, se)
 	}
-	var refused []diag.Issue
+	var refused []diagnostic.Issue
 	// A collector with an issue limit keeps the first of equally severe issues, so the order must not vary.
 	for _, slot := range slices.SortedFunc(maps.Keys(added), func(a, b recordSlot) int {
 		return cmp.Compare(a.relation, b.relation)
@@ -183,16 +183,16 @@ func (g *Graph) planMerge(typ schema.Type, held Instance, incoming instance.Prov
 			continue
 		}
 		if h := g.bySource[slot]; n+h.targets() > 1 {
-			issue := diag.NewIssue(diag.Error, E_GRAPH_CARDINALITY,
+			issue := diagnostic.NewIssue(diagnostic.Error, E_GRAPH_CARDINALITY,
 				fmt.Sprintf("association %q on type %q is (one), and %s[%s] already holds a target the duplicate does not name",
-					slot.relation, held.TypeName(), held.TypeName(), diag.CutValue(held.PrimaryKey().String()))).
-				WithDetail(diag.DetailKeyType, held.TypeName()).
-				WithDetail(diag.DetailKeyPK, held.PrimaryKey().String()).
-				WithDetail(diag.DetailKeyRelation, slot.relation)
-			if rel, ok := diagbuild.Related(held.provenance, "first declared here"); ok {
+					slot.relation, held.TypeName(), held.TypeName(), diagnostic.CutValue(held.PrimaryKey().String()))).
+				WithDetail(diagnostic.DetailKeyType, held.TypeName()).
+				WithDetail(diagnostic.DetailKeyPK, held.PrimaryKey().String()).
+				WithDetail(diagnostic.DetailKeyRelation, slot.relation)
+			if rel, ok := diagnosticbuild.Related(held.provenance, "first declared here"); ok {
 				issue.WithRelated(rel)
 			}
-			refused = append(refused, diagbuild.Place(issue, incoming).Build())
+			refused = append(refused, diagnosticbuild.Place(issue, incoming).Build())
 		}
 	}
 	if len(refused) > 0 {

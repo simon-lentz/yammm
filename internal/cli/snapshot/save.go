@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/clicode"
@@ -141,8 +141,8 @@ func runSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	// Raised only once the file exists: the code states that a snapshot was written where a scan by extension
 	// will not find it.
 	if !foundByExtension(outputPath) {
-		c := diag.NewCollector(diag.NoLimit)
-		c.Collect(diag.NewIssue(diag.Warning, clicode.SnapshotPathExtension,
+		c := diagnostic.NewCollector(diagnostic.NoLimit)
+		c.Collect(diagnostic.NewIssue(diagnostic.Warning, clicode.SnapshotPathExtension,
 			fmt.Sprintf("output path %q reaches no file a scan for .ys files finds", outputPath)).Build())
 		sink.Add(cli.PlaceIn(outputPath, c.Result()))
 	}

@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -198,8 +198,8 @@ func TestReadHeader_ReportsACancellationAsFatal(t *testing.T) {
 	cancel()
 	_, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
 	require.Error(t, err)
-	res := diagtest.Failures(t, err)
-	assert.Equal(t, map[diag.Code]int{diag.E_CONTEXT_CANCELLED: 1}, res.CodeCounts(diag.Fatal), "%s", res)
+	res := diagnostictest.Failures(t, err)
+	assert.Equal(t, map[diagnostic.Code]int{diagnostic.E_CONTEXT_CANCELLED: 1}, res.CodeCounts(diagnostic.Fatal), "%s", res)
 }
 
 func TestHeader_SchemaHashMatches(t *testing.T) {

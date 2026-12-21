@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -62,7 +62,7 @@ func runVerify(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) erro
 		sink.SnapshotWarnings(),
 	}
 	if revalidate {
-		opts = append(opts, snapshot.WithRevalidation(diag.Warning))
+		opts = append(opts, snapshot.WithRevalidation(diagnostic.Warning))
 	}
 
 	// The exit answers for everything the sink holds, the schema load's warnings among it.

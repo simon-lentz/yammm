@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -97,8 +97,8 @@ func TestGraph_ACancelledCallReportsTheCancellationAlone(t *testing.T) {
 	cancel()
 	for name, call := range calls {
 		g := graph.New(s)
-		issue := onlyIssue(t, call(g, cancelled), diag.E_CONTEXT_CANCELLED)
-		assert.Equal(t, diag.Fatal, issue.Severity(), name)
+		issue := onlyIssue(t, call(g, cancelled), diagnostic.E_CONTEXT_CANCELLED)
+		assert.Equal(t, diagnostic.Fatal, issue.Severity(), name)
 		assert.Equal(t, name+" cancelled: context canceled", issue.Message())
 		assert.Empty(t, instancesOf(g.Snapshot()), name)
 		yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error { return call(graph.New(s), ctx) })
@@ -202,7 +202,7 @@ func TestAdd_KeepsRootsOfOneNameApart(t *testing.T) {
 		}
 		for want, again := range map[string]instance.ValidInstance{"Beacon": near, "deep#Beacon": far, "geo.Basin": basin} {
 			issue := onlyIssue(t, g.Add(t.Context(), again), graph.E_DUPLICATE_PK)
-			assert.Equal(t, want, detailsOf(t, issue)[diag.DetailKeyType], name)
+			assert.Equal(t, want, detailsOf(t, issue)[diagnostic.DetailKeyType], name)
 		}
 	}
 }
@@ -300,8 +300,8 @@ func TestAdd_RefusesADuplicateRoot(t *testing.T) {
 	mustAdd(t, g, validAt(t, s, "Run", rowAt(3), object{"at": canonInstant}))
 	issue := onlyIssue(t, g.Add(t.Context(), validAt(t, s, "Run", rowAt(4), object{"at": rawInstant, "steps": []any{object{"at": rawInstant}}})), graph.E_DUPLICATE_PK)
 	assertPlacedAt(t, issue, rowAt(4))
-	assert.Equal(t, "Run", detailsOf(t, issue)[diag.DetailKeyType])
-	assert.Equal(t, graph.FormatKey(canonInstant), detailsOf(t, issue)[diag.DetailKeyPK])
+	assert.Equal(t, "Run", detailsOf(t, issue)[diagnostic.DetailKeyType])
+	assert.Equal(t, graph.FormatKey(canonInstant), detailsOf(t, issue)[diagnostic.DetailKeyPK])
 
 	snap := g.Snapshot()
 	require.Equal(t, []string{"Run" + graph.FormatKey(canonInstant) + " of Run" + graph.FormatKey(canonInstant)}, duplicatesOf(snap))
@@ -324,10 +324,10 @@ func TestAdd_RelatesADuplicateToTheHeldRootsPlace(t *testing.T) {
 	spanless := instance.NewProvenance("people.json", path.Root.Key("Person").Index(3), location.Span{})
 	for name, tt := range map[string]struct {
 		held instance.Provenance
-		want []diag.RelatedInfo
+		want []diagnostic.RelatedInfo
 	}{
-		"a span":        {rowAt(3), []diag.RelatedInfo{{Span: rowAt(3).Span(), SourceName: "people.json", Path: "$.Person[3]", Message: "first declared here"}}},
-		"no span":       {spanless, []diag.RelatedInfo{{SourceName: "people.json", Path: "$.Person[3]", Message: "first declared here"}}},
+		"a span":        {rowAt(3), []diagnostic.RelatedInfo{{Span: rowAt(3).Span(), SourceName: "people.json", Path: "$.Person[3]", Message: "first declared here"}}},
+		"no span":       {spanless, []diagnostic.RelatedInfo{{SourceName: "people.json", Path: "$.Person[3]", Message: "first declared here"}}},
 		"no provenance": {instance.Provenance{}, nil},
 	} {
 		g := graph.New(s)
@@ -344,7 +344,7 @@ func TestAdd_RefusesAComposedChildAsARoot(t *testing.T) {
 	entry, base, _ := loadClosure(t)
 	basin := validAt(t, base, "Basin", rowAt(1), object{"id": "b", "marks": []any{object{"note": "n"}}, "pieces": []any{object{"name": "s"}}})
 	for relation, want := range map[string]struct {
-		code     diag.Code
+		code     diagnostic.Code
 		typeName string
 	}{
 		"MARKS":  {graph.E_GRAPH_MISSING_PK, "deep#Mark"},
@@ -354,7 +354,7 @@ func TestAdd_RefusesAComposedChildAsARoot(t *testing.T) {
 		require.NotEqual(t, basin.Provenance().Path(), child.Provenance().Path(), relation)
 		g := graph.New(entry)
 		issue := onlyIssue(t, g.Add(t.Context(), child), want.code)
-		assert.Equal(t, map[string]string{diag.DetailKeyType: want.typeName}, detailsOf(t, issue))
+		assert.Equal(t, map[string]string{diagnostic.DetailKeyType: want.typeName}, detailsOf(t, issue))
 		assertPlacedAt(t, issue, child.Provenance())
 		assert.Empty(t, instancesOf(g.Snapshot()), relation)
 	}
@@ -541,7 +541,7 @@ func TestAdd_ReadsANullAssociationAsAbsent(t *testing.T) {
 		issues := sortedIssues(t, g.Check(t.Context()))
 		require.Len(t, issues, 2, name)
 		for _, issue := range issues {
-			assert.Equal(t, "absent", detailsOf(t, issue)[diag.DetailKeyReason], name)
+			assert.Equal(t, "absent", detailsOf(t, issue)[diagnostic.DetailKeyReason], name)
 		}
 	}
 }
@@ -560,11 +560,11 @@ func TestCheck_ReportsEachUnresolvedRequiredAssociation(t *testing.T) {
 	)
 	unresolved := func(i int, relation, field, reason string, target ...string) map[string]string {
 		details := map[string]string{
-			diag.DetailKeyType: "Issue", diag.DetailKeyPK: fmt.Sprintf(`["i%d"]`, i),
-			diag.DetailKeyRelation: relation, diag.DetailKeyJSONField: field, diag.DetailKeyReason: reason,
+			diagnostic.DetailKeyType: "Issue", diagnostic.DetailKeyPK: fmt.Sprintf(`["i%d"]`, i),
+			diagnostic.DetailKeyRelation: relation, diagnostic.DetailKeyJSONField: field, diagnostic.DetailKeyReason: reason,
 		}
 		if len(target) > 0 {
-			details[diag.DetailKeyTargetType], details[diag.DetailKeyTargetPK] = "Page", target[0]
+			details[diagnostic.DetailKeyTargetType], details[diagnostic.DetailKeyTargetPK] = "Page", target[0]
 		}
 		return details
 	}
@@ -588,7 +588,7 @@ func TestCheck_ReportsEachUnresolvedRequiredAssociation(t *testing.T) {
 		require.Len(t, issues, len(want), name)
 		for i, issue := range issues {
 			assert.Equal(t, graph.E_UNRESOLVED_REQUIRED, issue.Code(), name)
-			assert.Equal(t, diag.Error, issue.Severity(), name)
+			assert.Equal(t, diagnostic.Error, issue.Severity(), name)
 			assert.Equal(t, want[i].message, issue.Message(), name)
 			assert.Equal(t, want[i].details, detailsOf(t, issue), name)
 			assertPlacedAt(t, issue, rowAt(want[i].row))
@@ -615,9 +615,9 @@ func TestCheck_NamesARootAndATargetTheEntrySchemaCannotName(t *testing.T) {
 		issue := onlyIssue(t, checked.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED)
 		assert.Equal(t, `required association "MATE" of deep#Beacon[["b"]] is unresolved: target deep#Peer[["gone"]] not found`, issue.Message())
 		details := detailsOf(t, issue)
-		assert.Equal(t, "deep#Beacon", details[diag.DetailKeyType])
-		assert.Equal(t, "deep#Peer", details[diag.DetailKeyTargetType])
-		assert.Equal(t, "mate", details[diag.DetailKeyJSONField])
+		assert.Equal(t, "deep#Beacon", details[diagnostic.DetailKeyType])
+		assert.Equal(t, "deep#Peer", details[diagnostic.DetailKeyTargetType])
+		assert.Equal(t, "mate", details[diagnostic.DetailKeyJSONField])
 	}
 }
 
@@ -631,10 +631,10 @@ func TestCheck_CutsALongKey(t *testing.T) {
 		addValid(t, g, s, "Person", object{"id": keys[0], "employer": to(keys[1])})
 		issue := onlyIssue(t, g.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED)
 		root, target := graph.FormatKey(keys[0]), graph.FormatKey(keys[1])
-		assert.Equal(t, `required association "EMPLOYER" of Person[`+diag.CutValue(root)+`] is unresolved: target Company[`+diag.CutValue(target)+`] not found`, issue.Message())
+		assert.Equal(t, `required association "EMPLOYER" of Person[`+diagnostic.CutValue(root)+`] is unresolved: target Company[`+diagnostic.CutValue(target)+`] not found`, issue.Message())
 		assert.Less(t, len(issue.Message()), 2000)
-		assert.Equal(t, root, detailsOf(t, issue)[diag.DetailKeyPK])
-		assert.Equal(t, target, detailsOf(t, issue)[diag.DetailKeyTargetPK])
+		assert.Equal(t, root, detailsOf(t, issue)[diagnostic.DetailKeyPK])
+		assert.Equal(t, target, detailsOf(t, issue)[diagnostic.DetailKeyTargetPK])
 	}
 }
 
@@ -668,7 +668,7 @@ func TestGraph_ConcurrentCallsKeepEveryRecord(t *testing.T) {
 		})
 		wg.Go(func() {
 			for range each {
-				assert.False(t, diagtest.Failures(t, g.Check(t.Context())).HasFatal())
+				assert.False(t, diagnostictest.Failures(t, g.Check(t.Context())).HasFatal())
 				snap := g.Snapshot()
 				for _, id := range snap.Types() {
 					for inst := range snap.InstancesOf(id) {

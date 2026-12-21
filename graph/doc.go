@@ -26,9 +26,9 @@
 //
 // # Errors
 //
-// [Graph.Add], [Graph.AddOrMerge] and [Graph.Check] return a refusal as a *[diag.ResultError]. A call that
-// returns an error installs nothing of the record. The graph and its [Snapshot] keep no issue, so a caller
-// that needs every refusal keeps the errors. No call draws an issue below failure severity.
+// [Graph.Add], [Graph.AddOrMerge] and [Graph.Check] return a refusal as a *[diagnostic.ResultError]. A call
+// that returns an error installs nothing of the record. The graph and its [Snapshot] keep no issue, so a
+// caller that needs every refusal keeps the errors. No call draws an issue below failure severity.
 //
 // [Graph.Add] draws:
 //

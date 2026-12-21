@@ -13,8 +13,8 @@ var CaptureSourcesHook func(dst any) any
 // load parses or an import names.
 var CaptureReadHook func(dst any) any
 
-// ModuleRootHook returns schema's option that sets the load's module root to root. origin is one of diag's
-// ModuleRoot values.
+// ModuleRootHook returns schema's option that sets the load's module root to root. origin is one of
+// diagnostic's ModuleRoot values.
 var ModuleRootHook func(root, origin string) any
 
 // WithImportsAllowedHook returns schema's option that, with false, refuses every import declaration with one

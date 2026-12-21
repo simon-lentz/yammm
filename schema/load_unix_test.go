@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -84,18 +84,18 @@ func TestLoadSourcesWithEntry_AFIFORootNeverBlocks(t *testing.T) {
 	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
 	entry := filepath.Join(dir, "main.yammm")
 	sources := map[string][]byte{entry: []byte(importingSchema)}
-	done := make(chan diag.Result, 1)
+	done := make(chan diagnostic.Result, 1)
 	go func() {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(context.Background(), sources, entry, schema.WithModuleRoot(fifo), schema.WithWarnings(warn))
 		})
 		done <- res
 	}()
 	select {
 	case res := <-done:
-		wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
+		wantCounts(t, res, map[diagnostic.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 		for issue := range res.Issues() {
-			assert.Equal(t, diag.Fatal, issue.Severity())
+			assert.Equal(t, diagnostic.Fatal, issue.Severity())
 			assert.Contains(t, issue.Message(), "invalid module root")
 		}
 	case <-time.After(30 * time.Second):
@@ -133,18 +133,18 @@ func TestLoad_AModuleRootThatCannotBeOpenedIsOneFatal(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o311))       //nolint:gosec // a root the process may search and not list is the case under test
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // restoring the test's own directory so TempDir can remove it
 
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "the load succeeded")
-	wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 	// The root's last two elements name it, since its own base, such as 001, can recur in its parent's.
 	tail := filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
 	for issue := range res.Issues() {
 		assert.Equal(t, 1, strings.Count(issue.Message(), tail), issue.Message())
 	}
 	for issue := range res.Issues() {
-		assert.Equal(t, diag.Fatal, issue.Severity())
+		assert.Equal(t, diagnostic.Fatal, issue.Severity())
 		assert.Equal(t, 3, issue.Span().Start.Line, "the first import")
 	}
 }
@@ -182,13 +182,13 @@ func TestLoadSourcesWithEntry_AnImportInADirectoryItCannotListIsFatal(t *testing
 				entry: []byte(importerOf("main", [2]string{importPath, "Zone"})),
 				file:  []byte(sandboxedZone),
 			}
-			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), sources, entry, schema.WithWarnings(warn))
 			})
 			require.True(t, s.IsZero(), "the load succeeded")
-			wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
+			wantCounts(t, res, map[diagnostic.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 			for issue := range res.Issues() {
-				assert.Equal(t, diag.Fatal, issue.Severity(), "%q %s", issue.Message(), sub)
+				assert.Equal(t, diagnostic.Fatal, issue.Severity(), "%q %s", issue.Message(), sub)
 				assert.Equal(t, 3, issue.Span().Start.Line, "%q %s", issue.Message(), sub)
 				assert.Equal(t, 1, strings.Count(issue.Message(), sub), "%q %s", issue.Message(), sub)
 			}
@@ -208,13 +208,13 @@ func TestLoad_AnImportWhoseFileResolvesToANameNotValidUTF8IsFatal(t *testing.T) 
 	}
 	entry := filepath.Join(dir, "main.yammm")
 	writeHostPathFile(t, entry, importerOf("main", [2]string{"./lnk", "Zone"}))
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "the import loaded")
-	wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 	for issue := range res.Issues() {
-		assert.Equal(t, diag.Fatal, issue.Severity())
+		assert.Equal(t, diagnostic.Fatal, issue.Severity())
 		assert.Equal(t, 3, issue.Span().Start.Line, "the declaration")
 	}
 }
@@ -233,13 +233,13 @@ func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 	main := importerOf("main", [2]string{"./dep", "Zone"})
 	writeHostPathFile(t, entry, main)
 	loads := map[string]struct {
-		load func(warn func(diag.Issue)) (schema.Schema, error)
+		load func(warn func(diagnostic.Issue)) (schema.Schema, error)
 		says string
 	}{
-		"Load": {func(warn func(diag.Issue)) (schema.Schema, error) {
+		"Load": {func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), entry, schema.WithModuleRoot(link), schema.WithWarnings(warn))
 		}, "invalid module root"},
-		"LoadSourcesWithEntry": {func(warn func(diag.Issue)) (schema.Schema, error) {
+		"LoadSourcesWithEntry": {func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{entry: []byte(main)}, entry,
 				schema.WithModuleRoot(link), schema.WithWarnings(warn))
 		}, "invalid module root"},
@@ -247,9 +247,9 @@ func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 	for name, row := range loads {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s, res := diagtest.Capture(t, row.load)
+			s, res := diagnostictest.Capture(t, row.load)
 			require.True(t, s.IsZero(), "the load succeeded")
-			wantCounts(t, res, map[diag.Code]int{schema.E_LOAD_IO_FAILURE: 1})
+			wantCounts(t, res, map[diagnostic.Code]int{schema.E_LOAD_IO_FAILURE: 1})
 			for issue := range res.Issues() {
 				assert.Contains(t, issue.Message(), row.says, link)
 				assert.Equal(t, 1, strings.Count(issue.Message(), link), "the root once as typed, %s", link)
@@ -262,16 +262,16 @@ func TestLoad_ALinkedRootThatIsNoDirectoryIsNamedAsTyped(t *testing.T) {
 // Opening a FIFO blocks until a writer appears, and neither the open nor the read takes a context. The load
 // runs in a goroutine, so a regression fails on timeout instead of hanging CI.
 
-func loadWithWatchdog(t *testing.T, load func() diag.Result) diag.Result {
+func loadWithWatchdog(t *testing.T, load func() diagnostic.Result) diagnostic.Result {
 	t.Helper()
-	done := make(chan diag.Result, 1)
+	done := make(chan diagnostic.Result, 1)
 	go func() { done <- load() }()
 	select {
 	case res := <-done:
 		return res
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "Load blocked on a FIFO: the file-kind guard is gone")
-		return diag.Result{}
+		return diagnostic.Result{}
 	}
 }
 
@@ -290,13 +290,13 @@ func TestLoad_RefusesANonRegularFile(t *testing.T) {
 	fifo := filepath.Join(dir, "entry.yammm")
 	mkfifo(t, fifo)
 
-	res := loadWithWatchdog(t, func() diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	res := loadWithWatchdog(t, func() diagnostic.Result {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), fifo, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 		})
 		return res
 	})
-	require.Error(t, diagtest.Err(res), "a FIFO in place of a schema must not load")
+	require.Error(t, diagnostictest.Err(res), "a FIFO in place of a schema must not load")
 	assert.Equal(t, []string{fmt.Sprintf("E_LOAD_IO_FAILURE@0:0 schema path %q is not a regular file", fifo)}, issueLines(res))
 }
 
@@ -308,14 +308,14 @@ func TestLoad_RefusesANonRegularImport(t *testing.T) {
 	entry := filepath.Join(dir, "main.yammm")
 	require.NoError(t, os.WriteFile(entry, []byte(impImporterSchema), 0o600))
 
-	res := loadWithWatchdog(t, func() diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	res := loadWithWatchdog(t, func() diagnostic.Result {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 		})
 		return res
 	})
-	require.Error(t, diagtest.Err(res))
-	assert.Contains(t, diagtest.Err(res).Error(), "not a regular file", "%v", res)
+	require.Error(t, diagnostictest.Err(res))
+	assert.Contains(t, diagnostictest.Err(res).Error(), "not a regular file", "%v", res)
 }
 
 // The marker is read before either schema file, by the discovery walk of a load with no explicit root.
@@ -327,14 +327,14 @@ func TestLoad_RefusesANonRegularModuleRootMarker(t *testing.T) {
 	entry := filepath.Join(dir, "main.yammm")
 	require.NoError(t, os.WriteFile(entry, []byte("schema \"main\"\n\ntype T {\n    id String primary\n}\n"), 0o600))
 
-	res := loadWithWatchdog(t, func() diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	res := loadWithWatchdog(t, func() diagnostic.Result {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), entry, schema.WithWarnings(warn))
 		})
 		return res
 	})
 	require.True(t, res.HasCode(schema.E_LOAD_MODULE_ROOT_MALFORMED), "a FIFO in place of the marker must be a malformed marker; got %v", res)
-	assert.Contains(t, diagtest.Err(res).Error(), "not a regular file", "%v", res)
+	assert.Contains(t, diagnostictest.Err(res).Error(), "not a regular file", "%v", res)
 }
 
 // shortTempDir is a temporary directory short enough to hold a unix socket, whose path is bounded by
@@ -363,13 +363,13 @@ func TestLoad_RefusesASocketAsASchema(t *testing.T) {
 	sock := filepath.Join(dir, "entry.yammm")
 	mksocket(t, sock)
 
-	res := loadWithWatchdog(t, func() diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	res := loadWithWatchdog(t, func() diagnostic.Result {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), sock, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 		})
 		return res
 	})
-	require.Error(t, diagtest.Err(res), "a socket in place of a schema must not load")
+	require.Error(t, diagnostictest.Err(res), "a socket in place of a schema must not load")
 	assert.Equal(t, []string{fmt.Sprintf("E_LOAD_IO_FAILURE@0:0 schema path %q is not a regular file", sock)}, issueLines(res))
 }
 
@@ -380,14 +380,14 @@ func TestLoad_RefusesASocketAsAModuleRootMarker(t *testing.T) {
 	mksocket(t, filepath.Join(dir, "yammm.mod"))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "entry.yammm"), []byte(sSchema), 0o600))
 
-	res := loadWithWatchdog(t, func() diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	res := loadWithWatchdog(t, func() diagnostic.Result {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), filepath.Join(dir, "entry.yammm"), schema.WithWarnings(warn))
 		})
 		return res
 	})
-	require.Error(t, diagtest.Err(res))
-	assert.Contains(t, diagtest.Err(res).Error(), "not a regular file", "%v", res)
+	require.Error(t, diagnostictest.Err(res))
+	assert.Contains(t, diagnostictest.Err(res).Error(), "not a regular file", "%v", res)
 }
 
 // This read is the only one of the loader's three whose stat goes through the module root rather than the
@@ -400,12 +400,12 @@ func TestLoad_RefusesASocketAsAnImport(t *testing.T) {
 	entry := filepath.Join(dir, "main.yammm")
 	require.NoError(t, os.WriteFile(entry, []byte(impImporterSchema), 0o600))
 
-	res := loadWithWatchdog(t, func() diag.Result {
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	res := loadWithWatchdog(t, func() diagnostic.Result {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(t.Context(), entry, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 		})
 		return res
 	})
-	require.Error(t, diagtest.Err(res))
-	assert.Contains(t, diagtest.Err(res).Error(), "not a regular file", "%v", res)
+	require.Error(t, diagnostictest.Err(res))
+	assert.Contains(t, diagnostictest.Err(res).Error(), "not a regular file", "%v", res)
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 func TestAPI_StatesEveryModuleRootOrigin(t *testing.T) {
@@ -19,8 +19,8 @@ func TestAPI_StatesEveryModuleRootOrigin(t *testing.T) {
 	require.True(t, ok, "API.md holds no section Module root discovery")
 	section, _, _ = strings.Cut(section, "\n#")
 	for _, origin := range []string{
-		diag.ModuleRootExplicit, diag.ModuleRootDiscovered,
-		diag.ModuleRootSynthetic, diag.ModuleRootDefault, diag.ModuleRootNone,
+		diagnostic.ModuleRootExplicit, diagnostic.ModuleRootDiscovered,
+		diagnostic.ModuleRootSynthetic, diagnostic.ModuleRootDefault, diagnostic.ModuleRootNone,
 	} {
 		assert.NotEmpty(t, origin)
 		assert.Contains(t, section, "`"+origin+"`")

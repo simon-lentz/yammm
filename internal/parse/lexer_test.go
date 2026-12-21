@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -127,7 +127,7 @@ func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 				at := strings.Index(place, "@#")
 				_, issues := parseString(src)
 				require.Len(t, issues, 1)
-				assert.Equal(t, diag.Error, issues[0].Severity())
+				assert.Equal(t, diagnostic.Error, issues[0].Severity())
 				assert.Equal(t, parse.InvalidSyntax, issues[0].Code())
 				assert.Equal(t, run.why, issues[0].Message())
 				assert.Equal(t, at, issues[0].Span().Start.Offset)

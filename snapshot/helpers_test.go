@@ -23,11 +23,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
@@ -108,17 +108,17 @@ func stampedDoc(t *testing.T, member string) []byte {
 }
 
 // issueCodes counts the issues of every severity.
-func issueCodes(res diag.Result) map[diag.Code]int {
-	out := map[diag.Code]int{}
+func issueCodes(res diagnostic.Result) map[diagnostic.Code]int {
+	out := map[diagnostic.Code]int{}
 	for issue := range res.Issues() {
 		out[issue.Code()]++
 	}
 	return out
 }
 
-func errorCodes(res diag.Result) map[diag.Code]int {
-	out := res.CodeCounts(diag.Error)
-	for code, n := range res.CodeCounts(diag.Fatal) {
+func errorCodes(res diagnostic.Result) map[diagnostic.Code]int {
+	out := res.CodeCounts(diagnostic.Error)
+	for code, n := range res.CodeCounts(diagnostic.Fatal) {
 		out[code] += n
 	}
 	return out
@@ -167,13 +167,13 @@ func tableRow(t *testing.T, doc, name string) int {
 }
 
 // readBoth returns what Unmarshal and Verify draw, by name, with the integrity check off.
-func readBoth(t *testing.T, s schema.Schema, doc string) map[string]diag.Result {
+func readBoth(t *testing.T, s schema.Schema, doc string) map[string]diagnostic.Result {
 	t.Helper()
 	_, l := loadIssues(t, doc, s, snapshot.WithIntegrityCheck(false))
-	return map[string]diag.Result{"Verify": verifyIssues(t, doc, s, snapshot.WithIntegrityCheck(false)), "Load": l}
+	return map[string]diagnostic.Result{"Verify": verifyIssues(t, doc, s, snapshot.WithIntegrityCheck(false)), "Load": l}
 }
 
-func requireReaderRule(t *testing.T, name string, got map[string]diag.Result, code diag.Code, phrase string) {
+func requireReaderRule(t *testing.T, name string, got map[string]diagnostic.Result, code diagnostic.Code, phrase string) {
 	t.Helper()
 	for surface, res := range got {
 		assert.True(t, drew(res, code, phrase), "%s, %s: no refusal %s naming %q: %s", name, surface, code, phrase, res)
@@ -181,7 +181,7 @@ func requireReaderRule(t *testing.T, name string, got map[string]diag.Result, co
 }
 
 // drew reports whether res holds a refusal of code whose message holds phrase.
-func drew(res diag.Result, code diag.Code, phrase string) bool {
+func drew(res diagnostic.Result, code diagnostic.Code, phrase string) bool {
 	for issue := range res.Errors() {
 		if issue.Code() == code && strings.Contains(issue.Message(), phrase) {
 			return true
@@ -190,7 +190,7 @@ func drew(res diag.Result, code diag.Code, phrase string) bool {
 	return false
 }
 
-func readIssues(res diag.Result) []string {
+func readIssues(res diagnostic.Result) []string {
 	var got []string
 	for issue := range res.Issues() {
 		got = append(got, issue.Code().String()+": "+issue.Message())
@@ -295,12 +295,12 @@ func sameNameBeacons(t *testing.T, s schema.Schema) (graph.Snapshot, schema.Type
 }
 
 // refusedLoad revalidates at Error, so every finding is a failure the issue limit caps.
-func refusedLoad(t *testing.T, s schema.Schema, data []byte, opts ...snapshot.Option) diag.Result {
+func refusedLoad(t *testing.T, s schema.Schema, data []byte, opts ...snapshot.Option) diagnostic.Result {
 	t.Helper()
-	snap, err := snapshot.Unmarshal(t.Context(), data, s, append([]snapshot.Option{snapshot.WithRevalidation(diag.Error)}, opts...)...)
+	snap, err := snapshot.Unmarshal(t.Context(), data, s, append([]snapshot.Option{snapshot.WithRevalidation(diagnostic.Error)}, opts...)...)
 	require.Error(t, err)
 	require.True(t, snap.IsZero(), "a revalidation at Error of a failing document loaded it: err=%v", err)
-	return diagtest.Failures(t, err)
+	return diagnostictest.Failures(t, err)
 }
 
 func loadNumberRuleSchema(t *testing.T) (schema.Schema, schema.TypeID) {
@@ -343,7 +343,7 @@ func spliceAfter(t *testing.T, data []byte, text string) []byte {
 	return append(out, '}')
 }
 
-func requireReadersRefuse(t *testing.T, doc []byte, s schema.Schema, code diag.Code) {
+func requireReadersRefuse(t *testing.T, doc []byte, s schema.Schema, code diagnostic.Code) {
 	t.Helper()
 	_, res := loadIssues(t, doc, s)
 	assert.True(t, res.HasCode(code), "Load = %s, want %s", res, code)
@@ -547,7 +547,7 @@ func seedValidYS(t *testing.T, path string) {
 }
 
 // detailOf returns the named detail of the first issue carrying code.
-func detailOf(res diag.Result, code diag.Code, key string) (string, bool) {
+func detailOf(res diagnostic.Result, code diagnostic.Code, key string) (string, bool) {
 	for issue := range res.Issues() {
 		if issue.Code() != code {
 			continue
@@ -658,7 +658,7 @@ func sbRecord(source, relation, reason string) string {
 		source, relation, target, reason)
 }
 
-func failureCount(res diag.Result) int { return len(slices.Collect(res.Errors())) }
+func failureCount(res diagnostic.Result) int { return len(slices.Collect(res.Errors())) }
 
 func mustTypeID(t *testing.T, s schema.Schema, typeName string) schema.TypeID {
 	t.Helper()
@@ -753,7 +753,7 @@ func unnameableFixture(t *testing.T) (s, deep schema.Schema, entryBeacon, deepBe
 	return s, deep, mustTypeID(t, s, "Beacon"), deepBeacon
 }
 
-func malformedMessages(result diag.Result) []string {
+func malformedMessages(result diagnostic.Result) []string {
 	var out []string
 	for issue := range result.Issues() {
 		if issue.Code() == snapshot.E_SNAPSHOT_MALFORMED {
@@ -808,23 +808,23 @@ func textDocument(t *testing.T) (string, schema.Schema) {
 
 var wholeDocumentReaders = []struct {
 	name string
-	read func(t *testing.T, doc []byte, s schema.Schema) diag.Result
+	read func(t *testing.T, doc []byte, s schema.Schema) diagnostic.Result
 }{
-	{"Load", func(t *testing.T, doc []byte, s schema.Schema) diag.Result {
+	{"Load", func(t *testing.T, doc []byte, s schema.Schema) diagnostic.Result {
 		t.Helper()
 		_, res := loadIssues(t, doc, s)
 		return res
 	}},
-	{"Verify", func(t *testing.T, doc []byte, s schema.Schema) diag.Result {
+	{"Verify", func(t *testing.T, doc []byte, s schema.Schema) diagnostic.Result {
 		t.Helper()
 		return verifyIssues(t, doc, s)
 	}},
-	{"Info", func(t *testing.T, doc []byte, _ schema.Schema) diag.Result {
+	{"Info", func(t *testing.T, doc []byte, _ schema.Schema) diagnostic.Result {
 		t.Helper()
 		_, res := statIssues(t, doc)
 		return res
 	}},
-	{"UpdateMetadata", func(t *testing.T, doc []byte, _ schema.Schema) diag.Result {
+	{"UpdateMetadata", func(t *testing.T, doc []byte, _ schema.Schema) diagnostic.Result {
 		t.Helper()
 		_, res := updateIssues(t, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 		return res
@@ -833,20 +833,20 @@ var wholeDocumentReaders = []struct {
 
 var headerReaders = []struct {
 	name string
-	read func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result)
+	read func(t *testing.T, doc []byte) (*snapshot.Header, diagnostic.Result)
 }{
-	{"ReadHeader", func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result) {
+	{"ReadHeader", func(t *testing.T, doc []byte) (*snapshot.Header, diagnostic.Result) {
 		t.Helper()
 		return headerIssues(t, strings.NewReader(string(doc)))
 	}},
-	{"ScanDir", func(t *testing.T, doc []byte) (*snapshot.Header, diag.Result) {
+	{"ScanDir", func(t *testing.T, doc []byte) (*snapshot.Header, diagnostic.Result) {
 		t.Helper()
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "doc.ys"), doc, 0o600))
 		entries, err := collectScanDir(t, t.Context(), dir)
 		require.NoError(t, err)
 		require.Len(t, entries, 1)
-		return entries[0].Header, diagtest.Failures(t, entries[0].Err)
+		return entries[0].Header, diagnostictest.Failures(t, entries[0].Err)
 	}},
 }
 
@@ -1008,33 +1008,33 @@ func loadSources(t *testing.T, dir string) schema.Schema {
 }
 
 // loadIssues returns the snapshot and every issue, a warning included.
-func loadIssues[D string | []byte](t *testing.T, doc D, s schema.Schema, opts ...snapshot.Option) (graph.Snapshot, diag.Result) {
+func loadIssues[D string | []byte](t *testing.T, doc D, s schema.Schema, opts ...snapshot.Option) (graph.Snapshot, diagnostic.Result) {
 	t.Helper()
-	return diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+	return diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 		return snapshot.Unmarshal(t.Context(), []byte(doc), s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
 	})
 }
 
-func verifyIssues[D string | []byte](t *testing.T, doc D, s schema.Schema, opts ...snapshot.Option) diag.Result {
+func verifyIssues[D string | []byte](t *testing.T, doc D, s schema.Schema, opts ...snapshot.Option) diagnostic.Result {
 	t.Helper()
-	return diagtest.CaptureErr(t, func(warn func(diag.Issue)) error {
+	return diagnostictest.CaptureErr(t, func(warn func(diagnostic.Issue)) error {
 		return snapshot.Verify(t.Context(), []byte(doc), s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
 	})
 }
 
-func statIssues[D string | []byte](t *testing.T, doc D) (*snapshot.Info, diag.Result) {
+func statIssues[D string | []byte](t *testing.T, doc D) (*snapshot.Info, diagnostic.Result) {
 	t.Helper()
-	return diagtest.Issues(t, func() (*snapshot.Info, error) { return snapshot.Stat(t.Context(), []byte(doc)) })
+	return diagnostictest.Issues(t, func() (*snapshot.Info, error) { return snapshot.Stat(t.Context(), []byte(doc)) })
 }
 
-func headerIssues(t *testing.T, r io.Reader) (*snapshot.Header, diag.Result) {
+func headerIssues(t *testing.T, r io.Reader) (*snapshot.Header, diagnostic.Result) {
 	t.Helper()
-	return diagtest.Issues(t, func() (*snapshot.Header, error) { return snapshot.ReadHeader(t.Context(), r) })
+	return diagnostictest.Issues(t, func() (*snapshot.Header, error) { return snapshot.ReadHeader(t.Context(), r) })
 }
 
-func updateIssues[D string | []byte](t *testing.T, doc D, edit func(map[string]string) error) ([]byte, diag.Result) {
+func updateIssues[D string | []byte](t *testing.T, doc D, edit func(map[string]string) error) ([]byte, diagnostic.Result) {
 	t.Helper()
-	return diagtest.Issues(t, func() ([]byte, error) { return snapshot.UpdateMetadata(t.Context(), []byte(doc), edit) })
+	return diagnostictest.Issues(t, func() ([]byte, error) { return snapshot.UpdateMetadata(t.Context(), []byte(doc), edit) })
 }
 
 func mustMarshal(t *testing.T, snap graph.Snapshot, opts ...snapshot.Option) []byte {

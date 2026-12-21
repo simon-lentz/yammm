@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -20,7 +20,7 @@ import (
 func assertPlainRefusal(t *testing.T, err error, want, where string) {
 	t.Helper()
 	if assert.EqualError(t, err, want, where) {
-		_, ok := errors.AsType[*diag.ResultError](err)
+		_, ok := errors.AsType[*diagnostic.ResultError](err)
 		assert.False(t, ok, "%s: %#v carries diagnostics", where, err)
 	}
 }
@@ -31,7 +31,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	s := loadSchema(t, "test")
 	data := makeSnapshotBytes(t)
 	snap := buildSnapshot(t, s, mustValidInstance(t, s, "Person", []any{"p1"}, map[string]any{"name": "Alice"}))
-	warnings := snapshot.WithWarnings(func(diag.Issue) {})
+	warnings := snapshot.WithWarnings(func(diagnostic.Issue) {})
 
 	// A call that returns a value beside its error reports that instead, so the row's check fails.
 	type call func(opts ...snapshot.Option) error
@@ -65,7 +65,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 		want string
 	}{
 		{"Marshal WithIssueLimit", marshal, []snapshot.Option{snapshot.WithIssueLimit(0)}, "snapshot.Marshal does not take the WithIssueLimit option"},
-		{"Marshal WithRevalidation", marshal, []snapshot.Option{snapshot.WithRevalidation(diag.Error)}, "snapshot.Marshal does not take the WithRevalidation option"},
+		{"Marshal WithRevalidation", marshal, []snapshot.Option{snapshot.WithRevalidation(diagnostic.Error)}, "snapshot.Marshal does not take the WithRevalidation option"},
 		{"Marshal WithIntegrityCheck(true)", marshal, []snapshot.Option{snapshot.WithIntegrityCheck(true)}, "snapshot.Marshal does not take the WithIntegrityCheck option"},
 		{"Marshal WithWarnings", marshal, []snapshot.Option{warnings}, "snapshot.Marshal does not take the WithWarnings option"},
 		{"Unmarshal WithIndent", unmarshal, []snapshot.Option{snapshot.WithIndent("")}, "snapshot.Unmarshal does not take the WithIndent option"},
@@ -78,7 +78,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 		{"UpdateMetadata WithCreatedAt", update, []snapshot.Option{snapshot.WithCreatedAt(time.Time{})}, "snapshot.UpdateMetadata does not take the WithCreatedAt option"},
 		{"UpdateMetadata WithIssueLimit", update, []snapshot.Option{snapshot.WithIssueLimit(10)}, "snapshot.UpdateMetadata does not take the WithIssueLimit option"},
 		{"UpdateMetadata WithWarnings", update, []snapshot.Option{warnings}, "snapshot.UpdateMetadata does not take the WithWarnings option"},
-		{"UpdateMetadata WithRevalidation", update, []snapshot.Option{snapshot.WithRevalidation(diag.Warning)}, "snapshot.UpdateMetadata does not take the WithRevalidation option"},
+		{"UpdateMetadata WithRevalidation", update, []snapshot.Option{snapshot.WithRevalidation(diagnostic.Warning)}, "snapshot.UpdateMetadata does not take the WithRevalidation option"},
 		{"UpdateMetadata WithIndent", update, []snapshot.Option{snapshot.WithIndent("")}, "snapshot.UpdateMetadata does not take the WithIndent option"},
 		{
 			"the first refused option is named", unmarshal,
@@ -99,8 +99,8 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 		opts []snapshot.Option
 	}{
 		{"Marshal", marshal, []snapshot.Option{snapshot.WithIndent("  "), snapshot.WithCreatedAt(time.Unix(0, 0)), snapshot.WithMetadata(map[string]string{"k": "v"})}},
-		{"Unmarshal", unmarshal, []snapshot.Option{snapshot.WithIssueLimit(1), snapshot.WithRevalidation(diag.Warning), snapshot.WithIntegrityCheck(true), warnings}},
-		{"Verify", verify, []snapshot.Option{snapshot.WithIssueLimit(1), snapshot.WithRevalidation(diag.Info), snapshot.WithIntegrityCheck(false), warnings}},
+		{"Unmarshal", unmarshal, []snapshot.Option{snapshot.WithIssueLimit(1), snapshot.WithRevalidation(diagnostic.Warning), snapshot.WithIntegrityCheck(true), warnings}},
+		{"Verify", verify, []snapshot.Option{snapshot.WithIssueLimit(1), snapshot.WithRevalidation(diagnostic.Info), snapshot.WithIntegrityCheck(false), warnings}},
 		{"UpdateMetadata", update, []snapshot.Option{snapshot.WithIntegrityCheck(true)}},
 	}
 	for _, row := range taken {
@@ -152,10 +152,10 @@ func TestReads_RefuseAnOptionValueOutsideItsDomain(t *testing.T) {
 		want string
 	}{
 		{"a negative limit", []snapshot.Option{snapshot.WithIssueLimit(-1)}, ": WithIssueLimit(-1): want 0 or more"},
-		{"a severity past Hint", []snapshot.Option{snapshot.WithRevalidation(9)}, ": WithRevalidation(9): want a severity of diag.Fatal to diag.Hint"},
-		{"the severity after Hint", []snapshot.Option{snapshot.WithRevalidation(diag.Hint + 1)}, ": WithRevalidation(6): want a severity of diag.Fatal to diag.Hint"},
-		{"the zero severity", []snapshot.Option{snapshot.WithRevalidation(diag.Severity(0))}, ": WithRevalidation(0): want a severity of diag.Fatal to diag.Hint"},
-		{"the first bad value", []snapshot.Option{snapshot.WithRevalidation(9), snapshot.WithIssueLimit(-1)}, ": WithRevalidation(9): want a severity of diag.Fatal to diag.Hint"},
+		{"a severity past Hint", []snapshot.Option{snapshot.WithRevalidation(9)}, ": WithRevalidation(9): want a severity of diagnostic.Fatal to diagnostic.Hint"},
+		{"the severity after Hint", []snapshot.Option{snapshot.WithRevalidation(diagnostic.Hint + 1)}, ": WithRevalidation(6): want a severity of diagnostic.Fatal to diagnostic.Hint"},
+		{"the zero severity", []snapshot.Option{snapshot.WithRevalidation(diagnostic.Severity(0))}, ": WithRevalidation(0): want a severity of diagnostic.Fatal to diagnostic.Hint"},
+		{"the first bad value", []snapshot.Option{snapshot.WithRevalidation(9), snapshot.WithIssueLimit(-1)}, ": WithRevalidation(9): want a severity of diagnostic.Fatal to diagnostic.Hint"},
 		{"the last limit", []snapshot.Option{snapshot.WithIssueLimit(1), snapshot.WithIssueLimit(-2)}, ": WithIssueLimit(-2): want 0 or more"},
 		{"an untaken option", []snapshot.Option{snapshot.WithIssueLimit(-1), snapshot.WithIndent("")}, " does not take the WithIndent option"},
 	} {
@@ -217,7 +217,7 @@ func TestReads_TakeEverySeverityAndTheLastValue(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "reval")
 	doc := revalCleanDocument(t, s)
-	for sev := diag.Fatal; sev <= diag.Hint; sev++ {
+	for sev := diagnostic.Fatal; sev <= diagnostic.Hint; sev++ {
 		require.NoError(t, snapshot.Verify(t.Context(), doc, s, snapshot.WithRevalidation(sev)), "WithRevalidation(%v)", sev)
 	}
 	assert.NoError(t, snapshot.Verify(t.Context(), doc, s, snapshot.WithIssueLimit(-1), snapshot.WithIssueLimit(0)), "a later limit of 0")

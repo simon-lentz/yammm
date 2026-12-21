@@ -3,7 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -58,8 +58,8 @@ func CypherConfig(cmd *cobra.Command) (cypher.Config, error) {
 
 // GenerateCypher runs both generators for s under c and returns their issues as one result. A constraint
 // failure stops it before the indexes, so a break both generators judge is reported once.
-func GenerateCypher(c cypher.Config, s schema.Schema) ([]cypher.Constraint, []cypher.Index, diag.Result) {
-	collector := diag.NewCollector(diag.NoLimit)
+func GenerateCypher(c cypher.Config, s schema.Schema) ([]cypher.Constraint, []cypher.Index, diagnostic.Result) {
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	constraints, err := c.Constraints(s, cypher.WithWarnings(collector.Collect))
 	if err != nil {
 		collector.Merge(FailureIssues(err))

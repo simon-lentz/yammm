@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -60,7 +60,7 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	c := &echoChecker{t: t, judged: map[string]int{}}
 
 	var paths []string
-	result := func(where string, r diag.Result) {
+	result := func(where string, r diagnostic.Result) {
 		t.Helper()
 		paths = append(paths, where)
 		c.result(where, r)
@@ -74,7 +74,7 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 		t.Helper()
 		assert.Contains(t, got, want, where)
 	}
-	messages := func(r diag.Result) string {
+	messages := func(r diagnostic.Result) string {
 		var b strings.Builder
 		for issue := range r.Issues() {
 			b.WriteString(issue.Message())
@@ -97,7 +97,7 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	} {
 		require.NoError(t, g.Add(ctx, record))
 	}
-	merged, mergeRes := diagtest.Issues(t, func() (bool, error) {
+	merged, mergeRes := diagnostictest.Issues(t, func() (bool, error) {
 		return g.AddOrMerge(ctx, valid("T", map[string]any{"id": longText, "needs": needs, "maybe": map[string]any{"_target_id": "u2"}}))
 	})
 	require.False(t, merged, "AddOrMerge a second (one) target: merged %v, %s", merged, mergeRes)
@@ -114,10 +114,10 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 		shows("ParseKey a cut array", err.Error(), `graph: parsing key "[1,": `)
 	}
 
-	empty, r := diagtest.Issues(t, func() ([]byte, error) {
+	empty, r := diagnostictest.Issues(t, func() ([]byte, error) {
 		return snapshot.Marshal(ctx, graph.New(s).Snapshot())
 	})
-	require.NoError(t, diagtest.Err(r))
+	require.NoError(t, diagnostictest.Err(r))
 	header, _, ok := strings.Cut(strings.TrimPrefix(string(empty), `{"yammm_snapshot":`), `,"types":`)
 	require.True(t, ok, "Marshal wrote no types table after the header: %s", empty)
 	if i := strings.Index(header, `"integrity_hash":"`); i >= 0 {
@@ -181,9 +181,9 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 		return `{"source_type":1,"source_key":["` + source + `"],"relation":"` + relation + `","target_type":2,"target_key":` +
 			targetKey + `,"required":false,"reason":"` + reason + `"}`
 	}
-	load := func(where string, data []byte, opts ...snapshot.Option) diag.Result {
+	load := func(where string, data []byte, opts ...snapshot.Option) diagnostic.Result {
 		t.Helper()
-		_, r := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+		_, r := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 			return snapshot.Unmarshal(ctx, data, s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, opts...)...)
 		})
 		assert.NotZero(t, r.Len(), where)
@@ -194,15 +194,15 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	_, err = snapshot.Unmarshal(ctx, doc(ts(root("t"))+","+us("u"), "", ""), s)
 	require.NoError(t, err)
 
-	_, r = diagtest.Issues(t, func() (*snapshot.Header, error) {
+	_, r = diagnostictest.Issues(t, func() (*snapshot.Header, error) {
 		return snapshot.ReadHeader(ctx, strings.NewReader(`"`+Z+`"`))
 	})
 	result("ReadHeader a string document", r)
-	_, r = diagtest.Issues(t, func() (*snapshot.Header, error) {
+	_, r = diagnostictest.Issues(t, func() (*snapshot.Header, error) {
 		return snapshot.ReadHeader(ctx, strings.NewReader(`{"`+Z+`": 1}`))
 	})
 	result("ReadHeader a long first key", r)
-	_, r = diagtest.Issues(t, func() (*snapshot.Header, error) {
+	_, r = diagnostictest.Issues(t, func() (*snapshot.Header, error) {
 		return snapshot.ReadHeader(ctx, strings.NewReader(`{"yammm_snapshot":`+header+`,"`+Z+`": }`))
 	})
 	result("ReadHeader a key whose value does not decode", r)
@@ -259,20 +259,20 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	load("Load a root with no required record", doc(ts(item(Z, id(Z), "", ""))+","+us("u"), "", ""))
 	load("Load an absent record with a target key", doc(ts(root("t"))+","+us("u"), "", record("t", "MAYBE", `["`+Z+`"]`, "absent")))
 	load("Load an unresolved required association", doc(ts(item(Z, id(Z), "", ""))+","+us("u"), "", record(Z, "NEEDS", "null", "absent")),
-		snapshot.WithRevalidation(diag.Warning))
+		snapshot.WithRevalidation(diagnostic.Warning))
 	load("Load a target key that does not read back", doc(ts(item(Z, id(Z), `"NEEDS":[{"target_type":2,"target_key":[["`+Z2+`"]],"properties":{}}]`, ""))+","+us("u"), "", ""))
 	load("Load a second (one) edge", doc(ts(item(Z, id(Z), `"NEEDS":[{"target_type":2,"target_key":["u"],"properties":{}},{"target_type":2,"target_key":["u2"],"properties":{}}]`, ""))+","+us("u", "u2"), "", ""))
 	load("Load an edge to no root", doc(ts(item(Z, id(Z), `"NEEDS":[{"target_type":2,"target_key":["`+Z2+`"],"properties":{}}]`, ""))+","+us("u"), "", ""))
 	revalidated := load("Load a value its constraint refuses", doc(ts(item(Z, id(Z)+`,"f":"x"`, needsU, ""))+","+us("u"), "", ""),
-		snapshot.WithRevalidation(diag.Warning))
+		snapshot.WithRevalidation(diagnostic.Warning))
 	shows("Load a value its constraint refuses", messages(revalidated), "revalidation of keys#T["+head+"]: ")
 
 	stamped := []byte(strings.Replace(string(doc(ts(root("t"))+","+us("u"), "", "")), `{"yammm_snapshot":{`, `{"yammm_snapshot":{"created_at":"`+Z+`",`, 1))
-	_, r = diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+	_, r = diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 		return snapshot.Unmarshal(ctx, stamped, s, snapshot.WithWarnings(warn))
 	})
 	result("Load a long created_at", r)
-	_, r = diagtest.Issues(t, func() ([]byte, error) {
+	_, r = diagnostictest.Issues(t, func() ([]byte, error) {
 		return snapshot.UpdateMetadata(ctx, stamped, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 	})
 	result("UpdateMetadata a long created_at", r)

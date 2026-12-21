@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/snapparts"
@@ -353,7 +353,7 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 		return err
 	}
 	none := graph.Snapshot{}
-	node, edge, warnings := neo4j.WithNodeChunkSize, neo4j.WithEdgeChunkSize, neo4j.WithWarnings(func(diag.Issue) {})
+	node, edge, warnings := neo4j.WithNodeChunkSize, neo4j.WithEdgeChunkSize, neo4j.WithWarnings(func(diagnostic.Issue) {})
 	badEdition, badTypes := cypher.Config{Edition: 9, TypeConstraints: 9}, cypher.Config{TypeConstraints: 3}
 	for _, tc := range []struct {
 		call   call
@@ -389,7 +389,7 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 		}
 		require.EqualError(t, err, tc.want)
 		require.NotErrorIs(t, err, neo4j.ErrUnrepresentable)
-		var re *diag.ResultError
+		var re *diagnostic.ResultError
 		require.NotErrorAs(t, err, &re, "a refused setting holds no diagnostics")
 	}
 	_, nodeErr := neo4j.NodeQueries(t.Context(), cypher.Config{}, none)

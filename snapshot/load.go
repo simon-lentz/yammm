@@ -3,9 +3,9 @@ package snapshot
 import (
 	"context"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/schema"
@@ -71,12 +71,12 @@ func unmarshal(ctx context.Context, data []byte, s schema.Schema, cfg config, he
 // document is clean.
 func (sd *streamDecoder) readDocument(ctx context.Context) ([]instanceGroupWire, diagWire, bool) {
 	if err := checkDocument(sd.data); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, diagWire{}, false
 	}
 
 	if err := sd.decodeHeader(); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, diagWire{}, false
 	}
 	if sd.collector.HasErrors() {
@@ -87,11 +87,11 @@ func (sd *streamDecoder) readDocument(ctx context.Context) ([]instanceGroupWire,
 
 // cancelled returns the failure of a call whose ctx is done at its entry.
 func cancelled(err error) error {
-	return failure(diagbuild.Cancelled(err, err.Error()).Build())
+	return failure(diagnosticbuild.Cancelled(err, err.Error()).Build())
 }
 
-func failure(issue diag.Issue) error {
-	c := diag.NewCollector(diag.NoLimit)
+func failure(issue diagnostic.Issue) error {
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	c.Collect(issue)
 	return c.Err()
 }

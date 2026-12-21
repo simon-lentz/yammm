@@ -9,7 +9,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/schema"
@@ -26,7 +26,7 @@ func BuildSnapshot(tb testing.TB, s schema.Schema, instances ...instance.ValidIn
 		if err == nil {
 			continue
 		}
-		re, ok := errors.AsType[*diag.ResultError](err)
+		re, ok := errors.AsType[*diagnostic.ResultError](err)
 		if !ok {
 			tb.Fatalf("BuildSnapshot: instance %d was refused: %v", i, err)
 		}

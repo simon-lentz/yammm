@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -30,7 +30,7 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 	absent := filepath.Join(dir, "absent.yammm")
 	sources := map[string][]byte{"main.yammm": []byte(src)}
 	var captured schema.Sources
-	takes := func(diag.Issue) {}
+	takes := func(diagnostic.Issue) {}
 
 	type load func(opts ...schema.Option) (schema.Schema, error)
 	loadFile := func(p string) load {
@@ -116,7 +116,7 @@ func TestLoad_RefusesAnOptionItDoesNotTake(t *testing.T) {
 			s, err := row.load(row.opts...)
 			require.EqualError(t, err, row.want)
 			assert.True(t, s.IsZero(), "a refused load returned a schema")
-			_, ok := errors.AsType[*diag.ResultError](err)
+			_, ok := errors.AsType[*diagnostic.ResultError](err)
 			assert.False(t, ok, "the refusal carries diagnostics")
 			assert.NotErrorIs(t, err, schema.E_LOAD_IO_FAILURE)
 		})
@@ -160,15 +160,15 @@ func TestWithWarnings_DeliversEachWarningInOrderAndNeverInTheError(t *testing.T)
 
 	var lines []int
 	s, err := schema.LoadString(t.Context(), src.String(), "main.yammm",
-		schema.WithWarnings(func(issue diag.Issue) {
-			assert.Equal(t, diag.Warning, issue.Severity())
+		schema.WithWarnings(func(issue diagnostic.Issue) {
+			assert.Equal(t, diagnostic.Warning, issue.Severity())
 			assert.Equal(t, schema.E_INVALID_CONSTRAINT, issue.Code())
 			lines = append(lines, issue.Span().Start.Line)
 		}))
 	assert.True(t, s.IsZero(), "a schema with an error loaded")
 	assert.Equal(t, []int{3, 4, 5, 6, 7}, lines)
-	re, ok := errors.AsType[*diag.ResultError](err)
-	require.True(t, ok, "err = %v; want a *diag.ResultError", err)
+	re, ok := errors.AsType[*diagnostic.ResultError](err)
+	require.True(t, ok, "err = %v; want a *diagnostic.ResultError", err)
 	assert.Equal(t, []string{`E_NO_PRIMARY_KEY@2:1 concrete type "Orphan" has no primary key; declare a 'primary' property or inherit one from a parent type`}, issueLines(re.Result))
 }
 
@@ -212,7 +212,7 @@ func TestWithImportsAllowed_FalseRejectsImports(t *testing.T) {
 	tmpDir := t.TempDir()
 	key := filepath.Join(tmpDir, "test.yammm")
 	sources := map[string][]byte{key: []byte("schema \"test\"\n\nimport \"./foo\" as f\n\ntype Bar {\n\tid String primary\n}")}
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(t.Context(), sources, key,
 			loadopt.WithImportsAllowed[schema.Option](false), schema.WithModuleRoot(tmpDir), schema.WithWarnings(warn))
 	})
@@ -229,18 +229,18 @@ func TestWithSourcesOnly(t *testing.T) {
 	t.Run("a miss fails instead of reading disk", func(t *testing.T) {
 		t.Parallel()
 		root, _ := writeModuleTree(t)
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), entry, "sub/entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot(root), schema.WithWarnings(warn))
 		})
-		require.Error(t, diagtest.Err(res))
-		assert.Contains(t, diagtest.Err(res).Error(), "not among the pre-registered sources")
+		require.Error(t, diagnostictest.Err(res))
+		assert.Contains(t, diagnostictest.Err(res).Error(), "not among the pre-registered sources")
 	})
 
 	for name, opts := range map[string][]schema.Option{"absent": nil, "false": {schema.WithSourcesOnly(false)}} {
 		t.Run(name+" reads the disk", func(t *testing.T) {
 			t.Parallel()
 			root, _ := writeModuleTree(t)
-			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), entry, "sub/entry.yammm", append(opts, schema.WithModuleRoot(root), schema.WithWarnings(warn))...)
 			})
 			requireOK(t, res)
@@ -254,7 +254,7 @@ func TestWithSourcesOnly(t *testing.T) {
 			"sub/entry.yammm": entry["sub/entry.yammm"],
 			"lib/dep.yammm":   []byte(moduleDepSchema),
 		}
-		s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.LoadSourcesWithEntry(t.Context(), sources, "sub/entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot(t.TempDir()), schema.WithWarnings(warn))
 		})
 		requireOK(t, res)
@@ -284,7 +284,7 @@ func TestWithSourcesOnly_SymlinkedImportDir(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			entrySrc := []byte("schema \"entry\"\n\n" + importDecl + "\n\ntype Thing {\n\tid String primary\n\t--> USES (one) dep.Part\n}\n")
-			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
 					"lib/entry.yammm": entrySrc,
 					"lib/dep.yammm":   depSrc,
@@ -305,11 +305,11 @@ func TestCaptureSources_KeepsAFailedLoadsSources(t *testing.T) {
 	writeHostPathFile(t, p, content)
 
 	var captured schema.Sources
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](&captured), schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero())
-	require.Error(t, diagtest.Err(res))
+	require.Error(t, diagnostictest.Err(res))
 	issue, ok := firstIssue(res, schema.E_UNKNOWN_TYPE)
 	require.True(t, ok && issue.HasSpan(), "no spanned E_UNKNOWN_TYPE in %v", res)
 	require.False(t, captured.IsZero(), "the load captured no sources")
@@ -320,18 +320,18 @@ func TestCaptureSources_KeepsAFailedLoadsSources(t *testing.T) {
 
 func TestCaptureSources_AFailedLoadLeavesThisLoadsEmptyRegistry(t *testing.T) {
 	t.Parallel()
-	rows := map[string]func(t *testing.T, dir string, captured *schema.Sources, warn func(diag.Issue)) (schema.Schema, error){
-		"a directory named as the entry": func(t *testing.T, dir string, captured *schema.Sources, warn func(diag.Issue)) (schema.Schema, error) {
+	rows := map[string]func(t *testing.T, dir string, captured *schema.Sources, warn func(diagnostic.Issue)) (schema.Schema, error){
+		"a directory named as the entry": func(t *testing.T, dir string, captured *schema.Sources, warn func(diagnostic.Issue)) (schema.Schema, error) {
 			t.Helper()
 			p := filepath.Join(dir, "dir.yammm")
 			require.NoError(t, os.Mkdir(p, 0o750))
 			return schema.Load(t.Context(), p, schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](captured), schema.WithWarnings(warn))
 		},
-		"a missing entry": func(t *testing.T, dir string, captured *schema.Sources, warn func(diag.Issue)) (schema.Schema, error) {
+		"a missing entry": func(t *testing.T, dir string, captured *schema.Sources, warn func(diagnostic.Issue)) (schema.Schema, error) {
 			t.Helper()
 			return schema.Load(t.Context(), filepath.Join(dir, "missing.yammm"), schema.WithModuleRoot(dir), loadopt.CaptureSources[schema.Option](captured), schema.WithWarnings(warn))
 		},
-		"an empty sources map": func(t *testing.T, dir string, captured *schema.Sources, warn func(diag.Issue)) (schema.Schema, error) {
+		"an empty sources map": func(t *testing.T, dir string, captured *schema.Sources, warn func(diagnostic.Issue)) (schema.Schema, error) {
 			t.Helper()
 			return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{}, "main.yammm", loadopt.CaptureSources[schema.Option](captured), schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 		},
@@ -342,7 +342,7 @@ func TestCaptureSources_AFailedLoadLeavesThisLoadsEmptyRegistry(t *testing.T) {
 			dir := t.TempDir()
 			var captured schema.Sources
 			captureOneSource(t, dir, &captured)
-			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) { return load(t, dir, &captured, warn) })
+			s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) { return load(t, dir, &captured, warn) })
 			assert.True(t, s.IsZero())
 			assert.True(t, res.HasFatal(), "%v", res)
 			require.False(t, captured.IsZero(), "the failed load captured no sources")

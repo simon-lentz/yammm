@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -81,11 +81,11 @@ func TestConfig_CheckIdentifiers(t *testing.T) {
 		{"an abstract type only", cypher.Config{}, "schema \"geo_\"\n\nabstract type A {\n\tid String primary\n}\n", 0, ""},
 		{"a schema break is reported once", cypher.Config{LabelSeparator: "T"}, "schema \"STAR\"\n\ntype S {\n\tid String primary\n}\n", 1, `schema "STAR" composes no node label`},
 	} {
-		issues := slices.Collect(diagtest.Failures(t, tt.l.CheckIdentifiers(loadString(t, tt.src))).Issues())
+		issues := slices.Collect(diagnostictest.Failures(t, tt.l.CheckIdentifiers(loadString(t, tt.src))).Issues())
 		assert.Len(t, issues, tt.issues, tt.name)
 		for _, issue := range issues {
 			assert.Equal(t, cypher.E_NEO4J_INVALID_IDENTIFIER, issue.Code(), tt.name)
-			assert.Equal(t, diag.Error, issue.Severity(), tt.name)
+			assert.Equal(t, diagnostic.Error, issue.Severity(), tt.name)
 			assert.Contains(t, issue.Message(), tt.want, tt.name)
 		}
 	}
@@ -99,7 +99,7 @@ func TestConfig_CheckJudgesTheClosure(t *testing.T) {
 	}
 	s, err := schema.LoadSourcesWithEntry(t.Context(), sources, "/virtual/main.yammm", schema.WithModuleRoot("/virtual"))
 	require.NoError(t, err)
-	res := diagtest.Failures(t, cypher.Config{}.CheckIdentifiers(s))
+	res := diagnostictest.Failures(t, cypher.Config{}.CheckIdentifiers(s))
 	assert.Equal(t, 2, res.Len(), "one refusal for each schema")
 	assert.Contains(t, res.String(), `schema "geo_"`)
 	assert.Contains(t, res.String(), `schema "main_"`)
@@ -123,7 +123,7 @@ func TestConfig_CheckIdentifiersBoundsEveryStoredName(t *testing.T) {
 		{"an edge property key past it", "schema \"s\"\n\ntype T {\n\tid String primary\n\t--> R (one) T {\n\t\t" + long(maxIdentifier+1) + " String\n\t}\n}\n", []string{"property key"}},
 	} {
 		var got []string
-		for issue := range diagtest.Failures(t, cypher.Config{}.CheckIdentifiers(loadString(t, c.src))).Issues() {
+		for issue := range diagnostictest.Failures(t, cypher.Config{}.CheckIdentifiers(loadString(t, c.src))).Issues() {
 			assert.Equal(t, cypher.E_NEO4J_INVALID_IDENTIFIER, issue.Code(), c.name)
 			assert.Contains(t, issue.Message(), "Neo4j stores at most 16383 characters", c.name)
 			assert.False(t, issue.Span().IsZero(), "%s: %s", c.name, issue.Message())
@@ -169,17 +169,17 @@ func TestConfig_ARefusedIdentifierStopsEveryGenerator(t *testing.T) {
 	} {
 		s := loadString(t, "schema \""+tc.schemaName+"\""+two)
 		want := tc.c.CheckIdentifiers(s)
-		issues := slices.Collect(diagtest.Failures(t, want).Issues())
+		issues := slices.Collect(diagnostictest.Failures(t, want).Issues())
 		require.Len(t, issues, 1)
 		assert.Equal(t, cypher.E_NEO4J_INVALID_IDENTIFIER, issues[0].Code())
 		assert.Equal(t, tc.message, issues[0].Message())
-		details := []diag.Detail{{Key: diag.DetailKeyFormat, Value: "neo4j"}, {Key: diag.DetailKeyDetail, Value: tc.reason}}
+		details := []diagnostic.Detail{{Key: diagnostic.DetailKeyFormat, Value: "neo4j"}, {Key: diagnostic.DetailKeyDetail, Value: tc.reason}}
 		if tc.atName != "" {
-			details = append(details, diag.Detail{Key: diag.DetailKeySchemaName, Value: tc.atName})
+			details = append(details, diagnostic.Detail{Key: diagnostic.DetailKeySchemaName, Value: tc.atName})
 		}
 		assert.ElementsMatch(t, details, issues[0].Details())
 
-		constraints, err := tc.c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) {
+		constraints, err := tc.c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) {
 			t.Errorf("Constraints judged on past the refusal: %v", is)
 		}))
 		assert.Nil(t, constraints)

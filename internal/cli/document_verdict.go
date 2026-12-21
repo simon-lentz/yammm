@@ -3,10 +3,10 @@ package cli
 import (
 	"errors"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -33,7 +33,7 @@ type verdict struct {
 	s schema.Schema
 	// The keys of roots refused for a reason other than a duplicate.
 	refused    map[heldKey]bool
-	duplicates diag.Result
+	duplicates diagnostic.Result
 	// The instances whose Add duplicate names a later holder than the key's first. The verdict replaces it.
 	renamed map[instance.ValidInstance]bool
 	// Each closure type's identity by its [schema.TagForm] under s, the name the graph's issues carry.
@@ -83,7 +83,7 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc validat
 	}
 	// The graph names the holder it holds, which is not the key's first when the validator refused that one.
 	first := make(map[heldKey]firstHolder, len(holders))
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	for _, h := range holders {
 		earliest, earlier := first[h.at]
 		if !earlier && !fromDocument[h.at] {
@@ -97,10 +97,10 @@ func documentVerdict(s schema.Schema, g *graph.Graph, fromBase bool, doc validat
 		case !earlier:
 			first[h.at] = firstHolder{prov: h.prov, inGraph: h.installed}
 		case !h.graphDuplicate:
-			collector.Collect(diagbuild.DuplicateRoot(h.typeName, h.at.key, h.prov, earliest.prov))
+			collector.Collect(diagnosticbuild.DuplicateRoot(h.typeName, h.at.key, h.prov, earliest.prov))
 		case !earliest.inGraph:
 			v.renamed[h.valid] = true
-			collector.Collect(diagbuild.DuplicateRoot(h.typeName, h.at.key, h.prov, earliest.prov))
+			collector.Collect(diagnosticbuild.DuplicateRoot(h.typeName, h.at.key, h.prov, earliest.prov))
 		}
 	}
 	v.duplicates = collector.Result()
@@ -114,7 +114,7 @@ type firstHolder struct {
 
 // explain returns check without each E_UNRESOLVED_REQUIRED whose missing target is a root the document holds
 // and the pipeline refused: the target's own refusal states the cause.
-func (v verdict) explain(check diag.Result) diag.Result {
+func (v verdict) explain(check diagnostic.Result) diagnostic.Result {
 	if len(v.refused) == 0 || !check.HasCode(graph.E_UNRESOLVED_REQUIRED) {
 		return check
 	}
@@ -124,7 +124,7 @@ func (v verdict) explain(check diag.Result) diag.Result {
 			v.rendered[schema.TagForm(v.s, t.ID())] = t.ID()
 		}
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	for issue := range check.Issues() {
 		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && v.refused[v.missingTarget(issue)] {
 			continue
@@ -135,13 +135,13 @@ func (v verdict) explain(check diag.Result) diag.Result {
 }
 
 // withoutMissingTargets returns check without each E_UNRESOLVED_REQUIRED whose reason is target_missing.
-func withoutMissingTargets(check diag.Result) diag.Result {
+func withoutMissingTargets(check diagnostic.Result) diagnostic.Result {
 	if !check.HasCode(graph.E_UNRESOLVED_REQUIRED) {
 		return check
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	for issue := range check.Issues() {
-		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && detailOf(issue, diag.DetailKeyReason) == "target_missing" {
+		if issue.Code() == graph.E_UNRESOLVED_REQUIRED && detailOf(issue, diagnostic.DetailKeyReason) == "target_missing" {
 			continue
 		}
 		collector.Collect(issue)
@@ -149,7 +149,7 @@ func withoutMissingTargets(check diag.Result) diag.Result {
 	return collector.Result()
 }
 
-func detailOf(issue diag.Issue, key string) string {
+func detailOf(issue diagnostic.Issue, key string) string {
 	for _, d := range issue.Details() {
 		if d.Key == key {
 			return d.Value
@@ -160,12 +160,12 @@ func detailOf(issue diag.Issue, key string) string {
 
 // missingTarget returns the target an E_UNRESOLVED_REQUIRED names as missing, typed by the relation it is
 // reported under, or the zero key when it names none.
-func (v verdict) missingTarget(issue diag.Issue) heldKey {
-	if detailOf(issue, diag.DetailKeyReason) != "target_missing" {
+func (v verdict) missingTarget(issue diagnostic.Issue) heldKey {
+	if detailOf(issue, diagnostic.DetailKeyReason) != "target_missing" {
 		return heldKey{}
 	}
 	// The graph names a type of the closure and one of its relations, so both lookups hit.
-	source, _ := v.s.TypeByID(v.rendered[detailOf(issue, diag.DetailKeyType)])
-	rel, _ := source.Relation(detailOf(issue, diag.DetailKeyRelation))
-	return heldKey{id: rel.TargetID(), key: detailOf(issue, diag.DetailKeyTargetPK)}
+	source, _ := v.s.TypeByID(v.rendered[detailOf(issue, diagnostic.DetailKeyType)])
+	rel, _ := source.Relation(detailOf(issue, diagnostic.DetailKeyRelation))
+	return heldKey{id: rel.TargetID(), key: detailOf(issue, diagnostic.DetailKeyTargetPK)}
 }

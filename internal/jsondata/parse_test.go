@@ -20,10 +20,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -63,7 +63,7 @@ func TestParse_ReadsEachTypesElements(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, c.doc)
-			require.NoError(t, diagtest.Err(result))
+			require.NoError(t, diagnostictest.Err(result))
 			got := map[string][]props{}
 			for typeName, batch := range parsed {
 				assert.Equal(t, testSource, batch.Source)
@@ -81,7 +81,7 @@ func TestParse_ReadsEachTypesElements(t *testing.T) {
 func TestParse_AnExplicitNullKeepsItsKey(t *testing.T) {
 	t.Parallel()
 	parsed, result := parseDoc(t, `{"Person":[{"id":"p1","name":null,"tags":[null]}]}`)
-	require.NoError(t, diagtest.Err(result))
+	require.NoError(t, diagnostictest.Err(result))
 	assert.Equal(t, props{"id": "p1", "name": nil, "tags": []any{nil}}, parsed["Person"].Elements[0].Properties)
 }
 
@@ -96,7 +96,7 @@ func TestParse_RepeatsANameCutToItsHead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, result := parseDoc(t, doc)
-			require.Error(t, diagtest.Err(result))
+			require.Error(t, diagnostictest.Err(result))
 			for issue := range result.Issues() {
 				msg := issue.Message()
 				assert.True(t, utf8.ValidString(msg), "the message is not valid UTF-8: %.200q", msg)
@@ -116,10 +116,10 @@ func TestParse_CancelledContextIsFatal(t *testing.T) {
 	cancel()
 	_, result := jsondata.Parse(ctx, testSource, []byte(`{"Alpha":[{"id":"k1"}],"Beta":[{"id":"k2"}]}`))
 	require.True(t, result.HasFatal(), result.String())
-	assert.True(t, result.HasCode(diag.E_CONTEXT_CANCELLED), result.String())
+	assert.True(t, result.HasCode(diagnostic.E_CONTEXT_CANCELLED), result.String())
 	for issue := range result.Issues() {
-		if issue.Code() == diag.E_CONTEXT_CANCELLED {
-			assert.Equal(t, diag.Fatal, issue.Severity())
+		if issue.Code() == diagnostic.E_CONTEXT_CANCELLED {
+			assert.Equal(t, diagnostic.Fatal, issue.Severity())
 		}
 	}
 }
@@ -174,7 +174,7 @@ func TestParse_CancelledParseCountsTheKeysItRead(t *testing.T) {
 	_, result := jsondata.Parse(&cancelAfterPolls{after: 4}, testSource, doc)
 	var msg string
 	for issue := range result.Issues() {
-		if issue.Code() == diag.E_CONTEXT_CANCELLED {
+		if issue.Code() == diagnostic.E_CONTEXT_CANCELLED {
 			msg = issue.Message()
 			// The parse stopped between keys, not at a byte.
 			assert.False(t, issue.HasSpan(), "the cancellation carries a span, %v", issue.Span())
@@ -187,7 +187,7 @@ func TestParse_ACancellationReadsAsTheContextsError(t *testing.T) {
 	t.Parallel()
 	yammmtest.AssertCancelledCallsUnwrap(t, func(ctx context.Context) error {
 		_, result := jsondata.Parse(ctx, testSource, []byte(`{"Alpha":[{"id":"k1"}],"Beta":[{"id":"k2"}]}`))
-		return diagtest.Err(result)
+		return diagnostictest.Err(result)
 	})
 }
 
@@ -275,7 +275,7 @@ func TestParse_ATextFaultEditsTheOccurrenceTheDecoderKeeps(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, "{\"T\": ["+c.elem+"]}")
-			require.Error(t, diagtest.Err(result))
+			require.Error(t, diagnostictest.Err(result))
 			repeats := 0
 			for issue := range result.Issues() {
 				if strings.HasPrefix(issue.Message(), "repeated member") {
@@ -336,7 +336,7 @@ func TestParse_AFaultedTypeNameBeforeAnUnreadableValueStops(t *testing.T) {
 func TestParse_AValidSurrogatePairIsRead(t *testing.T) {
 	t.Parallel()
 	parsed, result := parseDoc(t, "{\"T\": [{\"id\": \"\\ud83d\\ude00\", \"r\": \"\uFFFD\", \"e\": \"\\uFFFD\"}]}")
-	require.NoError(t, diagtest.Err(result))
+	require.NoError(t, diagnostictest.Err(result))
 	require.Len(t, parsed["T"].Elements, 1)
 	assert.Equal(t, props{"id": "\U0001F600", "r": "\uFFFD", "e": "\uFFFD"}, parsed["T"].Elements[0].Properties)
 }
@@ -364,7 +364,7 @@ func TestParse_ARefusedElementCostsWhatItsCleanTwinCosts(t *testing.T) {
 func soleProperties(t *testing.T, doc string) props {
 	t.Helper()
 	parsed, result := parseDoc(t, doc)
-	require.NoError(t, diagtest.Err(result), doc)
+	require.NoError(t, diagnostictest.Err(result), doc)
 	require.Len(t, parsed["T"].Elements, 1, doc)
 	return parsed["T"].Elements[0].Properties
 }
@@ -420,7 +420,7 @@ func TestParse_RefusesWhatTheDecoderWillNotNest(t *testing.T) {
 	t.Parallel()
 	const depth = 10000
 	_, result := parseDoc(t, `{"T":[{"v":`+strings.Repeat("[", depth)+"1"+strings.Repeat("]", depth)+`}]}`)
-	require.Error(t, diagtest.Err(result))
+	require.Error(t, diagnostictest.Err(result))
 }
 
 func loadNumbers(t *testing.T) schema.Schema {
@@ -454,8 +454,8 @@ func TestParse_ANumberAtAnIntegerIsRefusedForItsCause(t *testing.T) {
 		t.Run(literal, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, fmt.Sprintf(`{"T":[{"id":"a","n":%s,"f":1.5}]}`, literal))
-			require.NoError(t, diagtest.Err(result))
-			_, vres := diagtest.Issues(t, func() ([]instance.ValidInstance, error) {
+			require.NoError(t, diagnostictest.Err(result))
+			_, vres := diagnostictest.Issues(t, func() ([]instance.ValidInstance, error) {
 				return instance.NewValidator(s).Validate(t.Context(), "T", rawsOf(parsed["T"].Elements))
 			})
 			require.True(t, vres.HasCode(instance.E_TYPE_MISMATCH), vres.String())
@@ -573,14 +573,14 @@ func ysReader(t *testing.T, s schema.Schema, ys []byte, prop, lit string) bool {
 	t.Helper()
 	anchor := map[string]string{"n": `"n":0`, "f": `"f":0.5`}[prop]
 	data := bytes.Replace(ys, []byte(anchor), []byte(`"`+prop+`":`+lit), 1)
-	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+	_, result := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 		return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithIntegrityCheck(false),
-			snapshot.WithRevalidation(diag.Error), snapshot.WithWarnings(warn))
+			snapshot.WithRevalidation(diagnostic.Error), snapshot.WithWarnings(warn))
 	})
 	for issue := range result.Issues() {
 		require.Equal(t, instance.E_TYPE_MISMATCH, issue.Code(), ".ys load drew %s", result)
 	}
-	return diagtest.Err(result) == nil
+	return diagnostictest.Err(result) == nil
 }
 
 func TestParse_RecordsWhereEachElementStarts(t *testing.T) {
@@ -604,7 +604,7 @@ func TestParse_RecordsWhereEachElementStarts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, c.doc)
-			require.NoError(t, diagtest.Err(result))
+			require.NoError(t, diagnostictest.Err(result))
 			var got []string
 			for _, batch := range parsed {
 				for _, e := range batch.Elements {
@@ -698,7 +698,7 @@ func TestParse_ReadStartSkipsEveryBlank(t *testing.T) {
 		assert.True(t, found, "%s: no %q at byte %d:%s", name, c.msg, c.byteOffset, describe(result))
 	}
 	parsed, result := parseDoc(t, "{\"A\": [{},\r\n{}]}")
-	require.NoError(t, diagtest.Err(result))
+	require.NoError(t, diagnostictest.Err(result))
 	require.Len(t, parsed["A"].Elements, 2)
 	assert.Equal(t, 12, parsed["A"].Elements[1].Provenance.Span().Start.Offset)
 }
@@ -799,7 +799,7 @@ func TestParse_TrailingContentIsRefused(t *testing.T) {
 		t.Run("accepts "+c.name, func(t *testing.T) {
 			t.Parallel()
 			_, result := parseDoc(t, root+c.tail)
-			require.NoError(t, diagtest.Err(result), describe(result))
+			require.NoError(t, diagnostictest.Err(result), describe(result))
 		})
 	}
 
@@ -915,7 +915,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 		require.Equal(t, 2, result.Len(), describe(result))
 		for issue := range result.Issues() {
 			for _, d := range issue.Details() {
-				if d.Key == diag.DetailKeyDetail {
+				if d.Key == diagnostic.DetailKeyDetail {
 					assert.True(t, strings.HasPrefix(d.Value, want+";"), "detail %q, want it to name %q", d.Value, want)
 				}
 			}
@@ -954,7 +954,7 @@ func TestParse_ARepeatedMemberIsReported(t *testing.T) {
 		t.Run("accepts "+c.name, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, `{"Person": [`+c.elem+`]}`)
-			require.NoError(t, diagtest.Err(result), describe(result))
+			require.NoError(t, diagnostictest.Err(result), describe(result))
 			assert.Len(t, parsed["Person"].Elements, 1)
 		})
 	}
@@ -977,7 +977,7 @@ func TestParse_AnEmptyArrayKeepsItsKey(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, c.doc)
-			require.Equal(t, c.ok, diagtest.Err(result) == nil, describe(result))
+			require.Equal(t, c.ok, diagnostictest.Err(result) == nil, describe(result))
 			rows, entry := parsed[c.key]
 			require.Equal(t, c.entry, entry, "%v", parsed)
 			assert.Empty(t, rows.Elements)
@@ -987,25 +987,25 @@ func TestParse_AnEmptyArrayKeepsItsKey(t *testing.T) {
 
 func TestParse_AnEmptyArrayOfAnUnknownTypeReachesTheValidator(t *testing.T) {
 	t.Parallel()
-	s, loadResult := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, loadResult := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), "schema \"s\"\ntype Person {\n\tid String primary\n}\n", "s.yammm", schema.WithWarnings(warn))
 	})
-	require.NoError(t, diagtest.Err(loadResult), describe(loadResult))
+	require.NoError(t, diagnostictest.Err(loadResult), describe(loadResult))
 	parsed, result := parseDoc(t, `{"Person": [], "Nobody": []}`)
-	require.NoError(t, diagtest.Err(result), describe(result))
+	require.NoError(t, diagnostictest.Err(result), describe(result))
 	v := instance.NewValidator(s)
-	var codes []diag.Code
+	var codes []diagnostic.Code
 	for _, name := range []string{"Person", "Nobody"} {
 		raws, ok := parsed[name]
 		require.True(t, ok, "no entry for %q", name)
-		_, vr := diagtest.Issues(t, func() ([]instance.ValidInstance, error) {
+		_, vr := diagnostictest.Issues(t, func() ([]instance.ValidInstance, error) {
 			return v.Validate(t.Context(), name, rawsOf(raws.Elements))
 		})
 		for issue := range vr.Issues() {
 			codes = append(codes, issue.Code())
 		}
 	}
-	assert.Equal(t, []diag.Code{instance.E_INSTANCE_TYPE_NOT_FOUND}, codes)
+	assert.Equal(t, []diagnostic.Code{instance.E_INSTANCE_TYPE_NOT_FOUND}, codes)
 }
 
 func TestParse_AnUnreadableDocumentReportsOneFault(t *testing.T) {
@@ -1033,7 +1033,7 @@ func TestParse_AnUnreadableDocumentReportsOneFault(t *testing.T) {
 			issues := slices.Collect(result.Issues())
 			require.Len(t, issues, len(c.messages), describe(result))
 			for _, want := range c.messages {
-				assert.True(t, slices.ContainsFunc(issues, func(i diag.Issue) bool { return strings.Contains(i.Message(), want) }),
+				assert.True(t, slices.ContainsFunc(issues, func(i diagnostic.Issue) bool { return strings.Contains(i.Message(), want) }),
 					"no issue says %q:%s", want, describe(result))
 			}
 			assert.NotContains(t, parsed, "B", "B was read after the decoder was lost")

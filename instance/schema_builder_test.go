@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -211,7 +211,7 @@ func TestSchemaBuilder_AFaultNamesItsCallAndItsEdge(t *testing.T) {
 
 	_, err := b.Build()
 	got := map[string]string{}
-	for issue := range diagtest.Failures(t, err).Issues() {
+	for issue := range diagnostictest.Failures(t, err).Issues() {
 		call, _, _ := strings.Cut(issue.Message(), ": Person: ")
 		got[issue.Path()] = call
 	}
@@ -224,8 +224,8 @@ func TestSchemaBuilder_RecordsUndeclaredEdgePropertiesInNameOrder(t *testing.T) 
 	s := loadSchema(t, "people")
 	for range 20 {
 		_, err := builderFor(t, s, "Person").EdgeWith("BACKUP", object{"d": 1, "b": 1, "a": 1, "c": 1}, "c").Build()
-		kept := diag.NewCollector(1)
-		kept.Merge(diagtest.Failures(t, err))
+		kept := diagnostic.NewCollector(1)
+		kept.Merge(diagnostictest.Failures(t, err))
 		require.Equal(t, "$.backup.a", onlyIssue(t, kept.Err(), instance.E_UNKNOWN_EDGE_FIELD).Path())
 	}
 }

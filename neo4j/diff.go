@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -87,7 +87,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 	if err := checkConfig("Diff", c); err != nil {
 		return Plan{}, err
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	checkRemote(collector, constraints, indexes)
 	desired, err := c.Constraints(s, cypher.WithWarnings(cfg.warnings))
 	var desiredIndexes []cypher.Index
@@ -95,7 +95,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 		desiredIndexes, err = c.Indexes(s)
 	}
 	// Past checkConfig, a generator's one error is its diagnostics.
-	if re, ok := errors.AsType[*diag.ResultError](err); ok {
+	if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 		collector.Merge(re.Result)
 	}
 	if err := collector.Err(); err != nil {
@@ -106,7 +106,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 
 // checkRemote reports each remote row a plan cannot be made from, one [E_NEO4J_INVALID_REMOTE_OBJECT] per
 // break.
-func checkRemote(collector *diag.Collector, constraints []RemoteConstraint, indexes []RemoteIndex) {
+func checkRemote(collector *diagnostic.Collector, constraints []RemoteConstraint, indexes []RemoteIndex) {
 	checkNames(collector, "constraint", "constraints", constraints, func(rc RemoteConstraint) string { return rc.Name })
 	checkNames(collector, "index", "indexes", indexes, func(ri RemoteIndex) string { return ri.Name })
 	for i, rc := range constraints {
@@ -143,7 +143,7 @@ func entityTypeBreak(entityType string) string {
 }
 
 // checkNames reports each row with no name and each name two or more rows share.
-func checkNames[R any](collector *diag.Collector, kind, kinds string, rows []R, name func(R) string) {
+func checkNames[R any](collector *diagnostic.Collector, kind, kinds string, rows []R, name func(R) string) {
 	positions := make(map[string][]int, len(rows))
 	for i, r := range rows {
 		n := name(r)
@@ -168,8 +168,8 @@ func checkNames[R any](collector *diag.Collector, kind, kinds string, rows []R, 
 	}
 }
 
-func remoteIssue(message string) diag.Issue {
-	return diag.NewIssue(diag.Error, E_NEO4J_INVALID_REMOTE_OBJECT, message).Build()
+func remoteIssue(message string) diagnostic.Issue {
+	return diagnostic.NewIssue(diagnostic.Error, E_NEO4J_INVALID_REMOTE_OBJECT, message).Build()
 }
 
 func reportsNoPropertyType(rc RemoteConstraint) bool {

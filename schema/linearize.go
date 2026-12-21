@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
@@ -93,11 +93,11 @@ func (c *completer) reportInheritCycle(group []Type, order map[Type]int) {
 	anchor := group[0]
 	names := shortestCycle(anchor, group, c.localSupertypes, Type.Name)
 
-	var related []diag.RelatedInfo
+	var related []diagnostic.RelatedInfo
 	for _, t := range group {
 		for ref := range t.Inherits() {
 			if s, ok := c.typeIndex[ref.Name()]; ok && ref.Qualifier() == "" && in[s] {
-				related = append(related, diag.RelatedInfo{
+				related = append(related, diagnostic.RelatedInfo{
 					Span:    ref.Span(),
 					Message: fmt.Sprintf("%s extends %s", t.Name(), s.Name()),
 				})
@@ -354,7 +354,7 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 				disjoint := func(a, b Property) bool { return shapesDisjoint(a.Constraint(), b.Constraint()) }
 				if d1, d2, ok := firstNewPair(decls, disjoint, above); ok && open {
 					c.conflictedProperties[p] = true
-					c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, []diag.RelatedInfo{
+					c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, []diagnostic.RelatedInfo{
 						{Span: p.Span(), Message: "the type's own definition"},
 						{Span: d1.Span(), Message: "inherited definition it cannot narrow with the other"},
 						{Span: d2.Span(), Message: "inherited definition it cannot narrow with the other"},
@@ -363,9 +363,9 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 				}
 				continue
 			}
-			related := []diag.RelatedInfo{{Span: p.Span(), Message: "the type's own definition"}}
+			related := []diagnostic.RelatedInfo{{Span: p.Span(), Message: "the type's own definition"}}
 			for _, d := range wider {
-				related = append(related, diag.RelatedInfo{Span: d.Span(), Message: "inherited definition it does not narrow"})
+				related = append(related, diagnostic.RelatedInfo{Span: d.Span(), Message: "inherited definition it does not narrow"})
 			}
 			c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, related,
 				"type %q declares property %q, which does not narrow its definition from %s",
@@ -390,9 +390,9 @@ func (c *completer) mergeProperties(t Type, supers []TypeID, direct []Type) []Pr
 				continue
 			}
 		}
-		related := make([]diag.RelatedInfo, len(decls))
+		related := make([]diagnostic.RelatedInfo, len(decls))
 		for j, e := range decls {
-			related[j] = diag.RelatedInfo{Span: e.Span(), Message: "definition declared here"}
+			related[j] = diagnostic.RelatedInfo{Span: e.Span(), Message: "definition declared here"}
 		}
 		c.errorfRelated(t.Span(), E_PROPERTY_CONFLICT, related,
 			"type %q inherits definitions of property %q from %s and %s, and neither narrows the other",
@@ -738,7 +738,7 @@ func (c *completer) reportAnnotationDisagreement(
 		return
 	}
 	reported[key] = true
-	c.errorfRelated(t.Span(), E_INVALID_ANNOTATION, []diag.RelatedInfo{
+	c.errorfRelated(t.Span(), E_INVALID_ANNOTATION, []diagnostic.RelatedInfo{
 		{Span: a.Span(), Message: "annotation declared here"},
 		{Span: otherSpan, Message: otherLabel},
 	}, "%s", msg)
@@ -843,10 +843,10 @@ func (c *completer) flushShadowedAnnotations() {
 
 	for _, g := range groups {
 		display := make([]string, len(g.anns))
-		related := make([]diag.RelatedInfo, len(g.anns))
+		related := make([]diagnostic.RelatedInfo, len(g.anns))
 		for i, a := range g.anns {
 			display[i] = "@" + a.name
-			related[i] = diag.RelatedInfo{
+			related[i] = diagnostic.RelatedInfo{
 				Span:    a.Span(),
 				Message: "inherited annotation declared here",
 			}
@@ -856,7 +856,7 @@ func (c *completer) flushShadowedAnnotations() {
 			"re-declaration of property %q drops annotation(s) %s inherited from %s; re-state them on this declaration to keep them",
 			g.own.Name(), strings.Join(display, ", "), c.typeRef(g.from),
 		)
-		c.collector.Collect(diag.NewIssue(diag.Warning, W_ANNOTATION_SHADOWED, msg).
+		c.collector.Collect(diagnostic.NewIssue(diagnostic.Warning, W_ANNOTATION_SHADOWED, msg).
 			WithSpan(g.own.Span()).WithRelated(related...).Build())
 	}
 }
@@ -937,10 +937,10 @@ func (c *completer) mergeInvariants(t Type) []Invariant {
 			continue
 		}
 		kept := inherited[name]
-		related := []diag.RelatedInfo{{Span: kept.Span(), Message: "kept definition declared here"}}
+		related := []diagnostic.RelatedInfo{{Span: kept.Span(), Message: "kept definition declared here"}}
 		for _, d := range c.failedInvariants[invariantKey{t, name}] {
 			if _, same := c.unifyInvariants(merged[name], d); !same {
-				related = append(related, diag.RelatedInfo{Span: d.Span(), Message: "conflicting definition declared here"})
+				related = append(related, diagnostic.RelatedInfo{Span: d.Span(), Message: "conflicting definition declared here"})
 			}
 		}
 		c.errorfRelated(t.Span(), E_INVARIANT_CONFLICT, related,
@@ -1311,10 +1311,10 @@ func (c *completer) reportClash(t Type, cl *relationClash, survives bool) {
 		c.typeRef(t), members[0].Name(), c.typeIDRef(members[1].OwnerID()))
 }
 
-func relatedOf(members []Relation, labels []string) []diag.RelatedInfo {
-	related := make([]diag.RelatedInfo, len(members))
+func relatedOf(members []Relation, labels []string) []diagnostic.RelatedInfo {
+	related := make([]diagnostic.RelatedInfo, len(members))
 	for i, r := range members {
-		related[i] = diag.RelatedInfo{Span: r.Span(), Message: labels[i]}
+		related[i] = diagnostic.RelatedInfo{Span: r.Span(), Message: labels[i]}
 	}
 	return related
 }

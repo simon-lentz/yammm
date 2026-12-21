@@ -155,7 +155,7 @@
 //     symlink loop or runs through a file;
 //   - the generator meets a bug of its own: output that does not parse or type-check, imports another
 //     package or never settles under gofmt, or a store that fails the re-load check. A store that does not
-//     re-load wraps the load's *[github.com/simon-lentz/yammm/diag.ResultError].
+//     re-load wraps the load's *[github.com/simon-lentz/yammm/diagnostic.ResultError].
 //
 // # Output Guarantees
 //

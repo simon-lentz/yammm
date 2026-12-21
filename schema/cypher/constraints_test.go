@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -259,11 +259,11 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
 			} {
 				constraints, err := c.Constraints(s)
 				var refused []string
-				for is := range diagtest.Failures(t, err).Issues() {
+				for is := range diagnostictest.Failures(t, err).Issues() {
 					require.Equal(t, cypher.E_NEO4J_UNSUPPORTED_TYPE, is.Code())
-					kind, ok := strings.CutPrefix(detail(is, diag.DetailKeyDetail), "list element kind ")
+					kind, ok := strings.CutPrefix(detail(is, diagnostic.DetailKeyDetail), "list element kind ")
 					assert.True(t, ok, is.Message())
-					refused = append(refused, detail(is, diag.DetailKeyType)+"."+detail(is, diag.DetailKeyProperty)+" "+kind)
+					refused = append(refused, detail(is, diagnostic.DetailKeyType)+"."+detail(is, diagnostic.DetailKeyProperty)+" "+kind)
 				}
 				assert.Equal(t, tc.want, refused, "%+v", c)
 				assert.Equal(t, tc.want == nil, len(constraints) > 0, "%+v emitted %d constraints", c, len(constraints))
@@ -272,9 +272,9 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
 	}
 }
 
-func detail(is diag.Issue, key string) string {
+func detail(is diagnostic.Issue, key string) string {
 	details := is.Details()
-	if i := slices.IndexFunc(details, func(d diag.Detail) bool { return d.Key == key }); i >= 0 {
+	if i := slices.IndexFunc(details, func(d diagnostic.Detail) bool { return d.Key == key }); i >= 0 {
 		return details[i].Value
 	}
 	return ""
@@ -289,14 +289,14 @@ func TestConstraints_AnUnsupportedElementNamesAnImportedTypeByItsAlias(t *testin
 	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
 	require.NoError(t, err)
 	_, err = cypher.Config{}.Constraints(s)
-	issues := slices.Collect(diagtest.Failures(t, err).Issues())
+	issues := slices.Collect(diagnostictest.Failures(t, err).Issues())
 	require.Len(t, issues, 1)
 	assert.Equal(t, `unsupported list element type for property "matrix" on type "g.A": list element kind List`, issues[0].Message())
-	assert.ElementsMatch(t, []diag.Detail{
-		{Key: diag.DetailKeyFormat, Value: "neo4j"},
-		{Key: diag.DetailKeyType, Value: "g.A"},
-		{Key: diag.DetailKeyProperty, Value: "matrix"},
-		{Key: diag.DetailKeyDetail, Value: "list element kind List"},
+	assert.ElementsMatch(t, []diagnostic.Detail{
+		{Key: diagnostic.DetailKeyFormat, Value: "neo4j"},
+		{Key: diagnostic.DetailKeyType, Value: "g.A"},
+		{Key: diagnostic.DetailKeyProperty, Value: "matrix"},
+		{Key: diagnostic.DetailKeyDetail, Value: "list element kind List"},
 	}, issues[0].Details())
 }
 
@@ -350,12 +350,12 @@ func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := loadString(t, "schema \"p\"\n\ntype T {\n\t"+tc.body+"\n}\n")
-			var got []diag.Code
-			constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) { got = append(got, is.Code()) }))
-			assert.Equal(t, []diag.Code{cypher.W_NEO4J_NODE_KEY_UNSUPPORTED, cypher.W_NEO4J_EDITION_CONSTRAINT_OMITTED}, got)
+			var got []diagnostic.Code
+			constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) { got = append(got, is.Code()) }))
+			assert.Equal(t, []diagnostic.Code{cypher.W_NEO4J_NODE_KEY_UNSUPPORTED, cypher.W_NEO4J_EDITION_CONSTRAINT_OMITTED}, got)
 			require.ErrorIs(t, err, tc.want)
 			assert.Equal(t, tc.want != nil, constraints == nil)
-			assert.False(t, diagtest.Failures(t, err).HasWarnings(), "the error holds a warning")
+			assert.False(t, diagnostictest.Failures(t, err).HasWarnings(), "the error holds a warning")
 
 			for _, opts := range [][]cypher.Option{nil, {cypher.WithWarnings(nil)}} {
 				again, err := c.Constraints(s, opts...)

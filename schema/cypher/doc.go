@@ -4,7 +4,7 @@
 // diff, which take the [Config] this package defines.
 //
 // [Config.Constraints] and [Config.Indexes] refuse a setting that [Config.Check]
-// refuses with a plain error, and a schema with a *[diag.ResultError]. A Config's
+// refuses with a plain error, and a schema with a *[diagnostic.ResultError]. A Config's
 // methods write only to values they allocate, so one Config is safe for concurrent
 // use.
 //

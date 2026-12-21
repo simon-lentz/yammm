@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -14,15 +14,15 @@ import (
 
 var testSource = yammmtest.Must(location.NewSourceID("test://data.json"))
 
-func parseDoc(t *testing.T, doc string) (map[string]jsondata.Batch, diag.Result) {
+func parseDoc(t *testing.T, doc string) (map[string]jsondata.Batch, diagnostic.Result) {
 	t.Helper()
 	return jsondata.Parse(t.Context(), testSource, []byte(doc))
 }
 
 // issueAt reports whether result holds an E_DATA_PARSE error at line:column whose message contains text.
-func issueAt(result diag.Result, text string, line, column int) bool {
+func issueAt(result diagnostic.Result, text string, line, column int) bool {
 	for issue := range result.Issues() {
-		if issue.Severity() == diag.Error && issue.Code() == clicode.DataParse &&
+		if issue.Severity() == diagnostic.Error && issue.Code() == clicode.DataParse &&
 			strings.Contains(issue.Message(), text) &&
 			issue.Span().Start.Line == line && issue.Span().Start.Column == column {
 			return true
@@ -32,13 +32,13 @@ func issueAt(result diag.Result, text string, line, column int) bool {
 }
 
 // detailAt returns the parse detail of the E_DATA_PARSE issue whose message contains text, or "".
-func detailAt(result diag.Result, text string) string {
+func detailAt(result diagnostic.Result, text string) string {
 	for issue := range result.Issues() {
 		if issue.Code() != clicode.DataParse || !strings.Contains(issue.Message(), text) {
 			continue
 		}
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyDetail {
+			if d.Key == diagnostic.DetailKeyDetail {
 				return d.Value
 			}
 		}
@@ -46,7 +46,7 @@ func detailAt(result diag.Result, text string) string {
 	return ""
 }
 
-func describe(result diag.Result) string {
+func describe(result diagnostic.Result) string {
 	var b strings.Builder
 	for issue := range result.Issues() {
 		b.WriteString("\n  ")
@@ -72,12 +72,12 @@ var decoderFaults = []string{
 
 // isDecoderFault reports whether issue is a failed decoder read. An element that is not an object shares a
 // message with one and names a type error.
-func isDecoderFault(issue diag.Issue) bool {
+func isDecoderFault(issue diagnostic.Issue) bool {
 	if !slices.Contains(decoderFaults, issue.Message()) {
 		return false
 	}
 	for _, d := range issue.Details() {
-		if d.Key == diag.DetailKeyDetail && strings.HasPrefix(d.Value, "json: cannot unmarshal") {
+		if d.Key == diagnostic.DetailKeyDetail && strings.HasPrefix(d.Value, "json: cannot unmarshal") {
 			return false
 		}
 	}
@@ -85,7 +85,7 @@ func isDecoderFault(issue diag.Issue) bool {
 }
 
 // decoderFaultOffsets returns the byte offset of each failed decoder read in result.
-func decoderFaultOffsets(result diag.Result) []int {
+func decoderFaultOffsets(result diagnostic.Result) []int {
 	var offsets []int
 	for issue := range result.Issues() {
 		if isDecoderFault(issue) {

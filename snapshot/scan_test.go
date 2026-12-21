@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -121,7 +121,7 @@ func TestScanDir_AnUnopenableFileIsAFatalIOEntry(t *testing.T) {
 	bad, ok := entries[0], entries[1]
 	assert.Equal(t, "denied.ys", bad.Name)
 	require.ErrorIs(t, bad.Err, snapshot.E_SNAPSHOT_IO)
-	assert.True(t, diagtest.Failures(t, bad.Err).HasFatal(), "a file that does not open is Fatal")
+	assert.True(t, diagnostictest.Failures(t, bad.Err).HasFatal(), "a file that does not open is Fatal")
 	assert.Nil(t, bad.Header)
 	require.NoError(t, ok.Err)
 	assert.NotNil(t, ok.Header)
@@ -145,12 +145,12 @@ func TestScanDir_ABrokenLinkIsAnIOEntryThatNamesItsCause(t *testing.T) {
 	assert.Zero(t, entry.FileSize, "the size of a file that did not open")
 	assert.True(t, entry.ModTime.IsZero(), "ModTime %v of a file that did not open", entry.ModTime)
 
-	res := diagtest.Failures(t, entry.Err)
+	res := diagnostictest.Failures(t, entry.Err)
 	assert.True(t, res.HasFatal())
-	_, ok := detailOf(res, snapshot.E_SNAPSHOT_IO, diag.DetailKeyFilePath)
-	assert.True(t, ok, "no %q detail: %s", diag.DetailKeyFilePath, res)
-	detail, ok := detailOf(res, snapshot.E_SNAPSHOT_IO, diag.DetailKeyDetail)
-	require.True(t, ok, "no %q detail: %s", diag.DetailKeyDetail, res)
+	_, ok := detailOf(res, snapshot.E_SNAPSHOT_IO, diagnostic.DetailKeyFilePath)
+	assert.True(t, ok, "no %q detail: %s", diagnostic.DetailKeyFilePath, res)
+	detail, ok := detailOf(res, snapshot.E_SNAPSHOT_IO, diagnostic.DetailKeyDetail)
+	require.True(t, ok, "no %q detail: %s", diagnostic.DetailKeyDetail, res)
 	// The error's text differs by host, so the want is the errno a stat of the same link reports.
 	_, statErr := os.Stat(link)
 	var pathErr *fs.PathError

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
@@ -28,12 +28,12 @@ import (
 // read an Error.
 const hashAlgoSnapshot = "testdata/hash_algo_unsupported.ys"
 
-func warning(message string) diag.Result {
-	return oneIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, message)
+func warning(message string) diagnostic.Result {
+	return oneIssue(diagnostic.Warning, schema.W_ANNOTATION_SHADOWED, message)
 }
 
-func refusal(message string) diag.Result {
-	return oneIssue(diag.Error, instance.E_CONSTRAINT_FAIL, message)
+func refusal(message string) diagnostic.Result {
+	return oneIssue(diagnostic.Error, instance.E_CONSTRAINT_FAIL, message)
 }
 
 func TestDiagnosticSink_TextIsWrittenOnceAsItArrives(t *testing.T) {
@@ -76,7 +76,7 @@ func TestDiagnosticSink_EmptyIsNoTextAndOneJSONDocument(t *testing.T) {
 	for format, want := range map[cli.OutputFormat]string{cli.FormatText: "", cli.FormatJSON: "{\"issues\":[]}\n"} {
 		var out strings.Builder
 		sink := cli.NewDiagnosticSink(&out, format, true, false)
-		sink.Add(diag.Result{})
+		sink.Add(diagnostic.Result{})
 		require.NoError(t, sink.Close(nil))
 		assert.Equal(t, want, out.String())
 	}
@@ -106,21 +106,21 @@ func TestDiagnosticSink_TheDocumentStatesTheExitCode(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name    string
-		results []diag.Result
+		results []diagnostic.Result
 		err     error
 		code    int
 		want    []clitest.Issue
 	}{
 		{
 			"a failure beside a warning",
-			[]diag.Result{warning("a warning")},
+			[]diagnostic.Result{warning("a warning")},
 			cli.Usagef("--to xml is not a target"),
 			cli.ExitUsage,
 			[]clitest.Issue{failed("--to xml is not a target", cli.ExitUsage), warned},
 		},
 		{
 			"a reason beside a warning",
-			[]diag.Result{warning("a warning")},
+			[]diagnostic.Result{warning("a warning")},
 			cli.ExitBecause(cli.ExitValidation, "2 of 3 entries failed"),
 			cli.ExitValidation,
 			[]clitest.Issue{failed("2 of 3 entries failed", cli.ExitValidation), warned},
@@ -128,28 +128,28 @@ func TestDiagnosticSink_TheDocumentStatesTheExitCode(t *testing.T) {
 		{"no reason", nil, cli.Exit(cli.ExitRuntime), cli.ExitRuntime, []clitest.Issue{failed("runtime error", cli.ExitRuntime)}},
 		{
 			"an Error earns it",
-			[]diag.Result{refusal("bad value")},
+			[]diagnostic.Result{refusal("bad value")},
 			cli.ExitBecause(cli.ExitValidation, "unstated"),
 			cli.ExitValidation,
 			[]clitest.Issue{refused},
 		},
 		{
 			"a Fatal earns it",
-			[]diag.Result{oneIssue(diag.Fatal, snapshot.E_SNAPSHOT_IO, "read failed")},
+			[]diagnostic.Result{oneIssue(diagnostic.Fatal, snapshot.E_SNAPSHOT_IO, "read failed")},
 			cli.Exit(cli.ExitRuntime),
 			cli.ExitRuntime,
 			[]clitest.Issue{unread},
 		},
 		{
 			"an Error before a warning earns it",
-			[]diag.Result{refusal("bad value"), warning("a warning")},
+			[]diagnostic.Result{refusal("bad value"), warning("a warning")},
 			cli.Exit(cli.ExitValidation),
 			cli.ExitValidation,
 			[]clitest.Issue{refused, warned},
 		},
 		{
 			"an Error earns another code",
-			[]diag.Result{refusal("bad value")},
+			[]diagnostic.Result{refusal("bad value")},
 			cli.ExitBecause(cli.ExitRuntime, "2 index(es) could not be verified"),
 			cli.ExitRuntime,
 			[]clitest.Issue{failed("2 index(es) could not be verified", cli.ExitRuntime), refused},
@@ -214,8 +214,8 @@ func TestDiagnosticSink_ATerminalShowsExcerptsAndColour(t *testing.T) {
 	t.Parallel()
 	source, err := location.NewSourceID("thing.yammm")
 	require.NoError(t, err)
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, schema.E_SYNTAX, "unexpected token").WithSpan(location.Span{
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.NewIssue(diagnostic.Error, schema.E_SYNTAX, "unexpected token").WithSpan(location.Span{
 		Source: source, Start: location.Position{Line: 2, Column: 1}, End: location.Position{Line: 2, Column: 5},
 	}).Build())
 	for _, noColor := range []bool{false, true} {
@@ -248,7 +248,7 @@ func TestDiagnosticSink_ASnapshotReadKeepsAFindingAtItsInstance(t *testing.T) {
 
 	var out strings.Builder
 	sink := cli.NewDiagnosticSink(&out, cli.FormatText, true, false)
-	err = snapshot.Verify(ctx, data, s, snapshot.WithIntegrityCheck(false), sink.SnapshotWarnings(), snapshot.WithRevalidation(diag.Warning))
+	err = snapshot.Verify(ctx, data, s, snapshot.WithIntegrityCheck(false), sink.SnapshotWarnings(), snapshot.WithRevalidation(diagnostic.Warning))
 	require.NoError(t, sink.AddSnapshotRead(filepath.Join(t.TempDir(), "snap.ys"), err))
 	found := slices.Collect(sink.Result().Issues())
 	require.Len(t, found, 1)
@@ -269,32 +269,32 @@ func TestPlaceIn_PlacesOnlyAFileFactWithNoSpan(t *testing.T) {
 	require.NoError(t, err)
 	other, err := location.NewSourceID("other")
 	require.NoError(t, err)
-	fact := diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact")
+	fact := diagnostic.NewIssue(diagnostic.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact")
 	for _, c := range []struct {
 		name  string
-		issue *diag.IssueBuilder
+		issue *diagnostic.IssueBuilder
 		at    location.SourceID // the source the issue is placed at, zero for an issue that stays as it is
 	}{
 		{"a file fact", fact, id},
-		{"an issue at a path that names no source", diag.NewIssue(diag.Warning, instance.E_CONSTRAINT_FAIL, "unsourced").WithPath("", "$.age"), id},
-		{"an issue with a span", diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "spanned").WithSpan(location.Span{
+		{"an issue at a path that names no source", diagnostic.NewIssue(diagnostic.Warning, instance.E_CONSTRAINT_FAIL, "unsourced").WithPath("", "$.age"), id},
+		{"an issue with a span", diagnostic.NewIssue(diagnostic.Error, snapshot.E_SNAPSHOT_MALFORMED, "spanned").WithSpan(location.Span{
 			Source: other, Start: location.Position{Line: 3, Column: 1}, End: location.Position{Line: 3, Column: 2},
 		}), location.SourceID{}},
-		{"an issue that names its source", diag.NewIssue(diag.Warning, instance.E_CONSTRAINT_FAIL, "sourced").WithPath("people.json", "$.Person[0].age"), location.SourceID{}},
-		{"an I/O failure", diag.NewIssue(diag.Error, snapshot.E_SNAPSHOT_IO, "x"), location.SourceID{}},
-		{"a cancellation", diag.NewIssue(diag.Error, diag.E_CONTEXT_CANCELLED, "x"), location.SourceID{}},
-		{"an internal fault", diag.NewIssue(diag.Error, diag.E_INTERNAL, "x"), location.SourceID{}},
+		{"an issue that names its source", diagnostic.NewIssue(diagnostic.Warning, instance.E_CONSTRAINT_FAIL, "sourced").WithPath("people.json", "$.Person[0].age"), location.SourceID{}},
+		{"an I/O failure", diagnostic.NewIssue(diagnostic.Error, snapshot.E_SNAPSHOT_IO, "x"), location.SourceID{}},
+		{"a cancellation", diagnostic.NewIssue(diagnostic.Error, diagnostic.E_CONTEXT_CANCELLED, "x"), location.SourceID{}},
+		{"an internal fault", diagnostic.NewIssue(diagnostic.Error, diagnostic.E_INTERNAL, "x"), location.SourceID{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			issue := c.issue.Build()
-			in := diag.NewCollector(diag.NoLimit)
+			in := diagnostic.NewCollector(diagnostic.NoLimit)
 			in.Collect(issue)
 			want := issue
 			if !c.at.IsZero() {
-				want = diag.FromIssue(issue).WithSpan(location.Span{Source: c.at}).Build()
+				want = diagnostic.FromIssue(issue).WithSpan(location.Span{Source: c.at}).Build()
 			}
-			assert.Equal(t, []diag.Issue{want}, slices.Collect(cli.PlaceIn(ys, in.Result()).Issues()))
+			assert.Equal(t, []diagnostic.Issue{want}, slices.Collect(cli.PlaceIn(ys, in.Result()).Issues()))
 		})
 	}
 }
@@ -304,7 +304,7 @@ func TestPlaceIn_QuotesAPathWithNoIdentity(t *testing.T) {
 	const unnamed = "bad\xff.ys"
 	_, err := location.SourceIDFromPath(unnamed)
 	require.Error(t, err)
-	placed := slices.Collect(cli.PlaceIn(unnamed, oneIssue(diag.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact")).Issues())
+	placed := slices.Collect(cli.PlaceIn(unnamed, oneIssue(diagnostic.Error, snapshot.E_SNAPSHOT_MALFORMED, "file fact")).Issues())
 	require.Len(t, placed, 1)
 	assert.Equal(t, location.Span{Source: cli.SourceOf(unnamed)}, placed[0].Span())
 	assert.Equal(t, `"bad\xff.ys"`, placed[0].Span().Source.String())

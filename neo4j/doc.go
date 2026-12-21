@@ -109,7 +109,7 @@
 //
 // An option Diff does not take, or a [cypher.Edition] or [cypher.TypeConstraints]
 // that is none of its constants, is refused with an error that names it. Any other
-// refusal is one *[diag.ResultError]. It holds one
+// refusal is one *[diagnostic.ResultError]. It holds one
 // [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows, and the
 // constraint generation's failures.
 //

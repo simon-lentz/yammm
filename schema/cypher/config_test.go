@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -48,7 +48,7 @@ func TestConfig_RefusesAFieldOutsideItsDomain(t *testing.T) {
 			"":                            tc.config.Check(),
 		} {
 			require.EqualError(t, err, prefix+tc.want)
-			var re *diag.ResultError
+			var re *diagnostic.ResultError
 			assert.NotErrorAs(t, err, &re, "a refused setting holds no diagnostics")
 		}
 	}

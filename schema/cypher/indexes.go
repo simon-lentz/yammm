@@ -49,7 +49,7 @@ func (k IndexKind) String() string {
 }
 
 // Indexes generates the Neo4j index statements for s's index annotations, in a deterministic order, on every
-// edition. A refused schema returns nil beside a *[diag.ResultError]. It panics on a zero s.
+// edition. A refused schema returns nil beside a *[diagnostic.ResultError]. It panics on a zero s.
 func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Indexes: zero Schema")

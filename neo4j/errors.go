@@ -3,13 +3,13 @@ package neo4j
 import (
 	"errors"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // E_NEO4J_INVALID_REMOTE_OBJECT indicates a remote row [Diff] cannot plan from: a row with no name or no type,
 // one whose entity type is not NODE or RELATIONSHIP in any case, two rows of one kind under one name, or a
 // property type constraint that reports no property type.
-var E_NEO4J_INVALID_REMOTE_OBJECT = diag.NewCode("E_NEO4J_INVALID_REMOTE_OBJECT")
+var E_NEO4J_INVALID_REMOTE_OBJECT = diagnostic.NewCode("E_NEO4J_INVALID_REMOTE_OBJECT")
 
 var (
 	// ErrUnsupportedListElem is the class of the refusal of a list whose element Neo4j cannot store in a

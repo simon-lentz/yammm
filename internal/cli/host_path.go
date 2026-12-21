@@ -50,8 +50,9 @@ func ReadFile(ctx context.Context, path string) ([]byte, error) {
 }
 
 // ReadOperand opens the file [HostPath] gives for path and returns what read makes of it. read gets the
-// file's size when it is a regular file, else 0. When ctx ends first, the error is a *[diag.ResultError]
-// holding one E_CONTEXT_CANCELLED issue. An error names path as the operator spelled it.
+// file's size when it is a regular file, else 0. When ctx ends first, the error is a
+// *[diagnostic.ResultError] holding one E_CONTEXT_CANCELLED issue. An error names path as the operator
+// spelled it.
 func ReadOperand[T any](ctx context.Context, path string, read func(r io.Reader, size int64) (T, error)) (T, error) {
 	type result struct {
 		v   T

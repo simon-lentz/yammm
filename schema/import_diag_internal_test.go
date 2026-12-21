@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // The root's identity can already end in the "/" that joins the marker to it.
@@ -20,6 +20,6 @@ func TestModuleRootClause_DiscoveredNamesTheMarkerUnderTheRoot(t *testing.T) {
 		{"//server/share/", "module root //server/share/, discovered from //server/share/yammm.mod"},
 		{"//server/share/proj", "module root //server/share/proj, discovered from //server/share/proj/yammm.mod"},
 	} {
-		assert.Equal(t, row.want, moduleRootClause(row.root, diag.ModuleRootDiscovered), row.root)
+		assert.Equal(t, row.want, moduleRootClause(row.root, diagnostic.ModuleRootDiscovered), row.root)
 	}
 }

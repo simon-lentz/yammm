@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // Option configures a call of this package. Each call's doc names the options it takes, and a call refuses
@@ -54,12 +54,12 @@ type config struct {
 	headerOnly bool
 
 	revalidate         bool
-	revalidateSeverity diag.Severity
+	revalidateSeverity diagnostic.Severity
 
 	issueLimit int
 
 	// nil discards them
-	warnings func(diag.Issue)
+	warnings func(diagnostic.Issue)
 }
 
 const defaultIssueLimit = 100
@@ -92,12 +92,12 @@ func (c *config) refuseValue(call string) error {
 		switch {
 		case g == optIssueLimit && c.issueLimit < 0:
 			return fmt.Errorf("snapshot.%s: WithIssueLimit(%d): want 0 or more", call, c.issueLimit)
-		case g == optRevalidation && (c.revalidateSeverity < diag.Fatal || c.revalidateSeverity > diag.Hint):
-			return fmt.Errorf("snapshot.%s: WithRevalidation(%d): want a severity of diag.Fatal to diag.Hint", call, uint8(c.revalidateSeverity))
+		case g == optRevalidation && (c.revalidateSeverity < diagnostic.Fatal || c.revalidateSeverity > diagnostic.Hint):
+			return fmt.Errorf("snapshot.%s: WithRevalidation(%d): want a severity of diagnostic.Fatal to diagnostic.Hint", call, uint8(c.revalidateSeverity))
 		case g == optIndent && strings.Trim(c.indent, " \t\n\r") != "":
-			return fmt.Errorf("snapshot.%s: WithIndent(%s): want JSON white space: spaces, tabs, line feeds and carriage returns", call, diag.QuoteValue(c.indent))
+			return fmt.Errorf("snapshot.%s: WithIndent(%s): want JSON white space: spaces, tabs, line feeds and carriage returns", call, diagnostic.QuoteValue(c.indent))
 		case g == optCreatedAt && c.createdAtErr != nil:
-			return fmt.Errorf("snapshot.%s: WithCreatedAt(%s): want a time with an RFC 3339 form: %w", call, diag.QuoteValue(c.createdAt.String()), c.createdAtErr)
+			return fmt.Errorf("snapshot.%s: WithCreatedAt(%s): want a time with an RFC 3339 form: %w", call, diagnostic.QuoteValue(c.createdAt.String()), c.createdAtErr)
 		case g == optMetadata:
 			if err := invalidMetadata(c.metadata); err != nil {
 				return fmt.Errorf("snapshot.%s: WithMetadata: %w", call, err)
@@ -146,10 +146,10 @@ func WithIssueLimit(limit int) Option {
 }
 
 // WithRevalidation makes [Unmarshal] and [Verify] run the validator over each root the structural checks left
-// whole, and report what it finds at severity, one of [diag.Fatal] to [diag.Hint]. At Fatal or Error a
-// finding refuses the document. Below Error it goes to [WithWarnings]. A finding stands at the root's stored
-// provenance.
-func WithRevalidation(severity diag.Severity) Option {
+// whole, and report what it finds at severity, one of [diagnostic.Fatal] to [diagnostic.Hint]. At Fatal or
+// Error a finding refuses the document. Below Error it goes to [WithWarnings]. A finding stands at the root's
+// stored provenance.
+func WithRevalidation(severity diagnostic.Severity) Option {
 	return func(c *config) {
 		c.given = append(c.given, optRevalidation)
 		c.revalidate = true
@@ -170,7 +170,7 @@ func WithIntegrityCheck(check bool) Option {
 // WithWarnings sets fn to receive each issue below failure severity that [Unmarshal] or [Verify] draws, which
 // only [WithRevalidation] produces. fn runs on the caller's goroutine, in the order found, before the call
 // returns. No limit caps these issues, and a nil fn discards them.
-func WithWarnings(fn func(diag.Issue)) Option {
+func WithWarnings(fn func(diagnostic.Issue)) Option {
 	return func(c *config) {
 		c.given = append(c.given, optWarnings)
 		c.warnings = fn

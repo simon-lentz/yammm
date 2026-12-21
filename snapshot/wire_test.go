@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -78,7 +78,7 @@ type Sensor {
 }
 
 // assertOneMalformed holds res to exactly one E_SNAPSHOT_MALFORMED whose message names want.
-func assertOneMalformed(t *testing.T, res diag.Result, want, where string) {
+func assertOneMalformed(t *testing.T, res diagnostic.Result, want, where string) {
 	t.Helper()
 	if assert.Equal(t, 1, res.Len(), "%s: %s", where, res) {
 		for issue := range res.Issues() {
@@ -95,7 +95,7 @@ func TestReaders_HoldTheDocumentToFourTopLevelKeys(t *testing.T) {
 	empty := mustMarshal(t, buildSnapshot(t, s))
 	require.Contains(t, string(empty), `"instances":[]`)
 	for _, r := range wholeDocumentReaders {
-		require.NoError(t, diagtest.Err(r.read(t, empty, s)), "control, %s: sections present and empty", r.name)
+		require.NoError(t, diagnostictest.Err(r.read(t, empty, s)), "control, %s: sections present and empty", r.name)
 	}
 	loaded, err := snapshot.Unmarshal(t.Context(), empty, s)
 	require.NoError(t, err)
@@ -180,7 +180,7 @@ func TestReaders_RefuseTextEncodingJSONWouldRewrite(t *testing.T) {
 	t.Parallel()
 	doc, s := textDocument(t)
 	for _, r := range wholeDocumentReaders {
-		require.NoError(t, diagtest.Err(r.read(t, []byte(doc), s)), "control, %s", r.name)
+		require.NoError(t, diagnostictest.Err(r.read(t, []byte(doc), s)), "control, %s", r.name)
 	}
 	for _, p := range append([]textPosition{metadataValue, typesRow}, pastTheTypes...) {
 		for _, c := range unreadableText {
@@ -236,7 +236,7 @@ func TestReaders_ReadValidTextBackUnchanged(t *testing.T) {
 			data := rehashDocument(t, []byte(doc))
 
 			for _, r := range wholeDocumentReaders {
-				require.NoError(t, diagtest.Err(r.read(t, data, s)), r.name)
+				require.NoError(t, diagnostictest.Err(r.read(t, data, s)), r.name)
 			}
 
 			written := mustMarshal(t, loadTextNote(t, data, s, note.ID(), c.want))
@@ -298,7 +298,7 @@ func TestHeaderReaders_LeaveBadTextPastTheTypesUnread(t *testing.T) {
 				where := r.name + ", " + p.name + ", " + c.name
 				edited := p.edit(t, doc, c.spelling)
 				info, res := r.read(t, edited)
-				require.NoError(t, diagtest.Err(res), where)
+				require.NoError(t, diagnostictest.Err(res), where)
 				assert.NotNil(t, info, where)
 				_, err := snapshot.Stat(t.Context(), edited)
 				assert.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED, "Stat, "+where)
@@ -316,7 +316,7 @@ func TestHeaderReaders_ReadValidTextBackUnchanged(t *testing.T) {
 			edited := metadataValue.edit(t, doc, c.spelling)
 			edited = typesRow.edit(t, string(edited), c.spelling)
 			info, res := r.read(t, edited)
-			require.NoError(t, diagtest.Err(res), where)
+			require.NoError(t, diagnostictest.Err(res), where)
 			require.NotNil(t, info, where)
 			assert.Equal(t, map[string]string{"run": c.want}, info.Metadata, where)
 			assert.True(t, slices.ContainsFunc(info.Types, func(ref snapshot.TypeRef) bool { return ref.Name == "Note"+c.want }),
@@ -353,7 +353,7 @@ func TestReaders_RefuseAnObjectThatRepeatsAMember(t *testing.T) {
 		map[string]any{"$type": "Person", "id": "p1", "boss": map[string]any{"_target_id": "p0"}, "works_at": map[string]any{"_target_id": "c1"}},
 	)
 	for _, r := range wholeDocumentReaders {
-		require.NoError(t, diagtest.Err(r.read(t, rehashDocument(t, []byte(doc)), s)), "control, %s", r.name)
+		require.NoError(t, diagnostictest.Err(r.read(t, rehashDocument(t, []byte(doc)), s)), "control, %s", r.name)
 	}
 	for _, c := range []struct{ name, from, to, member string }{
 		{"an edges relation", `"WORKS_AT":[`, `"WORKS_AT":[],"WORKS_AT":[`, "WORKS_AT"},
@@ -378,7 +378,7 @@ func TestReaders_RefuseAnObjectThatRepeatsAMember(t *testing.T) {
 		edited := rehashDocument(t, []byte(editOnce(t, doc, c.from, c.to)))
 		for _, r := range wholeDocumentReaders {
 			res := r.read(t, edited, s)
-			assert.True(t, slices.ContainsFunc(slices.Collect(res.Issues()), func(issue diag.Issue) bool {
+			assert.True(t, slices.ContainsFunc(slices.Collect(res.Issues()), func(issue diagnostic.Issue) bool {
 				return issue.Code() == snapshot.E_SNAPSHOT_MALFORMED && strings.Contains(issue.Message(), `"`+c.member+`"`)
 			}), "%s, %s: want E_SNAPSHOT_MALFORMED naming %q, got %s", c.name, r.name, c.member, res)
 		}

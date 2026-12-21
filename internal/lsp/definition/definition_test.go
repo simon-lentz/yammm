@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/definition"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
@@ -104,7 +104,7 @@ func TestAtPosition_AnOpenImportIsNamedByItsDocument(t *testing.T) {
 func TestAtPosition_ADocumentNoLoadReadHasNoDefinition(t *testing.T) {
 	t.Parallel()
 	refused := analysis.Document{URI: "file:///%FF.yammm"}
-	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).SnapshotForResult(refused, nil, diag.Result{})
+	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).SnapshotForResult(refused, nil, diagnostic.Result{})
 	require.NoError(t, err)
 	assert.Nil(t, definition.AtPosition(snapshot, &docstate.Snapshot{URI: refused.URI}, 0, 0, slog.New(slog.DiscardHandler)))
 }

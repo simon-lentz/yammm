@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/schematest"
@@ -47,7 +47,7 @@ func lidInfoDoc(instances, duplicates, unresolved string) []byte {
 }
 
 // lidRequire also fails when a message repeats a long part whole.
-func lidRequire(t *testing.T, res diag.Result, code diag.Code, want string) {
+func lidRequire(t *testing.T, res diagnostic.Result, code diagnostic.Code, want string) {
 	t.Helper()
 	found := false
 	for issue := range res.Issues() {
@@ -69,7 +69,7 @@ func TestStat_AWrittenTypeIdentityIsCutByItsParts(t *testing.T) {
 	tests := []struct {
 		name                              string
 		instances, duplicates, unresolved string
-		code                              diag.Code
+		code                              diagnostic.Code
 		want                              string
 	}{
 		{
@@ -94,7 +94,7 @@ func TestStat_AWrittenTypeIdentityIsCutByItsParts(t *testing.T) {
 			name:      "two roots at one key",
 			instances: `{"type":0,"items":[{"key":["a"],"properties":{},"provenance":null},{"key":["a"],"properties":{},"provenance":null}]}`,
 			code:      graph.E_DUPLICATE_PK,
-			want:      `duplicate primary key ["a"] for type ` + diag.QuoteValue(lidSchemaName) + "#" + diag.QuoteValue(lidOwnerName),
+			want:      `duplicate primary key ["a"] for type ` + diagnostic.QuoteValue(lidSchemaName) + "#" + diagnostic.QuoteValue(lidOwnerName),
 		},
 		{
 			name:      "composed child with edges",
@@ -148,7 +148,7 @@ func TestLoad_AnUndocumentedReasonIsCut(t *testing.T) {
 	doc := fmt.Appendf(nil,
 		`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{"EMPLOYER":[{"target_type":0,"target_key":["c1"],"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[{"source_type":1,"source_key":["p1"],"relation":"EMPLOYER","target_type":0,"target_key":null,"required":true,"reason":%q}]}}`,
 		schema.StructuralHash(s), schema.StructuralHashVersion, lidReason)
-	for _, opts := range [][]snapshot.Option{nil, {snapshot.WithRevalidation(diag.Warning)}} {
+	for _, opts := range [][]snapshot.Option{nil, {snapshot.WithRevalidation(diagnostic.Warning)}} {
 		_, res := loadIssues(t, doc, s, opts...)
 		lidRequire(t, res, snapshot.E_SNAPSHOT_MALFORMED,
 			`unresolved record 0 states reason "`+lidReason[:32]+`"… (40 bytes), which is not one of target_missing, absent or empty`)
@@ -184,11 +184,11 @@ func TestDecode_UnresolvedDuplicateRowDoesNotNameRowZero(t *testing.T) {
 		`"instance":{"key":["x"],"properties":{},"edges":{"NOPE":[{"target_type":0,"target_key":["x"],"properties":{}}]},"provenance":null},`+
 		`"conflict":{"type":0,"key":["x"]}}]`)
 	_, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
-	issues := slices.DeleteFunc(slices.Collect(res.Issues()), func(i diag.Issue) bool { return i.Code() != snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE })
+	issues := slices.DeleteFunc(slices.Collect(res.Issues()), func(i diagnostic.Issue) bool { return i.Code() != snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE })
 	require.Len(t, issues, 1, "%s", res)
 	assert.Contains(t, issues[0].Message(), "(no types-table row)")
 	for _, d := range issues[0].Details() {
-		assert.NotEqual(t, diag.DetailKeyType, d.Key, d.Value)
+		assert.NotEqual(t, diagnostic.DetailKeyType, d.Key, d.Value)
 	}
 }
 
@@ -400,13 +400,13 @@ func TestReaders_ARepeatedTypesRowIsShownWholeOnlyWhereASchemaDeclaresIt(t *test
 	rowOf := func(name string) string { return `{"schema":"test","name":"` + name + `"}` }
 	const repeated = "types table rows 0 and 1 carry one identity test#"
 
-	once := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
+	once := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
 	for name, bound := range map[string]struct {
 		text  string
-		codes map[diag.Code]int
+		codes map[diagnostic.Code]int
 	}{
 		declared:   {declared, once},
-		undeclared: {undeclared[:32] + "… (43 bytes)", map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_UNKNOWN_TYPE: 1}},
+		undeclared: {undeclared[:32] + "… (43 bytes)", map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_UNKNOWN_TYPE: 1}},
 	} {
 		doc := editOnce(t, data, `"types":[`+rowOf(declared)+`]`, `"types":[`+rowOf(name)+`,`+rowOf(name)+`]`)
 		_, load := loadIssues(t, doc, s, snapshot.WithIntegrityCheck(false))
@@ -415,9 +415,9 @@ func TestReaders_ARepeatedTypesRowIsShownWholeOnlyWhereASchemaDeclaresIt(t *test
 		_, update := updateIssues(t, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 		cut := name[:32] + "… (43 bytes)"
 		for surface, c := range map[string]struct {
-			res   diag.Result
+			res   diagnostic.Result
 			want  string
-			codes map[diag.Code]int
+			codes map[diagnostic.Code]int
 		}{
 			"Load":           {load, bound.text, bound.codes},
 			"Verify":         {verifyIssues(t, doc, s, snapshot.WithIntegrityCheck(false)), bound.text, bound.codes},
@@ -486,7 +486,7 @@ func TestLoad_RefusesATypesRowTheClosureDoesNotDeclare(t *testing.T) {
 		edited := editOnce(t, doc, `{"schema":"sb","name":"Box"}`, row)
 		loaded, res := loadIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
 		assert.True(t, loaded.IsZero(), row)
-		want := map[diag.Code]int{snapshot.E_SNAPSHOT_UNKNOWN_TYPE: 1}
+		want := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_UNKNOWN_TYPE: 1}
 		assert.Equal(t, want, errorCodes(res), "%s: %s", row, res)
 		res = verifyIssues(t, edited, s, snapshot.WithIntegrityCheck(false))
 		assert.Equal(t, want, errorCodes(res), "%s: %s", row, res)

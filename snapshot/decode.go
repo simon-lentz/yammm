@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
@@ -32,7 +32,7 @@ type streamDecoder struct {
 	tableIDs  []schema.TypeID // identity per table row, zero where unresolved
 	// rootlessRows holds each row [streamDecoder.checkRootTypeEligible] refused.
 	rootlessRows map[int]bool
-	collector    *diag.Collector
+	collector    *diagnostic.Collector
 
 	// closureNames is built on first use ([streamDecoder.closureHolds]).
 	closureNames map[string]struct{}
@@ -77,8 +77,8 @@ func newStreamDecoder(data []byte, s schema.Schema, cfg config) *streamDecoder {
 
 // newDecodeCollector returns the collector a read reports to. It sends each issue below failure severity to
 // cfg.warnings as it arrives.
-func newDecodeCollector(cfg config) *diag.Collector {
-	c := diag.NewCollector(cfg.issueLimit)
+func newDecodeCollector(cfg config) *diagnostic.Collector {
+	c := diagnostic.NewCollector(cfg.issueLimit)
 	c.RouteWarnings(cfg.warnings)
 	return c
 }
@@ -175,7 +175,7 @@ func (sd *streamDecoder) identRef(id schema.TypeID) string {
 func (sd *streamDecoder) runPipeline(ctx context.Context) ([]instanceGroupWire, diagWire, bool) {
 	groups, diags, err := sd.decodeSections()
 	if err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, diagWire{}, false
 	}
 	if _, err := sd.validateBody(ctx, groups, diags); err != nil {

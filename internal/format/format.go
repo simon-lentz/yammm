@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -67,7 +67,7 @@ func Source(src []byte) ([]byte, error) {
 // line and column are positions in the text Source was given. Its byte offset counts each CRLF and each lone
 // CR of that text as one byte.
 type SyntaxError struct {
-	Issue diag.Issue
+	Issue diagnostic.Issue
 }
 
 func (e *SyntaxError) Error() string { return "parse failed: " + e.Issue.Message() }

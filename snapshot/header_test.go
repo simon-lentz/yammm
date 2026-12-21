@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/snapparts"
@@ -23,9 +23,9 @@ import (
 )
 
 // everyRead returns what each reader of the package draws for doc.
-func everyRead(t *testing.T, doc []byte, s schema.Schema) map[string]diag.Result {
+func everyRead(t *testing.T, doc []byte, s schema.Schema) map[string]diagnostic.Result {
 	t.Helper()
-	out := make(map[string]diag.Result)
+	out := make(map[string]diagnostic.Result)
 	for _, r := range wholeDocumentReaders {
 		out[r.name] = r.read(t, doc, s)
 	}
@@ -60,7 +60,7 @@ func TestReaders_RefuseADocumentThatIsNoSnapshot(t *testing.T) {
 	} {
 		for _, r := range wholeDocumentReaders {
 			res := r.read(t, row.doc, s)
-			assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s, %s", row.name, r.name)
+			assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s, %s", row.name, r.name)
 			assert.Equal(t, []string{row.whole}, malformedMessages(res), "%s, %s", row.name, r.name)
 			assert.Equal(t, 1, res.Len(), "%s, %s: %s", row.name, r.name, res)
 		}
@@ -80,14 +80,14 @@ func TestReaders_RefuseADocumentOfAnotherSchema(t *testing.T) {
 	other := loadSchema(t, "attwire")
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
 	require.NoError(t, err)
-	wantDetails := []diag.Detail{
-		{Key: diag.DetailKeyExpectedHash, Value: schema.StructuralHash(other)},
-		{Key: diag.DetailKeyGotHash, Value: header.SchemaHash},
-		{Key: diag.DetailKeySchemaName, Value: "test"},
+	wantDetails := []diagnostic.Detail{
+		{Key: diagnostic.DetailKeyExpectedHash, Value: schema.StructuralHash(other)},
+		{Key: diagnostic.DetailKeyGotHash, Value: header.SchemaHash},
+		{Key: diagnostic.DetailKeySchemaName, Value: "test"},
 	}
 	for _, r := range wholeDocumentReaders[:2] {
 		res := r.read(t, data, other)
-		i := slices.IndexFunc(slices.Collect(res.Errors()), func(issue diag.Issue) bool {
+		i := slices.IndexFunc(slices.Collect(res.Errors()), func(issue diagnostic.Issue) bool {
 			return issue.Code() == snapshot.E_SNAPSHOT_INCOMPATIBLE_SCHEMA
 		})
 		require.GreaterOrEqual(t, i, 0, "%s: %s", r.name, res)
@@ -150,7 +150,7 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 			t.Parallel()
 			doc := stampedDoc(t, member)
 			for surface, res := range everyRead(t, doc, s) {
-				assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s: %s", surface, res)
+				assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s: %s", surface, res)
 			}
 			out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
 			require.Error(t, err)
@@ -217,7 +217,7 @@ func TestReaders_RefuseAnUnknownVersionBeforeItsCreatedAt(t *testing.T) {
 	doc := stampedDoc(t, `"yesterday"`)
 	doc = rehashDocument(t, editOnce(t, doc, `"version":4`, `"version":5`))
 	for surface, res := range everyRead(t, doc, s) {
-		assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION: 1}, errorCodes(res), "%s: %s", surface, res)
+		assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_UNSUPPORTED_VERSION: 1}, errorCodes(res), "%s: %s", surface, res)
 	}
 }
 
@@ -227,7 +227,7 @@ func TestReaders_ReportACreatedAtFaultBesideTheHeadersOthers(t *testing.T) {
 	doc := stampedDoc(t, `"nope"`)
 	doc = rehashDocument(t, editOnce(t, doc, `"features":[]`, `"features":["x"]`))
 	for surface, res := range everyRead(t, doc, s) {
-		assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_UNSUPPORTED_FEATURE: 1}, errorCodes(res), "%s: %s", surface, res)
+		assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_UNSUPPORTED_FEATURE: 1}, errorCodes(res), "%s: %s", surface, res)
 	}
 }
 

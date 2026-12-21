@@ -8,15 +8,15 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 // UpdateMetadata returns data with its header's metadata as edit leaves it and its integrity hash recomputed,
 // and keeps every byte outside the header. edit changes meta, which is never nil, in place, and an error from
 // it ends the call and is returned as it is. UpdateMetadata updates every document [Unmarshal] accepts under
-// its default options, and returns a *[diag.ResultError] for a document it refuses or metadata that is not
-// valid UTF-8. It takes [WithIntegrityCheck] alone, and panics if ctx or edit is nil.
+// its default options, and returns a *[diagnostic.ResultError] for a document it refuses or metadata that is
+// not valid UTF-8. It takes [WithIntegrityCheck] alone, and panics if ctx or edit is nil.
 func UpdateMetadata(
 	ctx context.Context,
 	data []byte,
@@ -79,7 +79,7 @@ func UpdateMetadata(
 }
 
 func malformed(err error) error {
-	return failure(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+	return failure(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 }
 
 // headerMember is one member of a header. key and value are the JSON text of its name and its value.
@@ -110,7 +110,7 @@ func updatedMembers(header []byte, meta map[string]string, indent string) ([]hea
 		}
 		m := headerMember{name: name, key: header[start:dec.InputOffset()]}
 		if err := dec.Decode((*json.RawMessage)(&m.value)); err != nil {
-			return nil, fmt.Errorf("read the header member %s: %w", diag.QuoteValue(m.name), err)
+			return nil, fmt.Errorf("read the header member %s: %w", diagnostic.QuoteValue(m.name), err)
 		}
 		if m.name != "metadata" && m.name != "integrity_hash" {
 			members = append(members, m)

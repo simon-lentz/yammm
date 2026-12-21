@@ -16,10 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
@@ -340,8 +340,8 @@ type dirEntryDTO struct {
 	Diagnostics json.RawMessage `json:"diagnostics"`
 }
 
-func diagnosticWire(result diag.Result) json.RawMessage {
-	return diag.NewRenderer().FormatResultJSON(result)
+func diagnosticWire(result diagnostic.Result) json.RawMessage {
+	return diagnostic.NewRenderer().FormatResultJSON(result)
 }
 
 func runInfoDir(cmd *cobra.Command, sink *cli.DiagnosticSink, dirPath string) error {
@@ -368,40 +368,40 @@ func runInfoDir(cmd *cobra.Command, sink *cli.DiagnosticSink, dirPath string) er
 
 // scanDir collects [snapshot.ScanDir]'s entries. A scan that ends early returns no entries and one fatal
 // issue: E_CONTEXT_CANCELLED for a cancelled or expired context, E_SNAPSHOT_IO otherwise.
-func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diag.Result) {
+func scanDir(ctx context.Context, dir string) ([]snapshot.ScanEntry, diagnostic.Result) {
 	var entries []snapshot.ScanEntry
 	for entry, err := range snapshot.ScanDir(ctx, dir) {
 		if err != nil {
 			err = cli.NameOperand(err, dir)
-			issue := diag.NewIssue(diag.Fatal, snapshot.E_SNAPSHOT_IO, err.Error())
+			issue := diagnostic.NewIssue(diagnostic.Fatal, snapshot.E_SNAPSHOT_IO, err.Error())
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				issue = diagbuild.Cancelled(err, err.Error())
+				issue = diagnosticbuild.Cancelled(err, err.Error())
 			}
-			c := diag.NewCollector(diag.NoLimit)
-			c.Collect(issue.WithDetail(diag.DetailKeyDetail, err.Error()).Build())
+			c := diagnostic.NewCollector(diagnostic.NoLimit)
+			c.Collect(issue.WithDetail(diagnostic.DetailKeyDetail, err.Error()).Build())
 			return nil, c.Result()
 		}
 		entries = append(entries, entry)
 	}
-	return entries, diag.Result{}
+	return entries, diagnostic.Result{}
 }
 
 // hashAlgorithmWarning returns the warning for a header whose schema hash algorithm this build does not read.
 // A header read accepts such a document.
-func hashAlgorithmWarning(h *snapshot.Header) (diag.Issue, bool) {
+func hashAlgorithmWarning(h *snapshot.Header) (diagnostic.Issue, bool) {
 	if h == nil || h.SchemaHashAlgorithm == schema.StructuralHashVersion {
-		return diag.Issue{}, false
+		return diagnostic.Issue{}, false
 	}
-	return diag.NewIssue(diag.Warning, snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
+	return diagnostic.NewIssue(diagnostic.Warning, snapshot.E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
 		fmt.Sprintf("unrecognized schema hash algorithm version %d; schema hash verification skipped", h.SchemaHashAlgorithm)).
-		WithDetail(diag.DetailKeyHashAlgorithm, strconv.Itoa(h.SchemaHashAlgorithm)).
+		WithDetail(diagnostic.DetailKeyHashAlgorithm, strconv.Itoa(h.SchemaHashAlgorithm)).
 		Build(), true
 }
 
 // headerResult is what a header read drew: the failures err holds, or the warning [hashAlgorithmWarning]
 // builds.
-func headerResult(h *snapshot.Header, err error) diag.Result {
-	c := diag.NewCollector(diag.NoLimit)
+func headerResult(h *snapshot.Header, err error) diagnostic.Result {
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	c.Merge(cli.FailureIssues(err))
 	if issue, ok := hashAlgorithmWarning(h); ok {
 		c.Collect(issue)
@@ -409,14 +409,14 @@ func headerResult(h *snapshot.Header, err error) diag.Result {
 	return c.Result()
 }
 
-func entryResult(entry snapshot.ScanEntry) diag.Result {
+func entryResult(entry snapshot.ScanEntry) diagnostic.Result {
 	return headerResult(entry.Header, entry.Err)
 }
 
 // dirEntriesExit reports the failure a scanned directory's entries earn together. The entries' issues are in
 // the report alone, so the exit states how many failed.
 func dirEntriesExit(entries []snapshot.ScanEntry) error {
-	results := make([]diag.Result, 0, len(entries))
+	results := make([]diagnostic.Result, 0, len(entries))
 	for _, entry := range entries {
 		results = append(results, entryResult(entry))
 	}
@@ -450,9 +450,9 @@ func scanEntryToDTO(entry snapshot.ScanEntry) dirEntryDTO {
 }
 
 // firstWarning returns an entry's first warning for its row, or "".
-func firstWarning(result diag.Result) string {
+func firstWarning(result diagnostic.Result) string {
 	for iss := range result.Issues() {
-		if iss.Severity() == diag.Warning {
+		if iss.Severity() == diagnostic.Warning {
 			return fmt.Sprintf("  %s: %s", iss.Code(), termtext.String(iss.Message()))
 		}
 	}
@@ -486,7 +486,7 @@ func printDirEntries(w interface{ Write([]byte) (int, error) }, dirPath string, 
 				created, firstWarning(result))
 			continue
 		}
-		var code diag.Code
+		var code diagnostic.Code
 		var msg string
 		for iss := range result.Errors() {
 			code = iss.Code()

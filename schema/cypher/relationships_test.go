@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -154,17 +154,17 @@ func TestConstraints_TheOmissionWarningPointsAtBothDeclarations(t *testing.T) {
 	_, warnings := constraintsOf(t, cypher.Config{}, s)
 	require.Len(t, warnings, 1)
 	w := warnings[0]
-	assert.Equal(t, diag.Warning, w.Severity())
+	assert.Equal(t, diagnostic.Warning, w.Severity())
 	lineCol := func(span location.Span) string { return fmt.Sprintf("%d:%d", span.Start.Line, span.Start.Column) }
 	assert.Equal(t, "13:25", lineCol(w.Span()), "B's declaration of since")
 	if assert.Len(t, w.Related(), 1) {
 		assert.Equal(t, "8:25", lineCol(w.Related()[0].Span), "A's declaration of since")
 		assert.Equal(t, "declared required here", w.Related()[0].Message)
 	}
-	assert.ElementsMatch(t, []diag.Detail{
-		{Key: diag.DetailKeyFormat, Value: "neo4j"},
-		{Key: diag.DetailKeyRelation, Value: "KNOWS"},
-		{Key: diag.DetailKeyProperty, Value: "since"},
+	assert.ElementsMatch(t, []diagnostic.Detail{
+		{Key: diagnostic.DetailKeyFormat, Value: "neo4j"},
+		{Key: diagnostic.DetailKeyRelation, Value: "KNOWS"},
+		{Key: diagnostic.DetailKeyProperty, Value: "since"},
 	}, w.Details())
 }
 

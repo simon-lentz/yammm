@@ -4,23 +4,23 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 )
 
 // buildFault is one fault and the program counter of the call that made it. Keeping the counter and not its
 // text spares each call an allocation.
 type buildFault struct {
-	issue    diag.Issue
+	issue    diagnostic.Issue
 	callerPC uintptr
 }
 
 // render returns the fault's issue, its message led by the call site and the type's name. It reads the counter
 // through runtime.CallersFrames, since runtime.FuncForPC would place a return address one line late.
-func (f buildFault) render(typeName string) diag.Issue {
+func (f buildFault) render(typeName string) diagnostic.Issue {
 	call, _ := runtime.CallersFrames([]uintptr{f.callerPC}).Next()
-	message := fmt.Sprintf("%s:%d: %s: %s", call.File, call.Line, diag.CutValue(typeName), f.issue.Message())
-	return diagbuild.Rebuild(f.issue, f.issue.Severity(), message).Build()
+	message := fmt.Sprintf("%s:%d: %s: %s", call.File, call.Line, diagnostic.CutValue(typeName), f.issue.Message())
+	return diagnosticbuild.Rebuild(f.issue, f.issue.Severity(), message).Build()
 }
 
 // capturePC returns the program counter of the user's call to a SchemaBuilder method. That method must call

@@ -17,7 +17,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
@@ -69,7 +69,7 @@ type Snapshot struct {
 	Schema schema.Schema
 
 	// Result holds all diagnostics from analysis.
-	Result diag.Result
+	Result diagnostic.Result
 
 	// Sources holds every overlay the analysis was given and every other source the load read, whether or not
 	// it produced a schema.
@@ -275,7 +275,7 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 
 	// The load's warnings and failures share one collector under one cap.
 	var loaded schema.Sources
-	collected := diag.NewCollector(analysisIssueLimit)
+	collected := diagnostic.NewCollector(analysisIssueLimit)
 	opts := []schema.Option{
 		loadopt.CaptureSources[schema.Option](&loaded),
 		loadopt.CaptureRead[schema.Option](&snapshot.read),
@@ -286,13 +286,13 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 	case load.SyntheticRoot != "":
 		opts = append(opts, schema.WithSyntheticRoot(load.SyntheticRoot))
 	case load.Origin != "" || moduleRoot != "":
-		opts = append(opts, loadopt.ModuleRoot[schema.Option](moduleRoot, cmp.Or(load.Origin, diag.ModuleRootExplicit)))
+		opts = append(opts, loadopt.ModuleRoot[schema.Option](moduleRoot, cmp.Or(load.Origin, diagnostic.ModuleRootExplicit)))
 	default:
 		opts = append(opts, schema.WithModuleRoot(moduleRoot))
 	}
 	schemaResult, loadErr := schema.LoadSourcesWithEntry(ctx, sources, entry.Key, opts...)
-	// The load takes every option given here, so its error is a *diag.ResultError or nil.
-	if re, ok := errors.AsType[*diag.ResultError](loadErr); ok {
+	// The load takes every option given here, so its error is a *diagnostic.ResultError or nil.
+	if re, ok := errors.AsType[*diagnostic.ResultError](loadErr); ok {
 		collected.Merge(re.Result)
 	}
 	diagResult := collected.Result()
@@ -370,8 +370,8 @@ type Load struct {
 	// SyntheticRoot, when not "", loads every open document under that synthetic root in place of ModuleRoot,
 	// and no source is read from disk.
 	SyntheticRoot string
-	// Origin is where ModuleRoot came from, one of diag's ModuleRoot values; "" reads as explicit. The load
-	// opens an explicit root before it reads a source.
+	// Origin is where ModuleRoot came from, one of diagnostic's ModuleRoot values; "" reads as explicit.
+	// The load opens an explicit root before it reads a source.
 	Origin string
 	// NoImports refuses every import declaration with one E_IMPORT_NOT_ALLOWED.
 	NoImports bool
@@ -398,7 +398,7 @@ func newSnapshot(entry Document, open []Document) *Snapshot {
 // SnapshotForResult builds a snapshot from diagnostics alone, for a document whose path or module root did
 // not resolve. The snapshot has no schema and no symbols. As for [Analyzer.Analyze], the error is not nil
 // only when result holds a Fatal issue.
-func (a *Analyzer) SnapshotForResult(entry Document, open []Document, result diag.Result) (*Snapshot, error) {
+func (a *Analyzer) SnapshotForResult(entry Document, open []Document, result diagnostic.Result) (*Snapshot, error) {
 	snapshot := newSnapshot(entry, open)
 	snapshot.Result = result
 	snapshot.LSPDiagnostics = snapshot.convertDiagnostics()
@@ -476,14 +476,14 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 	return uriDiags
 }
 
-func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
+func convertSeverity(sev diagnostic.Severity) *protocol.DiagnosticSeverity {
 	s := protocol.DiagnosticSeverityError
 	switch sev {
-	case diag.Warning:
+	case diagnostic.Warning:
 		s = protocol.DiagnosticSeverityWarning
-	case diag.Info:
+	case diagnostic.Info:
 		s = protocol.DiagnosticSeverityInformation
-	case diag.Hint:
+	case diagnostic.Hint:
 		s = protocol.DiagnosticSeverityHint
 	}
 	return &s
@@ -491,7 +491,7 @@ func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
 
 // convertRelatedInfo converts related locations to the protocol's form. A location in a source with no URI is
 // left out.
-func (s *Snapshot) convertRelatedInfo(related []diag.RelatedInfo) []protocol.DiagnosticRelatedInformation {
+func (s *Snapshot) convertRelatedInfo(related []diagnostic.RelatedInfo) []protocol.DiagnosticRelatedInformation {
 	var result []protocol.DiagnosticRelatedInformation
 	for _, rel := range related {
 		uri, ok := s.SourceURI(rel.Span.Source)

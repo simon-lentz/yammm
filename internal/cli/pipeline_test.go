@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
@@ -90,7 +90,7 @@ func TestAssembleGraph_ACancelledReadReturnsTheBaseGraph(t *testing.T) {
 	require.NoError(t, got.err)
 	assert.Same(t, base, got.graph)
 	assert.Equal(t, 1, got.result.Len(), got.result)
-	assert.Equal(t, 1, got.result.CodeCounts(diag.Fatal)[diag.E_CONTEXT_CANCELLED], got.result)
+	assert.Equal(t, 1, got.result.CodeCounts(diagnostic.Fatal)[diagnostic.E_CONTEXT_CANCELLED], got.result)
 }
 
 // Each run is cancelled at one context check of the read, the validation, the build or the graph's check.
@@ -119,7 +119,7 @@ func TestAssembleGraph_ACancellationDrawsOneIssue(t *testing.T) {
 			}
 			seen := map[int]bool{}
 			for at, run := range assembleCancelled(t, s, paths...) {
-				assert.Equal(t, 1, run.result.CodeCounts(diag.Fatal)[diag.E_CONTEXT_CANCELLED], "check %d: %s", at+1, run.result)
+				assert.Equal(t, 1, run.result.CodeCounts(diagnostic.Fatal)[diagnostic.E_CONTEXT_CANCELLED], "check %d: %s", at+1, run.result)
 				if run.graph != nil {
 					seen[len(slices.Collect(run.graph.Snapshot().Instances()))] = true
 				}

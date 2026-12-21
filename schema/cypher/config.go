@@ -3,7 +3,7 @@ package cypher
 import (
 	"fmt"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // Config is the storage mapping from a schema to a Neo4j graph. Its zero value is the default. Pass one value
@@ -115,7 +115,7 @@ func (c Config) typeConstraintsFor(required bool) bool {
 type Option func(*callConfig)
 
 type callConfig struct {
-	warnings func(diag.Issue)
+	warnings func(diagnostic.Issue)
 }
 
 func newCallConfig(opts []Option) callConfig {
@@ -131,7 +131,7 @@ func newCallConfig(opts []Option) callConfig {
 // [W_NEO4J_EDITION_CONSTRAINT_OMITTED]. fn is called as each is found, in that order, on the goroutine that
 // made the call and before it returns. No such issue is ever in the call's error. Without the option, and
 // with a nil fn, such issues are discarded.
-func WithWarnings(fn func(diag.Issue)) Option {
+func WithWarnings(fn func(diagnostic.Issue)) Option {
 	return func(c *callConfig) {
 		c.warnings = fn
 	}

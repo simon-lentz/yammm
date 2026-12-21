@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -24,36 +24,36 @@ func TestReaders_RefuseABodyEditedAfterItWasSealed(t *testing.T) {
 	s := loadSchema(t, "test")
 	data := makeSnapshotBytes(t)
 	edited := editOnce(t, data, `"Acme"`, `"Xcme"`)
-	wantDetails := []diag.Detail{
-		{Key: diag.DetailKeyExpectedHash, Value: string(integrityHashValue.FindSubmatch(data)[1])},
-		{Key: diag.DetailKeyGotHash, Value: string(integrityHashValue.FindSubmatch(rehashDocument(t, edited))[1])},
+	wantDetails := []diagnostic.Detail{
+		{Key: diagnostic.DetailKeyExpectedHash, Value: string(integrityHashValue.FindSubmatch(data)[1])},
+		{Key: diagnostic.DetailKeyGotHash, Value: string(integrityHashValue.FindSubmatch(rehashDocument(t, edited))[1])},
 	}
-	assertTheMismatch := func(res diag.Result, where string) {
+	assertTheMismatch := func(res diagnostic.Result, where string) {
 		t.Helper()
 		require.Equal(t, 1, res.Len(), "%s: %s", where, res)
 		issue := slices.Collect(res.Issues())[0]
 		assert.Equal(t, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, issue.Code(), where)
-		assert.Equal(t, diag.Error, issue.Severity(), where)
+		assert.Equal(t, diagnostic.Error, issue.Severity(), where)
 		assert.Equal(t, "integrity hash does not match document content", issue.Message(), where)
 		assert.Equal(t, "the file may be corrupted, truncated, or modified", issue.Hint(), where)
 		assert.Equal(t, wantDetails, issue.Details(), where)
 	}
 
-	reads := map[string]func(opts ...snapshot.Option) diag.Result{
-		"Unmarshal": func(opts ...snapshot.Option) diag.Result {
+	reads := map[string]func(opts ...snapshot.Option) diagnostic.Result{
+		"Unmarshal": func(opts ...snapshot.Option) diagnostic.Result {
 			_, res := loadIssues(t, edited, s, opts...)
 			return res
 		},
-		"Verify": func(opts ...snapshot.Option) diag.Result {
+		"Verify": func(opts ...snapshot.Option) diagnostic.Result {
 			return verifyIssues(t, edited, s, opts...)
 		},
 	}
 	for name, read := range reads {
 		assertTheMismatch(read(), name)
 		assertTheMismatch(read(snapshot.WithIntegrityCheck(true)), name+" checking the hash")
-		require.NoError(t, diagtest.Err(read(snapshot.WithIntegrityCheck(false))), "%s skipping the check", name)
+		require.NoError(t, diagnostictest.Err(read(snapshot.WithIntegrityCheck(false))), "%s skipping the check", name)
 	}
-	info, res := diagtest.Issues(t, func() (*snapshot.Info, error) { return snapshot.Stat(ctx, edited) })
+	info, res := diagnostictest.Issues(t, func() (*snapshot.Info, error) { return snapshot.Stat(ctx, edited) })
 	assertTheMismatch(res, "Stat")
 	require.NotNil(t, info)
 	assert.Equal(t, snapshot.IntegrityMismatch, info.IntegrityStatus)
@@ -79,14 +79,14 @@ func TestReaders_AHeaderThatHoldsNoHashIsAMismatch(t *testing.T) {
 			unsigned := signed.ReplaceAll(data, []byte(member))
 			t.Run(layout+"/"+form, func(t *testing.T) {
 				t.Parallel()
-				want := map[diag.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
+				want := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH: 1}
 				_, lres := loadIssues(t, unsigned, s)
 				assert.Equal(t, want, errorCodes(lres), "Unmarshal: %s", lres)
 				// An empty or a null hash leaves the document Marshal hashed, so the actual hash is the one
 				// Marshal wrote; an absent one has none.
-				wantDetails := []diag.Detail{{Key: diag.DetailKeyExpectedHash, Value: ""}}
+				wantDetails := []diagnostic.Detail{{Key: diagnostic.DetailKeyExpectedHash, Value: ""}}
 				if form != "absent" {
-					wantDetails = append(wantDetails, diag.Detail{Key: diag.DetailKeyGotHash, Value: hash})
+					wantDetails = append(wantDetails, diagnostic.Detail{Key: diagnostic.DetailKeyGotHash, Value: hash})
 				}
 				for issue := range lres.Errors() {
 					assert.Contains(t, issue.Message(), "holds no hash")
@@ -124,7 +124,7 @@ func TestReaders_HashTheHeadersOwnIntegrityHashMember(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadString(t.Context(), `schema "`+c.schemaName+`"
 
 type T {
@@ -132,7 +132,7 @@ type T {
 }
 `, c.schemaName+".yammm", schema.WithWarnings(warn))
 			})
-			require.NoError(t, diagtest.Err(res), "schema")
+			require.NoError(t, diagnostictest.Err(res), "schema")
 			g := graph.New(s)
 			require.NoError(t, g.Add(t.Context(), schematest.Valid(t, s, "T", map[string]any{"id": "written"})))
 			data := mustMarshal(t, g.Snapshot(), c.opts...)
@@ -144,7 +144,7 @@ type T {
 			edited := []byte(strings.ReplaceAll(string(data), `"written"`, `"changed"`))
 			require.ErrorIs(t, snapshot.Verify(t.Context(), edited, s), snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "Verify of an edited document")
 			updated, res := updateIssues(t, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
-			require.NoError(t, diagtest.Err(res), "UpdateMetadata")
+			require.NoError(t, diagnostictest.Err(res), "UpdateMetadata")
 			require.NoError(t, snapshot.Verify(t.Context(), updated, s), "Verify after UpdateMetadata")
 		})
 	}

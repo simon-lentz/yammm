@@ -5,7 +5,7 @@ import (
 	"iter"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -42,14 +42,14 @@ func (c Config) Labels(s schema.Schema) iter.Seq2[schema.Type, string] {
 }
 
 // CheckIdentifiers judges the labels, relationship types and property keys of s's import closure under c by
-// the rule the package doc's Identifiers section states. The breaks are returned as one *[diag.ResultError],
-// one [E_NEO4J_INVALID_IDENTIFIER] each, or nil when there is none. A break of c's settings is reported alone.
-// It panics on a zero s.
+// the rule the package doc's Identifiers section states. The breaks are returned as one
+// *[diagnostic.ResultError], one [E_NEO4J_INVALID_IDENTIFIER] each, or nil when there is none. A break of c's
+// settings is reported alone. It panics on a zero s.
 func (c Config) CheckIdentifiers(s schema.Schema) error {
 	if s.IsZero() {
 		panic("cypher.Config.CheckIdentifiers: zero Schema")
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	sep := c.separator()
 	if problem := settingProblem(c.LabelPrefix, sep); problem != "" {
 		collector.Collect(invalidIdentifierIssue(
@@ -77,7 +77,7 @@ const maxIdentifier = 16383
 
 // checkLengths reports each label, relationship type and property key of s's closure over [maxIdentifier],
 // once by name. Every part of a name is ASCII, so its length in bytes is its count of characters.
-func (c Config) checkLengths(collector *diag.Collector, s schema.Schema) {
+func (c Config) checkLengths(collector *diagnostic.Collector, s schema.Schema) {
 	report := func(what, name string, span location.Span) {
 		n := len(name)
 		if n <= maxIdentifier {
@@ -143,12 +143,12 @@ func schemaNameProblem(name, sep string) string {
 
 // invalidIdentifierIssue builds the issue [Config.CheckIdentifiers] emits. schemaName is empty when the break
 // is no schema name's.
-func invalidIdentifierIssue(msg, schemaName, reason string) *diag.IssueBuilder {
-	b := diag.NewIssue(diag.Error, E_NEO4J_INVALID_IDENTIFIER, msg).
-		WithDetail(diag.DetailKeyFormat, "neo4j").
-		WithDetail(diag.DetailKeyDetail, reason)
+func invalidIdentifierIssue(msg, schemaName, reason string) *diagnostic.IssueBuilder {
+	b := diagnostic.NewIssue(diagnostic.Error, E_NEO4J_INVALID_IDENTIFIER, msg).
+		WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+		WithDetail(diagnostic.DetailKeyDetail, reason)
 	if schemaName != "" {
-		b = b.WithDetail(diag.DetailKeySchemaName, schemaName)
+		b = b.WithDetail(diagnostic.DetailKeySchemaName, schemaName)
 	}
 	return b
 }

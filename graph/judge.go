@@ -7,9 +7,9 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -49,13 +49,13 @@ func (g *Graph) judgeFor(t schema.Type) judgeTarget {
 	id := t.ID()
 	if tag, ok := schema.AddressableTag(g.schema, id); ok {
 		if g.judge == nil {
-			g.judge = instance.NewValidator(g.schema, instance.WithIssueLimit(diag.NoLimit))
+			g.judge = instance.NewValidator(g.schema, instance.WithIssueLimit(diagnostic.NoLimit))
 		}
 		return judgeTarget{v: g.judge, name: tag}
 	}
 	for s := range g.schema.Closure() {
 		if s.SourceID() == id.SourceID() {
-			return judgeTarget{v: instance.NewValidator(s, instance.WithIssueLimit(diag.NoLimit)), name: id.Name()}
+			return judgeTarget{v: instance.NewValidator(s, instance.WithIssueLimit(diagnostic.NoLimit)), name: id.Name()}
 		}
 	}
 	// The closure holds t, so it holds t's declaring schema.
@@ -66,7 +66,7 @@ const mergedRoot = "merged root"
 
 // judgeMerged validates each merged root's held form, in (type name, key) order, and adds what it finds to c.
 // It reports false when ctx is cancelled, having added the cancellation.
-func (g *Graph) judgeMerged(ctx context.Context, c *diag.Collector) bool {
+func (g *Graph) judgeMerged(ctx context.Context, c *diagnostic.Collector) bool {
 	if len(g.merged) == 0 {
 		return true
 	}
@@ -81,17 +81,17 @@ func (g *Graph) judgeMerged(ctx context.Context, c *diag.Collector) bool {
 			Provenance: root.provenance,
 		})
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			c.Collect(diagbuild.Cancelled(ctxErr, "graph.Check cancelled: "+ctxErr.Error()).Build())
+			c.Collect(diagnosticbuild.Cancelled(ctxErr, "graph.Check cancelled: "+ctxErr.Error()).Build())
 			return false
 		}
 		if err == nil {
 			continue
 		}
-		judged := diagbuild.Root{Name: root.typeName, Type: root.typeName, Judged: target.name, Key: root.primaryKey.String()}
+		judged := diagnosticbuild.Root{Name: root.typeName, Type: root.typeName, Judged: target.name, Key: root.primaryKey.String()}
 		// The validator refuses no option given here, so each of its errors holds a Result.
-		re, _ := errors.AsType[*diag.ResultError](err)
-		c.MergeFunc(re.Result, func(issue diag.Issue) diag.Issue {
-			return diagbuild.OnRoot(issue, issue.Severity(), mergedRoot, judged)
+		re, _ := errors.AsType[*diagnostic.ResultError](err)
+		c.MergeFunc(re.Result, func(issue diagnostic.Issue) diagnostic.Issue {
+			return diagnosticbuild.OnRoot(issue, issue.Severity(), mergedRoot, judged)
 		})
 	}
 	return true

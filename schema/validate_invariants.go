@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 )
@@ -332,7 +332,7 @@ func propertyType(con Constraint) staticType {
 
 // invariantErrorf reports one defect once per invariant, since two occurrences of one bad name are one
 // mistake.
-func (c *completer) invariantErrorf(inv Invariant, code diag.Code, format string, args ...any) {
+func (c *completer) invariantErrorf(inv Invariant, code diagnostic.Code, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	key := code.String() + "\x00" + msg
 	if c.invariantSeen[key] {

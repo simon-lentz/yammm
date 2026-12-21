@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
@@ -68,7 +68,7 @@ func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
 		assert.Equal(t, "E_INTERNAL", issues[0].Code)
 		assert.Equal(t, "fatal", issues[0].Severity)
 		assert.Equal(t, "internal error: index \x1b[31mout of range", issues[0].Message)
-		assert.Contains(t, issues[0].Detail(diag.DetailKeyStackTrace), "goroutine ")
+		assert.Contains(t, issues[0].Detail(diagnostic.DetailKeyStackTrace), "goroutine ")
 	})
 }
 
@@ -89,7 +89,7 @@ func TestWithDiagnostics_APanicInTheClosingRenderIsReturned(t *testing.T) {
 	for _, asJSON := range []bool{false, true} {
 		var stderr brokenWriter
 		err := diagnose(t.Context(), io.Discard, &stderr, asJSON, func(_ *cobra.Command, _ []string, sink *cli.DiagnosticSink) error {
-			sink.Add(oneIssue(diag.Warning, diag.E_INTERNAL, "a warning"))
+			sink.Add(oneIssue(diagnostic.Warning, diagnostic.E_INTERNAL, "a warning"))
 			return nil
 		})
 		require.EqualError(t, err, "internal error: render", "--json %v", asJSON)
@@ -137,9 +137,9 @@ func TestWithDiagnostics_TheRunsEndStopsAFlushOfDiagnostics(t *testing.T) {
 			cancel(errors.New("stopped"))
 		}
 	}()
-	c := diag.NewCollector(diag.NoLimit)
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	for i := range 2000 {
-		c.Collect(diag.NewIssue(diag.Warning, diag.E_INTERNAL, fmt.Sprintf("warning %d %s", i, strings.Repeat("x", 80))).Build())
+		c.Collect(diagnostic.NewIssue(diagnostic.Warning, diagnostic.E_INTERNAL, fmt.Sprintf("warning %d %s", i, strings.Repeat("x", 80))).Build())
 	}
 	err := diagnose(ctx, io.Discard, w, false, func(_ *cobra.Command, _ []string, sink *cli.DiagnosticSink) error {
 		for range 2 {

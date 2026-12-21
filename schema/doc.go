@@ -14,10 +14,10 @@
 //
 //	s, err := schema.LoadSourcesWithEntry(ctx, sources, entryPath, schema.WithModuleRoot(moduleRoot))
 //
-// A load that fails returns a zero Schema and, save for an option it refuses, a *[diag.ResultError] holding
-// its failures, read with errors.AsType and tested by code with errors.Is. A Fatal failure, which
-// [diag.Result.HasFatal] reports on the error's Result, is a load that could not start or finish for one of
-// these reasons:
+// A load that fails returns a zero Schema and, save for an option it refuses, a *[diagnostic.ResultError]
+// holding its failures, read with errors.AsType and tested by code with errors.Is. A Fatal failure, which
+// [diagnostic.Result.HasFatal] reports on the error's Result, is a load that could not start or finish for
+// one of these reasons:
 //
 //   - an I/O failure, a cancellation, or an internal fault (E_INTERNAL)
 //   - no sources, an entry path that names none, a source key the loader refuses, or two keys that name one

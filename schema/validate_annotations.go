@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -46,7 +46,7 @@ func (c *completer) validateInheritedHolderRules(t Type) {
 			continue
 		}
 		c.errorfRelated(t.NameSpan(), E_INVALID_ANNOTATION_TARGET,
-			[]diag.RelatedInfo{{Span: a.Span(), Message: "@writeOnce declared here"}},
+			[]diagnostic.RelatedInfo{{Span: a.Span(), Message: "@writeOnce declared here"}},
 			"@writeOnce cannot annotate property %q inherited by part type %q; a part is replaced on every parent write",
 			p.Name(), c.typeRef(t))
 	}
@@ -124,13 +124,13 @@ func (c *completer) validateTypeAnnotations(t Type) {
 
 // annotationErrorf reports an error against annotation a and records that a drew one, so
 // [completer.flushShadowedAnnotations] does not advise re-stating it.
-func (c *completer) annotationErrorf(a Annotation, span location.Span, code diag.Code, format string, args ...any) {
+func (c *completer) annotationErrorf(a Annotation, span location.Span, code diagnostic.Code, format string, args ...any) {
 	c.diagnosedAnnotations[a] = true
 	c.errorf(span, code, format, args...)
 }
 
 // annotationErrorWithRelated is [completer.annotationErrorf] with related information.
-func (c *completer) annotationErrorWithRelated(a Annotation, span location.Span, code diag.Code, related []diag.RelatedInfo, format string, args ...any) {
+func (c *completer) annotationErrorWithRelated(a Annotation, span location.Span, code diagnostic.Code, related []diagnostic.RelatedInfo, format string, args ...any) {
 	c.diagnosedAnnotations[a] = true
 	c.errorfRelated(span, code, related, format, args...)
 }
@@ -151,7 +151,7 @@ func (c *completer) reportUnknownOrMisplaced(a Annotation, place AnnotationPlace
 
 func (c *completer) duplicateAnnotation(dup, first Annotation, format string, args ...any) {
 	c.annotationErrorWithRelated(dup, dup.Span(), E_INVALID_ANNOTATION,
-		[]diag.RelatedInfo{{Span: first.Span(), Message: "first declared here"}},
+		[]diagnostic.RelatedInfo{{Span: first.Span(), Message: "first declared here"}},
 		format, args...)
 }
 
@@ -183,9 +183,9 @@ func validateIndexProperty(c *completer, t Type, prop Property, a Annotation) {
 // reportIndexRedundancy names the emitter that made the index redundant, which can be a descendant of the
 // annotated type t.
 func (c *completer) reportIndexRedundancy(a Annotation, span location.Span, t, emitter Type, format string, args ...any) {
-	var related []diag.RelatedInfo
+	var related []diagnostic.RelatedInfo
 	if emitter != t {
-		related = []diag.RelatedInfo{{
+		related = []diagnostic.RelatedInfo{{
 			Span:    emitter.Span(),
 			Message: "primary key emitted here",
 		}}

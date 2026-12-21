@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 func (c *completer) detectCollisions() {
@@ -29,7 +29,7 @@ func (c *completer) checkEdgePropertyCaseCollisions(t Type) {
 			lower := strings.ToLower(p.Name())
 			if prior, seen := first[lower]; seen {
 				c.errorfRelated(p.Span(), E_CASE_COLLISION,
-					[]diag.RelatedInfo{{Span: prior.Span(), Message: "collides with this declaration"}},
+					[]diagnostic.RelatedInfo{{Span: prior.Span(), Message: "collides with this declaration"}},
 					"edge property %q on relation %q in type %q collides with %q (case-insensitive)", p.Name(), r.Name(), c.typeRef(t), prior.Name())
 				continue
 			}
@@ -64,11 +64,11 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 			switch {
 			case own[p.Origin()]:
 				c.errorfRelated(p.Span(), E_CASE_COLLISION,
-					[]diag.RelatedInfo{{Span: first.Span(), Message: "collides with this declaration"}},
+					[]diagnostic.RelatedInfo{{Span: first.Span(), Message: "collides with this declaration"}},
 					"property %q in type %q collides with %q (case-insensitive)", p.Name(), c.typeRef(t), first.Name())
 			case own[first.Origin()]:
 				c.errorfRelated(first.Span(), E_CASE_COLLISION,
-					[]diag.RelatedInfo{{Span: p.Span(), Message: "collides with this declaration"}},
+					[]diagnostic.RelatedInfo{{Span: p.Span(), Message: "collides with this declaration"}},
 					"property %q in type %q collides with %q (case-insensitive)", first.Name(), c.typeRef(t), p.Name())
 			case c.aSuperCarries(t, func(s Type) bool {
 				_, a := s.Property(first.Name())
@@ -78,7 +78,7 @@ func (c *completer) checkPropertyCaseCollisions(t Type) {
 				// Reported at the ancestor that holds both.
 			default:
 				c.errorfRelated(t.Span(), E_CASE_COLLISION,
-					[]diag.RelatedInfo{
+					[]diagnostic.RelatedInfo{
 						{Span: first.Span(), Message: "declared here"},
 						{Span: p.Span(), Message: "and here"},
 					},
@@ -112,11 +112,11 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 		switch {
 		case ownRels[r]:
 			c.errorfRelated(r.Span(), E_PROPERTY_RELATION_COLLISION,
-				[]diag.RelatedInfo{{Span: prop.Span(), Message: "property declared here"}},
+				[]diagnostic.RelatedInfo{{Span: prop.Span(), Message: "property declared here"}},
 				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case ownProps[prop.Origin()]:
 			c.errorfRelated(prop.Span(), E_PROPERTY_RELATION_COLLISION,
-				[]diag.RelatedInfo{{Span: r.Span(), Message: "relation declared here"}},
+				[]diagnostic.RelatedInfo{{Span: r.Span(), Message: "relation declared here"}},
 				msg, r.Name(), r.FieldName(), c.typeRef(t), prop.Name())
 		case c.aSuperCarries(t, func(s Type) bool {
 			rels := s.AllAssociations()
@@ -129,7 +129,7 @@ func (c *completer) checkPropertyRelationCollisions(t Type) {
 			// Reported at the ancestor that holds both.
 		default:
 			c.errorfRelated(t.Span(), E_PROPERTY_RELATION_COLLISION,
-				[]diag.RelatedInfo{
+				[]diagnostic.RelatedInfo{
 					{Span: r.Span(), Message: "relation declared here"},
 					{Span: prop.Span(), Message: "property declared here"},
 				},
@@ -168,7 +168,7 @@ func (c *completer) checkRelationCollisions(t Type) {
 		if !found {
 			continue
 		}
-		related := []diag.RelatedInfo{
+		related := []diagnostic.RelatedInfo{
 			{Span: assoc.Span(), Message: "association declared here"},
 			{Span: comp.Span(), Message: "composition declared here"},
 		}
@@ -319,11 +319,11 @@ func (c *completer) reportCompositionCycle(group []Type, links map[Type][]Relati
 	anchor := group[0]
 	names := shortestCycle(anchor, group, c.requiredParts(links), Type.Name)
 
-	var related []diag.RelatedInfo
+	var related []diagnostic.RelatedInfo
 	for _, t := range group {
 		for _, r := range links[t] {
 			if w := c.resolveTypeID(r.TargetID()); in[w] {
-				related = append(related, diag.RelatedInfo{
+				related = append(related, diagnostic.RelatedInfo{
 					Span:    r.Span(),
 					Message: fmt.Sprintf("%s requires %s through %s", t.Name(), w.Name(), r.Name()),
 				})
@@ -363,7 +363,7 @@ func (c *completer) validateAssociationTargets() {
 					continue
 				}
 				c.errorfRelated(t.Span(), E_INVALID_ASSOCIATION_TARGET,
-					[]diag.RelatedInfo{{Span: r.Span(), Message: "association declared here"}},
+					[]diagnostic.RelatedInfo{{Span: r.Span(), Message: "association declared here"}},
 					"part type %q inherits association %q from %s; a part type cannot carry an association",
 					c.typeRef(t), r.Name(), c.typeIDRef(r.OwnerID()))
 			}

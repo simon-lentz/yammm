@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/completion"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
@@ -124,7 +124,7 @@ abstract type Base {
 func TestComplete_InARefusedDocument(t *testing.T) {
 	t.Parallel()
 	refused := analysis.Document{URI: "file:///refused.yammm"}
-	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).SnapshotForResult(refused, nil, diag.Result{})
+	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).SnapshotForResult(refused, nil, diagnostic.Result{})
 	require.NoError(t, err)
 	assert.Empty(t, complete(t, snapshot, "type A extends ‸"))
 	assert.Equal(t, completion.BuiltinTypes, labels(complete(t, snapshot, "type A {\n\tname ‸")))

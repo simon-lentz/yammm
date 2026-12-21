@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -106,7 +106,7 @@ func (sd *streamDecoder) resolveTypeTable() {
 		firstRow[i] = i
 		if first, dup := seen[e]; dup {
 			firstRow[i] = first
-			sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
+			sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED,
 				fmt.Sprintf("types table rows %d and %d carry one identity %s", first, i, sd.duplicateEntryText(e))).Build())
 			continue
 		}
@@ -125,10 +125,10 @@ func (sd *streamDecoder) resolveTypeTable() {
 			sd.tableIDs[i] = t.ID()
 			continue
 		}
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNKNOWN_TYPE,
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_UNKNOWN_TYPE,
 			fmt.Sprintf("types table row %d names %s, which the import closure does not declare",
 				i, sd.entryText(e))).
-			WithDetail(diag.DetailKeyType, TypeRef(e).String()).
+			WithDetail(diagnostic.DetailKeyType, TypeRef(e).String()).
 			Build())
 	}
 }
@@ -157,11 +157,11 @@ func (sd *streamDecoder) requireRow(row *int, position func() string) (int, bool
 		return r, true
 	}
 	if row == nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED,
 			position()+" carries no types-table row").Build())
 		return 0, false
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
+	sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED,
 		fmt.Sprintf("%s references types table row %d, which holds %d rows",
 			position(), *row, len(sd.typeTable))).Build())
 	return 0, false
@@ -190,10 +190,10 @@ func (sd *streamDecoder) refQuoted(row int) string {
 		return strconv.Quote(sd.refAt(row))
 	}
 	e := sd.typeTable[row]
-	if whole := TypeRef(e).String(); diag.QuoteValue(whole) == strconv.Quote(whole) {
+	if whole := TypeRef(e).String(); diagnostic.QuoteValue(whole) == strconv.Quote(whole) {
 		return strconv.Quote(whole)
 	}
-	return diag.QuoteValue(e.Schema) + "#" + diag.QuoteValue(e.Name)
+	return diagnostic.QuoteValue(e.Schema) + "#" + diagnostic.QuoteValue(e.Name)
 }
 
 // rowWritten reports whether row is a types-table row the schema does not resolve.
@@ -207,11 +207,11 @@ func (sd *streamDecoder) rowWritten(row int) bool {
 // entryText renders a row the schema does not resolve: the schema name whole when the import closure holds
 // it, and each other part cut.
 func (sd *streamDecoder) entryText(e typeTableEntry) string {
-	schemaName := diag.CutValue(e.Schema)
+	schemaName := diagnostic.CutValue(e.Schema)
 	if sd.closureHolds(e.Schema) {
 		schemaName = e.Schema
 	}
-	return schemaName + "#" + diag.CutValue(e.Name)
+	return schemaName + "#" + diagnostic.CutValue(e.Name)
 }
 
 func (sd *streamDecoder) closureHolds(name string) bool {

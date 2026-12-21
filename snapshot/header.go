@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -32,7 +32,7 @@ func (sd *streamDecoder) decodeHeader() error {
 		return fmt.Errorf("expected JSON object: %w", err)
 	}
 	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
-		return fmt.Errorf("expected JSON object, got %s", diag.CutValue(fmt.Sprint(tok)))
+		return fmt.Errorf("expected JSON object, got %s", diagnostic.CutValue(fmt.Sprint(tok)))
 	}
 
 	tok, err = dec.Token()
@@ -42,7 +42,7 @@ func (sd *streamDecoder) decodeHeader() error {
 	firstKey, ok := tok.(string)
 	if !ok || firstKey != "yammm_snapshot" {
 		// Returned and not collected: each caller collects the returned error once.
-		return fmt.Errorf("yammm_snapshot must be the first key in the top-level object; got %s", diag.QuoteValue(firstKey))
+		return fmt.Errorf("yammm_snapshot must be the first key in the top-level object; got %s", diagnostic.QuoteValue(firstKey))
 	}
 
 	// The decoder stands just past the key's closing quote, before its colon.
@@ -64,39 +64,39 @@ func (sd *streamDecoder) decodeHeader() error {
 	// header's other faults are reported beside it.
 	createdAt, err := parseCreatedAt(sd.header.CreatedAt)
 	if err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 	}
 	sd.createdAt = createdAt
 
 	if sd.header.Features == nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED,
 			"features field is required (use empty array [] for V1)").Build())
 		return nil
 	}
 	for _, f := range sd.header.Features {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNSUPPORTED_FEATURE,
-			"unrecognized feature "+diag.QuoteValue(f)).
-			WithDetail(diag.DetailKeyFeature, f).
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_UNSUPPORTED_FEATURE,
+			"unrecognized feature "+diagnostic.QuoteValue(f)).
+			WithDetail(diagnostic.DetailKeyFeature, f).
 			Build())
 	}
 
 	// A read that trusts the body refuses an algorithm it cannot check. A header-only read draws nothing, and
 	// [Header.SchemaHashMatches] then reports false.
 	if sd.header.SchemaHashAlgorithm != schema.StructuralHashVersion && !sd.loadCfg.headerOnly {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_UNSUPPORTED_HASH_ALGORITHM,
 			fmt.Sprintf("unrecognized schema hash algorithm version %d; the document cannot be checked against a schema", sd.header.SchemaHashAlgorithm)).
-			WithDetail(diag.DetailKeyHashAlgorithm, strconv.Itoa(sd.header.SchemaHashAlgorithm)).
+			WithDetail(diagnostic.DetailKeyHashAlgorithm, strconv.Itoa(sd.header.SchemaHashAlgorithm)).
 			Build())
 	}
 
 	if !sd.schema.IsZero() && sd.header.SchemaHashAlgorithm == schema.StructuralHashVersion {
 		expectedHash := schema.StructuralHash(sd.schema)
 		if expectedHash != sd.header.SchemaHash {
-			sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INCOMPATIBLE_SCHEMA,
-				"schema structural hash mismatch for "+diag.QuoteValue(sd.header.SchemaName)).
-				WithDetail(diag.DetailKeyExpectedHash, expectedHash).
-				WithDetail(diag.DetailKeyGotHash, sd.header.SchemaHash).
-				WithDetail(diag.DetailKeySchemaName, sd.header.SchemaName).
+			sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_INCOMPATIBLE_SCHEMA,
+				"schema structural hash mismatch for "+diagnostic.QuoteValue(sd.header.SchemaName)).
+				WithDetail(diagnostic.DetailKeyExpectedHash, expectedHash).
+				WithDetail(diagnostic.DetailKeyGotHash, sd.header.SchemaHash).
+				WithDetail(diagnostic.DetailKeySchemaName, sd.header.SchemaName).
 				Build())
 		}
 	}
@@ -117,7 +117,7 @@ func (sd *streamDecoder) decodeHeader() error {
 		}
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
-			return fmt.Errorf("failed to skip key %s: %w", diag.QuoteValue(key), err)
+			return fmt.Errorf("failed to skip key %s: %w", diagnostic.QuoteValue(key), err)
 		}
 	}
 
@@ -131,11 +131,11 @@ func parseCreatedAt(raw json.RawMessage) (time.Time, error) {
 	}
 	var text string
 	if err := json.Unmarshal(raw, &text); err != nil {
-		return time.Time{}, fmt.Errorf("created_at %s is not a string", diag.CutValue(string(raw)))
+		return time.Time{}, fmt.Errorf("created_at %s is not a string", diagnostic.CutValue(string(raw)))
 	}
 	t, err := createdAtTime(text)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("created_at %s %w", diag.QuoteValue(text), err)
+		return time.Time{}, fmt.Errorf("created_at %s %w", diagnostic.QuoteValue(text), err)
 	}
 	return t, nil
 }

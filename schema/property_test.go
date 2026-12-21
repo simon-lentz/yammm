@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -101,7 +101,7 @@ func TestProperty_Narrows(t *testing.T) {
 	} {
 		t.Run(tt.parent+" to "+tt.child, func(t *testing.T) {
 			t.Parallel()
-			want := map[diag.Code]int{}
+			want := map[diagnostic.Code]int{}
 			if !tt.narrows {
 				want[schema.E_PROPERTY_CONFLICT] = 1
 			}
@@ -127,7 +127,7 @@ func TestProperty_Equal(t *testing.T) {
 	} {
 		t.Run(tt.a+" and "+tt.b, func(t *testing.T) {
 			t.Parallel()
-			want := map[diag.Code]int{}
+			want := map[diagnostic.Code]int{}
 			if !tt.equal {
 				want[schema.E_RELATION_COLLISION] = 1
 			}

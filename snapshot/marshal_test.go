@@ -18,12 +18,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
@@ -360,7 +360,7 @@ type Holder {
 			snap := buildSnapshot(t, s, c.roots...)
 			data, err := snapshot.Marshal(t.Context(), snap)
 			assert.Nil(t, data)
-			res := diagtest.Failures(t, err)
+			res := diagnostictest.Failures(t, err)
 			assert.Equal(t, 1, res.Len(), "%s", res)
 			assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "%s", res)
 			assert.Contains(t, res.String(), " of "+c.of+"[")
@@ -441,9 +441,9 @@ func TestMarshal_RefusesACreatedAtWithNoRFC3339Form(t *testing.T) {
 		data, err := snapshot.Marshal(ctx, snap, snapshot.WithCreatedAt(at))
 		assert.Nil(t, data, "%s", at)
 		require.Error(t, err, "%s", at)
-		assert.True(t, strings.HasPrefix(err.Error(), "snapshot.Marshal: WithCreatedAt("+diag.QuoteValue(at.String())+"): want a time with an RFC 3339 form: "), "%s: %v", at, err)
+		assert.True(t, strings.HasPrefix(err.Error(), "snapshot.Marshal: WithCreatedAt("+diagnostic.QuoteValue(at.String())+"): want a time with an RFC 3339 form: "), "%s: %v", at, err)
 		assert.Contains(t, err.Error(), fault, "%s", at)
-		_, ok := errors.AsType[*diag.ResultError](err)
+		_, ok := errors.AsType[*diagnostic.ResultError](err)
 		assert.False(t, ok, "%s: %#v carries diagnostics", at, err)
 	}
 	// The last time given is the one judged and written.

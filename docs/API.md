@@ -6,23 +6,23 @@ This document states what no single package states: the conventions that every p
 
 A call that can fail returns `(T, error)`, or an `error` alone when it has no value to return.
 
-**A failure is a `*diag.ResultError`.** A call that judges its input returns every Fatal and Error issue it drew as one `*diag.ResultError`. Any other failure is a plain error with no diagnostic code, such as:
+**A failure is a `*diagnostic.ResultError`.** A call that judges its input returns every Fatal and Error issue it drew as one `*diagnostic.ResultError`. Any other failure is a plain error with no diagnostic code, such as:
 
 - an option the call does not take, or an option, a `cypher.Edition` or a `cypher.TypeConstraints` outside its domain
 - a value or a snapshot that `neo4j` refuses, such as `neo4j.ErrUnrepresentable`
 - a failure of a call that draws no issues, such as `neo4j.CoerceParams`
 
-**Warnings go to a callback, never into the error.** A call that can draw a Warning, Info or Hint takes a `WithWarnings(func(diag.Issue))` option. The callback runs on the calling goroutine, once for each issue in the order found, before the call returns. Without a callback the issues are discarded.
+**Warnings go to a callback, never into the error.** A call that can draw a Warning, Info or Hint takes a `WithWarnings(func(diagnostic.Issue))` option. The callback runs on the calling goroutine, once for each issue in the order found, before the call returns. Without a callback the issues are discarded.
 
 ```go
-var warnings []diag.Issue
-s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diag.Issue) {
+var warnings []diagnostic.Issue
+s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diagnostic.Issue) {
     warnings = append(warnings, i)
 }))
 if errors.Is(err, schema.E_IMPORT_CYCLE) {
     // The load saw this code among its failures.
 }
-if re, ok := errors.AsType[*diag.ResultError](err); ok {
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
     for issue := range re.Result.Issues() {
         fmt.Fprintln(os.Stderr, issue.Code(), issue.Message())
     }
@@ -212,13 +212,13 @@ Package `snapshot/snapshottest` builds, round-trips and compares snapshots in te
 
 ## Diagnostics
 
-Package `diag` holds the issues that every other package reports. An `Issue` has a severity, a stable code, a message and a place: a span in a schema, a path in instance data, or both. [SPEC.md](SPEC.md#diagnostics) lists the severities and the codes. Match on codes and details, since message text can change.
+Package `diagnostic` holds the issues that every other package reports. An `Issue` has a severity, a stable code, a message and a place: a span in a schema, a path in instance data, or both. [SPEC.md](SPEC.md#diagnostics) lists the severities and the codes. Match on codes and details, since message text can change.
 
 A code is a Go variable of the code's own name, in the lowest package that reports it:
 
 | Package | Codes |
 | ------- | ----- |
-| `diag` | `E_INTERNAL` and `E_CONTEXT_CANCELLED`, which every package can report |
+| `diagnostic` | `E_INTERNAL` and `E_CONTEXT_CANCELLED`, which every package can report |
 | `schema` | The schema, syntax and import codes |
 | `instance` | The instance codes |
 | `graph` | The graph codes, except `E_GRAPH_UNKNOWN_RELATION` |
@@ -227,13 +227,13 @@ A code is a Go variable of the code's own name, in the lowest package that repor
 
 A package can also report a code that a package it imports declares, as `snapshot.Unmarshal` does with `graph.E_DUPLICATE_PK`.
 
-A `diag.Renderer` writes a failure for a person or as JSON:
+A `diagnostic.Renderer` writes a failure for a person or as JSON:
 
 ```go
-renderer := diag.NewRenderer(
-    diag.WithSourceProvider(s.Sources()), // source text for excerpts
-    diag.WithExcerpts(true),
-    diag.WithModuleRoot("/project"), // paths relative to this directory
+renderer := diagnostic.NewRenderer(
+    diagnostic.WithSourceProvider(s.Sources()), // source text for excerpts
+    diagnostic.WithExcerpts(true),
+    diagnostic.WithModuleRoot("/project"), // paths relative to this directory
 )
 fmt.Fprintln(os.Stderr, renderer.FormatResult(re.Result))
 os.Stdout.Write(renderer.FormatResultJSON(re.Result))
@@ -241,10 +241,10 @@ os.Stdout.Write(renderer.FormatResultJSON(re.Result))
 
 A load, the validation of one instance and a snapshot read each store at most 100 failures by default, and keep the most severe. `Result.DroppedCount` states how many were dropped. `errors.Is` and the counts of a `Result` cover the dropped ones too, and `Result.HasCode` does not.
 
-To log a failure, pass the `*diag.ResultError` itself to `slog`. A tagged error logs as plain text:
+To log a failure, pass the `*diagnostic.ResultError` itself to `slog`. A tagged error logs as plain text:
 
 ```go
-if re, ok := errors.AsType[*diag.ResultError](err); ok {
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
     logger.Error("load failed", slog.Any("diagnostic", re))
 }
 ```

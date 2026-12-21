@@ -15,12 +15,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
@@ -692,10 +692,10 @@ type Office {
 // The canonicalizer runs only for a schema that names Date, Timestamp or UUID, which copies does not.
 func TestLoad_TypedValuesAnswerAsTheBuiltSnapshot(t *testing.T) {
 	ctx := t.Context()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(ctx, typedRecordsSource, "typed.yammm", schema.WithWarnings(warn))
 	})
-	require.NoError(t, diagtest.Err(res))
+	require.NoError(t, diagnostictest.Err(res))
 	const company = "9b2e1c70-6f0a-4f11-8a2d-0d6b4c1f7e10"
 	v := instance.NewValidator(s)
 	g := graph.New(s)
@@ -719,7 +719,7 @@ func TestLoad_TypedValuesAnswerAsTheBuiltSnapshot(t *testing.T) {
 
 	data := mustMarshal(t, built)
 	loaded, res := loadIssues(t, data, s)
-	require.NoError(t, diagtest.Err(res))
+	require.NoError(t, diagnostictest.Err(res))
 	yammmtest.Diff(t, walkRecord(built, recordWalkOptions()), walkRecord(loaded, recordWalkOptions()))
 }
 
@@ -1339,14 +1339,14 @@ func TestLoad_ADuplicateWithNoProvenanceSortsBeforeAnEmptySourceName(t *testing.
 
 // sbWant is one issue a row draws. Under onlyReval the revalidator alone draws it, at the option's severity.
 type sbWant struct {
-	code      diag.Code
-	sev       diag.Severity
+	code      diagnostic.Code
+	sev       diagnostic.Severity
 	phrase    string
 	onlyReval bool
 }
 
-func sbError(code diag.Code, phrase string) sbWant {
-	return sbWant{code: code, sev: diag.Error, phrase: phrase}
+func sbError(code diagnostic.Code, phrase string) sbWant {
+	return sbWant{code: code, sev: diagnostic.Error, phrase: phrase}
 }
 
 // sbRow is one edited document. Stat reports the wants when schemaless is set, and required counts the
@@ -1379,8 +1379,8 @@ func sbOptional(source string) string {
 // sbRows lists one row per check of the structural pass, then the documents two rules could both claim.
 func sbRows() []sbRow {
 	malformed := func(phrase string) []sbWant { return []sbWant{sbError(snapshot.E_SNAPSHOT_MALFORMED, phrase)} }
-	one := func(code diag.Code, phrase string) []sbWant { return []sbWant{sbError(code, phrase)} }
-	revalued := func(code diag.Code, phrase string) []sbWant {
+	one := func(code diagnostic.Code, phrase string) []sbWant { return []sbWant{sbError(code, phrase)} }
+	revalued := func(code diagnostic.Code, phrase string) []sbWant {
 		return []sbWant{{code: code, phrase: phrase, onlyReval: true}}
 	}
 	edit := func(from, to string) [][2]string { return [][2]string{{from, to}} }
@@ -2041,15 +2041,15 @@ func sbRows() []sbRow {
 type sbMode struct {
 	name  string
 	reval bool
-	sev   diag.Severity
+	sev   diagnostic.Severity
 	opts  []snapshot.Option
 }
 
 func sbModes() []sbMode {
 	return []sbMode{
 		{name: "plain", opts: []snapshot.Option{snapshot.WithIssueLimit(0)}},
-		{name: "revalidate at Warning", reval: true, sev: diag.Warning, opts: []snapshot.Option{snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Warning)}},
-		{name: "revalidate at Error", reval: true, sev: diag.Error, opts: []snapshot.Option{snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Error)}},
+		{name: "revalidate at Warning", reval: true, sev: diagnostic.Warning, opts: []snapshot.Option{snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diagnostic.Warning)}},
+		{name: "revalidate at Error", reval: true, sev: diagnostic.Error, opts: []snapshot.Option{snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diagnostic.Error)}},
 	}
 }
 
@@ -2060,19 +2060,19 @@ func TestRead_OneElementDrawsEachOfItsBreaks(t *testing.T) {
 	s, doc := singleBreakDoc(t)
 	for name, c := range map[string]struct {
 		from, to string
-		want     map[diag.Code]int
+		want     map[diagnostic.Code]int
 	}{
 		"a duplicate instance with edges and composed children": {
 			sbDupInstance, `"instance":{"key":["c1"],"properties":{"id":"c1"},"edges":{"X":[]},"composed":{"X":[]},"provenance":null}`,
-			map[diag.Code]int{snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE: 1, snapshot.E_SNAPSHOT_COMPOSED_ON_DUPLICATE: 1},
+			map[diagnostic.Code]int{snapshot.E_SNAPSHOT_EDGES_ON_DUPLICATE: 1, snapshot.E_SNAPSHOT_COMPOSED_ON_DUPLICATE: 1},
 		},
 		"a duplicate of a part type with an undeclared property": {
 			sbDups, sbDups + `{"type":6,"key":["t1"],"instance":{"key":["t1"],"properties":{"code":"t1","ghost":1},"provenance":null},"conflict":{"type":6,"key":["t1"]}},`,
-			map[diag.Code]int{snapshot.E_SNAPSHOT_INVALID_ROOT: 1, snapshot.E_SNAPSHOT_MALFORMED: 1},
+			map[diagnostic.Code]int{snapshot.E_SNAPSHOT_INVALID_ROOT: 1, snapshot.E_SNAPSHOT_MALFORMED: 1},
 		},
 		"a composed child of another type with an undeclared property": {
 			sbTagT2, `{"key":["t2"],"type":5,"properties":{"code":"t2","ghost":1},"provenance":null}`,
-			map[diag.Code]int{snapshot.E_SNAPSHOT_TYPE_MISMATCH: 1, snapshot.E_SNAPSHOT_MALFORMED: 1},
+			map[diagnostic.Code]int{snapshot.E_SNAPSHOT_TYPE_MISMATCH: 1, snapshot.E_SNAPSHOT_MALFORMED: 1},
 		},
 	} {
 		for surface, res := range readBoth(t, s, editOnce(t, doc, c.from, c.to)) {
@@ -2081,9 +2081,9 @@ func TestRead_OneElementDrawsEachOfItsBreaks(t *testing.T) {
 	}
 }
 
-func sbCheck(t *testing.T, res diag.Result, want []sbWant, mode sbMode, required int) {
+func sbCheck(t *testing.T, res diagnostic.Result, want []sbWant, mode sbMode, required int) {
 	t.Helper()
-	var got []diag.Issue
+	var got []diagnostic.Issue
 	byRule := 0
 	for issue := range res.Issues() {
 		if mode.reval && issue.Code() == snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED && issue.Severity() == mode.sev {
@@ -2383,7 +2383,7 @@ var schemaHashField = regexp.MustCompile(`"schema_hash":"[^"]*"`)
 
 // The header names s's hash and the integrity hash is not checked, so a refusal comes from the document's
 // contents.
-func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diag.Result {
+func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diagnostic.Result {
 	t.Helper()
 	data := mustMarshal(t, snap)
 	require.Len(t, schemaHashField.FindAllIndex(data, -1), 1)
@@ -2396,7 +2396,7 @@ func loadClaimingSchema(t *testing.T, s schema.Schema, snap graph.Snapshot) diag
 
 // rule is a refusal by its code and a phrase of its message.
 type rule struct {
-	code   diag.Code
+	code   diagnostic.Code
 	phrase string
 }
 
@@ -2405,7 +2405,7 @@ func wantRules(r revision) []rule {
 	var want []rule
 	// An undeclared types-table row stops the decoder before the body, so the body's rules are judged only
 	// where every row resolves.
-	load := func(code diag.Code, phrase string) {
+	load := func(code diagnostic.Code, phrase string) {
 		if r.audit == 0 {
 			want = append(want, rule{code, phrase})
 		}
@@ -2451,10 +2451,10 @@ func TestStructuralFacts_AnUndeclaredPropertyIsNamedInTheDetails(t *testing.T) {
 	r := revision{nickname: 1, since: 1}
 	target := loadRevisionSchema(t, r.source())
 	res := loadClaimingSchema(t, target, revisionGraph(t, base))
-	person := diag.Detail{Key: diag.DetailKeyType, Value: target.Name() + "#Person"}
-	for phrase, want := range map[string][]diag.Detail{
-		`holds property "nickname"`:   {person, {Key: diag.DetailKeyProperty, Value: "nickname"}},
-		`holds edge property "since"`: {person, {Key: diag.DetailKeyRelation, Value: "WORKS_AT"}, {Key: diag.DetailKeyProperty, Value: "since"}},
+	person := diagnostic.Detail{Key: diagnostic.DetailKeyType, Value: target.Name() + "#Person"}
+	for phrase, want := range map[string][]diagnostic.Detail{
+		`holds property "nickname"`:   {person, {Key: diagnostic.DetailKeyProperty, Value: "nickname"}},
+		`holds edge property "since"`: {person, {Key: diagnostic.DetailKeyRelation, Value: "WORKS_AT"}, {Key: diagnostic.DetailKeyProperty, Value: "since"}},
 	} {
 		seen := false
 		for issue := range res.Issues() {
@@ -2481,7 +2481,7 @@ func TestStructuralFacts_TheReaderJudgesEveryRevision(t *testing.T) {
 		t.Run(r.String(), func(t *testing.T) {
 			t.Parallel()
 			res := loadClaimingSchema(t, loadRevisionSchema(t, r.source()), snap)
-			assert.Equal(t, r.legal(), diagtest.Err(res) == nil, "%s", res)
+			assert.Equal(t, r.legal(), diagnostictest.Err(res) == nil, "%s", res)
 			for _, w := range wantRules(r) {
 				assert.True(t, drew(res, w.code, w.phrase), "no %s naming %q: %s", w.code, w.phrase, res)
 			}
@@ -2715,10 +2715,10 @@ func sbUnderCause(a, b string) (string, bool) {
 
 // sbJudged counts the failures of a read beside the required record's warning, which each record draws alone
 // under revalidation.
-func sbJudged(res diag.Result) int {
+func sbJudged(res diagnostic.Result) int {
 	n := 0
 	for issue := range res.Issues() {
-		if (issue.Severity() == diag.Fatal || issue.Severity() == diag.Error) && issue.Code() != snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED {
+		if (issue.Severity() == diagnostic.Fatal || issue.Severity() == diagnostic.Error) && issue.Code() != snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED {
 			n++
 		}
 	}
@@ -2816,13 +2816,13 @@ func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
 		name   string
 		edges  string
 		record string
-		want   []diag.Code
+		want   []diagnostic.Code
 	}{
-		{"the sound edge first", sound + `,` + dangling, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
-		{"the sound edge last", dangling + `,` + sound, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
-		{"two edges that name no root", dangling + `,` + other, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
-		{"one edge that names no root beside a record", dangling, sbLost("p1", "EMPLOYER", 1, `["c9"]`, `{"since":99999}`), []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED}},
-		{"one edge that names no root", other, "", []diag.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, instance.E_CONSTRAINT_FAIL}},
+		{"the sound edge first", sound + `,` + dangling, "", []diagnostic.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
+		{"the sound edge last", dangling + `,` + sound, "", []diagnostic.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
+		{"two edges that name no root", dangling + `,` + other, "", []diagnostic.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, snapshot.E_SNAPSHOT_DANGLING_REFERENCE}},
+		{"one edge that names no root beside a record", dangling, sbLost("p1", "EMPLOYER", 1, `["c9"]`, `{"since":99999}`), []diagnostic.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED}},
+		{"one edge that names no root", other, "", []diagnostic.Code{snapshot.E_SNAPSHOT_DANGLING_REFERENCE, instance.E_CONSTRAINT_FAIL}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -2830,7 +2830,7 @@ func TestRead_ADanglingEdgeBesideAnotherRecordStopsRevalidation(t *testing.T) {
 			if c.record != "" {
 				edited = editOnce(t, edited, sbUnresolved, sbUnresolved+c.record+`,`)
 			}
-			res := verifyIssues(t, rehashDocument(t, edited), s, snapshot.WithRevalidation(diag.Error), snapshot.WithIssueLimit(0))
+			res := verifyIssues(t, rehashDocument(t, edited), s, snapshot.WithRevalidation(diagnostic.Error), snapshot.WithIssueLimit(0))
 			// The document's two required records at p2 draw their warning at this severity.
 			assert.Equal(t, len(c.want), failureCount(res)-2, "%s", res)
 			for _, code := range c.want {
@@ -2854,8 +2854,8 @@ func TestLoad_KeepsARootTheEntrySchemaCannotNameApartFromItsNamesake(t *testing.
 	data := mustMarshal(t, g.Snapshot())
 	for name, opts := range map[string][]snapshot.Option{
 		"plain":                   nil,
-		"revalidation at Warning": {snapshot.WithRevalidation(diag.Warning)},
-		"revalidation at Error":   {snapshot.WithRevalidation(diag.Error)},
+		"revalidation at Warning": {snapshot.WithRevalidation(diagnostic.Warning)},
+		"revalidation at Error":   {snapshot.WithRevalidation(diagnostic.Error)},
 	} {
 		snap, res := loadIssues(t, data, s, opts...)
 		if !assert.Zero(t, res.Len(), "%s: %s", name, res) {
@@ -2865,7 +2865,7 @@ func TestLoad_KeepsARootTheEntrySchemaCannotNameApartFromItsNamesake(t *testing.
 			assert.Len(t, slices.Collect(snap.InstancesOf(id)), 1, "%s %s", name, id)
 		}
 	}
-	assert.Zero(t, verifyIssues(t, data, s, snapshot.WithRevalidation(diag.Error)).Len())
+	assert.Zero(t, verifyIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Error)).Len())
 }
 
 func TestLoad_KeepsAnEmptyGroupOfATypeTheEntrySchemaCannotName(t *testing.T) {
@@ -2916,13 +2916,13 @@ type Basin {
 
 func TestRoundTrip_ResolvedEdgeToImportedTypeTarget(t *testing.T) {
 	t.Parallel()
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, result := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
 			"entry.yammm": []byte(crossSchemaEdgeEntry),
 			"base.yammm":  []byte(crossSchemaEdgeBase),
 		}, "entry.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."), schema.WithWarnings(warn))
 	})
-	require.NoError(t, diagtest.Err(result))
+	require.NoError(t, diagnostictest.Err(result))
 
 	anchorID := mustTypeIDIn(t, s, "", "Anchor")
 	basinID := mustTypeIDIn(t, s, "base", "Basin")
@@ -2953,7 +2953,7 @@ func TestRoundTrip_ResolvedEdgeToImportedTypeTarget(t *testing.T) {
 	built := snappartstest.Loaded(t, s, parts)
 	data := mustMarshal(t, built)
 	loaded, result := loadIssues(t, data, s)
-	require.NoError(t, diagtest.Err(result))
+	require.NoError(t, diagnostictest.Err(result))
 
 	anchor, ok := loaded.InstanceByKey(anchorID, graph.FormatKey("a1"))
 	require.True(t, ok, "anchor missing after round trip")

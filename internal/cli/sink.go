@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/location"
@@ -25,16 +25,16 @@ type DiagnosticSink struct {
 	format   OutputFormat
 	noColor  bool
 	isTTY    bool
-	provider diag.SourceProvider
+	provider diagnostic.SourceProvider
 	root     string
 	captured schema.Sources
-	results  []diag.Result
+	results  []diagnostic.Result
 	flushed  int
 	closed   bool
-	ctx      context.Context //nolint:containedctx // the run's: a flush still waiting when it ends is abandoned
-	wedged   bool            // a flush the run's end stopped holds the stream
-	load     *diag.Collector // the schema load schemaLoadOptions began
-	read     *diag.Collector // the snapshot read SnapshotWarnings began
+	ctx      context.Context       //nolint:containedctx // the run's: a flush still waiting when it ends is abandoned
+	wedged   bool                  // a flush the run's end stopped holds the stream
+	load     *diagnostic.Collector // the schema load schemaLoadOptions began
+	read     *diagnostic.Collector // the snapshot read SnapshotWarnings began
 }
 
 // NewDiagnosticSink returns a sink that renders to w.
@@ -47,20 +47,20 @@ func (s *DiagnosticSink) Format() OutputFormat { return s.format }
 
 // SetSource fixes how rendered locations resolve: provider supplies excerpt text, and file paths are relative
 // to root. Call it as soon as a load produces them, so an early return renders locations the same way.
-func (s *DiagnosticSink) SetSource(provider diag.SourceProvider, root string) {
+func (s *DiagnosticSink) SetSource(provider diagnostic.SourceProvider, root string) {
 	s.provider, s.root = provider, root
 }
 
 // renderer returns the sink's renderer. Only a terminal gets excerpts, and colors unless --no-color is set;
 // JSON reads neither.
-func (s *DiagnosticSink) renderer() *diag.Renderer {
-	return diag.NewRenderer(diag.WithColors(s.isTTY && !s.noColor), diag.WithExcerpts(s.isTTY),
-		diag.WithSourceProvider(s.provider), diag.WithModuleRoot(s.root))
+func (s *DiagnosticSink) renderer() *diagnostic.Renderer {
+	return diagnostic.NewRenderer(diagnostic.WithColors(s.isTTY && !s.noColor), diagnostic.WithExcerpts(s.isTTY),
+		diagnostic.WithSourceProvider(s.provider), diagnostic.WithModuleRoot(s.root))
 }
 
 // Add records results for this invocation. It panics after [DiagnosticSink.Close], because a result added
 // then could reach no stream.
-func (s *DiagnosticSink) Add(results ...diag.Result) {
+func (s *DiagnosticSink) Add(results ...diagnostic.Result) {
 	if s.closed {
 		panic("cli: DiagnosticSink.Add after Close")
 	}
@@ -68,7 +68,7 @@ func (s *DiagnosticSink) Add(results ...diag.Result) {
 }
 
 // Result merges everything added so far. Derive an exit code from it and not from the last phase's result.
-func (s *DiagnosticSink) Result() diag.Result {
+func (s *DiagnosticSink) Result() diagnostic.Result {
 	return MergeResults(s.results...)
 }
 
@@ -94,7 +94,7 @@ func (s *DiagnosticSink) Close(err error) error {
 	s.closed = true
 	if s.stdout != nil {
 		if failed := s.stdout.Err(); failed != nil {
-			if stop, ok := errors.AsType[*diag.ResultError](failed); ok {
+			if stop, ok := errors.AsType[*diagnostic.ResultError](failed); ok {
 				s.results = append(s.results, stop.Result)
 				failed = Exit(ExitForResult(stop.Result))
 			}
@@ -123,15 +123,15 @@ func (s *DiagnosticSink) Close(err error) error {
 	return err
 }
 
-// closePanic closes the sink for a command that panicked with r, as a Fatal [diag.E_INTERNAL] issue with the
-// escaped stack after it in text, and returns exit 3. On a closed sink the panic came from Close's render,
-// which writes nothing until it finishes, so it returns the failure unwritten.
+// closePanic closes the sink for a command that panicked with r, as a Fatal [diagnostic.E_INTERNAL] issue
+// with the escaped stack after it in text, and returns exit 3. On a closed sink the panic came from Close's
+// render, which writes nothing until it finishes, so it returns the failure unwritten.
 func (s *DiagnosticSink) closePanic(r any, stack []byte) error {
 	if s.closed {
 		return Runtimef("internal error: %v", r)
 	}
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL, fmt.Sprintf("internal error: %v", r)).WithDetail(diag.DetailKeyStackTrace, string(stack)).Build())
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL, fmt.Sprintf("internal error: %v", r)).WithDetail(diagnostic.DetailKeyStackTrace, string(stack)).Build())
 	s.results = append(s.results, c.Result())
 	err := s.Close(Exit(ExitRuntime))
 	if s.format == FormatText {
@@ -170,7 +170,7 @@ func (s *DiagnosticSink) bind(ctx context.Context) {
 	}
 }
 
-// AddFailure adds the issues of a *[diag.ResultError] err wraps, such as a stopped [ReadFile] or
+// AddFailure adds the issues of a *[diagnostic.ResultError] err wraps, such as a stopped [ReadFile] or
 // [WriteFile], and returns the exit they earn. Any other err is returned as a runtime failure.
 func (s *DiagnosticSink) AddFailure(err error) error {
 	if err == nil {
@@ -182,7 +182,7 @@ func (s *DiagnosticSink) AddFailure(err error) error {
 // schemaLoadOptions returns the options that keep a schema load's sources and warnings on the sink, so a load
 // that fails still renders excerpts. [DiagnosticSink.addSchemaLoad] records the load.
 func (s *DiagnosticSink) schemaLoadOptions() []schema.Option {
-	s.load = diag.NewCollector(diag.NoLimit)
+	s.load = diagnostic.NewCollector(diagnostic.NoLimit)
 	return []schema.Option{loadopt.CaptureSources[schema.Option](&s.captured), schema.WithWarnings(s.load.Collect)}
 }
 
@@ -197,7 +197,7 @@ func (s *DiagnosticSink) addSchemaLoad(err error) error {
 // SnapshotWarnings returns the option that keeps each warning a snapshot read finds on the sink.
 // [DiagnosticSink.AddSnapshot] records the read.
 func (s *DiagnosticSink) SnapshotWarnings() snapshot.Option {
-	s.read = diag.NewCollector(diag.NoLimit)
+	s.read = diagnostic.NewCollector(diagnostic.NoLimit)
 	return snapshot.WithWarnings(s.read.Collect)
 }
 
@@ -219,11 +219,11 @@ func (s *DiagnosticSink) AddSnapshotRead(path string, err error) error {
 
 // addCall adds the result of one call: the warnings c kept, c nil for a call that kept none, and the failures
 // err holds. An issue is placed in the file at path when path is not empty.
-func (s *DiagnosticSink) addCall(c *diag.Collector, err error, path string) error {
+func (s *DiagnosticSink) addCall(c *diagnostic.Collector, err error, path string) error {
 	if c == nil {
-		c = diag.NewCollector(diag.NoLimit)
+		c = diagnostic.NewCollector(diagnostic.NoLimit)
 	}
-	re, ok := errors.AsType[*diag.ResultError](err)
+	re, ok := errors.AsType[*diagnostic.ResultError](err)
 	if err != nil && !ok {
 		return Runtime(err)
 	}
@@ -252,19 +252,19 @@ func SourceOf(path string) location.SourceID {
 // PlaceIn returns result with each issue that has no span and no source name placed in the file at path,
 // named by [SourceOf]. E_SNAPSHOT_IO names its own path, and a cancellation or an internal fault is no fact of
 // the file, so each stays as it is.
-func PlaceIn(path string, result diag.Result) diag.Result {
+func PlaceIn(path string, result diagnostic.Result) diagnostic.Result {
 	id := SourceOf(path)
-	c := diag.NewCollector(diag.NoLimit)
-	c.MergeFunc(result, func(iss diag.Issue) diag.Issue {
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.MergeFunc(result, func(iss diagnostic.Issue) diagnostic.Issue {
 		switch {
 		case iss.HasSpan(),
 			iss.SourceName() != "",
 			iss.Code() == snapshot.E_SNAPSHOT_IO,
-			iss.Code() == diag.E_CONTEXT_CANCELLED,
-			iss.Code() == diag.E_INTERNAL:
+			iss.Code() == diagnostic.E_CONTEXT_CANCELLED,
+			iss.Code() == diagnostic.E_INTERNAL:
 			return iss
 		}
-		return diag.FromIssue(iss).WithSpan(location.Span{Source: id}).Build()
+		return diagnostic.FromIssue(iss).WithSpan(location.Span{Source: id}).Build()
 	})
 	return c.Result()
 }

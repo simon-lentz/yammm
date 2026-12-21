@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 )
 
 func TestWithIssueLimit_KeepsTheFirstIssuesAndCountsTheRest(t *testing.T) {
@@ -33,7 +33,7 @@ func TestWithIssueLimit_KeepsTheFirstIssuesAndCountsTheRest(t *testing.T) {
 		_, one := v.ValidateOne(t.Context(), "Site", instance.RawInstance{Properties: props})
 		_, batch := v.Validate(t.Context(), "Site", []instance.RawInstance{{Properties: props}})
 		for _, err := range []error{one, batch} {
-			res := diagtest.Failures(t, err)
+			res := diagnostictest.Failures(t, err)
 			assert.Equal(t, row.kept, res.Len())
 			assert.Equal(t, 150-row.kept, res.DroppedCount())
 			assert.Equal(t, row.kept < 150, res.LimitReached())
@@ -56,7 +56,7 @@ func TestWithIssueLimit_ANegativeLimitIsRefusedByEachCall(t *testing.T) {
 	insts, err := v.Validate(ctx, "Ghost", nil)
 	assert.Nil(t, insts)
 	require.EqualError(t, err, "instance.Validate: WithIssueLimit(-1): want 0 or more")
-	var res *diag.ResultError
+	var res *diagnostic.ResultError
 	require.NotErrorAs(t, err, &res)
 
 	inst, err := v.ValidateOne(ctx, "Ghost", instance.RawInstance{})

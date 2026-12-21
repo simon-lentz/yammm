@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
@@ -13,10 +13,10 @@ import (
 // schemaParser adapts the parser's node tree onto this package's decl model.
 type schemaParser struct {
 	sourceID  location.SourceID
-	collector *diag.Collector
+	collector *diagnostic.Collector
 }
 
-func newParser(sourceID location.SourceID, collector *diag.Collector) *schemaParser {
+func newParser(sourceID location.SourceID, collector *diagnostic.Collector) *schemaParser {
 	return &schemaParser{sourceID: sourceID, collector: collector}
 }
 
@@ -69,7 +69,7 @@ func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 			decl.RefusedAlias = parse.DerivedAlias(imp.Path)
 		}
 	default: // the derived alias is reserved
-		p.collector.Collect(diag.NewIssue(diag.Error, E_INVALID_ALIAS,
+		p.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_INVALID_ALIAS,
 			fmt.Sprintf("import alias %q is a reserved keyword; use 'as <alias>' to choose another", parse.DerivedAlias(imp.Path))).
 			WithSpan(imp.Span).Build())
 	}

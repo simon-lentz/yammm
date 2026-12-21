@@ -27,7 +27,7 @@ type CodeRules struct {
 	// Exclude holds path.Match patterns over slash-separated paths from the root.
 	Exclude []string
 	// Placeholders holds names that stand for no code by design, such as one an example passes to
-	// diag.NewCode.
+	// diagnostic.NewCode.
 	Placeholders []string
 }
 

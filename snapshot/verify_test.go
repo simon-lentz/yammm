@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -103,7 +103,7 @@ func TestParity_EverySurfaceAgrees(t *testing.T) {
 			doc := rehashDocument(t, edited)
 			_, load := loadIssues(t, doc, s)
 			_, stat := statIssues(t, doc)
-			results := map[string]diag.Result{"Load": load, "Verify": verifyIssues(t, doc, s), "Stat": stat}
+			results := map[string]diagnostic.Result{"Load": load, "Verify": verifyIssues(t, doc, s), "Stat": stat}
 			if tc.seen == fromShape {
 				_, results["UpdateMetadata"] = updateIssues(t, edited, yammmtest.ReplaceMetadata(nil))
 			}

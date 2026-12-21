@@ -71,7 +71,7 @@
 // # Errors
 //
 // A call returns nil, an error naming an option it does not take or a value outside an option's domain, or a
-// *[diag.ResultError]. [WriteFile] returns its own error, and [UpdateMetadata] can return the one its
+// *[diagnostic.ResultError]. [WriteFile] returns its own error, and [UpdateMetadata] can return the one its
 // edit function gave. An issue below failure severity is never in an error.
 //
 // An issue for an I/O failure, a cancelled context or a library fault (E_INTERNAL) is Fatal. An Error issue

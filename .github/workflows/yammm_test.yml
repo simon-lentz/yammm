@@ -37,7 +37,7 @@ jobs:
         # pwsh reports only the last command's exit status.
         shell: bash
     steps:
-      # Git for Windows checks out with core.autocrlf=true, which would give diag's goldens CRLF line endings.
+      # Git for Windows checks out with core.autocrlf=true, which would give the goldens CRLF line endings.
       - name: Keep committed line endings
         run: git config --global core.autocrlf false
       - name: Checkout

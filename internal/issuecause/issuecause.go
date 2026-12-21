@@ -1,11 +1,11 @@
-// Package issuecause carries the Go error behind a cancellation issue, which diag.ResultError unwraps to. The
-// diag package sets both functions when it is initialized, and the types are any because diag imports this
-// package.
+// Package issuecause carries the Go error behind a cancellation issue, which diagnostic.ResultError unwraps
+// to. The diagnostic package sets both functions when it is initialized, and the types are any because
+// diagnostic imports this package.
 package issuecause
 
 // Set makes cause the error behind the issue builder builds, a
-// *diag.IssueBuilder.
+// *diagnostic.IssueBuilder.
 var Set func(builder any, cause error)
 
-// Of returns the error behind issue, a diag.Issue, or nil.
+// Of returns the error behind issue, a diagnostic.Issue, or nil.
 var Of func(issue any) error

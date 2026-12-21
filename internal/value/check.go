@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -56,7 +56,7 @@ func textOf(val any, want string) (string, *CheckError) {
 		return "", typeMismatch("expected %s, got %T", want, val)
 	}
 	if !utf8.ValidString(s) {
-		return "", typeMismatch("expected %s, got a string that is not valid UTF-8: %s", want, diag.QuoteValue(s))
+		return "", typeMismatch("expected %s, got a string that is not valid UTF-8: %s", want, diagnostic.QuoteValue(s))
 	}
 	return s, nil
 }
@@ -189,7 +189,7 @@ func Coerce(val any, c schema.Constraint) (any, error) {
 
 func invalidText(val any) error {
 	if s, ok := GetString(val); ok && !utf8.ValidString(s) {
-		return fmt.Errorf("cannot coerce a string that is not valid UTF-8: %s", diag.QuoteValue(s))
+		return fmt.Errorf("cannot coerce a string that is not valid UTF-8: %s", diagnostic.QuoteValue(s))
 	}
 	return nil
 }
@@ -203,17 +203,17 @@ func coerceInteger(val any) (any, error) {
 	case IntKind:
 		// Not rounded: its nearest float64 can be a different integer.
 		if n, ok := norm.(json.Number); ok {
-			return nil, fmt.Errorf("cannot coerce integer %s outside the int64 range to int64", diag.CutValue(string(n)))
+			return nil, fmt.Errorf("cannot coerce integer %s outside the int64 range to int64", diagnostic.CutValue(string(n)))
 		}
 		return nil, fmt.Errorf("cannot coerce integer %d outside the int64 range to int64", norm)
 	case FloatKind:
 		return nil, fmt.Errorf("cannot coerce float %s to int64", floatText(val, norm))
 	}
 	if n, ok := noFloat64Holds(val); ok {
-		return nil, fmt.Errorf("cannot coerce %s to int64: no finite float64 holds it", diag.CutValue(string(n)))
+		return nil, fmt.Errorf("cannot coerce %s to int64: no finite float64 holds it", diagnostic.CutValue(string(n)))
 	}
 	if n, ok := UnreadNumber(val); ok {
-		return nil, fmt.Errorf("cannot coerce json.Number %s to int64: no JSON number literal", diag.QuoteValue(string(n)))
+		return nil, fmt.Errorf("cannot coerce json.Number %s to int64: no JSON number literal", diagnostic.QuoteValue(string(n)))
 	}
 	return nil, fmt.Errorf("cannot coerce %T to int64", val)
 }
@@ -236,10 +236,10 @@ func coerceFloat(val any) (float64, error) {
 	f, ok := nearestFloat(val)
 	if !ok {
 		if n, ok := NumberLiteral(val); ok {
-			return 0, fmt.Errorf("cannot coerce %s to float64: no finite float64 holds it", diag.CutValue(string(n)))
+			return 0, fmt.Errorf("cannot coerce %s to float64: no finite float64 holds it", diagnostic.CutValue(string(n)))
 		}
 		if n, ok := UnreadNumber(val); ok {
-			return 0, fmt.Errorf("cannot coerce json.Number %s to float64: no JSON number literal", diag.QuoteValue(string(n)))
+			return 0, fmt.Errorf("cannot coerce json.Number %s to float64: no JSON number literal", diagnostic.QuoteValue(string(n)))
 		}
 		return 0, fmt.Errorf("cannot coerce %T to float64", val)
 	}
@@ -326,17 +326,17 @@ func notAnInteger(val any) *CheckError {
 	switch kind {
 	case IntKind:
 		if n, ok := norm.(json.Number); ok {
-			return typeMismatch("expected integer, got an integer outside the int64 range: %s", diag.CutValue(string(n)))
+			return typeMismatch("expected integer, got an integer outside the int64 range: %s", diagnostic.CutValue(string(n)))
 		}
 		return typeMismatch("expected integer, got an integer outside the int64 range: %d", norm)
 	case FloatKind:
 		return typeMismatch("expected integer, got float %s", floatText(val, norm))
 	}
 	if n, ok := noFloat64Holds(val); ok {
-		return typeMismatch("expected integer, got a number no float64 holds: %s", diag.CutValue(string(n)))
+		return typeMismatch("expected integer, got a number no float64 holds: %s", diagnostic.CutValue(string(n)))
 	}
 	if n, ok := UnreadNumber(val); ok {
-		return typeMismatch("expected integer, got a json.Number that is no JSON number literal: %s", diag.QuoteValue(string(n)))
+		return typeMismatch("expected integer, got a json.Number that is no JSON number literal: %s", diagnostic.QuoteValue(string(n)))
 	}
 	return typeMismatch("expected integer, got %T", val)
 }
@@ -347,10 +347,10 @@ func checkFloat(val any, c schema.FloatConstraint) *CheckError {
 	f, ok := nearestFloat(val)
 	if !ok {
 		if n, ok := NumberLiteral(val); ok {
-			return typeMismatch("expected float, got a number no float64 holds: %s", diag.CutValue(string(n)))
+			return typeMismatch("expected float, got a number no float64 holds: %s", diagnostic.CutValue(string(n)))
 		}
 		if n, ok := UnreadNumber(val); ok {
-			return typeMismatch("expected float, got a json.Number that is no JSON number literal: %s", diag.QuoteValue(string(n)))
+			return typeMismatch("expected float, got a json.Number that is no JSON number literal: %s", diagnostic.QuoteValue(string(n)))
 		}
 		return typeMismatch("expected float, got %T", val)
 	}
@@ -395,7 +395,7 @@ func checkTimestamp(val any) *CheckError {
 	if _, ok := storedTimestamp(buf[:0], s); ok {
 		return nil
 	}
-	return constraintFail("invalid timestamp format: %s", diag.QuoteValue(s))
+	return constraintFail("invalid timestamp format: %s", diagnostic.QuoteValue(s))
 }
 
 // wrappedTimeRefusal refuses val, a generated time type's value ([wrapsTime]), at a position of kind Date or
@@ -439,7 +439,7 @@ func checkDate(val any) *CheckError {
 		return refused
 	}
 	if _, err := time.Parse(time.DateOnly, s); err != nil {
-		return constraintFail("invalid date format: %s (expected YYYY-MM-DD)", diag.QuoteValue(s))
+		return constraintFail("invalid date format: %s (expected YYYY-MM-DD)", diagnostic.QuoteValue(s))
 	}
 	return nil
 }
@@ -454,7 +454,7 @@ func checkUUID(val any) *CheckError {
 		return refused
 	}
 	if _, ok := ParseUUID(s); !ok {
-		return constraintFail("invalid UUID: %s", diag.QuoteValue(s))
+		return constraintFail("invalid UUID: %s", diagnostic.QuoteValue(s))
 	}
 	return nil
 }
@@ -474,7 +474,7 @@ func checkEnum(val any, c schema.EnumConstraint) *CheckError {
 	for i, m := range allowed {
 		members[i] = strconv.Quote(m)
 	}
-	return constraintFail("value %s not in enum [%s]", diag.QuoteValue(s), strings.Join(members, " "))
+	return constraintFail("value %s not in enum [%s]", diagnostic.QuoteValue(s), strings.Join(members, " "))
 }
 
 // checkPattern takes the interface, since [expr.PatternRegexp] would box the concrete type again.
@@ -487,7 +487,7 @@ func checkPattern(val any, c schema.Constraint) *CheckError {
 	pattern := expr.PatternRegexp(c)
 	if !pattern.MatchString(s) {
 		// Schema text, so quoted whole; the value is cut.
-		return constraintFail("value %s does not match pattern %s", diag.QuoteValue(s), strconv.Quote(pattern.String()))
+		return constraintFail("value %s does not match pattern %s", diagnostic.QuoteValue(s), strconv.Quote(pattern.String()))
 	}
 	return nil
 }

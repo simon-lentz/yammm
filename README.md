@@ -67,7 +67,7 @@ import (
     "log"
     "os"
 
-    "github.com/simon-lentz/yammm/diag"
+    "github.com/simon-lentz/yammm/diagnostic"
     "github.com/simon-lentz/yammm/graph"
     "github.com/simon-lentz/yammm/instance"
     "github.com/simon-lentz/yammm/schema"
@@ -78,7 +78,7 @@ func main() {
     ctx := context.Background()
 
     // Load schema from file; warnings go to the callback, never into err
-    s, err := schema.Load(ctx, "vehicles.yammm", schema.WithWarnings(func(w diag.Issue) {
+    s, err := schema.Load(ctx, "vehicles.yammm", schema.WithWarnings(func(w diagnostic.Issue) {
         log.Println("schema warning:", w.Message())
     }))
     if err != nil {
@@ -173,7 +173,7 @@ The module's packages, by role:
 
 ```text
 Primary API              : schema, instance, graph, snapshot
-Foundation               : location, instance/path, diag, immutable
+Foundation               : location, instance/path, diagnostic, immutable
 Neo4j write path         : neo4j
 Generator                : schema/cypher, schema/gogen, schema/markdown
 CLI                      : cmd/yammm
@@ -189,7 +189,7 @@ Internal                 : internal/* (no compatibility guarantees), the formatt
 | `instance` | Instance validation and constraint checking |
 | `graph` | Instance graph construction and integrity checking |
 | `snapshot` | Graph persistence as `.ys` files; its package doc lists what it does |
-| `diag` | Structured diagnostics with stable error codes |
+| `diagnostic` | Structured diagnostics with stable error codes |
 | `location` | Source identities, positions and spans |
 | `instance/path` | Paths into instance data, as issues hold them |
 | `immutable` | Immutable data structures for validated output |
@@ -203,8 +203,8 @@ Internal                 : internal/* (no compatibility guarantees), the formatt
 
 A call that can fail returns `(T, error)`, or an `error` alone when it has no value.
 
-- A call that judges its input returns its failures as one `*diag.ResultError`. Read it with `errors.AsType[*diag.ResultError](err)`, and test it by code with `errors.Is(err, schema.E_IMPORT_CYCLE)`.
-- A warning is never in the error. A call that can draw one takes a `WithWarnings(func(diag.Issue))` option.
+- A call that judges its input returns its failures as one `*diagnostic.ResultError`. Read it with `errors.AsType[*diagnostic.ResultError](err)`, and test it by code with `errors.Is(err, schema.E_IMPORT_CYCLE)`.
+- A warning is never in the error. A call that can draw one takes a `WithWarnings(func(diagnostic.Issue))` option.
 
 [docs/API.md](docs/API.md#error-handling-conventions) states the conventions in full.
 
@@ -334,10 +334,10 @@ type Product {
 
 ## Diagnostics
 
-The `diag` package provides structured diagnostics with stable error codes:
+The `diagnostic` package provides structured diagnostics with stable error codes:
 
 ```go
-if re, ok := errors.AsType[*diag.ResultError](err); ok {
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
     for issue := range re.Result.Issues() {
         fmt.Printf("[%s] %s: %s\n", issue.Severity(), issue.Code(), issue.Message())
     }

@@ -7,10 +7,10 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -22,7 +22,7 @@ func newRevalidator(s schema.Schema, cfg config) *instance.Validator {
 	if !cfg.revalidate {
 		return nil
 	}
-	return instance.NewValidator(s, instance.WithIssueLimit(diag.NoLimit))
+	return instance.NewValidator(s, instance.WithIssueLimit(diagnostic.NoLimit))
 }
 
 type revalidationTarget struct {
@@ -92,7 +92,7 @@ func (sd *streamDecoder) revalidate(ctx context.Context, unresolved []unresolved
 	for _, r := range idx.revalidate {
 		if err := ctx.Err(); err != nil {
 			if !sd.cancelReported {
-				sd.collector.Collect(diagbuild.Cancelled(err, err.Error()).Build())
+				sd.collector.Collect(diagnosticbuild.Cancelled(err, err.Error()).Build())
 			}
 			return fmt.Errorf("context cancelled: %w", err)
 		}
@@ -152,16 +152,16 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 	target := sd.revalidatorFor(t)
 	prov := storedProvenance(inst)
 	res := rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
-	if res.CodeCounts(diag.Error)[instance.E_DUPLICATE_EDGE] > 0 {
-		inst.Edges = withoutListings(t, inst.Edges, diagbuild.Base(prov), repeatedListings(res))
+	if res.CodeCounts(diagnostic.Error)[instance.E_DUPLICATE_EDGE] > 0 {
+		inst.Edges = withoutListings(t, inst.Edges, diagnosticbuild.Base(prov), repeatedListings(res))
 		res = rowFindings(target.v.ValidateOne(ctx, target.name, instance.RawInstance{Properties: sd.rebuildRawProperties(t, inst), Provenance: prov}))
 	}
 	// MergeRetag keeps the validator's order, so a capped collector evicts by when a finding was raised.
 	sev := sd.loadCfg.revalidateSeverity
-	root := diagbuild.Root{Name: sd.refText(row), Type: schema.TagForm(sd.schema, t.ID()), Judged: target.name, Key: keyStr}
+	root := diagnosticbuild.Root{Name: sd.refText(row), Type: schema.TagForm(sd.schema, t.ID()), Judged: target.name, Key: keyStr}
 	sd.collector.MergeRetag(res,
-		func(s diag.Severity, code diag.Code) (diag.Severity, bool) {
-			if code == diag.E_CONTEXT_CANCELLED {
+		func(s diagnostic.Severity, code diagnostic.Code) (diagnostic.Severity, bool) {
+			if code == diagnostic.E_CONTEXT_CANCELLED {
 				sd.cancelReported = true
 			}
 			if reportsTheRun(code) {
@@ -169,30 +169,30 @@ func (sd *streamDecoder) revalidateRoot(ctx context.Context, idx *docIndex, row 
 			}
 			return sev, true
 		},
-		func(issue diag.Issue) diag.Issue {
+		func(issue diagnostic.Issue) diagnostic.Issue {
 			if reportsTheRun(issue.Code()) {
 				return issue
 			}
-			return diagbuild.OnRoot(issue, sev, "revalidation of", root)
+			return diagnosticbuild.OnRoot(issue, sev, "revalidation of", root)
 		})
 }
 
-// rowFindings returns the failures err holds. Every error of the validator is a *[diag.ResultError], so any
-// other is this package's defect, a Fatal E_INTERNAL.
-func rowFindings(_ instance.ValidInstance, err error) diag.Result {
+// rowFindings returns the failures err holds. Every error of the validator is a *[diagnostic.ResultError], so
+// any other is this package's defect, a Fatal E_INTERNAL.
+func rowFindings(_ instance.ValidInstance, err error) diagnostic.Result {
 	if err == nil {
-		return diag.Result{}
+		return diagnostic.Result{}
 	}
-	if re, ok := errors.AsType[*diag.ResultError](err); ok {
+	if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 		return re.Result
 	}
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL, err.Error()).Build())
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL, err.Error()).Build())
 	return c.Result()
 }
 
 // repeatedListings returns the path of each listing res refuses as a repeat.
-func repeatedListings(res diag.Result) map[string]bool {
+func repeatedListings(res diagnostic.Result) map[string]bool {
 	var out map[string]bool
 	for issue := range res.Issues() {
 		if issue.Code() == instance.E_DUPLICATE_EDGE {
@@ -225,8 +225,8 @@ func withoutListings(t schema.Type, edges map[string][]edgeWire, base path.Path,
 
 // reportsTheRun reports whether code states something about the run and not the data. Such an issue keeps its
 // severity.
-func reportsTheRun(code diag.Code) bool {
-	return code == diag.E_CONTEXT_CANCELLED || code == diag.E_INTERNAL
+func reportsTheRun(code diagnostic.Code) bool {
+	return code == diagnostic.E_CONTEXT_CANCELLED || code == diagnostic.E_INTERNAL
 }
 
 // rebuildRawProperties inverts the wire encoding to the validator's input shape: edges become

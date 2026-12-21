@@ -12,20 +12,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 // loadNoErr loads a schema that must complete without errors, and returns the result so a test can read its
 // warnings.
-func loadNoErr(t *testing.T, source string) (schema.Schema, diag.Result) {
+func loadNoErr(t *testing.T, source string) (schema.Schema, diagnostic.Result) {
 	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), source, "main.yammm", schema.WithWarnings(warn))
 	})
-	require.NoError(t, diagtest.Err(res))
+	require.NoError(t, diagnostictest.Err(res))
 	require.False(t, s.IsZero(), "schema returned nil despite no errors")
 	return s, res
 }
@@ -50,7 +50,7 @@ func place(span location.Span) string {
 }
 
 // issueLines returns each issue as its code, place and message, then each related message and place.
-func issueLines(res diag.Result) []string {
+func issueLines(res diagnostic.Result) []string {
 	var lines []string
 	for issue := range res.Issues() {
 		parts := []string{fmt.Sprintf("%s@%s %s", issue.Code(), place(issue.Span()), issue.Message())}
@@ -64,9 +64,9 @@ func issueLines(res diag.Result) []string {
 
 // loadWithLib loads main beside lib, which main can import from "./lib". Each is the text after its schema
 // line.
-func loadWithLib(t *testing.T, main, lib string) (schema.Schema, diag.Result) {
+func loadWithLib(t *testing.T, main, lib string) (schema.Schema, diagnostic.Result) {
 	t.Helper()
-	return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	return diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(t.Context(), map[string][]byte{
 			"main.yammm": []byte("schema \"main\"\n" + main),
 			"lib.yammm":  []byte("schema \"lib\"\n" + lib),
@@ -74,8 +74,8 @@ func loadWithLib(t *testing.T, main, lib string) (schema.Schema, diag.Result) {
 	})
 }
 
-func codeCounts(res diag.Result) map[diag.Code]int {
-	counts := make(map[diag.Code]int)
+func codeCounts(res diagnostic.Result) map[diagnostic.Code]int {
+	counts := make(map[diagnostic.Code]int)
 	for issue := range res.Issues() {
 		counts[issue.Code()]++
 	}
@@ -83,7 +83,7 @@ func codeCounts(res diag.Result) map[diag.Code]int {
 }
 
 // wantCounts asserts an exact issue count for every code in want, and that the result holds no other issue.
-func wantCounts(t *testing.T, res diag.Result, want map[diag.Code]int) {
+func wantCounts(t *testing.T, res diagnostic.Result, want map[diagnostic.Code]int) {
 	t.Helper()
 	counts := codeCounts(res)
 	total := 0
@@ -94,35 +94,35 @@ func wantCounts(t *testing.T, res diag.Result, want map[diag.Code]int) {
 	assert.Equal(t, total, res.Len(), "%v", res)
 }
 
-func loadSourcesErr(t *testing.T, sources map[string][]byte) diag.Result {
+func loadSourcesErr(t *testing.T, sources map[string][]byte) diagnostic.Result {
 	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadSourcesWithEntry(t.Context(), sources, "main.yammm", schema.WithModuleRoot(t.TempDir()), schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "load should fail")
-	require.Error(t, diagtest.Err(res))
+	require.Error(t, diagnostictest.Err(res))
 	return res
 }
 
 // issuesOf loads body under a schema line and returns every issue.
-func issuesOf(t *testing.T, body string) diag.Result {
+func issuesOf(t *testing.T, body string) diagnostic.Result {
 	t.Helper()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), "schema \"s\"\n"+body, "s.yammm", schema.WithWarnings(warn))
 	})
-	assert.Equal(t, diagtest.Err(res) != nil, s.IsZero(), "a load returns a schema or an error")
+	assert.Equal(t, diagnostictest.Err(res) != nil, s.IsZero(), "a load returns a schema or an error")
 	return res
 }
 
 // requireOK logs every collected issue before it fails, so a load failure is diagnosable.
-func requireOK(t *testing.T, result diag.Result) {
+func requireOK(t *testing.T, result diagnostic.Result) {
 	t.Helper()
-	if diagtest.Err(result) != nil {
+	if diagnostictest.Err(result) != nil {
 		for _, issue := range slices.Collect(result.Issues()) {
 			t.Logf("Unexpected issue: %v", issue)
 		}
 	}
-	assert.NoError(t, diagtest.Err(result), "Unexpected errors: %v", result)
+	assert.NoError(t, diagnostictest.Err(result), "Unexpected errors: %v", result)
 }
 
 func loadOK(t *testing.T, source string) schema.Schema {
@@ -131,13 +131,13 @@ func loadOK(t *testing.T, source string) schema.Schema {
 	return s
 }
 
-func loadErr(t *testing.T, source string) diag.Result {
+func loadErr(t *testing.T, source string) diagnostic.Result {
 	t.Helper()
-	s, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, result := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), source, "test.yammm", schema.WithWarnings(warn))
 	})
 	require.True(t, s.IsZero(), "load should fail")
-	require.Error(t, diagtest.Err(result), "load should produce error diagnostics")
+	require.Error(t, diagnostictest.Err(result), "load should produce error diagnostics")
 	return result
 }
 
@@ -167,7 +167,7 @@ func writeSchemaDir(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-func issueCodes(res diag.Result) []string {
+func issueCodes(res diagnostic.Result) []string {
 	var codes []string
 	for issue := range res.Issues() {
 		codes = append(codes, issue.Code().String())

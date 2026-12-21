@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -57,9 +57,9 @@ func canonicalTimestamp(val any) (any, error) {
 	case ok:
 		return string(stored), nil
 	case isTime:
-		return val, fmt.Errorf("value: a time.Time renders as %s, which is no RFC 3339 timestamp", diag.QuoteValue(s))
+		return val, fmt.Errorf("value: a time.Time renders as %s, which is no RFC 3339 timestamp", diagnostic.QuoteValue(s))
 	}
-	return val, fmt.Errorf("value: %s is not an RFC 3339 timestamp", diag.QuoteValue(s))
+	return val, fmt.Errorf("value: %s is not an RFC 3339 timestamp", diagnostic.QuoteValue(s))
 }
 
 // timestampTextSize holds a Timestamp's stored text on the stack: no stored text is longer than its layout.
@@ -119,7 +119,7 @@ func canonicalUUID(val any) (any, error) {
 	}
 	u, ok := ParseUUID(s)
 	if !ok {
-		return val, fmt.Errorf("value: %s is not a UUID", diag.QuoteValue(s))
+		return val, fmt.Errorf("value: %s is not a UUID", diagnostic.QuoteValue(s))
 	}
 	return u.String(), nil
 }
@@ -130,7 +130,7 @@ func canonicalDate(val any) (any, error) {
 	if t, ok := val.(time.Time); ok {
 		s, readsBack := DateText(t)
 		if !readsBack {
-			return val, fmt.Errorf("value: a time.Time renders as %s, which is no YYYY-MM-DD date", diag.QuoteValue(s))
+			return val, fmt.Errorf("value: a time.Time renders as %s, which is no YYYY-MM-DD date", diagnostic.QuoteValue(s))
 		}
 		return s, nil
 	}
@@ -140,7 +140,7 @@ func canonicalDate(val any) (any, error) {
 	}
 	t, err := time.Parse(time.DateOnly, s)
 	if err != nil {
-		return val, fmt.Errorf("value: %s is not a YYYY-MM-DD date", diag.QuoteValue(s))
+		return val, fmt.Errorf("value: %s is not a YYYY-MM-DD date", diagnostic.QuoteValue(s))
 	}
 	return t.Format(time.DateOnly), nil
 }

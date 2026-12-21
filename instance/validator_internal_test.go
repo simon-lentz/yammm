@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/eval"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
@@ -31,7 +31,7 @@ import (
 // judged is one expression, the issues its load draws, and its evaluation on each scope.
 type judged struct {
 	source  string
-	issues  []diag.Issue
+	issues  []diagnostic.Issue
 	answers []answer
 }
 
@@ -71,7 +71,7 @@ func judgeAll(tb testing.TB, sources []string, scopes ...*eval.Scope) []judged {
 func judgeBatch(tb testing.TB, sources []string, scopes []*eval.Scope) []judged {
 	tb.Helper()
 	text := orderText(tb, sources)
-	_, res := diagtest.Capture(tb, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, res := diagnostictest.Capture(tb, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(tb.Context(), text, "s.yammm", schema.WithWarnings(warn))
 	})
 	require.False(tb, res.LimitReached())
@@ -143,7 +143,7 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 	t.Parallel()
 	rows := []struct {
 		invariant string
-		code      diag.Code
+		code      diagnostic.Code
 		want      string // a fragment of the load's message
 		evaluator string // a fragment of the evaluation's error, or answersFalse or holds
 	}{
@@ -412,7 +412,7 @@ func TestEvaluator_HonorsNothingTheLoadRefuses(t *testing.T) {
 	var held []string
 	for i, j := range judgeAll(t, sources, orderScope(t, nil)) {
 		row, got := rows[i], j.answers[0]
-		at := slices.IndexFunc(j.issues, func(issue diag.Issue) bool {
+		at := slices.IndexFunc(j.issues, func(issue diagnostic.Issue) bool {
 			return issue.Code() == row.code && strings.Contains(issue.Message(), row.want)
 		})
 		if assert.GreaterOrEqual(t, at, 0, "%s: no %s mentions %q: %v", row.invariant, row.code, row.want, j.issues) {
@@ -563,7 +563,7 @@ func TestEvaluator_ErrsOnEveryInstanceWhereTheLoadRefusesAnOperand(t *testing.T)
 	for _, j := range judgeAll(t, sources, scopes...) {
 		// Three rules refuse by kind what an evaluation may answer: a guard's alternatives agree, the order ranks
 		// no instance, and a member is read only from a value whose every alternative has members.
-		byKind := slices.ContainsFunc(j.issues, func(issue diag.Issue) bool {
+		byKind := slices.ContainsFunc(j.issues, func(issue diagnostic.Issue) bool {
 			return strings.Contains(issue.Message(), "of its receiver's kind") || strings.Contains(issue.Message(), "the total order ranks") ||
 				strings.Contains(issue.Message(), "is read from a value that may be")
 		})

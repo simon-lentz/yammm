@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -35,7 +35,7 @@ func edgeProperties(rel relationship) []edgeProperty {
 
 // relationshipConstraints derives the constraints of one relationship type from every relation of the closure
 // that writes it.
-func (c Config) relationshipConstraints(s schema.Schema, rel relationship, collector *diag.Collector) []Constraint {
+func (c Config) relationshipConstraints(s schema.Schema, rel relationship, collector *diagnostic.Collector) []Constraint {
 	var notNull, typed []Constraint
 	for _, p := range edgeProperties(rel) {
 		required := requiredOnType(s, rel, p, collector)
@@ -71,7 +71,7 @@ func edgeTypeUnion(p edgeProperty) string {
 
 // requiredOnType reports whether every relation of rel declares p required. A relation that does not, beside
 // one that does, draws [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED].
-func requiredOnType(s schema.Schema, rel relationship, p edgeProperty, collector *diag.Collector) bool {
+func requiredOnType(s schema.Schema, rel relationship, p edgeProperty, collector *diagnostic.Collector) bool {
 	var requiring schema.Property
 	for _, d := range p.decls {
 		if d.IsRequired() {
@@ -92,14 +92,14 @@ func requiredOnType(s schema.Schema, rel relationship, p edgeProperty, collector
 		if declared {
 			at, how = d.Span(), "holds it optional"
 		}
-		collector.Collect(diag.NewIssue(diag.Warning, W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED,
+		collector.Collect(diagnostic.NewIssue(diagnostic.Warning, W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED,
 			fmt.Sprintf("edge property %q of relationship type %q is required in one declaration, and the relation %s declared on type %q %s; one relationship type holds one NOT NULL for every edge, so its NOT NULL is omitted",
 				p.name, rel.name, r.Name(), schema.TagForm(s, r.OwnerID()), how)).
 			WithSpan(at).
-			WithRelated(diag.RelatedInfo{Span: requiring.Span(), Message: "declared required here"}).
-			WithDetail(diag.DetailKeyFormat, "neo4j").
-			WithDetail(diag.DetailKeyRelation, rel.name).
-			WithDetail(diag.DetailKeyProperty, p.name).
+			WithRelated(diagnostic.RelatedInfo{Span: requiring.Span(), Message: "declared required here"}).
+			WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+			WithDetail(diagnostic.DetailKeyRelation, rel.name).
+			WithDetail(diagnostic.DetailKeyProperty, p.name).
 			Build())
 		return false
 	}

@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -84,8 +84,8 @@ func (s IntegrityStatus) String() string {
 }
 
 // Stat reads a .ys document's header and summarizes its body without a schema. It can accept a document that
-// [Unmarshal] refuses, and its error, a *[diag.ResultError], holds at most 100 failures. It returns a nil
-// Info for a document it cannot decode, one whose header or types table breaks a rule, and a cancelled
+// [Unmarshal] refuses, and its error, a *[diagnostic.ResultError], holds at most 100 failures. It returns a
+// nil Info for a document it cannot decode, one whose header or types table breaks a rule, and a cancelled
 // context, and an Info beside the error for any other break, so read the error first. It panics if ctx is
 // nil.
 func Stat(ctx context.Context, data []byte) (*Info, error) {
@@ -98,12 +98,12 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 
 	sd := newStreamDecoder(data, schema.Schema{}, newConfig(nil))
 	if err := checkDocument(data); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 
 	if err := sd.decodeHeader(); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 	if sd.collector.HasErrors() {
@@ -112,7 +112,7 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 
 	groups, diags, err := sd.decodeSections()
 	if err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 	integrityStatus, err := sd.validateBody(ctx, groups, diags)
@@ -144,8 +144,8 @@ const MaxHeaderSize = 16 * 1024 * 1024
 // ReadHeader reads a .ys document's header and types table from r, within [MaxHeaderSize] bytes, without
 // decoding the body or verifying the integrity hash. It accepts a schema hash algorithm this package does not
 // read, and [Header.SchemaHashMatches] compares the header with a loaded schema. It returns nil and a
-// *[diag.ResultError] for a header it refuses: a truncated one is E_SNAPSHOT_MALFORMED, and an error from r a
-// Fatal E_SNAPSHOT_IO.
+// *[diagnostic.ResultError] for a header it refuses: a truncated one is E_SNAPSHOT_MALFORMED, and an error
+// from r a Fatal E_SNAPSHOT_IO.
 func ReadHeader(ctx context.Context, r io.Reader) (*Header, error) {
 	if ctx == nil {
 		panic("snapshot.ReadHeader: nil context")
@@ -167,9 +167,9 @@ func readHeader(r io.Reader) (*Header, error) {
 
 	if err := sd.decodeHeader(); err != nil {
 		if lr.readErr != nil {
-			sd.collector.Collect(diag.NewIssue(diag.Fatal, E_SNAPSHOT_IO,
+			sd.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, E_SNAPSHOT_IO,
 				"read header: "+lr.readErr.Error()).
-				WithDetail(diag.DetailKeyDetail, lr.readErr.Error()).
+				WithDetail(diagnostic.DetailKeyDetail, lr.readErr.Error()).
 				Build())
 			return nil, sd.collector.Err()
 		}
@@ -177,14 +177,14 @@ func readHeader(r io.Reader) (*Header, error) {
 		if lr.exceeded {
 			msg = fmt.Sprintf("header exceeded MaxHeaderSize (%d bytes)", MaxHeaderSize)
 		}
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, msg).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, msg).Build())
 		return nil, sd.collector.Err()
 	}
 	if sd.collector.HasErrors() {
 		return nil, sd.collector.Err()
 	}
 	if err := checkText(read.Bytes()[:sd.typesEnd]); err != nil {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 

@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/ident"
 	"github.com/simon-lentz/yammm/schema"
@@ -170,7 +170,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	}
 	var data []byte
 	if target == cypherTarget {
-		var genResult diag.Result
+		var genResult diagnostic.Result
 		data, genResult = cypherScript(cypherConfig, s)
 		sink.Add(genResult)
 		if cli.Failed(genResult) {
@@ -215,7 +215,7 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 
 // cypherScript renders every constraint, then every index, each statement on its own line and ended by ";".
 // The script is nil on an error.
-func cypherScript(c cypher.Config, s schema.Schema) ([]byte, diag.Result) {
+func cypherScript(c cypher.Config, s schema.Schema) ([]byte, diagnostic.Result) {
 	constraints, indexes, result := cli.GenerateCypher(c, s)
 	if cli.Failed(result) {
 		return nil, result

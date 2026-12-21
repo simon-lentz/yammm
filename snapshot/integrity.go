@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // verifyIntegrity returns zero when the caller skips the check. A header that holds no hash is a mismatch.
@@ -18,11 +18,11 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 	// The header decoded as an object, so a miss means it has no integrity_hash.
 	prefix, suffix, ok := integrityHashSpans(sd.data)
 	if !ok || sd.header.IntegrityHash == "" {
-		issue := diag.NewIssue(diag.Error, E_SNAPSHOT_INTEGRITY_MISMATCH,
+		issue := diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_INTEGRITY_MISMATCH,
 			"integrity_hash holds no hash, so nothing attests the document's content").
-			WithDetail(diag.DetailKeyExpectedHash, "")
+			WithDetail(diagnostic.DetailKeyExpectedHash, "")
 		if ok {
-			issue = issue.WithDetail(diag.DetailKeyGotHash, sha256Sum(prefix, emptyJSONString, suffix))
+			issue = issue.WithDetail(diagnostic.DetailKeyGotHash, sha256Sum(prefix, emptyJSONString, suffix))
 		}
 		sd.collector.Collect(issue.
 			WithHint("a writer stores the hash it computed; skip the check to read an unsigned document").
@@ -32,10 +32,10 @@ func (sd *streamDecoder) verifyIntegrity() IntegrityStatus {
 
 	h := sha256Sum(prefix, emptyJSONString, suffix)
 	if h != sd.header.IntegrityHash {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_INTEGRITY_MISMATCH,
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_INTEGRITY_MISMATCH,
 			"integrity hash does not match document content").
-			WithDetail(diag.DetailKeyExpectedHash, sd.header.IntegrityHash).
-			WithDetail(diag.DetailKeyGotHash, h).
+			WithDetail(diagnostic.DetailKeyExpectedHash, sd.header.IntegrityHash).
+			WithDetail(diagnostic.DetailKeyGotHash, h).
 			WithHint("the file may be corrupted, truncated, or modified").
 			Build())
 		return IntegrityMismatch

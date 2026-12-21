@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/value"
@@ -42,9 +42,9 @@ func literalWireKey(key []any) string {
 // read back or is not in the form its kind stores, and reports whether it stands. A row of -1 names no type.
 func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool {
 	if i := unreadableWireComponent(key); i >= 0 {
-		sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
-			fmt.Sprintf("%s %s, whose component %d is not a scalar graph.ParseKey reads back", what, diag.CutValue(literalWireKey(key)), i)).
-			WithDetail(diag.DetailKeyPK, literalWireKey(key)).
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED,
+			fmt.Sprintf("%s %s, whose component %d is not a scalar graph.ParseKey reads back", what, diagnostic.CutValue(literalWireKey(key)), i)).
+			WithDetail(diagnostic.DetailKeyPK, literalWireKey(key)).
 			Build())
 		return false
 	}
@@ -59,10 +59,10 @@ func (sd *streamDecoder) checkReferenceKey(what string, row int, key []any) bool
 	if !ok {
 		return true
 	}
-	sd.collector.Collect(diag.NewIssue(diag.Error, E_SNAPSHOT_MALFORMED,
-		fmt.Sprintf("%s %s, which %s", what, diag.CutValue(literalWireKey(key)), reason)).
-		WithDetail(diag.DetailKeyType, sd.refAt(row)).
-		WithDetail(diag.DetailKeyPK, literalWireKey(key)).
+	sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED,
+		fmt.Sprintf("%s %s, which %s", what, diagnostic.CutValue(literalWireKey(key)), reason)).
+		WithDetail(diagnostic.DetailKeyType, sd.refAt(row)).
+		WithDetail(diagnostic.DetailKeyPK, literalWireKey(key)).
 		Build())
 	return false
 }
@@ -102,7 +102,7 @@ func keyFormFault(i int, component any, name string, c schema.Constraint) (strin
 		return "", false
 	}
 	return fmt.Sprintf("spells component %d in a form its %s key property %q does not store; it stores %s",
-		i, schema.ResolveAlias(c).Kind(), name, diag.QuoteValue(fmt.Sprint(stored))), true
+		i, schema.ResolveAlias(c).Kind(), name, diagnostic.QuoteValue(fmt.Sprint(stored))), true
 }
 
 // keyFault is [keyFormFault] for the first component of key, stated for an instance of t, that has a fault. It

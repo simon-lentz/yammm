@@ -10,7 +10,7 @@ import (
 	"github.com/alecthomas/participle/v2"
 	"github.com/alecthomas/participle/v2/lexer"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -18,17 +18,17 @@ import (
 // position. The tree is never nil: a source that fails outright yields an empty file node. sourceID names the
 // source that spans belong to, and the zero SourceID is supported. A source can start with one UTF-8 byte
 // order mark: it is skipped, and every span still counts it, as three bytes and one column of line 1.
-func Parse(src []byte, sourceID location.SourceID) (*File, []diag.Issue) {
+func Parse(src []byte, sourceID location.SourceID) (*File, []diagnostic.Issue) {
 	file, _, issues := parseSource(string(src), sourceID, false)
 	return file, issues
 }
 
 // LexAndParse is [Parse] plus the tokens [Lex] returns, from a single lex.
-func LexAndParse(src string, sourceID location.SourceID) (*File, []Token, []diag.Issue) {
+func LexAndParse(src string, sourceID location.SourceID) (*File, []Token, []diagnostic.Issue) {
 	return parseSource(src, sourceID, true)
 }
 
-func parseSource(text string, sourceID location.SourceID, withTokens bool) (*File, []Token, []diag.Issue) {
+func parseSource(text string, sourceID location.SourceID, withTokens bool) (*File, []Token, []diagnostic.Issue) {
 	b := parsed(text, sourceID)
 
 	var stream []Token
@@ -82,7 +82,7 @@ func (b *builder) checkSourceText() {
 			continue
 		}
 		for f, ok := nextTextFault(t.Value, 0); ok; f, ok = nextTextFault(t.Value, f.end) {
-			b.report(diag.Error, InvalidSyntax,
+			b.report(diagnostic.Error, InvalidSyntax,
 				b.spanFromOffsets(t.Pos.Offset+f.start, t.Pos.Offset+f.end), f.why)
 		}
 	}
@@ -129,9 +129,9 @@ type builder struct {
 	counted   int
 
 	file   *File
-	issues []diag.Issue
+	issues []diagnostic.Issue
 
-	unparsed []diag.Issue
+	unparsed []diagnostic.Issue
 
 	// docUsed holds the index in toks of each block comment a declaration attached or recovery skipped; every
 	// other one is reported.
@@ -181,7 +181,7 @@ func (b *builder) parseHeader(plex *lexer.PeekingLexer) {
 		from := plex.Peek().Pos.Offset
 		past, _ := resumeFloor(refused)
 		b.docBefore(from)
-		b.syntaxErr(diag.Fatal, refused, "in the schema header", from, past)
+		b.syntaxErr(diagnostic.Fatal, refused, "in the schema header", from, past)
 		r := b.fileResume(true)
 		r.atLeastOne = false
 		b.skip(plex, past, r)
@@ -201,7 +201,7 @@ func (b *builder) parseHeader(plex *lexer.PeekingLexer) {
 	if !IsIdentifier(name) {
 		b.reportf(InvalidName, b.file.NameSpan,
 			"schema name %s is not an identifier: it must begin with an ASCII letter and hold only ASCII letters, digits and underscores",
-			diag.QuoteValue(name))
+			diagnostic.QuoteValue(name))
 		b.file.SchemaNameFailed = true
 		return
 	}
@@ -222,7 +222,7 @@ func (b *builder) parseImports(plex *lexer.PeekingLexer) {
 			},
 			func(_ *importNode, strict participle.Error, next int) bool { return !refusedBeyond(strict, next) })
 		if err != nil {
-			b.failed(plex, err, diag.Error, "in an import declaration", func(past int, _ bool) bool {
+			b.failed(plex, err, diagnostic.Error, "in an import declaration", func(past int, _ bool) bool {
 				return b.skip(plex, past, b.fileResume(true))
 			})
 			if imp != nil {
@@ -283,7 +283,7 @@ func (b *builder) parseDecls(plex *lexer.PeekingLexer) {
 			first := b.tokenAt(plex.Peek().Pos.Offset)
 			begun = begun || b.beginsDeclaration(first)
 			b.recordLost(first)
-			b.failed(plex, deeperErr(dtErr, headErr), diag.Error, "in a declaration", func(past int, _ bool) bool {
+			b.failed(plex, deeperErr(dtErr, headErr), diagnostic.Error, "in a declaration", func(past int, _ bool) bool {
 				return b.skip(plex, past, b.fileResume(!begun))
 			})
 			continue
@@ -356,13 +356,13 @@ func (b *builder) parseMembers(plex *lexer.PeekingLexer, nt *TypeDecl) int {
 		switch {
 		case t.EOF():
 			if !covered {
-				b.reportUnparsed(diag.Error, b.pointAt(t.Pos), "unexpected end of input in a type body")
+				b.reportUnparsed(diagnostic.Error, b.pointAt(t.Pos), "unexpected end of input in a type body")
 			}
 			nt.LostMember = true
 			return len(b.src)
 		case b.declarationAt(i, true):
 			if !covered {
-				b.reportUnparsed(diag.Error, b.tokenSpan(t), `type body has no closing "}" before this declaration`)
+				b.reportUnparsed(diagnostic.Error, b.tokenSpan(t), `type body has no closing "}" before this declaration`)
 			}
 			nt.LostMember = true
 			return b.endBefore(t.Pos.Offset)
@@ -374,7 +374,7 @@ func (b *builder) parseMembers(plex *lexer.PeekingLexer, nt *TypeDecl) int {
 		m, err := b.tryMember(plex)
 		if err != nil {
 			from := t.Pos.Offset
-			covered = b.failed(plex, err, diag.Error, "in a type body", func(past int, ends bool) bool {
+			covered = b.failed(plex, err, diagnostic.Error, "in a type body", func(past int, ends bool) bool {
 				if ends {
 					advanceTo(plex, past)
 					return false
@@ -554,7 +554,7 @@ func (b *builder) addInvariant(nt *TypeDecl, inv *invNode) {
 	// refuse does not.
 	if err == nil || errors.Is(err, errRefusedText) {
 		for _, d := range res.Diags {
-			b.report(diag.Error, InvalidInvariant, b.spanFromOffsets(d.Start, d.End), d.Msg)
+			b.report(diagnostic.Error, InvalidInvariant, b.spanFromOffsets(d.Start, d.End), d.Msg)
 		}
 	}
 	nt.Invariants = append(nt.Invariants, &Invariant{
@@ -1040,7 +1040,7 @@ func (b *builder) useDoc(i int) {
 func (b *builder) reportStrayDocs() {
 	for i := range b.toks {
 		if t := &b.toks[i]; t.Type == b.ps.tok.docComment && !b.docUsed[i] {
-			b.reportUnparsed(diag.Error, b.tokenSpan(t), "block comment is not directly before a declaration that takes one")
+			b.reportUnparsed(diagnostic.Error, b.tokenSpan(t), "block comment is not directly before a declaration that takes one")
 		}
 	}
 }
@@ -1048,7 +1048,7 @@ func (b *builder) reportStrayDocs() {
 // failed reports one diagnostic for a construct that did not parse, after resync, since only then is the
 // construct's whole extent known. It reports whether that diagnostic also stands for the missing end of the
 // enclosing body.
-func (b *builder) failed(plex *lexer.PeekingLexer, err participle.Error, sev diag.Severity, what string, resync func(past int, ends bool) bool) bool {
+func (b *builder) failed(plex *lexer.PeekingLexer, err participle.Error, sev diagnostic.Severity, what string, resync func(past int, ends bool) bool) bool {
 	from := plex.Peek().Pos.Offset
 	b.docBefore(from)
 	inside := resync(resumeFloor(err))
@@ -1070,7 +1070,7 @@ func resumeFloor(err participle.Error) (past int, ends bool) {
 
 // syntaxErr turns a participle failure into one diagnostic. A malformed numeric literal anywhere in [from,
 // to) owns it, and after that a List nested past the bound.
-func (b *builder) syntaxErr(sev diag.Severity, err participle.Error, what string, from, to int) {
+func (b *builder) syntaxErr(sev diagnostic.Severity, err participle.Error, what string, from, to int) {
 	if bad := b.firstInvalidNumber(from, to); bad != nil {
 		b.reportUnparsed(sev, b.tokenSpan(bad), InvalidNumberMessage(bad.Value))
 		return
@@ -1096,23 +1096,23 @@ func (b *builder) firstInvalidNumber(from, to int) *lexer.Token {
 	return nil
 }
 
-func (b *builder) report(sev diag.Severity, code diag.Code, span location.Span, msg string) {
-	b.issues = append(b.issues, diag.NewIssue(sev, code, msg).WithSpan(span).Build())
+func (b *builder) report(sev diagnostic.Severity, code diagnostic.Code, span location.Span, msg string) {
+	b.issues = append(b.issues, diagnostic.NewIssue(sev, code, msg).WithSpan(span).Build())
 }
 
 // reportUnparsed reports E_SYNTAX for text the grammar does not match, and records the issue for
 // [File.Unparsed].
-func (b *builder) reportUnparsed(sev diag.Severity, span location.Span, msg string) {
-	issue := diag.NewIssue(sev, InvalidSyntax, msg).WithSpan(span).Build()
+func (b *builder) reportUnparsed(sev diagnostic.Severity, span location.Span, msg string) {
+	issue := diagnostic.NewIssue(sev, InvalidSyntax, msg).WithSpan(span).Build()
 	b.issues = append(b.issues, issue)
 	b.unparsed = append(b.unparsed, issue)
 }
 
-func (b *builder) reportf(code diag.Code, span location.Span, format string, args ...any) {
-	b.report(diag.Error, code, span, fmt.Sprintf(format, args...))
+func (b *builder) reportf(code diagnostic.Code, span location.Span, format string, args ...any) {
+	b.report(diagnostic.Error, code, span, fmt.Sprintf(format, args...))
 }
 
-func compareIssues(a, c diag.Issue) int {
+func compareIssues(a, c diagnostic.Issue) int {
 	if d := a.Span().Compare(c.Span()); d != 0 {
 		return d
 	}

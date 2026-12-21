@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -167,10 +167,10 @@ func (b *SchemaBuilder) edgeStateFor(rel schema.Relation) *edgeState {
 }
 
 // Build returns the RawInstance, whose property map and edge objects are copies. When any call made a fault
-// it returns a *[diag.ResultError] holding one issue for each, under the validator's codes.
+// it returns a *[diagnostic.ResultError] holding one issue for each, under the validator's codes.
 func (b *SchemaBuilder) Build() (RawInstance, error) {
 	if len(b.faults) > 0 {
-		c := diag.NewCollector(diag.NoLimit)
+		c := diagnostic.NewCollector(diagnostic.NoLimit)
 		for _, f := range b.faults {
 			c.Collect(f.render(b.typeName))
 		}
@@ -196,15 +196,15 @@ func (b *SchemaBuilder) Build() (RawInstance, error) {
 }
 
 // record keeps issue for Build, with the call that drew it.
-func (b *SchemaBuilder) record(callerPC uintptr, issue diag.Issue) {
+func (b *SchemaBuilder) record(callerPC uintptr, issue diagnostic.Issue) {
 	b.faults = append(b.faults, buildFault{issue: issue, callerPC: callerPC})
 }
 
 // otherKind is the E_UNKNOWN_FIELD for a name the type declares as the other kind of member.
-func (b *SchemaBuilder) otherKind(name, why string) diag.Issue {
-	issue := diag.NewIssue(diag.Error, E_UNKNOWN_FIELD, diag.QuoteValue(name)+" "+why).
+func (b *SchemaBuilder) otherKind(name, why string) diagnostic.Issue {
+	issue := diagnostic.NewIssue(diagnostic.Error, E_UNKNOWN_FIELD, diagnostic.QuoteValue(name)+" "+why).
 		WithDetails(typeField(b.typeName, name)...)
-	return diagbuild.PlaceAt(issue, Provenance{}, path.Root.Key(name)).Build()
+	return diagnosticbuild.PlaceAt(issue, Provenance{}, path.Root.Key(name)).Build()
 }
 
 func (b *SchemaBuilder) resolveRelation(name string) (schema.Relation, bool) {

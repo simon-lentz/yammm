@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/snapshot"
 )
@@ -76,7 +76,7 @@ func TestReadHeader_ReaderErrors(t *testing.T) {
 	cases := []struct {
 		name string
 		err  error
-		want diag.Code
+		want diagnostic.Code
 	}{
 		{"io.EOF", io.EOF, snapshot.E_SNAPSHOT_MALFORMED},
 		{"io.ErrUnexpectedEOF", io.ErrUnexpectedEOF, snapshot.E_SNAPSHOT_MALFORMED},
@@ -86,17 +86,17 @@ func TestReadHeader_ReaderErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, result := headerIssues(t, &errReader{err: tc.err})
-			require.Error(t, diagtest.Err(result), "reader error should error")
-			var issues []diag.Issue
+			require.Error(t, diagnostictest.Err(result), "reader error should error")
+			var issues []diagnostic.Issue
 			for issue := range result.Errors() {
 				issues = append(issues, issue)
 			}
 			require.Len(t, issues, 1, "%s", tc.name)
 			assert.Equal(t, tc.want, issues[0].Code(), "%s", tc.name)
 			if tc.want == snapshot.E_SNAPSHOT_IO {
-				assert.Equal(t, diag.Fatal, issues[0].Severity(), "an I/O failure is Fatal")
+				assert.Equal(t, diagnostic.Fatal, issues[0].Severity(), "an I/O failure is Fatal")
 				assert.Equal(t, "read header: "+tc.err.Error(), issues[0].Message())
-				assert.Contains(t, issues[0].Details(), diag.Detail{Key: diag.DetailKeyDetail, Value: tc.err.Error()})
+				assert.Contains(t, issues[0].Details(), diagnostic.Detail{Key: diagnostic.DetailKeyDetail, Value: tc.err.Error()})
 			}
 		})
 	}

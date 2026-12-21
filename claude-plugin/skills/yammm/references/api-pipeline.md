@@ -68,18 +68,18 @@ func build(ctx context.Context, jsonData []byte) error {
 
 ## Errors
 
-A call that judges its input returns its failures as one `*diag.ResultError`. A code is a variable of the package that declares it, such as `schema.E_SYNTAX` or `graph.E_DUPLICATE_PK`.
+A call that judges its input returns its failures as one `*diagnostic.ResultError`. A code is a variable of the package that declares it, such as `schema.E_SYNTAX` or `graph.E_DUPLICATE_PK`.
 
 ```go
 if errors.Is(err, instance.E_CONSTRAINT_FAIL) { /* one code */ }
-if re, ok := errors.AsType[*diag.ResultError](err); ok {
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 	for issue := range re.Result.Issues() {
 		log.Println(issue.Code(), issue.Path(), issue.Span(), issue.Message())
 	}
 }
 ```
 
-Warnings are never in the error, and are lost without a callback. Pass `WithWarnings(func(diag.Issue))` from the call's package to the `schema` loads, `snapshot.Unmarshal`, `snapshot.Verify`, `cypher.Config.Constraints` and `neo4j.Diff`.
+Warnings are never in the error, and are lost without a callback. Pass `WithWarnings(func(diagnostic.Issue))` from the call's package to the `schema` loads, `snapshot.Unmarshal`, `snapshot.Verify`, `cypher.Config.Constraints` and `neo4j.Diff`.
 
 ## Load
 

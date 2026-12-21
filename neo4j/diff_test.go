@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/neo4j"
@@ -1131,12 +1131,12 @@ func TestDiff_AConstraintServesTheIndexOverItsKey(t *testing.T) {
 func TestDiff_AnEmptyDatabaseCreatesEverything(t *testing.T) {
 	t.Parallel()
 	s := loadFixture(t, "diff")
-	var warnings []diag.Issue
+	var warnings []diagnostic.Issue
 	c := cypher.Config{Edition: cypher.Community, NodeKeys: true}
-	plan, err := neo4j.Diff(c, s, nil, nil, neo4j.WithWarnings(func(is diag.Issue) { warnings = append(warnings, is) }))
+	plan, err := neo4j.Diff(c, s, nil, nil, neo4j.WithWarnings(func(is diagnostic.Issue) { warnings = append(warnings, is) }))
 	require.NoError(t, err)
-	var generated []diag.Issue
-	constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) { generated = append(generated, is) }))
+	var generated []diagnostic.Issue
+	constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) { generated = append(generated, is) }))
 	require.NoError(t, err)
 	indexes, err := c.Indexes(s)
 	require.NoError(t, err)
@@ -1181,15 +1181,15 @@ func TestDiff_ReportsEveryFailureOfOneCall(t *testing.T) {
 			warnings: []string{"W_NEO4J_EDITION_CONSTRAINT_OMITTED", "W_NEO4J_NODE_KEY_UNSUPPORTED"},
 		},
 	} {
-		var warnings []diag.Issue
-		plan, err := neo4j.Diff(tc.c, loadString(t, tc.src), tc.rows, nil, neo4j.WithWarnings(func(is diag.Issue) { warnings = append(warnings, is) }))
+		var warnings []diagnostic.Issue
+		plan, err := neo4j.Diff(tc.c, loadString(t, tc.src), tc.rows, nil, neo4j.WithWarnings(func(is diagnostic.Issue) { warnings = append(warnings, is) }))
 		assert.Empty(t, cmp.Diff(neo4j.Plan{}, plan))
-		assert.Equal(t, tc.want, slices.Sorted(slices.Values(codes(slices.Collect(diagtest.Failures(t, err).Issues())))))
+		assert.Equal(t, tc.want, slices.Sorted(slices.Values(codes(slices.Collect(diagnostictest.Failures(t, err).Issues())))))
 		assert.Equal(t, tc.warnings, slices.Sorted(slices.Values(codes(warnings))))
 	}
 }
 
-func codes(issues []diag.Issue) []string {
+func codes(issues []diagnostic.Issue) []string {
 	var out []string
 	for _, is := range issues {
 		out = append(out, is.Code().String())
@@ -1247,7 +1247,7 @@ func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 		plan, err := neo4j.Diff(cypher.Config{}, s, tc.constraints, tc.indexes)
 		assert.Empty(t, cmp.Diff(neo4j.Plan{}, plan))
 		var got []string
-		for is := range diagtest.Failures(t, err).Issues() {
+		for is := range diagnostictest.Failures(t, err).Issues() {
 			assert.Equal(t, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT, is.Code())
 			got = append(got, is.Message())
 		}
@@ -1265,8 +1265,8 @@ func TestDiff_RemoteRowFailuresArriveInOneOrder(t *testing.T) {
 	}
 	for range 100 {
 		_, err := neo4j.Diff(cypher.Config{}, s, nil, rows)
-		kept := diag.NewCollector(1)
-		kept.Merge(diagtest.Failures(t, err))
+		kept := diagnostic.NewCollector(1)
+		kept.Merge(diagnostictest.Failures(t, err))
 		issues := slices.Collect(kept.Result().Issues())
 		require.Len(t, issues, 1)
 		require.Equal(t, `remote indexes 1 and 3 share the name "a"`, issues[0].Message())

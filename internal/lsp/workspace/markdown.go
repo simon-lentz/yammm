@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
@@ -115,7 +115,7 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 		_, _, err = location.ResolveSourcePath(path)
 	}
 	if err != nil {
-		result := diag.NewCollector(diag.NoLimit)
+		result := diagnostic.NewCollector(diagnostic.NoLimit)
 		result.Collect(moduleroot.Issue(err))
 		// The refusal is Fatal, so the snapshot always comes with an error.
 		refusal, fatal := w.sched.analyzer.SnapshotForResult(analysis.Document{URI: uri}, nil, result.Result())

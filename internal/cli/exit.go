@@ -10,7 +10,7 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/snapshot"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/neo4j"
@@ -26,16 +26,16 @@ const (
 
 // runtimeCodes are the diagnostic codes that report a failure outside the input. No property of a code marks
 // it as one, so a new I/O code belongs here.
-var runtimeCodes = [...]diag.Code{
+var runtimeCodes = [...]diagnostic.Code{
 	schema.E_LOAD_IO_FAILURE, snapshot.E_SNAPSHOT_IO, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT,
-	diag.E_INTERNAL, diag.E_CONTEXT_CANCELLED,
+	diagnostic.E_INTERNAL, diagnostic.E_CONTEXT_CANCELLED,
 }
 
 // ExitForResult returns the exit code a diagnostic result earns. A failure outside the input outranks a
-// refusal of it: 3 over 1. An issue a full collector dropped counts, so it reads [diag.Result.CodeCounts] and
-// not [diag.Result.HasCode].
-func ExitForResult(result diag.Result) int {
-	for sev := diag.Fatal; sev <= diag.Hint; sev++ {
+// refusal of it: 3 over 1. An issue a full collector dropped counts, so it reads
+// [diagnostic.Result.CodeCounts] and not [diagnostic.Result.HasCode].
+func ExitForResult(result diagnostic.Result) int {
+	for sev := diagnostic.Fatal; sev <= diagnostic.Hint; sev++ {
 		counts := result.CodeCounts(sev)
 		for _, code := range runtimeCodes {
 			if counts[code] > 0 {
@@ -49,7 +49,7 @@ func ExitForResult(result diag.Result) int {
 	return ExitOK
 }
 
-func earnedExit(results []diag.Result) int {
+func earnedExit(results []diagnostic.Result) int {
 	code := ExitOK
 	for _, r := range results {
 		code = worse(code, ExitForResult(r))
@@ -58,7 +58,7 @@ func earnedExit(results []diag.Result) int {
 }
 
 // Failed reports whether result saw a Fatal or Error issue, stored or dropped.
-func Failed(result diag.Result) bool {
+func Failed(result diagnostic.Result) bool {
 	counts := result.SeverityCounts()
 	return counts.Fatal+counts.Errors > 0
 }
@@ -135,14 +135,14 @@ func ExitBecause(code int, reason string) error {
 
 // unaccountedExit returns the [clicode.CommandFailed] issue for a failing exit the document's issues do not
 // earn.
-func unaccountedExit(err error) diag.Result {
+func unaccountedExit(err error) diagnostic.Result {
 	code := ExitForError(err)
 	msg := codeText(code)
 	if e, ok := errors.AsType[*exitError](err); ok && e.reason != "" {
 		msg = e.reason
 	}
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(diag.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, strconv.Itoa(code)).Build())
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.NewIssue(diagnostic.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, strconv.Itoa(code)).Build())
 	return c.Result()
 }
 
@@ -237,15 +237,15 @@ func (j joined) Unwrap() []error { return j }
 
 // FailureResult returns err's failures as one [clicode.CommandFailed] Error per message, each carrying the
 // process exit code as its exit_code detail. It returns false when err is nil or a bare exit signal.
-func FailureResult(err error) (diag.Result, bool) {
+func FailureResult(err error) (diagnostic.Result, bool) {
 	msgs := failureMessages(err)
 	if len(msgs) == 0 {
-		return diag.Result{}, false
+		return diagnostic.Result{}, false
 	}
 	code := strconv.Itoa(ExitForError(err))
-	c := diag.NewCollector(diag.NoLimit)
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	for _, msg := range msgs {
-		c.Collect(diag.NewIssue(diag.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, code).Build())
+		c.Collect(diagnostic.NewIssue(diagnostic.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, code).Build())
 	}
 	return c.Result(), true
 }

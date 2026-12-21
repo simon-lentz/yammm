@@ -25,24 +25,24 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
 
-func errorToFatalIssue(err error) diag.Issue {
+func errorToFatalIssue(err error) diagnostic.Issue {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return diagbuild.Cancelled(err, err.Error()).Build()
+		return diagnosticbuild.Cancelled(err, err.Error()).Build()
 	}
-	return diag.NewIssue(diag.Fatal, E_LOAD_IO_FAILURE, err.Error()).Build()
+	return diagnostic.NewIssue(diagnostic.Fatal, E_LOAD_IO_FAILURE, err.Error()).Build()
 }
 
 // fatalErr returns the error of a load that err stopped: the failures prior holds, and a Fatal issue for err,
 // which joins them past loadIssueLimit.
 func fatalErr(err, prior error) error {
-	c := diag.NewCollector(diag.NoLimit)
-	if re, ok := errors.AsType[*diag.ResultError](prior); ok {
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	if re, ok := errors.AsType[*diagnostic.ResultError](prior); ok {
 		c.Merge(re.Result)
 	}
 	c.Collect(errorToFatalIssue(err))
@@ -51,8 +51,8 @@ func fatalErr(err, prior error) error {
 
 // issueErr returns the error of a load that stops, before any source is parsed, on an issue its author
 // corrects.
-func issueErr(issue diag.Issue) error {
-	c := diag.NewCollector(diag.NoLimit)
+func issueErr(issue diagnostic.Issue) error {
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	c.Collect(issue)
 	return c.Err()
 }
@@ -175,8 +175,8 @@ func (e *sourceTooLargeError) Error() string {
 }
 
 // sourceTooLargeIssue builds E_LOAD_SOURCE_TOO_LARGE for err. imp is nil for the entry.
-func sourceTooLargeIssue(err *sourceTooLargeError, imp *importDecl) diag.Issue {
-	b := diag.NewIssue(diag.Error, E_LOAD_SOURCE_TOO_LARGE, err.Error())
+func sourceTooLargeIssue(err *sourceTooLargeError, imp *importDecl) diagnostic.Issue {
+	b := diagnostic.NewIssue(diagnostic.Error, E_LOAD_SOURCE_TOO_LARGE, err.Error())
 	if imp != nil {
 		b = declarationDetails(b, imp)
 	}
@@ -211,8 +211,8 @@ type rootOpenError struct{ err error }
 func (e *rootOpenError) Error() string { return e.err.Error() }
 func (e *rootOpenError) Unwrap() error { return e.err }
 
-func readFailureIssue(message string, imp *importDecl) diag.Issue {
-	return declarationDetails(diag.NewIssue(diag.Fatal, E_LOAD_IO_FAILURE, message), imp).Build()
+func readFailureIssue(message string, imp *importDecl) diagnostic.Issue {
+	return declarationDetails(diagnostic.NewIssue(diagnostic.Fatal, E_LOAD_IO_FAILURE, message), imp).Build()
 }
 
 // readSourceFile opens path through its typed spelling ([hostpath.Text]), so a link that reaches a descriptor
@@ -500,8 +500,8 @@ func (e *pathEscapeError) Error() string {
 // Load loads the schema file at path, whose extension is not checked. A relative import resolves from its
 // importer's directory, and a module-style import under the module root: [WithModuleRoot]'s, else the nearest
 // ancestor holding a yammm.mod marker, else the entry's directory. Load takes [WithModuleRoot] and
-// [WithWarnings]. A load that fails returns a zero Schema and a *[diag.ResultError], or an error naming an
-// option Load does not take.
+// [WithWarnings]. A load that fails returns a zero Schema and a *[diagnostic.ResultError], or an error naming
+// an option Load does not take.
 func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	if ctx == nil {
 		panic("schema.Load: nil context")
@@ -530,7 +530,7 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 	if err != nil {
 		return Schema{}, issueErr(moduleroot.Issue(err))
 	}
-	if rootOrigin == diag.ModuleRootExplicit {
+	if rootOrigin == diagnostic.ModuleRootExplicit {
 		if moduleRoot, err = hostpath.Resolve(moduleRoot); err != nil {
 			return Schema{}, fatalErr(moduleRootRefusal(cfg.moduleRoot, err), nil)
 		}
@@ -538,7 +538,7 @@ func Load(ctx context.Context, path string, opts ...Option) (Schema, error) {
 
 	ldr := newLoader(cfg, moduleRoot, "", rootOrigin)
 	defer ldr.Close()
-	if rootOrigin == diag.ModuleRootExplicit {
+	if rootOrigin == diagnostic.ModuleRootExplicit {
 		if err := ldr.openAtStart(); err != nil {
 			return Schema{}, err
 		}
@@ -583,7 +583,7 @@ func LoadString(ctx context.Context, sourceCode, sourceName string, opts ...Opti
 	}
 
 	// A string source has no directory to default a root to.
-	ldr := newLoader(cfg, "", "", diag.ModuleRootNone)
+	ldr := newLoader(cfg, "", "", diagnostic.ModuleRootNone)
 	return ldr.finish(ldr.loadSource(ctx, sourceID, []byte(sourceCode)))
 }
 
@@ -629,18 +629,18 @@ func LoadSourcesWithEntry(ctx context.Context, sources map[string][]byte, entryP
 
 	// Only a root the module's own programs give as explicit is opened at the start, as Load opens one. A
 	// WithModuleRoot root may name keys of sources that are not on disk, so a missing one loads.
-	rootOrigin := diag.ModuleRootNone
+	rootOrigin := diagnostic.ModuleRootNone
 	switch {
 	case syntheticRoot != "":
-		rootOrigin = diag.ModuleRootSynthetic
+		rootOrigin = diagnostic.ModuleRootSynthetic
 	case moduleRoot != "" && cfg.moduleRootOrigin != "":
 		rootOrigin = cfg.moduleRootOrigin
 	case moduleRoot != "":
-		rootOrigin = diag.ModuleRootExplicit
+		rootOrigin = diagnostic.ModuleRootExplicit
 	}
 	ldr := newLoader(cfg, moduleRoot, syntheticRoot, rootOrigin)
 	defer ldr.Close()
-	if moduleRoot != "" && cfg.moduleRootOrigin == diag.ModuleRootExplicit {
+	if moduleRoot != "" && cfg.moduleRootOrigin == diagnostic.ModuleRootExplicit {
 		if err := ldr.openAtStart(); err != nil {
 			return Schema{}, err
 		}
@@ -733,14 +733,14 @@ type loader struct {
 	cfg             *loadConfig
 	moduleRoot      string
 	rootName        string      // moduleRoot as a refusal names it: an explicit root as the caller typed it
-	rootOrigin      string      // one of diag's ModuleRoot* origin values
+	rootOrigin      string      // one of diagnostic's ModuleRoot* origin values
 	syntheticRoot   string      // normalized; empty for a load without one
 	rootLoader      *rootLoader // nil until sandbox opens it
 	rootErr         error       // the module root's open failure, met by every later import
 	rootReported    bool
 	hostSpell       spellings // for a load with no root
 	sourceRegistry  *source.Registry
-	collector       *diag.Collector
+	collector       *diagnostic.Collector
 	disallowImports bool
 
 	sourceContent  map[location.SourceID][]byte
@@ -759,7 +759,7 @@ func newLoader(cfg *loadConfig, moduleRoot, syntheticRoot, rootOrigin string) *l
 	if sourceReg == nil {
 		sourceReg = source.NewRegistry()
 	}
-	collector := diag.NewCollector(loadIssueLimit)
+	collector := diagnostic.NewCollector(loadIssueLimit)
 	collector.RouteWarnings(cfg.warnings)
 	read := make(map[location.SourceID]loadopt.Read)
 	if cfg.readOut != nil {
@@ -822,7 +822,7 @@ func (l *loader) Close() error {
 
 func (l *loader) loadFile(ctx context.Context, sourceID location.SourceID, absPath string, content []byte) (Schema, error) {
 	if err := l.sourceRegistry.Register(sourceID, content); err != nil {
-		l.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
+		l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
 			fmt.Sprintf("register source %q: %v", absPath, err)).Build())
 		return Schema{}, nil
 	}
@@ -861,7 +861,7 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 
 	if _, ok := l.sourceContent[sourceID]; !ok {
 		if err := l.sourceRegistry.Register(sourceID, content); err != nil {
-			l.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
+			l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
 				fmt.Sprintf("register source %s: %v", sourceID, err)).Build())
 			return Schema{}, nil
 		}
@@ -930,13 +930,13 @@ func (l *loader) loadSource(ctx context.Context, sourceID location.SourceID, con
 	return s, nil
 }
 
-func duplicateSchemaIssue(name string, span location.Span, prior Schema) diag.Issue {
-	return diag.NewIssue(diag.Error, E_DUPLICATE_SCHEMA,
+func duplicateSchemaIssue(name string, span location.Span, prior Schema) diagnostic.Issue {
+	return diagnostic.NewIssue(diagnostic.Error, E_DUPLICATE_SCHEMA,
 		fmt.Sprintf("schema name %q is already declared by %s; a load holds one schema per name",
 			name, prior.SourceID())).
 		WithSpan(span).
-		WithDetail(diag.DetailKeySchemaName, name).
-		WithRelated(diag.RelatedInfo{
+		WithDetail(diagnostic.DetailKeySchemaName, name).
+		WithRelated(diagnostic.RelatedInfo{
 			Span:    prior.Span(),
 			Message: fmt.Sprintf("%q is declared here", prior.Name()),
 		}).Build()
@@ -946,10 +946,10 @@ func duplicateSchemaIssue(name string, span location.Span, prior Schema) diag.Is
 // E_IMPORT_NOT_ALLOWED when it does.
 func (l *loader) rejectDisallowedImports(m *model) bool {
 	if l.disallowImports && len(m.Imports) > 0 {
-		l.collector.Collect(diag.NewIssue(diag.Error, E_IMPORT_NOT_ALLOWED,
+		l.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_IMPORT_NOT_ALLOWED,
 			"import declarations are not allowed in this context").
 			WithSpan(m.Imports[0].Span).
-			WithDetail(diag.DetailKeyImportCount, strconv.Itoa(len(m.Imports))).Build())
+			WithDetail(diagnostic.DetailKeyImportCount, strconv.Itoa(len(m.Imports))).Build())
 		return true
 	}
 	return false
@@ -1005,7 +1005,7 @@ func (l *loader) markUnboundImportsFailed(imports []*importDecl) {
 // so validateResolvedImports still sees two declarations that name one broken file.
 func (l *loader) reportFailedCompile(imp *importDecl, sourceID location.SourceID) {
 	l.imports.bind(importBinding{decl: imp, failed: true, sourceID: sourceID})
-	l.collector.Collect(declarationDetails(diag.NewIssue(diag.Error, E_UPSTREAM_FAIL,
+	l.collector.Collect(declarationDetails(diagnostic.NewIssue(diagnostic.Error, E_UPSTREAM_FAIL,
 		fmt.Sprintf("import %q failed to compile", imp.Path)), imp).Build())
 }
 
@@ -1074,7 +1074,7 @@ func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp
 	relativePath, err := l.resolveImportToRelative(sourceID, imp.Path)
 	if err != nil {
 		if errors.Is(err, errNoHostPath) {
-			l.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
+			l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
 				fmt.Sprintf("resolve import %q: %v", imp.Path, err)).WithSpan(imp.Span).Build())
 			l.markImportFailed(imp)
 			return nil
@@ -1098,7 +1098,7 @@ func (l *loader) loadImport(ctx context.Context, sourceID location.SourceID, imp
 
 	if _, exists := l.sourceContent[importSourceID]; !exists {
 		if err := l.sourceRegistry.Register(importSourceID, content); err != nil {
-			l.collector.Collect(diag.NewIssue(diag.Fatal, diag.E_INTERNAL,
+			l.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL,
 				fmt.Sprintf("register import source: %v", err)).Build())
 			l.markImportFailed(imp)
 			return nil
@@ -1346,7 +1346,7 @@ func normalizeSyntheticRoot(cfg *loadConfig) (string, error) {
 	root, err := syntheticRootForm(cfg.syntheticRoot)
 	if err != nil {
 		return "", fmt.Errorf("schema.LoadSourcesWithEntry: WithSyntheticRoot(%s): want a root of the form scheme://authority, such as embedded://app: %w",
-			diag.QuoteValue(cfg.syntheticRoot), err)
+			diagnostic.QuoteValue(cfg.syntheticRoot), err)
 	}
 	cfg.sourcesOnly = true
 	return root, nil

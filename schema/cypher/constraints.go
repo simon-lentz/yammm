@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -63,8 +63,8 @@ type Constraint struct {
 }
 
 // Constraints generates the Neo4j 5 constraint statements for s, in a deterministic order; the package doc
-// states which constraints each type gets. A refused schema returns nil beside a *[diag.ResultError]. It
-// takes [WithWarnings], and panics on a zero s.
+// states which constraints each type gets. A refused schema returns nil beside a *[diagnostic.ResultError].
+// It takes [WithWarnings], and panics on a zero s.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Constraints: zero Schema")
@@ -76,7 +76,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 	if err := c.CheckIdentifiers(s); err != nil {
 		return nil, err
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	collector.RouteWarnings(cfg.warnings)
 
 	c.warnNodeKeyDegraded(collector)
@@ -110,7 +110,7 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 
 // constraintsForType keys a part's node on its composed path, never on its declared primary key. That key is
 // unique among siblings alone, so a UNIQUE on it would reject legal data.
-func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
+func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
 	var constraints []Constraint
 
 	if t.Kind() == schema.TypePart {
@@ -132,14 +132,14 @@ func (c Config) useNodeKeyConstraints() bool {
 	return c.NodeKeys && c.Edition.CanHold(ConstraintNodeKey)
 }
 
-func (c Config) warnNodeKeyDegraded(collector *diag.Collector) {
+func (c Config) warnNodeKeyDegraded(collector *diagnostic.Collector) {
 	if !c.NodeKeys || c.useNodeKeyConstraints() {
 		return
 	}
-	issue := diag.NewIssue(diag.Warning, W_NEO4J_NODE_KEY_UNSUPPORTED,
+	issue := diagnostic.NewIssue(diagnostic.Warning, W_NEO4J_NODE_KEY_UNSUPPORTED,
 		"NODE KEY constraints require Neo4j Enterprise; emitting UNIQUE for primary keys instead").
-		WithDetail(diag.DetailKeyFormat, "neo4j").
-		WithDetail(diag.DetailKeyDetail,
+		WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+		WithDetail(diagnostic.DetailKeyDetail,
 			"Community edition supports UNIQUE constraints only, so primary keys are enforced "+
 				"as unique but not as NOT NULL. Target Enterprise to emit NODE KEY.").
 		Build()
@@ -147,7 +147,7 @@ func (c Config) warnNodeKeyDegraded(collector *diag.Collector) {
 }
 
 // warnEditionOmitted reports, once per call, how many constraints of each kind the edition filter dropped.
-func warnEditionOmitted(collector *diag.Collector, omitted map[ConstraintKind]int, total int) {
+func warnEditionOmitted(collector *diagnostic.Collector, omitted map[ConstraintKind]int, total int) {
 	var parts []string
 	dropped := 0
 	for _, k := range allConstraintKinds {
@@ -159,11 +159,11 @@ func warnEditionOmitted(collector *diag.Collector, omitted map[ConstraintKind]in
 	if dropped == 0 {
 		return
 	}
-	issue := diag.NewIssue(diag.Warning, W_NEO4J_EDITION_CONSTRAINT_OMITTED,
+	issue := diagnostic.NewIssue(diagnostic.Warning, W_NEO4J_EDITION_CONSTRAINT_OMITTED,
 		fmt.Sprintf("the target Neo4j edition cannot hold %d of %d constraints; omitting %s",
 			dropped, total, strings.Join(parts, ", "))).
-		WithDetail(diag.DetailKeyFormat, "neo4j").
-		WithDetail(diag.DetailKeyDetail,
+		WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+		WithDetail(diagnostic.DetailKeyDetail,
 			"Community edition supports UNIQUE constraints only: required properties are not "+
 				"enforced as NOT NULL and property types are not enforced by the server. "+
 				"Target Enterprise to emit them.").
@@ -281,7 +281,7 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 
 // listTypeConstraints generates IS :: LIST<T> constraints for List properties. It refuses a list whose
 // element Neo4j cannot hold under every setting, the ones that emit no such constraint included.
-func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
+func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
 	var constraints []Constraint
 	for prop := range t.AllProperties() {
 		if schema.ResolveAlias(prop.Constraint()).Kind() != schema.KindList {
@@ -289,12 +289,12 @@ func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string
 		}
 		typeExpr, err := PropertyType(prop.Constraint())
 		if err != nil {
-			issue := diag.NewIssue(diag.Error, E_NEO4J_UNSUPPORTED_TYPE,
+			issue := diagnostic.NewIssue(diagnostic.Error, E_NEO4J_UNSUPPORTED_TYPE,
 				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", prop.Name(), schema.TagForm(s, t.ID()), err)).
-				WithDetail(diag.DetailKeyFormat, "neo4j").
-				WithDetail(diag.DetailKeyType, schema.TagForm(s, t.ID())).
-				WithDetail(diag.DetailKeyProperty, prop.Name()).
-				WithDetail(diag.DetailKeyDetail, err.Error()).
+				WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+				WithDetail(diagnostic.DetailKeyType, schema.TagForm(s, t.ID())).
+				WithDetail(diagnostic.DetailKeyProperty, prop.Name()).
+				WithDetail(diagnostic.DetailKeyDetail, err.Error()).
 				Build()
 			collector.Collect(issue)
 			continue

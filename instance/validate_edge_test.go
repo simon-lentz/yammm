@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
@@ -180,7 +180,7 @@ func TestValidateOne_ARepeatedTargetIsRefused(t *testing.T) {
 	v := instance.NewValidator(loadSchema(t, "people"))
 	repeat := func(first, at string) string {
 		const key = `["` + assetLower + `"]`
-		return "E_DUPLICATE_EDGE $.assets[" + at + "]: edge ASSETS: target key " + diag.CutValue(key) + " listed at indices " + first + " and " + at +
+		return "E_DUPLICATE_EDGE $.assets[" + at + "]: edge ASSETS: target key " + diagnostic.CutValue(key) + " listed at indices " + first + " and " + at +
 			" {relation=ASSETS, json_field=assets, target_pk=" + key + "}"
 	}
 	mismatch := func(at string) string {
@@ -322,6 +322,6 @@ func TestValidateOne_AnEdgesTargetIsResolvedWhereItIsDeclared(t *testing.T) {
 		assert.Equal(t, []string{`["r"]`}, targetsOf(inst, "IN_REGION"), typeName)
 		_, err := v.ValidateOne(t.Context(), typeName, instance.RawInstance{Properties: with(props, object{"in_region": object{"_target_code": "r"}})})
 		require.ErrorIs(t, err, instance.E_MISSING_FK_TARGET, typeName)
-		assert.Equal(t, 2, diagtest.Failures(t, err).Len(), typeName)
+		assert.Equal(t, 2, diagnostictest.Failures(t, err).Len(), typeName)
 	}
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -38,7 +38,9 @@ func TestParse_EachCleanSchemaHasItsGolden(t *testing.T) {
 		src, err := os.ReadFile(filepath.Join(moduleRoot, filepath.FromSlash(name)))
 		require.NoError(t, err)
 		got, issues := project(name, string(src))
-		if slices.ContainsFunc(issues, func(iss diag.Issue) bool { return iss.Severity() == diag.Fatal || iss.Severity() == diag.Error }) {
+		if slices.ContainsFunc(issues, func(iss diagnostic.Issue) bool {
+			return iss.Severity() == diagnostic.Fatal || iss.Severity() == diagnostic.Error
+		}) {
 			continue
 		}
 		want = append(want, name+".golden")

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
@@ -299,81 +299,81 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 		map[string]any{"$type": "R", "id": uuid, "n": "n1"},
 		map[string]any{"$type": "T", "id": "t1", "to_r": map[string]any{"_target_id": uuid, "_target_n": "n1"}},
 	)
-	typ := diag.Detail{Key: diag.DetailKeyType, Value: "kk#T"}
-	relation := diag.Detail{Key: diag.DetailKeyRelation, Value: "TO_U"}
+	typ := diagnostic.Detail{Key: diagnostic.DetailKeyType, Value: "kk#T"}
+	relation := diagnostic.Detail{Key: diagnostic.DetailKeyRelation, Value: "TO_U"}
 	for _, c := range []struct {
 		name, doc, from, to, message string
-		details                      []diag.Detail
+		details                      []diagnostic.Detail
 	}{
 		{
 			"a root's key and its property, a number", edged, `"key":["t1"],"properties":{"id":"t1"}`, `"key":[5],"properties":{"id":5}`,
 			`instance of kk#T stores key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[5]"}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyPK, Value: "[5]"}},
 		},
 		{
 			"a root's key and its property, a boolean", edged, `"key":["t1"],"properties":{"id":"t1"}`, `"key":[true],"properties":{"id":true}`,
 			`instance of kk#T stores key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[true]"}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyPK, Value: "[true]"}},
 		},
 		{
 			"an edge's target key, a number", edged, `"target_key":["u1"]`, `"target_key":[5]`,
 			`edge 0 of kk#T[["t1"]] under "TO_U" carries target key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
-			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[5]"}},
+			[]diagnostic.Detail{typ, relation, {Key: diagnostic.DetailKeyTargetPK, Value: "[5]"}},
 		},
 		{
 			"a record's target key, a number past exact float", recorded, `"target_key":["u9"]`, `"target_key":[9007199254740993]`,
 			`unresolved record 0 of kk#T[["t1"]] under "TO_U" carries target key [9007199254740993], which holds component 0 as a JSON number; its key property "id" stores text`,
-			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[9007199254740993]"}},
+			[]diagnostic.Detail{typ, relation, {Key: diagnostic.DetailKeyTargetPK, Value: "[9007199254740993]"}},
 		},
 		{
 			"a record's target key, a boolean", recorded, `"target_key":["u9"]`, `"target_key":[true]`,
 			`unresolved record 0 of kk#T[["t1"]] under "TO_U" carries target key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`,
-			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[true]"}},
+			[]diagnostic.Detail{typ, relation, {Key: diagnostic.DetailKeyTargetPK, Value: "[true]"}},
 		},
 		{
 			"a record's target key, a null", recorded, `"target_key":["u9"]`, `"target_key":[null]`,
 			`unresolved record 0 of kk#T[["t1"]] under "TO_U" carries target key [null], which holds component 0 as a JSON null; its key property "id" stores text`,
-			[]diag.Detail{typ, relation, {Key: diag.DetailKeyTargetPK, Value: "[null]"}},
+			[]diagnostic.Detail{typ, relation, {Key: diagnostic.DetailKeyTargetPK, Value: "[null]"}},
 		},
 		{
 			"a record's source key, a number", recorded, `"source_key":["t1"]`, `"source_key":[5]`,
 			`unresolved record 0 states source key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[5]"}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyPK, Value: "[5]"}},
 		},
 		{
 			"a record's source key, a boolean", recorded, `"source_key":["t1"]`, `"source_key":[true]`,
 			`unresolved record 0 states source key [true], which holds component 0 as a JSON boolean; its key property "id" stores text`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[true]"}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyPK, Value: "[true]"}},
 		},
 		{
 			"a record's source key, a null", recorded, `"source_key":["t1"]`, `"source_key":[null]`,
 			`unresolved record 0 states source key [null], which holds component 0 as a JSON null; its key property "id" stores text`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyPK, Value: "[null]"}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyPK, Value: "[null]"}},
 		},
 		{
 			"a duplicate record's key, a number", edged, `"duplicates":[`, `"duplicates":[{"type":1,"key":[5],"instance":{"key":["u1"],"properties":{"id":"u1"},"provenance":null},"conflict":{"type":1,"key":["u1"]}}`,
 			`duplicate record 0 states key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
-			[]diag.Detail{{Key: diag.DetailKeyType, Value: "kk#U"}, {Key: diag.DetailKeyPK, Value: "[5]"}},
+			[]diagnostic.Detail{{Key: diagnostic.DetailKeyType, Value: "kk#U"}, {Key: diagnostic.DetailKeyPK, Value: "[5]"}},
 		},
 		{
 			"a duplicate record's conflict key, a number", edged, `"duplicates":[`, `"duplicates":[{"type":1,"key":["u1"],"instance":{"key":["u1"],"properties":{"id":"u1"},"provenance":null},"conflict":{"type":1,"key":[5]}}`,
 			`duplicate record 0 states conflict key [5], which holds component 0 as a JSON number; its key property "id" stores text`,
-			[]diag.Detail{{Key: diag.DetailKeyType, Value: "kk#U"}, {Key: diag.DetailKeyPK, Value: "[5]"}},
+			[]diagnostic.Detail{{Key: diagnostic.DetailKeyType, Value: "kk#U"}, {Key: diagnostic.DetailKeyPK, Value: "[5]"}},
 		},
 		{
 			"a composite target key, a number after a respelled UUID", composite, `"target_key":["` + uuid + `","n1"]`, `"target_key":["` + strings.ToUpper(uuid) + `",5]`,
 			`edge 0 of kk#T[["t1"]] under "TO_R" carries target key ["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD… (42 bytes), which spells component 0 in a form its UUID key property "id" does not store; it stores "a0eebc99-9c0b-4ef8-bb6d-6bb9bd38"… (36 bytes)`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: "TO_R"}, {Key: diag.DetailKeyTargetPK, Value: `["` + strings.ToUpper(uuid) + `",5]`}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyRelation, Value: "TO_R"}, {Key: diagnostic.DetailKeyTargetPK, Value: `["` + strings.ToUpper(uuid) + `",5]`}},
 		},
 		{
 			"a composite target key, a number after a UUID", composite, `"target_key":["` + uuid + `","n1"]`, `"target_key":["` + uuid + `",5]`,
 			`edge 0 of kk#T[["t1"]] under "TO_R" carries target key ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd… (42 bytes), which holds component 1 as a JSON number; its key property "n" stores text`,
-			[]diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: "TO_R"}, {Key: diag.DetailKeyTargetPK, Value: `["` + uuid + `",5]`}},
+			[]diagnostic.Detail{typ, {Key: diagnostic.DetailKeyRelation, Value: "TO_R"}, {Key: diagnostic.DetailKeyTargetPK, Value: `["` + uuid + `",5]`}},
 		},
 		{
 			"a duplicate record's conflict key, judged by the conflict's own type", composite, `"duplicates":[`, `"duplicates":[{"type":1,"key":["t1"],"instance":{"key":["t1"],"properties":{"id":"t1"},"provenance":null},"conflict":{"type":0,"key":["` + strings.ToUpper(uuid) + `","n1"]}}`,
 			`duplicate record 0 states conflict key ["A0EEBC99-9C0B-4EF8-BB6D-6BB9BD… (45 bytes), which spells component 0 in a form its UUID key property "id" does not store; it stores "a0eebc99-9c0b-4ef8-bb6d-6bb9bd38"… (36 bytes)`,
-			[]diag.Detail{{Key: diag.DetailKeyType, Value: "kk#R"}, {Key: diag.DetailKeyPK, Value: `["` + strings.ToUpper(uuid) + `","n1"]`}},
+			[]diagnostic.Detail{{Key: diagnostic.DetailKeyType, Value: "kk#R"}, {Key: diagnostic.DetailKeyPK, Value: `["` + strings.ToUpper(uuid) + `","n1"]`}},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -386,7 +386,7 @@ func TestRead_AKeyComponentStoredAsNoJSONStringIsRefused(t *testing.T) {
 					assert.Equal(t, c.details, issue.Details(), surface)
 				}
 				assert.Equal(t, []string{c.message}, got, surface)
-				assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), surface)
+				assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), surface)
 			}
 		})
 	}
@@ -401,7 +401,7 @@ func TestRead_AnUntextKeyPropertyExcusesNoReference(t *testing.T) {
 		map[string]any{"$type": "T", "id": "t1", "to_u": map[string]any{"_target_id": "u9"}},
 	)
 	doc = editOnce(t, doc, `"properties":{"id":"t1"}`, `"properties":{"id":5}`)
-	for source, want := range map[string]map[diag.Code]int{
+	for source, want := range map[string]map[diagnostic.Code]int{
 		`""`: {snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
 		`5`:  {snapshot.E_SNAPSHOT_MALFORMED: 2},
 	} {
@@ -418,7 +418,7 @@ func TestRead_ADuplicatesConflictIsJudgedBesideItsRefusedKey(t *testing.T) {
 		map[string]any{"$type": "U", "id": "u1"},
 		map[string]any{"$type": "U", "id": "u2"},
 	)
-	for conflict, want := range map[string]map[diag.Code]int{
+	for conflict, want := range map[string]map[diagnostic.Code]int{
 		"u1": {snapshot.E_SNAPSHOT_MALFORMED: 1},
 		"u2": {snapshot.E_SNAPSHOT_MALFORMED: 2},
 		"u9": {snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
@@ -441,7 +441,7 @@ func TestStat_MatchesAKeyNumberInAnySpelling(t *testing.T) {
 	for _, spelled := range []string{"1.0", "1e0"} {
 		data := rehashDocument(t, []byte(editOnce(t, doc, `"key":["t1"]`, `"key":[`+spelled+`]`)))
 		_, res := statIssues(t, data)
-		assert.Equal(t, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "a root stored at [%s]: %s", spelled, res)
+		assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "a root stored at [%s]: %s", spelled, res)
 	}
 }
 
@@ -532,7 +532,7 @@ func asWritten(s string) string { return s }
 // keyPosition is one key the format states, and issues counts what Info reports when it alone is respelled.
 type keyPosition struct {
 	name, holder, uuid, at string
-	info                   map[diag.Code]int
+	info                   map[diagnostic.Code]int
 	// typ is the type the refusal names; relation is set where the key is a target key.
 	typ, relation string
 }
@@ -540,15 +540,17 @@ type keyPosition struct {
 func keyPositions() []keyPosition {
 	key := func(uuid, at string) string { return `["` + uuid + `","` + at + `"]` }
 	root, target, part := key(rootUUID, rootAt), key(targetUUID, targetAt), key(partUUID, partAt)
-	dangling := func(n int) map[diag.Code]int { return map[diag.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: n} }
+	dangling := func(n int) map[diagnostic.Code]int {
+		return map[diagnostic.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: n}
+	}
 	return []keyPosition{
 		// The edge, the record and the duplicate's conflict each name the root.
 		{"a root's key", `"items":[{"key":` + root, rootUUID, rootAt, dangling(3), "K", ""},
-		{"a keyed part's key", `"key":` + part, partUUID, partAt, map[diag.Code]int{}, "P", ""},
+		{"a keyed part's key", `"key":` + part, partUUID, partAt, map[diagnostic.Code]int{}, "P", ""},
 		{"an edge's target key", `"target_key":` + root, rootUUID, rootAt, dangling(1), "T", "TO_K"},
 		{"a record's source key", `"source_key":` + root, rootUUID, rootAt, dangling(1), "K", ""},
-		{"a record's target key", `"target_key":` + target, targetUUID, targetAt, map[diag.Code]int{}, "K", "TO_M"},
-		{"a duplicate's key", `"key":` + root + `,"instance"`, rootUUID, rootAt, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, "K", ""},
+		{"a record's target key", `"target_key":` + target, targetUUID, targetAt, map[diagnostic.Code]int{}, "K", "TO_M"},
+		{"a duplicate's key", `"key":` + root + `,"instance"`, rootUUID, rootAt, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, "K", ""},
 		{"a duplicate's conflict key", `"key":` + root + `}`, rootUUID, rootAt, dangling(1), "K", ""},
 	}
 }
@@ -585,7 +587,7 @@ func respellAt(t *testing.T, doc []byte, p keyPosition, sp keySpelling) []byte {
 }
 
 // respelledDetails are the details of the refusal of p's key respelled by sp.
-func respelledDetails(p keyPosition, sp keySpelling) []diag.Detail {
+func respelledDetails(p keyPosition, sp keySpelling) []diagnostic.Detail {
 	uuid, at := p.uuid, p.at
 	if sp.uuid {
 		uuid = sp.respel(uuid)
@@ -593,11 +595,11 @@ func respelledDetails(p keyPosition, sp keySpelling) []diag.Detail {
 		at = sp.respel(at)
 	}
 	key := `["` + uuid + `","` + at + `"]`
-	typ := diag.Detail{Key: diag.DetailKeyType, Value: "key_text#" + p.typ}
+	typ := diagnostic.Detail{Key: diagnostic.DetailKeyType, Value: "key_text#" + p.typ}
 	if p.relation == "" {
-		return []diag.Detail{typ, {Key: diag.DetailKeyPK, Value: key}}
+		return []diagnostic.Detail{typ, {Key: diagnostic.DetailKeyPK, Value: key}}
 	}
-	return []diag.Detail{typ, {Key: diag.DetailKeyRelation, Value: p.relation}, {Key: diag.DetailKeyTargetPK, Value: key}}
+	return []diagnostic.Detail{typ, {Key: diagnostic.DetailKeyRelation, Value: p.relation}, {Key: diagnostic.DetailKeyTargetPK, Value: key}}
 }
 
 func respelledText(p keyPosition, sp keySpelling) []string {
@@ -605,7 +607,7 @@ func respelledText(p keyPosition, sp keySpelling) []string {
 	if sp.uuid {
 		index, stored = 0, p.uuid
 	}
-	return []string{fmt.Sprintf("spells component %d in a form", index), "; it stores " + diag.QuoteValue(stored)}
+	return []string{fmt.Sprintf("spells component %d in a form", index), "; it stores " + diagnostic.QuoteValue(stored)}
 }
 
 // Info reads no kind and compares keys as written, so it reports a component only where it parts two keys of
@@ -620,14 +622,14 @@ func TestRead_AKeyComponentSpelledOtherwiseThanItsKindStoresIsMalformed(t *testi
 				t.Parallel()
 				snap, res := loadIssues(t, data, s)
 				assert.True(t, snap.IsZero(), "Load returned a snapshot")
-				want := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
+				want := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}
 				assert.Equal(t, want, errorCodes(res), "Load: %s", res)
 				for _, says := range respelledText(p, sp) {
 					assert.Contains(t, res.String(), says, "Load")
 				}
 				vres := verifyIssues(t, data, s)
 				assert.Equal(t, want, errorCodes(vres), "Verify")
-				for surface, r := range map[string]diag.Result{"Load": res, "Verify": vres} {
+				for surface, r := range map[string]diagnostic.Result{"Load": res, "Verify": vres} {
 					for issue := range r.Errors() {
 						assert.Equal(t, respelledDetails(p, sp), issue.Details(), surface)
 					}
@@ -648,18 +650,18 @@ func TestRead_AKeyItsKindStoresAsWrittenIsNotRespelled(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		from, to string
-		want     map[diag.Code]int
+		want     map[diagnostic.Code]int
 	}{
-		{"the document as written", "", "", map[diag.Code]int{}},
+		{"the document as written", "", "", map[diagnostic.Code]int{}},
 		{
 			"a String key holding a UUID in upper case",
 			`"key":["t1"],"properties":{"id":"t1"}`, `"key":["` + upper + `"],"properties":{"id":"` + upper + `"}`,
-			map[diag.Code]int{},
+			map[diagnostic.Code]int{},
 		},
 		{
 			"an edge naming the root's instant at another offset",
 			`"target_key":["` + rootUUID + `","` + rootAt + `"]`, `"target_key":["` + rootUUID + `","2020-01-02T04:04:05+01:00"]`,
-			map[diag.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
+			map[diagnostic.Code]int{snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 1},
 		},
 	} {
 		data := doc
@@ -721,7 +723,7 @@ func TestLoad_AnAcceptedDocumentKeepsEveryKeyOnReMarshal(t *testing.T) {
 		// Revalidation hands the validator its own copy of each key.
 		for mode, opts := range map[string][]snapshot.Option{
 			"plain":      nil,
-			"revalidate": {snapshot.WithRevalidation(diag.Error)},
+			"revalidate": {snapshot.WithRevalidation(diagnostic.Error)},
 		} {
 			snap, err := snapshot.Unmarshal(t.Context(), data, s, opts...)
 			require.NoError(t, err, "%s, %s", name, mode)
@@ -776,7 +778,7 @@ func TestRead_ADuplicatesConflictKeyIsJudgedBesideTheRecordsOtherBreaks(t *testi
 		data = rehashDocument(t, data)
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			want := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: c.want}
+			want := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: c.want}
 			assertLoadAndVerifyDraw(t, s, data, want)
 		})
 	}
@@ -792,11 +794,11 @@ func TestRead_TwoChildrenOfOneSlotCompareTheirKeysAsWritten(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		first, second string
-		want          map[diag.Code]int
+		want          map[diagnostic.Code]int
 	}{
-		{"both in stored text", partAt, partAt, map[diag.Code]int{instance.E_DUPLICATE_COMPOSED_PK: 1}},
-		{"one at +00:00", partAt, offset, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}},
-		{"both at +00:00", offset, offset, map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2}},
+		{"both in stored text", partAt, partAt, map[diagnostic.Code]int{instance.E_DUPLICATE_COMPOSED_PK: 1}},
+		{"one at +00:00", partAt, offset, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}},
+		{"both at +00:00", offset, offset, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2}},
 	} {
 		from := `"PARTS":[` + child(partAt) + `]`
 		require.Equal(t, 1, bytes.Count(doc, []byte(from)), "the document holds %q other than once:\n%s", from, doc)
@@ -822,12 +824,12 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 	refusedRoot := func(entries string) [2]string {
 		return [2]string{`{"type":0,"items":[` + root(key, rootUUID) + `]}`, entries}
 	}
-	malformed := func(n int) map[diag.Code]int { return map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: n} }
-	standsAsWritten := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 3}
+	malformed := func(n int) map[diagnostic.Code]int { return map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: n} }
+	standsAsWritten := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 3}
 	for _, c := range []struct {
 		name string
 		edit [2]string
-		want map[diag.Code]int
+		want map[diagnostic.Code]int
 	}{
 		{
 			"a duplicate whose row names no type",
@@ -852,7 +854,7 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 		{
 			"a refused root in the first of two entries of one row",
 			refusedRoot(`{"type":0,"items":[` + root(upper, otherUUID) + `]},{"type":0,"items":[]}`),
-			map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 3},
+			map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 2, snapshot.E_SNAPSHOT_DANGLING_REFERENCE: 3},
 		},
 		{
 			"a refused root in the second of two entries of one row",
@@ -869,7 +871,7 @@ func TestRead_ARespelledKeyBesideAnotherBreak(t *testing.T) {
 	}
 }
 
-func assertLoadAndVerifyDraw(t *testing.T, s schema.Schema, data []byte, want map[diag.Code]int) {
+func assertLoadAndVerifyDraw(t *testing.T, s schema.Schema, data []byte, want map[diagnostic.Code]int) {
 	t.Helper()
 	_, res := loadIssues(t, data, s)
 	assert.Equal(t, want, errorCodes(res), "Load: %s", res)
@@ -1082,7 +1084,7 @@ func TestRead_ARefusedKeyIsNamedAsSpelled(t *testing.T) {
 					continue
 				}
 				for _, d := range issue.Details() {
-					if d.Key == diag.DetailKeyPK && d.Value != c.pk {
+					if d.Key == diagnostic.DetailKeyPK && d.Value != c.pk {
 						t.Errorf("the detail names %s, want %s", d.Value, c.pk)
 					}
 				}

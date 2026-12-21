@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/schematest"
@@ -148,7 +148,7 @@ func TestMarshal_AFloatHeldUnderAnIntegerReadsBackAsHeld(t *testing.T) {
 	n, _ := got.Property("n")
 	assert.Equal(t, float64(6), n.Any())
 
-	_, res := loadIssues(t, data, s, snapshot.WithRevalidation(diag.Error))
+	_, res := loadIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Error))
 	assert.True(t, res.HasCode(instance.E_TYPE_MISMATCH), "revalidation drew %s", res)
 }
 

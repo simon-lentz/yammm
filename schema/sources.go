@@ -35,7 +35,7 @@ func (s Sources) ContentBySource(id location.SourceID) ([]byte, bool) {
 	return s.registry.ContentBySource(id)
 }
 
-// Content returns the content of the span's source. It implements diag.SourceProvider.
+// Content returns the content of the span's source. It implements diagnostic.SourceProvider.
 func (s Sources) Content(span location.Span) ([]byte, bool) {
 	if s.IsZero() {
 		return nil, false

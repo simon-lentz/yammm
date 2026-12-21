@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -21,7 +21,7 @@ func parsed(t *testing.T, src string) (*parse.File, *schemaParser) {
 	id := yammmtest.Must(location.NewSourceID("test://s.yammm"))
 	file, issues := parse.Parse([]byte(src), id)
 	require.Empty(t, issues)
-	return file, newParser(id, diag.NewCollector(0))
+	return file, newParser(id, diagnostic.NewCollector(0))
 }
 
 // The loader builds the Enum without a second judgement: beside reading the values it allocates only the

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
@@ -26,8 +26,8 @@ type ScanEntry struct {
 	Path string
 	// Header is nil whenever Err is not.
 	Header *Header
-	// Err is nil when the header parsed. Otherwise it is a *[diag.ResultError]: a Fatal E_SNAPSHOT_IO for a
-	// file that does not open, or a refusal [ReadHeader] makes.
+	// Err is nil when the header parsed. Otherwise it is a *[diagnostic.ResultError]: a Fatal E_SNAPSHOT_IO
+	// for a file that does not open, or a refusal [ReadHeader] makes.
 	Err error
 	// FileSize is the file's size in bytes, set also when the header did not parse. It is zero when the file
 	// did not open or its stat failed.
@@ -107,10 +107,10 @@ func scanFile(name, path string) (ScanEntry, bool) {
 	}
 	if err != nil {
 		return ScanEntry{Name: name, Path: path, Err: failure(
-			diag.NewIssue(diag.Fatal, E_SNAPSHOT_IO,
+			diagnostic.NewIssue(diagnostic.Fatal, E_SNAPSHOT_IO,
 				fmt.Sprintf("open %q: %v", path, err)).
-				WithDetail(diag.DetailKeyFilePath, path).
-				WithDetail(diag.DetailKeyDetail, err.Error()).
+				WithDetail(diagnostic.DetailKeyFilePath, path).
+				WithDetail(diagnostic.DetailKeyDetail, err.Error()).
 				Build(),
 		)}, true
 	}

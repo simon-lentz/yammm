@@ -11,12 +11,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
@@ -66,18 +66,18 @@ func TestUnmarshal_RevalidationPlacesABreachWhereCheckDoes(t *testing.T) {
 	_, err := g.AddOrMerge(ctx, placedRoot(t, s, 1, map[string]any{"id": "p", "fans": []any{fan("c", 3), fan("d", 4)}}))
 	require.NoError(t, err)
 	data := mustMarshal(t, g.Snapshot())
-	breach := func(err error) diag.Issue {
+	breach := func(err error) diagnostic.Issue {
 		t.Helper()
-		for is := range diagtest.Failures(t, err).Issues() {
+		for is := range diagnostictest.Failures(t, err).Issues() {
 			if is.Code() == instance.E_INVARIANT_FAIL {
 				return is
 			}
 		}
 		require.Fail(t, "no E_INVARIANT_FAIL", "%v", err)
-		return diag.Issue{}
+		return diagnostic.Issue{}
 	}
 	checked := breach(g.Check(ctx))
-	_, readErr := snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diag.Error))
+	_, readErr := snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diagnostic.Error))
 	read := breach(readErr)
 	require.Equal(t, "people.json", checked.SourceName())
 	require.Equal(t, "$.Person[0]", checked.Path())
@@ -98,12 +98,12 @@ func TestRead_RevalidationPlacesEachFindingUnderTheRootsProvenance(t *testing.T)
 	for _, c := range []struct {
 		name  string
 		edits [][2]string
-		want  map[string]diag.Code
+		want  map[string]diagnostic.Code
 	}{
 		{
 			name:  "a property",
 			edits: [][2]string{{`"age":30`, `"age":200`}},
-			want:  map[string]diag.Code{"$.Person[0].age": instance.E_CONSTRAINT_FAIL},
+			want:  map[string]diagnostic.Code{"$.Person[0].age": instance.E_CONSTRAINT_FAIL},
 		},
 		{
 			name: "an edge property beside a repeat",
@@ -112,13 +112,13 @@ func TestRead_RevalidationPlacesEachFindingUnderTheRootsProvenance(t *testing.T)
 				{`"target_key":["b"],"properties":{"w":2}`, `"target_key":["zz"],"properties":{"w":"x"}`},
 				{`"target_key":["c"],"properties":{"w":3}`, `"target_key":["zz"],"properties":{"w":3}`},
 			},
-			want: map[string]diag.Code{"$.Person[0].fans[1].w": instance.E_TYPE_MISMATCH},
+			want: map[string]diagnostic.Code{"$.Person[0].fans[1].w": instance.E_TYPE_MISMATCH},
 		},
 	} {
 		data := edited(t, doc, c.edits...)
-		check := func(t *testing.T, res diag.Result) {
+		check := func(t *testing.T, res diagnostic.Result) {
 			t.Helper()
-			got := make(map[string]diag.Code)
+			got := make(map[string]diagnostic.Code)
 			for is := range res.Issues() {
 				if is.Code() == snapshot.E_SNAPSHOT_DANGLING_REFERENCE {
 					continue
@@ -128,7 +128,7 @@ func TestRead_RevalidationPlacesEachFindingUnderTheRootsProvenance(t *testing.T)
 			}
 			assert.Equal(t, c.want, got)
 		}
-		opts := []snapshot.Option{snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Warning)}
+		opts := []snapshot.Option{snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diagnostic.Warning)}
 		t.Run(c.name+"/Unmarshal", func(t *testing.T) {
 			t.Parallel()
 			_, res := loadIssues(t, data, s, opts...)
@@ -159,7 +159,7 @@ func TestRead_RevalidationRaisesNoSecondIssueForATargetNoRootHolds(t *testing.T)
 		},
 	} {
 		data := edited(t, doc, c.edits...)
-		for _, sev := range []diag.Severity{diag.Error, diag.Warning} {
+		for _, sev := range []diagnostic.Severity{diagnostic.Error, diagnostic.Warning} {
 			_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(sev))
 			assert.False(t, res.HasCode(instance.E_DUPLICATE_EDGE), "%s at %s: %s", name, sev, res)
 			assert.Equal(t, c.dangling, issueCodes(res)[snapshot.E_SNAPSHOT_DANGLING_REFERENCE], "%s at %s: %s", name, sev, res)
@@ -171,10 +171,10 @@ func TestRead_RevalidationRaisesNoSecondIssueForATargetNoRootHolds(t *testing.T)
 func TestRead_ARefusedRepeatUnderARequiredAssociationDrawsNoWarning(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(ctx, "schema \"rq\"\ntype U {\n id String primary\n}\ntype T {\n id String primary\n --> TO_U (one:many) U\n}\n", "rq.yammm", schema.WithWarnings(warn))
 	})
-	require.NoError(t, diagtest.Err(res))
+	require.NoError(t, diagnostictest.Err(res))
 	g := graph.New(s)
 	vi, validateErr := instance.NewValidator(s).ValidateOne(ctx, "T", instance.RawInstance{Properties: map[string]any{
 		"id": "t1", "to_u": []any{map[string]any{"_target_id": "u8"}, map[string]any{"_target_id": "u9"}},
@@ -183,7 +183,7 @@ func TestRead_ARefusedRepeatUnderARequiredAssociationDrawsNoWarning(t *testing.T
 	require.NoError(t, g.Add(ctx, vi))
 	doc := mustMarshal(t, g.Snapshot())
 	data := edited(t, doc, [2]string{`"target_key":["u8"]`, `"target_key":["u9"]`})
-	_, res = loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error))
+	_, res = loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diagnostic.Error))
 	matchIssues(t, readIssues(res), []string{
 		snapshot.E_SNAPSHOT_MALFORMED.String() + `: unresolved record 1 names target rq#U[["u9"]]`,
 		snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED.String() + `: `,
@@ -215,7 +215,7 @@ func TestRead_RevalidationRunsTheInvariantOfARootBesideARepeatNoRootHolds(t *tes
 		[2]string{`"name":"good"`, `"name":"bad"`},
 		[2]string{`"target_key":["u1"]`, `"target_key":["u7"]`},
 		[2]string{`"target_key":["u2"]`, `"target_key":["u7"]`})
-	for _, sev := range []diag.Severity{diag.Error, diag.Warning} {
+	for _, sev := range []diagnostic.Severity{diagnostic.Error, diagnostic.Warning} {
 		_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(sev))
 		matchIssues(t, readIssues(res), []string{
 			snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target ri#U[["u7"]]`,
@@ -233,7 +233,7 @@ func TestRead_RevalidationJudgesTheValuesOfARepeatNoRootHolds(t *testing.T) {
 		[2]string{`"target_key":["u1"],"properties":{"w":1}`, `"target_key":["zz"],"properties":{"w":1}`},
 		[2]string{`"target_key":["u3"],"properties":{"w":3}`, `"target_key":["zz"],"properties":{"w":"x"}`},
 		[2]string{`"target_key":["u8"]`, `"target_key":["zz"]`})
-	_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Warning))
+	_, res := loadIssues(t, data, s, snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diagnostic.Warning))
 	matchIssues(t, readIssues(res), []string{
 		snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target de#U[["zz"]]`,
 		snapshot.E_SNAPSHOT_DANGLING_REFERENCE.String() + `: edge target de#U[["zz"]]`,
@@ -249,17 +249,17 @@ func TestRead_RevalidationNamesARepeatTheIssueLimitDropped(t *testing.T) {
 		[2]string{`"target_key":["u1"],"properties":{"w":1}`, `"target_key":["zz"],"properties":{"w":1}`},
 		[2]string{`"target_key":["u3"],"properties":{"w":3}`, `"target_key":["zz"],"properties":{"w":"x"}`},
 		[2]string{`"target_key":["u8"]`, `"target_key":["zz"]`})
-	for _, sev := range []diag.Severity{diag.Fatal, diag.Error, diag.Warning} {
+	for _, sev := range []diagnostic.Severity{diagnostic.Fatal, diagnostic.Error, diagnostic.Warning} {
 		t.Run(sev.String(), func(t *testing.T) {
 			t.Parallel()
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 				return snapshot.Unmarshal(t.Context(), data, s, snapshot.WithIntegrityCheck(false),
 					snapshot.WithRevalidation(sev), snapshot.WithIssueLimit(1), snapshot.WithWarnings(warn))
 			})
 			got := res.CodeCounts(sev)
 			assert.Zero(t, got[instance.E_DUPLICATE_EDGE], "%s", res)
 			assert.Equal(t, 1, got[instance.E_TYPE_MISMATCH], "%s", res)
-			assert.Equal(t, 2, res.CodeCounts(diag.Error)[snapshot.E_SNAPSHOT_DANGLING_REFERENCE], "%s", res)
+			assert.Equal(t, 2, res.CodeCounts(diagnostic.Error)[snapshot.E_SNAPSHOT_DANGLING_REFERENCE], "%s", res)
 		})
 	}
 }
@@ -311,8 +311,8 @@ func TestLoad_RevalidatorTakesNoCapBelowFailure(t *testing.T) {
 	for _, limit := range []int{0, 1, 50} {
 		delivered := 0
 		_, err := snapshot.Unmarshal(t.Context(), data, s,
-			snapshot.WithRevalidation(diag.Warning), snapshot.WithIssueLimit(limit),
-			snapshot.WithWarnings(func(diag.Issue) { delivered++ }))
+			snapshot.WithRevalidation(diagnostic.Warning), snapshot.WithIssueLimit(limit),
+			snapshot.WithWarnings(func(diagnostic.Issue) { delivered++ }))
 		require.NoError(t, err, "limit %d", limit)
 		assert.Equal(t, 102, delivered, "limit %d", limit)
 	}
@@ -323,14 +323,14 @@ func TestLoad_RevalidationRefusesAnIntegerPastInt64AtAnInteger(t *testing.T) {
 	s, gauge := loadNumberRuleSchema(t)
 	for prop, refused := range map[string]bool{"count": true, "level": false} {
 		doc := numberRuleDoc(t, s, gauge, prop, json.Number("9223372036854775808"))
-		_, res := loadIssues(t, rehashDocument(t, doc), s, snapshot.WithRevalidation(diag.Error))
+		_, res := loadIssues(t, rehashDocument(t, doc), s, snapshot.WithRevalidation(diagnostic.Error))
 		assert.Equal(t, refused, res.HasCode(instance.E_TYPE_MISMATCH), "%s %s", prop, res)
 	}
 }
 
 // revalidationFindings returns the code and message of each issue the revalidation of the root named by
 // prefix drew.
-func revalidationFindings(res diag.Result, prefix string) []string {
+func revalidationFindings(res diagnostic.Result, prefix string) []string {
 	var out []string
 	for issue := range res.Issues() {
 		if msg, ok := strings.CutPrefix(issue.Message(), prefix); ok {
@@ -348,7 +348,7 @@ func TestLoad_ARefusedRecordDrawsNoRequiredWarning(t *testing.T) {
 	two := sbLost("p2", "EMPLOYER", 1, `["c8"]`, `{"since":8888}`) + `,` + sbLost("p2", "EMPLOYER", 1, `["c9"]`, `{"since":9999}`)
 	for name, c := range map[string]struct {
 		edit       func(string) string
-		refused    diag.Code
+		refused    diagnostic.Code
 		wantClient int
 		wantEmploy int
 	}{
@@ -377,10 +377,10 @@ func TestLoad_ARefusedRecordDrawsNoRequiredWarning(t *testing.T) {
 			wantClient: 1, wantEmploy: 1,
 		},
 	} {
-		for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+		for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 			t.Run(name+"/"+sev.String(), func(t *testing.T) {
 				t.Parallel()
-				_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+				_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 					return snapshot.Unmarshal(t.Context(), rehashDocument(t, []byte(c.edit(doc))), s,
 						snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev), snapshot.WithWarnings(warn))
 				})
@@ -408,9 +408,9 @@ func TestLoad_RequiredWarningsPrecedeARootsFindings(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
 	bad := editOnce(t, doc, sbP2, strings.Replace(sbP2, `"id":"p2"`, `"age":999,"id":"p2"`, 1))
-	_, res := loadIssues(t, rehashDocument(t, bad), s, snapshot.WithIssueLimit(2), snapshot.WithRevalidation(diag.Warning))
+	_, res := loadIssues(t, rehashDocument(t, bad), s, snapshot.WithIssueLimit(2), snapshot.WithRevalidation(diagnostic.Warning))
 	assert.Equal(t, 2, issueCodes(res)[snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED], "%s", res)
-	_, whole := loadIssues(t, rehashDocument(t, bad), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Warning))
+	_, whole := loadIssues(t, rehashDocument(t, bad), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diagnostic.Warning))
 	assert.True(t, whole.HasCode(instance.E_CONSTRAINT_FAIL), "no finding for the value the cap dropped:\n%s", whole)
 }
 
@@ -418,7 +418,7 @@ func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
 	t.Parallel()
 	s, doc := singleBreakDoc(t)
 	long := strings.Repeat("k", 80)
-	_, res := loadIssues(t, rehashDocument(t, strings.ReplaceAll(doc, `"p2"`, `"`+long+`"`)), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Warning))
+	_, res := loadIssues(t, rehashDocument(t, strings.ReplaceAll(doc, `"p2"`, `"`+long+`"`)), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diagnostic.Warning))
 	relations := map[string]bool{}
 	for issue := range res.Issues() {
 		if issue.Code() != snapshot.W_SNAPSHOT_UNRESOLVED_REQUIRED {
@@ -426,7 +426,7 @@ func TestLoad_RequiredWarningCutsASourceKeyAndNamesItsRelation(t *testing.T) {
 		}
 		assert.NotContains(t, issue.Message(), long)
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyRelation {
+			if d.Key == diagnostic.DetailKeyRelation {
 				relations[d.Value] = true
 			}
 		}
@@ -470,7 +470,7 @@ func TestLoad_RevalidationJudgesARecordAsTheValidatorJudgesItsEdge(t *testing.T)
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, vres := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+			_, vres := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 				return v.ValidateOne(t.Context(), "Person", instance.RawInstance{Properties: c.raw})
 			})
 			var want []string
@@ -480,13 +480,13 @@ func TestLoad_RevalidationJudgesARecordAsTheValidatorJudgesItsEdge(t *testing.T)
 			require.Len(t, want, 1, "%s", vres)
 			edited := []byte(editOnce(t, doc, c.from, c.to))
 			prefix := `revalidation of sb#Person[["` + c.root + `"]]: `
-			for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+			for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 				_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 				got := revalidationFindings(res, prefix)
 				if assert.Len(t, got, 1, "%s %s", sev, res) {
 					assert.Equal(t, want[0], got[0], "%s %s", sev, res)
 				}
-				assert.Equal(t, sev == diag.Error, diagtest.Err(res) != nil, "%s %s", sev, res)
+				assert.Equal(t, sev == diagnostic.Error, diagnostictest.Err(res) != nil, "%s %s", sev, res)
 			}
 			_, err := snapshot.Unmarshal(t.Context(), rehashDocument(t, edited), s, snapshot.WithIssueLimit(0))
 			assert.NoError(t, err)
@@ -506,7 +506,7 @@ func TestLoad_RevalidationJudgesNoRecordACheckRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			edited := []byte(editOnce(t, doc, c.from, c.to))
-			for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+			for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 				_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 				assert.Empty(t, revalidationFindings(res, `revalidation of sb#Person[["p2"]]: `), "%s %s", sev, res)
 				assert.True(t, drew(res, snapshot.E_SNAPSHOT_MALFORMED, "which a root holds"), "%s: %s", sev, res)
@@ -554,7 +554,7 @@ func TestLoad_RevalidationRunsNoRootACheckRefusedAUnitOf(t *testing.T) {
 	best := `"relation":"BEST","target_type":1,"target_key":["b9"],"required":false,"reason":"target_missing","properties":{"since":1}`
 	for name, c := range map[string]struct {
 		from, to string
-		code     diag.Code
+		code     diagnostic.Code
 		phrase   string
 	}{
 		"a record its fact refuses, under an association an invariant reads": {
@@ -585,16 +585,16 @@ func TestLoad_RevalidationRunsNoRootACheckRefusedAUnitOf(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			edited := []byte(editOnce(t, doc, c.from, c.to))
-			for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+			for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 				for _, read := range []struct {
 					name string
-					res  func() diag.Result
+					res  func() diagnostic.Result
 				}{
-					{"Load", func() diag.Result {
+					{"Load", func() diagnostic.Result {
 						_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 						return res
 					}},
-					{"Verify", func() diag.Result {
+					{"Verify", func() diagnostic.Result {
 						return verifyIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 					}},
 				} {
@@ -631,7 +631,7 @@ func TestLoad_RevalidationRunsNoRootAtAnAddressAnotherRootStandsAt(t *testing.T)
 			for _, e := range edits {
 				edited = editOnce(t, edited, e[0], e[1])
 			}
-			for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+			for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 				_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(sev))
 				assert.Empty(t, revalidationFindings(res, `revalidation of gr#A[["a1"]]: `), "%s %s", sev, res)
 				assert.True(t, res.HasCode(graph.E_DUPLICATE_PK), "%s: %s", sev, res)
@@ -646,10 +646,10 @@ func TestLoad_RevalidationFindingsFollowTheIntegrityCheck(t *testing.T) {
 	s, doc := gatedHashedDoc(t)
 	knows := `"relation":"KNOWS","target_type":1,"target_key":["b9"],"required":true,"reason":"target_missing","properties":{"since":1}`
 	edited := []byte(editOnce(t, doc, knows, strings.Replace(knows, `{"since":1}`, `{"since":500}`, 1)))
-	for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+	for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 		_, err := snapshot.Unmarshal(t.Context(), edited, s, snapshot.WithIssueLimit(1), snapshot.WithRevalidation(sev))
-		res := diagtest.Failures(t, err)
-		var got []diag.Code
+		res := diagnostictest.Failures(t, err)
+		var got []diagnostic.Code
 		for issue := range res.Issues() {
 			got = append(got, issue.Code())
 		}
@@ -664,7 +664,7 @@ func TestLoad_RevalidationFindingsFollowEveryStructuralIssue(t *testing.T) {
 	s, doc := gatedDoc(t)
 	knows := `"relation":"KNOWS","target_type":1,"target_key":["b9"]`
 	edited := []byte(editOnce(t, doc, knows, strings.Replace(knows, `["b9"]`, `["b1"]`, 1)))
-	for _, sev := range []diag.Severity{diag.Warning, diag.Error} {
+	for _, sev := range []diagnostic.Severity{diagnostic.Warning, diagnostic.Error} {
 		_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(1), snapshot.WithRevalidation(sev))
 		var got []string
 		for issue := range res.Issues() {
@@ -689,17 +689,17 @@ type Event {
 
 func TestLoad_RevalidationFindsARecordAtItsSourceKey(t *testing.T) {
 	t.Parallel()
-	s, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), recordSourceSchema, "rs.yammm", schema.WithWarnings(warn))
 	})
-	require.NoError(t, diagtest.Err(res))
-	vi, res := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+	require.NoError(t, diagnostictest.Err(res))
+	vi, res := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 		return instance.NewValidator(s).ValidateOne(t.Context(), "Event", instance.RawInstance{Properties: map[string]any{
 			"at":   "2024-01-01T00:00:00Z",
 			"next": map[string]any{"_target_at": "2030-01-01T00:00:00Z", "weight": 5},
 		}})
 	})
-	require.NoError(t, diagtest.Err(res))
+	require.NoError(t, diagnostictest.Err(res))
 	g := graph.New(s)
 	require.NoError(t, g.Add(t.Context(), vi))
 	data := mustMarshal(t, g.Snapshot())
@@ -707,7 +707,7 @@ func TestLoad_RevalidationFindsARecordAtItsSourceKey(t *testing.T) {
 	opts := []snapshot.Option{snapshot.WithIntegrityCheck(false), snapshot.WithIssueLimit(0)}
 	_, err := snapshot.Unmarshal(t.Context(), rehashDocument(t, []byte(doc)), s, opts...)
 	require.NoError(t, err)
-	_, res = loadIssues(t, rehashDocument(t, doc), s, append(opts, snapshot.WithRevalidation(diag.Error))...)
+	_, res = loadIssues(t, rehashDocument(t, doc), s, append(opts, snapshot.WithRevalidation(diagnostic.Error))...)
 	got := revalidationFindings(res, "revalidation of rs#Event[[")
 	if assert.Len(t, got, 1) {
 		assert.Contains(t, got[0], "E_CONSTRAINT_FAIL: ")
@@ -721,7 +721,7 @@ func TestLoad_RevalidationJudgesAGrandchildsValues(t *testing.T) {
 	edited := []byte(editOnce(t, doc, sbInnerBox, strings.Replace(sbInnerBox, `"n":2`, `"n":"x"`, 1)))
 	_, err := snapshot.Unmarshal(t.Context(), rehashDocument(t, edited), s, snapshot.WithIssueLimit(0))
 	require.NoError(t, err)
-	_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diag.Error))
+	_, res := loadIssues(t, rehashDocument(t, edited), s, snapshot.WithIssueLimit(0), snapshot.WithRevalidation(diagnostic.Error))
 	got := revalidationFindings(res, `revalidation of sb#Order[["o1"]]: `)
 	if assert.Len(t, got, 1, "%s", res) {
 		assert.True(t, strings.HasPrefix(got[0], "E_TYPE_MISMATCH: "), "revalidation reports %q, want one E_TYPE_MISMATCH for the inner Box's n:\n%s", got, res)
@@ -736,7 +736,7 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 	cases := []struct {
 		name string
 		edit revalEdit
-		want diag.Code
+		want diagnostic.Code
 	}{
 		{"bound", revalEdit{`"count":5`, `"count":99`}, instance.E_CONSTRAINT_FAIL},
 		{"enum", revalEdit{`"state":"on"`, `"state":"neither"`}, instance.E_CONSTRAINT_FAIL},
@@ -752,17 +752,17 @@ func TestLoad_RevalidationMatrix(t *testing.T) {
 			data := revalDocument(t, s, revalThing(), tc.edit)
 
 			_, plain := loadIssues(t, data, s)
-			require.NoError(t, diagtest.Err(plain), plain.String())
+			require.NoError(t, diagnostictest.Err(plain), plain.String())
 			require.False(t, plain.HasCode(tc.want), "plain Load already reports %s; the option gates nothing", tc.want)
 
-			snap, res := loadIssues(t, data, s, snapshot.WithRevalidation(diag.Warning))
-			require.NoError(t, diagtest.Err(res), res.String())
+			snap, res := loadIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Warning))
+			require.NoError(t, diagnostictest.Err(res), res.String())
 			require.False(t, snap.IsZero(), "Warning-severity revalidation refused the load: %s", res.String())
 			assert.True(t, res.HasCode(tc.want), "revalidation did not report %s: %s", tc.want, res.String())
 
-			snap, res = loadIssues(t, data, s, snapshot.WithRevalidation(diag.Error))
+			snap, res = loadIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Error))
 			assert.True(t, snap.IsZero(), "Error-severity revalidation returned a snapshot for a failing document")
-			assert.Error(t, diagtest.Err(res))
+			assert.Error(t, diagnostictest.Err(res))
 		})
 	}
 }
@@ -772,9 +772,9 @@ func TestLoad_RevalidationCleanDataSilent(t *testing.T) {
 	s := loadSchema(t, "reval")
 	data := revalCleanDocument(t, s)
 
-	snap, lres := loadIssues(t, data, s, snapshot.WithRevalidation(diag.Error))
+	snap, lres := loadIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Error))
 	require.False(t, snap.IsZero(), "clean validator-built data failed revalidation: %s", lres.String())
-	require.NoError(t, diagtest.Err(lres), lres.String())
+	require.NoError(t, diagnostictest.Err(lres), lres.String())
 	assert.Zero(t, lres.Len(), "%s", lres)
 }
 
@@ -788,21 +788,21 @@ func TestLoad_RevalidationReportsACancelledRowAtItsOwnSeverity(t *testing.T) {
 	sawRow := false
 	for after := int64(1); ; after++ {
 		ctx := yammmtest.NewCheckContext(t.Context(), after)
-		snap, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-			return snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diag.Warning), snapshot.WithWarnings(warn))
+		snap, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
+			return snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diagnostic.Warning), snapshot.WithWarnings(warn))
 		})
 		if ctx.Checks() < after {
 			require.False(t, snap.IsZero(), "an uncancelled load failed: %s", res)
 			break
 		}
 		require.True(t, snap.IsZero(), "poll %d: a cancelled load returned a snapshot", after)
-		require.True(t, res.HasCode(diag.E_CONTEXT_CANCELLED), "poll %d: a cancelled load did not report the cancellation: %s", after, res)
+		require.True(t, res.HasCode(diagnostic.E_CONTEXT_CANCELLED), "poll %d: a cancelled load did not report the cancellation: %s", after, res)
 		assert.Equal(t, 1, res.Len(), "poll %d: %s", after, res)
 		for issue := range res.Issues() {
-			if !assert.Equal(t, diag.E_CONTEXT_CANCELLED, issue.Code(), "poll %d: %s", after, issue.Message()) {
+			if !assert.Equal(t, diagnostic.E_CONTEXT_CANCELLED, issue.Code(), "poll %d: %s", after, issue.Message()) {
 				continue
 			}
-			assert.Equal(t, diag.Fatal, issue.Severity(), "poll %d: %s", after, issue.Message())
+			assert.Equal(t, diagnostic.Fatal, issue.Severity(), "poll %d: %s", after, issue.Message())
 			assert.False(t, strings.HasPrefix(issue.Message(), "revalidation of"), "poll %d: the cancellation was reported as a finding about the data: %s", after, issue.Message())
 			if issue.Path() == "$" {
 				sawRow = true
@@ -835,7 +835,7 @@ type T {
 	clean := mustMarshal(t, g.Snapshot())
 	for _, c := range []struct {
 		name, from, to string
-		code           diag.Code
+		code           diagnostic.Code
 		message        string
 	}{
 		{name: "untouched"},
@@ -855,9 +855,9 @@ type T {
 				require.Contains(t, string(data), c.from)
 				data = editOnce(t, clean, c.from, c.to)
 			}
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 				return snapshot.Unmarshal(ctx, data, s,
-					snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error), snapshot.WithWarnings(warn))
+					snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diagnostic.Error), snapshot.WithWarnings(warn))
 			})
 			var got []string
 			for issue := range res.Issues() {
@@ -907,7 +907,7 @@ type T {
 	clean := mustMarshal(t, g.Snapshot())
 	for _, c := range []struct {
 		name, from, to string
-		code           diag.Code
+		code           diagnostic.Code
 		message        string
 	}{
 		{name: "untouched"},
@@ -921,9 +921,9 @@ type T {
 				require.Contains(t, string(data), c.from)
 				data = editOnce(t, clean, c.from, c.to)
 			}
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 				return snapshot.Unmarshal(ctx, data, s,
-					snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diag.Error), snapshot.WithWarnings(warn))
+					snapshot.WithIntegrityCheck(false), snapshot.WithRevalidation(diagnostic.Error), snapshot.WithWarnings(warn))
 			})
 			var got []string
 			for issue := range res.Issues() {
@@ -976,10 +976,10 @@ func TestRevalidation_ATargetKeyIsJudgedOnceAtItsRoot(t *testing.T) {
 	data = bytes.ReplaceAll(data, []byte(`"n1"`), []byte(`"toolong"`))
 	data = rehashDocument(t, editOnce(t, data, `"size":2`, `"size":20`))
 
-	want := map[diag.Code]int{instance.E_CONSTRAINT_FAIL: 1, instance.E_INVARIANT_FAIL: 1}
-	_, lres := loadIssues(t, data, s, snapshot.WithRevalidation(diag.Error))
+	want := map[diagnostic.Code]int{instance.E_CONSTRAINT_FAIL: 1, instance.E_INVARIANT_FAIL: 1}
+	_, lres := loadIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Error))
 	assert.Equal(t, want, errorCodes(lres), "%s", lres)
-	assert.Equal(t, want, errorCodes(verifyIssues(t, data, s, snapshot.WithRevalidation(diag.Error))))
+	assert.Equal(t, want, errorCodes(verifyIssues(t, data, s, snapshot.WithRevalidation(diagnostic.Error))))
 }
 
 const respelledSourceSchema = `schema "respelled_source"
@@ -1011,8 +1011,8 @@ func TestRevalidation_ARecordsRespelledSourceLeavesTheRootJudged(t *testing.T) {
 	data = editOnce(t, data, source, `"source_key":["`+strings.ToUpper(id)+`"]`)
 	data = rehashDocument(t, editOnce(t, data, n, `"n":20`))
 
-	want := map[diag.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, instance.E_INVARIANT_FAIL: 1}
-	revalidate := snapshot.WithRevalidation(diag.Error)
+	want := map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1, instance.E_INVARIANT_FAIL: 1}
+	revalidate := snapshot.WithRevalidation(diagnostic.Error)
 	_, lres := loadIssues(t, data, s, revalidate)
 	assert.Equal(t, want, errorCodes(lres))
 	assert.Equal(t, want, errorCodes(verifyIssues(t, data, s, revalidate)))
@@ -1030,7 +1030,7 @@ func TestLoad_ATimestampAtAnOffsetHourOfTwentyFourIsReported(t *testing.T) {
 	g := graph.New(s)
 	require.NoError(t, g.Add(t.Context(), schematest.Valid(t, s, "Sensor", map[string]any{"observed_at": key, "seen": property})))
 	data := mustMarshal(t, g.Snapshot())
-	revalidate := snapshot.WithRevalidation(diag.Error)
+	revalidate := snapshot.WithRevalidation(diagnostic.Error)
 	_, res := loadIssues(t, data, s, revalidate)
 	require.False(t, res.HasCode(instance.E_CONSTRAINT_FAIL), "control: revalidation reports the widest offset: %s", res)
 	for position, stamp := range map[string]string{"a key": key, "a property": property} {
@@ -1053,10 +1053,10 @@ func TestLoad_RevalidatesARootTheEntrySchemaCannotNameAsItsOwnType(t *testing.T)
 		PrimaryKey: immutable.WrapKey([]any{"d1"}),
 		Properties: immutable.WrapProperties(map[string]any{"id": "d1", "power": "high"}),
 	}}})
-	_, res := loadIssues(t, doc, s, snapshot.WithRevalidation(diag.Warning))
+	_, res := loadIssues(t, doc, s, snapshot.WithRevalidation(diagnostic.Warning))
 	assert.Equal(t, 1, res.Len(), "%s", res)
 	assert.True(t, res.HasCode(instance.E_TYPE_MISMATCH), "Load = %s, want one %s at Warning", res, instance.E_TYPE_MISMATCH)
-	assert.NoError(t, diagtest.Err(res))
+	assert.NoError(t, diagnostictest.Err(res))
 }
 
 func TestLoad_RevalidatesADirectlyImportedRootUnderItsTag(t *testing.T) {
@@ -1070,14 +1070,14 @@ func TestLoad_RevalidatesADirectlyImportedRootUnderItsTag(t *testing.T) {
 			Properties: immutable.WrapProperties(map[string]any{"id": "b1", "area": area}),
 		}}})
 	}
-	_, res := loadIssues(t, doc(float64(2)), s, snapshot.WithRevalidation(diag.Error))
+	_, res := loadIssues(t, doc(float64(2)), s, snapshot.WithRevalidation(diagnostic.Error))
 	require.Zero(t, res.Len(), "clean Load = %s", res)
-	_, res = loadIssues(t, doc("wide"), s, snapshot.WithRevalidation(diag.Warning))
+	_, res = loadIssues(t, doc("wide"), s, snapshot.WithRevalidation(diagnostic.Warning))
 	require.Equal(t, 1, res.Len(), "%s", res)
 	require.True(t, res.HasCode(instance.E_TYPE_MISMATCH), "Load = %s, want one %s", res, instance.E_TYPE_MISMATCH)
 	for issue := range res.Issues() {
 		for _, d := range issue.Details() {
-			if d.Key == diag.DetailKeyType {
+			if d.Key == diagnostic.DetailKeyType {
 				assert.Equal(t, "base.Basin", d.Value)
 			}
 		}
@@ -1114,8 +1114,8 @@ func TestLoad_RevalidationHoldsTheIssueLimitAtATypeTheEntrySchemaCannotName(t *t
 		Properties: immutable.WrapProperties(values),
 	}}})
 	for limit, want := range map[int][2]int{0: {width, 0}, 120: {120, width - 120}} {
-		_, err := snapshot.Unmarshal(t.Context(), doc, s, snapshot.WithRevalidation(diag.Error), snapshot.WithIssueLimit(limit))
-		res := diagtest.Failures(t, err)
+		_, err := snapshot.Unmarshal(t.Context(), doc, s, snapshot.WithRevalidation(diagnostic.Error), snapshot.WithIssueLimit(limit))
+		res := diagnostictest.Failures(t, err)
 		assert.Equal(t, want[0], res.Len(), "limit %d", limit)
 		assert.Equal(t, want[1], res.DroppedCount(), "limit %d", limit)
 	}
