@@ -141,18 +141,22 @@ func TestChangeDocument_InAMarkdownDocument(t *testing.T) {
 	})
 }
 
+// The change also schedules a debounced analysis; the bubble's clock keeps it from starting while the open
+// analyses, however long that takes.
 func TestOpenMarkdownDocument_AChangeWhileTheAnalysisRuns(t *testing.T) {
 	t.Parallel()
-	const uri = "file:///docs/doc.md"
-	s := newSession(t, workspace.Config{})
-	s.once(func() { s.ChangeDocument(uri, 2, "```yammm\nschema \"a\"\n```\n") })
-	s.OpenMarkdownDocument(uri, 1, brokenBlock)
-	assert.EqualValues(t, 2, s.started.Load())
-	assert.Empty(t, s.DiagnosticsFor(uri))
-	assert.Len(t, s.Entries(), 1, "the outdated analysis was published")
+	synctest.Test(t, func(t *testing.T) {
+		const uri = "file:///docs/doc.md"
+		s := newSession(t, workspace.Config{})
+		s.once(func() { s.ChangeDocument(uri, 2, "```yammm\nschema \"a\"\n```\n") })
+		s.OpenMarkdownDocument(uri, 1, brokenBlock)
+		assert.EqualValues(t, 2, s.started.Load())
+		assert.Empty(t, s.DiagnosticsFor(uri))
+		assert.Len(t, s.Entries(), 1, "the outdated analysis was published")
 
-	s.once(func() { s.CloseDocument(uri) })
-	s.OpenMarkdownDocument(uri, 3, brokenBlock)
-	assert.EqualValues(t, 3, s.started.Load())
-	assert.Empty(t, s.DiagnosticsFor(uri))
+		s.once(func() { s.CloseDocument(uri) })
+		s.OpenMarkdownDocument(uri, 3, brokenBlock)
+		assert.EqualValues(t, 3, s.started.Load())
+		assert.Empty(t, s.DiagnosticsFor(uri))
+	})
 }
