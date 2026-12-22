@@ -49,8 +49,8 @@ func (c Config) relationshipConstraints(s schema.Schema, rel relationship, colle
 	return append(notNull, typed...)
 }
 
-// serverTypeOrder is the order SHOW CONSTRAINTS reports a union's members in on 5.26 and 2026.11.0, so the
-// generated statement is the one the server reports.
+// serverTypeOrder is the order SHOW CONSTRAINTS reports a union's members in, so the generated statement is the
+// one the server reports.
 var serverTypeOrder = []string{"BOOLEAN", "STRING", "INTEGER", "FLOAT", "DATE", "ZONED DATETIME"}
 
 // edgeTypeUnion returns the Neo4j types p's declarations map to, as one type or a union in [serverTypeOrder].

@@ -190,7 +190,7 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 		},
 		{
 			note:        "by a backing index, which stands for its constraint",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_idx", "UNIQUENESS", "other__Doc", "x")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_idx", "NODE_PROPERTY_UNIQUENESS", "other__Doc", "x")},
 			indexes:     []neo4j.RemoteIndex{backing("app__Doc_title_idx", "other__Doc", "x")},
 			want: []string{
 				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by the index backing constraint "app__Doc_title_idx"; drop that constraint before this index can be created`,
@@ -217,10 +217,10 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 		{
 			note:        "by the constraint of another declaration and its backing index",
 			without:     []string{"app__Doc_id_unique"},
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_body_idx", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_body_idx", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			indexes:     []neo4j.RemoteIndex{backing("app__Doc_body_idx", doc, "id")},
 			want: []string{
-				`drift c:app__Doc_id_unique drops c:app__Doc_body_idx: a UNIQUENESS constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again under its own name`,
+				`drift c:app__Doc_id_unique drops c:app__Doc_body_idx: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again under its own name`,
 				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by the index backing constraint "app__Doc_body_idx"; it realises another declaration in this schema, so drop that constraint, and that declaration is created again under its own name`,
 			},
 		},

@@ -261,7 +261,7 @@ Package `location` defines the source identities, positions and spans that issue
 
 ## Neo4j DDL and Mapping
 
-Package `schema/cypher` maps a schema to Neo4j 5: the label of each type, and the constraint and index statements. It returns Cypher text and imports no driver.
+Package `schema/cypher` maps a schema to Neo4j: the label of each type, and the constraint and index statements. It returns Cypher text and imports no driver.
 
 ```go
 c := cypher.Config{Edition: cypher.Community, LabelPrefix: "app_"}

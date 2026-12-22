@@ -15,8 +15,8 @@ import (
 // query filters its rows.
 func TestShowQueries(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement", neo4j.ShowConstraints)
-	assert.Equal(t, "SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint", neo4j.ShowIndexes)
+	assert.Equal(t, "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement", neo4j.ShowConstraints)
+	assert.Equal(t, "CYPHER 25 SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint", neo4j.ShowIndexes)
 }
 
 func TestParseConstraints(t *testing.T) {
@@ -26,7 +26,7 @@ func TestParseConstraints(t *testing.T) {
 			"name": "c1", "type": "NODE_PROPERTY_TYPE", "entityType": "NODE", "labelsOrTypes": []any{"app__T"},
 			"properties": []any{"a", "b"}, "propertyType": "STRING", "createStatement": "CREATE CONSTRAINT c1",
 		},
-		{"name": "c2", "type": "UNIQUENESS", "propertyType": nil},
+		{"name": "c2", "type": "NODE_PROPERTY_UNIQUENESS", "propertyType": nil},
 		{"name": "c3", "type": 7, "labelsOrTypes": []any{"A", 3}, "properties": "a"},
 	})
 	require.NoError(t, err)
@@ -35,7 +35,7 @@ func TestParseConstraints(t *testing.T) {
 			Name: "c1", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"},
 			Properties: []string{"a", "b"}, PropertyType: "STRING", CreateStatement: "CREATE CONSTRAINT c1",
 		},
-		{Name: "c2", Type: "UNIQUENESS"},
+		{Name: "c2", Type: "NODE_PROPERTY_UNIQUENESS"},
 		{Name: "c3", LabelsOrTypes: []string{"A"}},
 	}, got)
 
@@ -46,7 +46,7 @@ func TestParseConstraints(t *testing.T) {
 
 func TestParseConstraints_RefusesARecordItCannotRead(t *testing.T) {
 	t.Parallel()
-	_, err := neo4j.ParseConstraints([]object{{"name": "c"}, {"type": "UNIQUENESS"}})
+	_, err := neo4j.ParseConstraints([]object{{"name": "c"}, {"type": "NODE_PROPERTY_UNIQUENESS"}})
 	require.EqualError(t, err, "record 1: missing constraint name")
 	for _, typ := range []string{"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"} {
 		for _, propertyType := range []any{nil, "", 5} {

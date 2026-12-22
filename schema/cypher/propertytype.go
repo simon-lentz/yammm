@@ -23,7 +23,7 @@ func PropertyType(c schema.Constraint) (string, error) {
 		}
 		return "LIST<" + t + " NOT NULL>", nil
 	case schema.VectorConstraint:
-		// The write path sends a list of floats, which Neo4j 2026's native VECTOR type refuses.
+		// The write path sends a list of floats, which Neo4j's native VECTOR type refuses.
 		return "LIST<FLOAT NOT NULL>", nil
 	default:
 		t, ok := scalarType(c)

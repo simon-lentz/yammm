@@ -1,4 +1,4 @@
-// Package cypher maps a yammm schema to a Neo4j 5 graph: the label each type is
+// Package cypher maps a yammm schema to a Neo4j graph: the label each type is
 // written under, and the constraint and index DDL that holds the graph to the
 // schema. [github.com/simon-lentz/yammm/neo4j] holds the write path and the drift
 // diff, which take the [Config] this package defines.
@@ -38,9 +38,7 @@
 //   - A label, a relationship type or a property key holds at most 16,383
 //     characters, the most that Neo4j's block store format holds.
 //
-// A constraint or index name is derived, never refused. A name over 8,000 bytes is
-// cut and given a digest suffix, since Neo4j 5.26 fails to create a name of 8,150
-// bytes or more and then stops the database.
+// A constraint or index name is derived, never refused.
 //
 // # Ownership
 //
@@ -138,8 +136,8 @@
 //
 // # Neo4j Version
 //
-// The supported floor is Neo4j 5.26, the oldest server the integration suite runs.
-// Every statement a Config emits runs on it in the edition the Config names. A
-// Community server refuses the NOT NULL, type and NODE KEY constraints an
-// [Enterprise] Config emits.
+// The supported floor is Neo4j 2026.11 with Cypher 25, the oldest that the
+// integration suite runs. Every statement a Config emits runs on it in the edition
+// the Config names. A Community server refuses the NOT NULL, type and NODE KEY
+// constraints an [Enterprise] Config emits.
 package cypher

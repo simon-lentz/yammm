@@ -118,7 +118,6 @@ func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
 
 	require.NotZero(t, emittedPK, "no %v constraint emitted: primary keys are unenforced", wantKind)
 
-	// The library's diff judges liveness, since a server's type name follows the Cypher language.
 	actual, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
 	require.NoError(t, err)
 	cd := planAgainst(t, a, s, actual, readIndexes(t, ctx)).Constraints
