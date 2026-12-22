@@ -67,12 +67,12 @@ type SourceRead struct {
 	// for one that has no host path.
 	HostPath string
 
-	// ImportPaths holds each host path an import named the source by, in the order the load met them.
-	ImportPaths []string
+	// ImportHostPaths holds each host path an import named the source by, in the order the load met them.
+	ImportHostPaths []string
 }
 
-// Reads returns each source the load parsed or an import named, sorted by SourceID.String(). A source an
-// import named and the load did not find is among them.
+// Reads returns each source the load parsed or an import resolved to, sorted by SourceID.String(). A source
+// whose file the load did not find is among them.
 func (s Sources) Reads() iter.Seq2[location.SourceID, SourceRead] {
 	return func(yield func(location.SourceID, SourceRead) bool) {
 		if s.IsZero() {
@@ -81,7 +81,7 @@ func (s Sources) Reads() iter.Seq2[location.SourceID, SourceRead] {
 		byText := func(a, b location.SourceID) int { return cmp.Compare(a.String(), b.String()) }
 		for _, id := range slices.SortedFunc(maps.Keys(s.reads), byText) {
 			read := s.reads[id]
-			read.ImportPaths = slices.Clone(read.ImportPaths)
+			read.ImportHostPaths = slices.Clone(read.ImportHostPaths)
 			if !yield(id, read) {
 				return
 			}

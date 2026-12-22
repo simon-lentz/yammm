@@ -482,10 +482,9 @@ func checkPattern(val any, c schema.PatternConstraint) *CheckError {
 		return refused
 	}
 
-	pattern := c.Regexp()
-	if !pattern.MatchString(s) {
+	if !c.MatchString(s) {
 		// Schema text, so quoted whole; the value is cut.
-		return constraintFail("value %s does not match pattern %s", diagnostic.QuoteValue(s), strconv.Quote(pattern.String()))
+		return constraintFail("value %s does not match pattern %s", diagnostic.QuoteValue(s), strconv.Quote(c.Pattern()))
 	}
 	return nil
 }

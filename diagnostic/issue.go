@@ -3,6 +3,8 @@ package diagnostic
 import (
 	"log/slog"
 
+	"github.com/simon-lentz/yammm/internal/termtext"
+
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -68,12 +70,13 @@ func (i Issue) IsZero() bool {
 		i.sourceName == "" && i.path == ""
 }
 
-// IsValid reports whether the issue has a code, a message and a severity from Fatal to Hint, as every issue
-// an [IssueBuilder] builds has.
-func (i Issue) IsValid() bool {
-	return !i.code.IsZero() &&
-		i.message != "" &&
-		i.severity >= Fatal && i.severity <= Hint
+// String returns the issue's code and message on one line, as [Result.String] writes it, or "" for a zero
+// issue.
+func (i Issue) String() string {
+	if i.IsZero() {
+		return ""
+	}
+	return termtext.String(i.code.String()) + ": " + termtext.String(i.message)
 }
 
 // Related returns a copy of the related locations, or nil when there are none.

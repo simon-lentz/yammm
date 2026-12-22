@@ -39,6 +39,7 @@ func TestConstraintKind_NamesItsRemoteTypeEntityAndEdition(t *testing.T) {
 			want = row{remoteType: "ConstraintKind(" + strconv.Itoa(i) + ")"}
 		}
 		assert.Equal(t, want, row{k.String(), k.OnRelationship(), cypher.Enterprise.CanHold(k), cypher.Community.CanHold(k)})
+		assert.False(t, cypher.Edition(9).CanHold(k), "a value that names no edition holds %v", k)
 	}
 }
 

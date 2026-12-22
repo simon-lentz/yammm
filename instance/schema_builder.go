@@ -100,7 +100,7 @@ func (b *SchemaBuilder) addEdge(name string, props map[string]any, targetKey []a
 	}
 	// A path costs an allocation, so one is built only for a fault.
 	relPath := func() path.Path { return path.Root.Key(rel.FieldName()) }
-	if !rel.IsAssociation() {
+	if rel.Kind() != schema.RelationAssociation {
 		b.record(callerPC, shapeMismatch(rel,
 			fmt.Sprintf("relation %q is a composition; the builder does not support composed children — construct the instance from raw data", rel.Name()),
 			"association", "composition", Provenance{}, relPath()))

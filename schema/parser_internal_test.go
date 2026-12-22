@@ -58,7 +58,7 @@ func TestSchemaParser_KeepsTheParsersRegexp(t *testing.T) {
 		require.True(t, ok, "constraint = %T; want a PatternConstraint", c)
 		want := node.PatternRegexp()
 		require.NotNil(t, want)
-		assert.Same(t, want, held.Regexp())
+		assert.Same(t, want, held.compiled)
 	}
 
 	raceskip.Skip(t)

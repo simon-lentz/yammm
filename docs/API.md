@@ -124,7 +124,7 @@ An issue about import resolution holds the root and its origin as its `module_ro
 
 `schema.WithOverlay(files)` gives `Load` texts that stand in for the files at their paths, such as an editor's unsaved documents. The overlay can hold the entry, and a path in it can name no file on disk.
 
-`schema.WithSourcesTo(&src)` stores the load's `schema.Sources`, also for a load that fails. `src.Reads` names each source the load parsed or an import named, also when the import finds no file.
+`schema.WithSourcesTo(&src)` stores the load's `schema.Sources`, also for a load that fails. `src.Reads` names each source the load parsed or an import resolved to, also when the import finds no file.
 
 ### Synthetic source identities
 

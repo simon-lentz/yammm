@@ -519,7 +519,7 @@ func (e entity) keys(t *testing.T, s schema.Schema) map[string]entity {
 		target, ok := s.TypeByID(rel.TargetID())
 		require.True(t, ok)
 		child := entity{typ: target}
-		if !rel.IsComposition() {
+		if rel.Kind() != schema.RelationComposition {
 			child.edge = &rel
 		}
 		out[rel.FieldName()] = child

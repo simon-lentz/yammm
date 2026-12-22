@@ -612,7 +612,7 @@ func (sd *streamDecoder) checkDeclaredEdgeProperties(row int, key []any, relatio
 		return
 	}
 	rel, ok := t.Relation(relation)
-	if !ok || !rel.IsAssociation() {
+	if !ok || rel.Kind() != schema.RelationAssociation {
 		return
 	}
 	for _, name := range undeclaredWireNames(props, func(n string) bool { _, ok := rel.Property(n); return ok }) {

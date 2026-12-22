@@ -1264,8 +1264,8 @@ func (l *loader) namedBy(id location.SourceID, candidate string) {
 		if !filepath.IsAbs(candidate) {
 			candidate = filepath.Join(l.moduleRoot, candidate)
 		}
-		if !slices.Contains(read.ImportPaths, candidate) {
-			read.ImportPaths = append(read.ImportPaths, candidate)
+		if !slices.Contains(read.ImportHostPaths, candidate) {
+			read.ImportHostPaths = append(read.ImportHostPaths, candidate)
 		}
 	}
 	l.sources.reads[id] = read

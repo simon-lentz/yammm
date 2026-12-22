@@ -22,11 +22,11 @@ func TestIssue_HoldsNothingItWasNotGiven(t *testing.T) {
 		assert.Nil(t, issue.Details(), name)
 	}
 	assert.True(t, diagnostic.Issue{}.IsZero())
-	assert.False(t, diagnostic.Issue{}.IsValid())
+	assert.Empty(t, diagnostic.Issue{}.String())
 	for _, sev := range severities() {
 		issue := build(sev, diagnostic.E_INTERNAL, "m")
 		assert.False(t, issue.IsZero(), "%s", sev)
-		assert.True(t, issue.IsValid(), "%s", sev)
+		assert.Equal(t, "E_INTERNAL: m", issue.String(), "%s", sev)
 	}
 }
 

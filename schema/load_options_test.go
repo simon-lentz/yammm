@@ -492,13 +492,13 @@ func TestSources_ReadsNamesEachSourceTheLoadReached(t *testing.T) {
 	assert.Equal(t, []location.SourceID{idOf("dep.yammm"), idOf("gone.yammm"), idOf("main.yammm")}, order)
 	assert.Equal(t, map[location.SourceID]schema.SourceRead{
 		idOf("main.yammm"): {HostPath: at("main.yammm")},
-		idOf("dep.yammm"):  {HostPath: at("dep.yammm"), ImportPaths: []string{at("dep.yammm")}},
-		idOf("gone.yammm"): {ImportPaths: []string{at("gone.yammm")}},
+		idOf("dep.yammm"):  {HostPath: at("dep.yammm"), ImportHostPaths: []string{at("dep.yammm")}},
+		idOf("gone.yammm"): {ImportHostPaths: []string{at("gone.yammm")}},
 	}, got)
 
-	got[idOf("dep.yammm")].ImportPaths[0] = "changed"
+	got[idOf("dep.yammm")].ImportHostPaths[0] = "changed"
 	for _, read := range loaded.Reads() {
-		assert.Equal(t, []string{at("dep.yammm")}, read.ImportPaths, "a caller's write reached the record")
+		assert.Equal(t, []string{at("dep.yammm")}, read.ImportHostPaths, "a caller's write reached the record")
 		break
 	}
 	for range (schema.Sources{}).Reads() {

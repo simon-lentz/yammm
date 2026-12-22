@@ -142,7 +142,7 @@ func (s *Snapshot) ReadsFile(c FileChange) bool {
 		if _, held := s.holder[id]; held {
 			continue
 		}
-		if c.unknown || (!c.id.IsZero() && id == c.id) || under(r.HostPath) || slices.ContainsFunc(r.ImportPaths, under) {
+		if c.unknown || (!c.id.IsZero() && id == c.id) || under(r.HostPath) || slices.ContainsFunc(r.ImportHostPaths, under) {
 			return true
 		}
 	}
