@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // assertPlainRefusal holds err to the text want and to carrying no diagnostics.

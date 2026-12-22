@@ -18,11 +18,11 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 func newInfoCmd() *cobra.Command {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/clicode"
@@ -16,7 +17,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // loadAndParseJSON parses the file at path into its elements. The error is the filesystem's refusal, and the

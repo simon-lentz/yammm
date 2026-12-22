@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 	"github.com/simon-lentz/yammm/internal/raceskip"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 func TestUpdateMetadata_RefusesItsFlagsBeforeAnyRead(t *testing.T) {

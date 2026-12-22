@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/snapshot"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 )
 
 const failedWriteDirEnv = "YAMMM_SNAPSHOT_FAILED_WRITE_DIR"

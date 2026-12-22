@@ -15,12 +15,12 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
+	"github.com/simon-lentz/yammm/graph/snapshot/snapshottest"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
-	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
 // newsroom returns a graph over issues that holds Issuers a and b and Pages p1 and p2.

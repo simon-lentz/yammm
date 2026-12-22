@@ -12,9 +12,9 @@ import (
 	"fmt"
 
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 func build(ctx context.Context, jsonData []byte) error {
@@ -152,4 +152,4 @@ for inst := range snap.Instances() {
 
 `WithIntegrityCheck(false)` accepts edited bytes, and `WithRevalidation(severity)` validates the instances again.
 
-In tests, `snapshot/snapshottest` offers `BuildSnapshot`, `AssertRoundTrip`, `AssertDeterministic` and `DiffSnapshots`.
+In tests, `graph/snapshot/snapshottest` offers `BuildSnapshot`, `AssertRoundTrip`, `AssertDeterministic` and `DiffSnapshots`.

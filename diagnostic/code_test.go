@@ -21,10 +21,10 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 
 	// These register their own codes with diagnostic when imported, as the packages the other tests use do.
+	_ "github.com/simon-lentz/yammm/graph/snapshot"
 	_ "github.com/simon-lentz/yammm/internal/clicode"
 	_ "github.com/simon-lentz/yammm/neo4j"
 	_ "github.com/simon-lentz/yammm/schema/cypher"
-	_ "github.com/simon-lentz/yammm/snapshot"
 )
 
 func TestCode(t *testing.T) {

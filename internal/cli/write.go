@@ -8,8 +8,8 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // NewFileMode is the mode [WriteFile] gives a file that does not exist yet. It is owner-only, because a

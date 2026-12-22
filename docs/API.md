@@ -59,7 +59,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 
 ### Values
 
-`instance`, `graph`, `snapshot` and `neo4j` read and store a property value by one set of rules. This table follows a value through them:
+`instance`, `graph`, `graph/snapshot` and `neo4j` read and store a property value by one set of rules. This table follows a value through them:
 
 | Kind | `instance` accepts | Stored, and written to `.ys` | `neo4j` sends | `gogen` type |
 | ---- | ------------------ | ---------------------------- | ------------- | ------------ |
@@ -177,7 +177,7 @@ if err := g.Check(ctx); err != nil { // required associations with no target
 snap := g.Snapshot()
 ```
 
-A `Snapshot` is immutable and sorted, and it is what `snapshot` and `neo4j` read. The graph keeps no errors, so a clean `Check` does not mean that every `Add` succeeded.
+A `Snapshot` is immutable and sorted, and it is what `graph/snapshot` and `neo4j` read. The graph keeps no errors, so a clean `Check` does not mean that every `Add` succeeded.
 
 An instance's address is its type and its key as a JSON array, such as `["us","12345"]`. `immutable.Key.String`, `graph.FormatKey` and `Snapshot.InstanceByKey` share that form:
 
@@ -190,7 +190,7 @@ inst, ok := snap.InstanceByKey(typeID, graph.FormatKey("ABC123"))
 
 ## Snapshot Persistence
 
-Package `snapshot` writes a graph snapshot as a `.ys` document and reads it back.
+Package `graph/snapshot` writes a graph snapshot as a `.ys` document and reads it back.
 
 ```go
 data, err := snapshot.Marshal(ctx, snap)
@@ -214,7 +214,7 @@ g := graph.NewFromSnapshot(loaded) // add the records still outstanding
 
 To classify many files without reading their bodies, use `snapshot.ScanDir` and `Header.SchemaHashMatches`. To change a document's metadata and nothing else, use `snapshot.UpdateMetadata`.
 
-Package `snapshot/snapshottest` builds, round-trips and compares snapshots in tests.
+Package `graph/snapshot/snapshottest` builds, round-trips and compares snapshots in tests.
 
 ## Diagnostics
 
@@ -228,7 +228,7 @@ A code is a Go variable of the code's own name, in the lowest package that repor
 | `schema` | The schema, syntax and import codes |
 | `instance` | The instance codes |
 | `graph` | The graph codes, except `E_GRAPH_UNKNOWN_RELATION` |
-| `snapshot` | The snapshot codes, and `E_GRAPH_UNKNOWN_RELATION` |
+| `graph/snapshot` | The snapshot codes, and `E_GRAPH_UNKNOWN_RELATION` |
 | `schema/cypher`, `neo4j` | The Neo4j codes: `E_NEO4J_INVALID_REMOTE_OBJECT` is in `neo4j`, and the others are in `schema/cypher` |
 
 A package can also report a code that a package it imports declares, as `snapshot.Unmarshal` does with `graph.E_DUPLICATE_PK`.
@@ -393,7 +393,7 @@ Each release states its changes in a GitHub release note, written once at the ta
 One semver tag covers five surfaces. Each has its own rules for a version bump:
 
 1. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`.
-2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `snapshot` reads. The header states the format's own version, currently `4`.
+2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `graph/snapshot` reads. The header states the format's own version, currently `4`.
 3. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
 4. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
 5. **Command line**: the `yammm` command's commands, operands, flags and exit codes, and the documents it writes.

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/snapshot"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 )
 
 // An open that waits for a writer never returns, so each scan runs under a deadline.

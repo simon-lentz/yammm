@@ -14,6 +14,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/cli"
@@ -21,7 +22,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/cli/root"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // hashAlgoSnapshot has an unrecognized hash algorithm alone: a header-only read draws a Warning, and any other

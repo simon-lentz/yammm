@@ -17,7 +17,7 @@
 //   - [github.com/simon-lentz/yammm/schema]: Type system, constraints, annotations, and schema loading
 //   - [github.com/simon-lentz/yammm/instance]: Instance validation and constraint checking
 //   - [github.com/simon-lentz/yammm/graph]: Instance graph construction and integrity checking
-//   - [github.com/simon-lentz/yammm/snapshot]: Graph snapshot persistence in the .ys format
+//   - [github.com/simon-lentz/yammm/graph/snapshot]: Graph snapshot persistence in the .ys format
 //
 // Generators — an artifact from a schema:
 //
@@ -32,7 +32,7 @@
 // The formatter and the language server are internal packages. Their surfaces
 // are the yammm CLI's fmt and lsp commands.
 //
-// Test helpers: [github.com/simon-lentz/yammm/snapshot/snapshottest] builds
+// Test helpers: [github.com/simon-lentz/yammm/graph/snapshot/snapshottest] builds
 // snapshot fixtures.
 //
 // # Entry Points

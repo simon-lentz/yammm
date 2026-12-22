@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // DiagnosticSink collects everything one invocation diagnoses. [DiagnosticSink.Flush] writes text as it
