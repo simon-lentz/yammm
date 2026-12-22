@@ -5,8 +5,10 @@ type Team {
 }
 
 type Person {
-	id String primary
+	id  String primary
 	age Integer[0, 150]
-	--> FANS (_:many) Team { w Integer }
+	--> FANS (_:many) Team {
+		w Integer
+	}
 	! "few_fans" FANS -> Len <= 3
 }

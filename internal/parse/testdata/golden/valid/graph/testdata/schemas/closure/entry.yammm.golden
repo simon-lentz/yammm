@@ -27,14 +27,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 62,
-              "e": 68
+              "s": 65,
+              "e": 71
             }
           },
           "primary": true,
           "span": {
             "s": 59,
-            "e": 76
+            "e": 79
           }
         },
         {
@@ -42,26 +42,26 @@
           "constraint": {
             "kind": "Float",
             "span": {
-              "s": 84,
-              "e": 89
+              "s": 87,
+              "e": 92
             }
           },
           "span": {
-            "s": 78,
-            "e": 89
+            "s": 81,
+            "e": 92
           }
         }
       ],
       "span": {
         "s": 44,
-        "e": 91
+        "e": 94
       }
     },
     {
       "name": "Visit",
       "name_span": {
-        "s": 98,
-        "e": 103
+        "s": 101,
+        "e": 106
       },
       "props": [
         {
@@ -69,14 +69,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 110,
-              "e": 116
+              "s": 113,
+              "e": 119
             }
           },
           "primary": true,
           "span": {
-            "s": 107,
-            "e": 124
+            "s": 110,
+            "e": 127
           }
         }
       ],
@@ -85,27 +85,27 @@
           "kind": "assoc",
           "name": "BASIN",
           "name_span": {
-            "s": 130,
-            "e": 135
+            "s": 133,
+            "e": 138
           },
           "target": {
             "qualifier": "geo",
             "name": "Basin",
             "span": {
-              "s": 144,
-              "e": 153
+              "s": 147,
+              "e": 156
             }
           },
           "optional": true,
           "span": {
-            "s": 126,
-            "e": 153
+            "s": 129,
+            "e": 156
           }
         }
       ],
       "span": {
-        "s": 93,
-        "e": 155
+        "s": 96,
+        "e": 158
       }
     }
   ]

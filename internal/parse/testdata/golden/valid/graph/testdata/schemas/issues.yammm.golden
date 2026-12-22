@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 35,
-              "e": 41
+              "s": 37,
+              "e": 43
             }
           },
           "primary": true,
           "span": {
             "s": 32,
-            "e": 49
+            "e": 51
           }
         },
         {
@@ -32,26 +32,26 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 56,
-              "e": 62
+              "s": 58,
+              "e": 64
             }
           },
           "span": {
-            "s": 51,
-            "e": 62
+            "s": 53,
+            "e": 64
           }
         }
       ],
       "span": {
         "s": 17,
-        "e": 64
+        "e": 66
       }
     },
     {
       "name": "Page",
       "name_span": {
-        "s": 71,
-        "e": 75
+        "s": 73,
+        "e": 77
       },
       "props": [
         {
@@ -59,27 +59,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 82,
-              "e": 88
+              "s": 84,
+              "e": 90
             }
           },
           "primary": true,
           "span": {
-            "s": 79,
-            "e": 96
+            "s": 81,
+            "e": 98
           }
         }
       ],
       "span": {
-        "s": 66,
-        "e": 98
+        "s": 68,
+        "e": 100
       }
     },
     {
       "name": "Entry",
       "name_span": {
-        "s": 114,
-        "e": 119
+        "s": 116,
+        "e": 121
       },
       "abstract": true,
       "props": [
@@ -88,14 +88,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 126,
-              "e": 132
+              "s": 131,
+              "e": 137
             }
           },
           "primary": true,
           "span": {
-            "s": 123,
-            "e": 140
+            "s": 125,
+            "e": 145
           }
         },
         {
@@ -103,13 +103,13 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 148,
-              "e": 154
+              "s": 153,
+              "e": 159
             }
           },
           "span": {
-            "s": 142,
-            "e": 154
+            "s": 147,
+            "e": 159
           }
         }
       ],
@@ -118,14 +118,14 @@
           "kind": "assoc",
           "name": "ISSUED_BY",
           "name_span": {
-            "s": 160,
-            "e": 169
+            "s": 165,
+            "e": 174
           },
           "target": {
             "name": "Issuer",
             "span": {
-              "s": 177,
-              "e": 183
+              "s": 182,
+              "e": 188
             }
           },
           "optional": true,
@@ -136,39 +136,39 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 193,
-                  "e": 199
+                  "s": 198,
+                  "e": 204
                 }
               },
               "span": {
-                "s": 188,
-                "e": 199
+                "s": 193,
+                "e": 204
               }
             }
           ],
           "span": {
-            "s": 156,
-            "e": 202
+            "s": 161,
+            "e": 207
           }
         }
       ],
       "span": {
-        "s": 100,
-        "e": 204
+        "s": 102,
+        "e": 209
       }
     },
     {
       "name": "Issue",
       "name_span": {
-        "s": 211,
-        "e": 216
+        "s": 216,
+        "e": 221
       },
       "extends": [
         {
           "name": "Entry",
           "span": {
-            "s": 225,
-            "e": 230
+            "s": 230,
+            "e": 235
           }
         }
       ],
@@ -177,93 +177,93 @@
           "kind": "assoc",
           "name": "LISTED_ON",
           "name_span": {
-            "s": 238,
-            "e": 247
+            "s": 243,
+            "e": 252
           },
           "target": {
             "name": "Page",
             "span": {
-              "s": 259,
-              "e": 263
+              "s": 264,
+              "e": 268
             }
           },
           "many": true,
           "span": {
-            "s": 234,
-            "e": 263
+            "s": 239,
+            "e": 268
           }
         },
         {
           "kind": "assoc",
           "name": "LEAD",
           "name_span": {
-            "s": 269,
-            "e": 273
+            "s": 274,
+            "e": 278
           },
           "target": {
             "name": "Issuer",
             "span": {
-              "s": 282,
-              "e": 288
+              "s": 292,
+              "e": 298
             }
           },
           "optional": true,
           "span": {
-            "s": 265,
-            "e": 288
+            "s": 270,
+            "e": 298
           }
         },
         {
           "kind": "assoc",
           "name": "HOME",
           "name_span": {
-            "s": 294,
-            "e": 298
+            "s": 304,
+            "e": 308
           },
           "target": {
             "name": "Page",
             "span": {
-              "s": 305,
-              "e": 309
+              "s": 320,
+              "e": 324
             }
           },
           "span": {
-            "s": 290,
-            "e": 309
+            "s": 300,
+            "e": 324
           }
         },
         {
           "kind": "comp",
           "name": "NOTES",
           "name_span": {
-            "s": 315,
-            "e": 320
+            "s": 330,
+            "e": 335
           },
           "target": {
             "name": "Note",
             "span": {
-              "s": 328,
-              "e": 332
+              "s": 347,
+              "e": 351
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 311,
-            "e": 332
+            "s": 326,
+            "e": 351
           }
         }
       ],
       "span": {
-        "s": 206,
-        "e": 334
+        "s": 211,
+        "e": 353
       }
     },
     {
       "name": "Note",
       "name_span": {
-        "s": 346,
-        "e": 350
+        "s": 365,
+        "e": 369
       },
       "part": true,
       "props": [
@@ -272,20 +272,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 357,
-              "e": 363
+              "s": 376,
+              "e": 382
             }
           },
           "primary": true,
           "span": {
-            "s": 354,
-            "e": 371
+            "s": 373,
+            "e": 390
           }
         }
       ],
       "span": {
-        "s": 336,
-        "e": 373
+        "s": 355,
+        "e": 392
       }
     }
   ]

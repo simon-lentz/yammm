@@ -20,7 +20,7 @@ type Company {
 
 type Employee {
 	staff_id String primary
-	*-> BADGES (many) Badge
-	*-> NOTE (one) Note
+	*-> BADGES   (many) Badge
+	*-> NOTE     (one) Note
 	--> WORKS_AT (_:one) Company
 }

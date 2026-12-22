@@ -163,6 +163,13 @@ func assertKeys(t *testing.T, s schema.Schema, want []string) {
 	assert.ElementsMatch(t, want, slices.Collect(maps.Keys(got.sources)))
 }
 
+func TestMarshal_EmbedsASourceAsItIsWritten(t *testing.T) {
+	t.Parallel()
+	const src = "schema   \"s\"\ntype T{\n  id   String primary // c  \n\n\n  name String }"
+	s := loadString(t, src)
+	assert.Equal(t, map[string][]byte{"gen.yammm": []byte(src)}, reload(t, marshal(t, s), s).sources)
+}
+
 func TestMarshal_KeysSourcesInMemoryByTheirNames(t *testing.T) {
 	t.Parallel()
 	sources := contents(map[string]string{

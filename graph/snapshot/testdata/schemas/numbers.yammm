@@ -3,10 +3,10 @@ schema "numbers"
 type Ratio = Float
 
 type Gauge {
-	id String primary
-	count Integer
-	level Float
-	ratio Ratio
+	id     String primary
+	count  Integer
+	level  Float
+	ratio  Ratio
 	levels List<Float>
 	counts List<Integer>
 	points Vector[2]

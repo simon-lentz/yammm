@@ -9,7 +9,7 @@ part type Part {
 }
 
 type Basin {
-	id String primary
+	id   String primary
 	area Float
 	--> NEAR (_) Basin {
 		strength Float
@@ -29,6 +29,6 @@ type Marker {
 // a collision: a position keyed by TypeID separates them and one keyed by the
 // bare name merges them.
 type Beacon {
-	id String primary
+	id    String primary
 	power Float
 }

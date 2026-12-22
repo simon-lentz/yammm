@@ -3,25 +3,25 @@ schema "geo"
 import "base.yammm" as base
 
 part type Part {
-	name String primary
+	name   String primary
 	weight Float
 	*-> SEGMENTS (many) Segment
 }
 
 part type Segment {
-	id String primary
+	id   String primary
 	span Float
 }
 
 type Anchor {
-	id String primary
+	id    String primary
 	depth Float
 }
 
 type Site {
 	id String primary
-	*-> PARTS (many) Part
-	*-> MAIN (_:one) Part
+	*-> PARTS    (many) Part
+	*-> MAIN     (_:one) Part
 	*-> IMPORTED (many) base.Part
 }
 
@@ -29,6 +29,6 @@ type Site {
 // first two, and their tags differ; it cannot name deep's, which base alone
 // imports, so deep's holds a root by its identity alone.
 type Beacon {
-	id String primary
+	id    String primary
 	power Float
 }

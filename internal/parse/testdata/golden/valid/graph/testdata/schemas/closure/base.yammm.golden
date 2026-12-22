@@ -50,43 +50,43 @@
             "qualifier": "deep",
             "name": "Mark",
             "span": {
-              "s": 94,
-              "e": 103
+              "s": 95,
+              "e": 104
             }
           },
           "optional": true,
           "many": true,
           "span": {
             "s": 77,
-            "e": 103
+            "e": 104
           }
         },
         {
           "kind": "comp",
           "name": "PIECES",
           "name_span": {
-            "s": 109,
-            "e": 115
+            "s": 110,
+            "e": 116
           },
           "target": {
             "qualifier": "deep",
             "name": "Shard",
             "span": {
-              "s": 123,
-              "e": 133
+              "s": 124,
+              "e": 134
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 105,
-            "e": 133
+            "s": 106,
+            "e": 134
           }
         }
       ],
       "span": {
         "s": 44,
-        "e": 135
+        "e": 136
       }
     }
   ]

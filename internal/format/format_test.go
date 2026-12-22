@@ -1,11 +1,15 @@
 package format_test
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/format"
+	"github.com/simon-lentz/yammm/internal/gittree"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -113,6 +118,45 @@ func TestSource_WritesSourceTextAsItStands(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unformatted holds the reason of each schema outside this package that a test needs as it stands.
+var unformatted = map[string]string{
+	"editors/vscode/tests/snapshot/schema.yammm":     "an invariant has no space after its sign",
+	"editors/vscode/tests/snapshot/variables.yammm":  "it does not parse",
+	"internal/cli/fmtcmd/testdata/unformatted.yammm": "the command formats it",
+	"internal/lsp/definition/testdata/parts.yammm":   "a wide rune stands before a name on its line",
+	"internal/lsp/symbols/testdata/outline.yammm":    "a wide rune stands before a name on its line",
+	"internal/lsp/testdata/unformatted.yammm":        "the language server formats it",
+}
+
+func TestSource_LeavesEachTrackedSchemaAsItIs(t *testing.T) {
+	t.Parallel()
+	const moduleRoot = "../.."
+	files, err := gittree.Files(moduleRoot)
+	require.NoError(t, err)
+	formatted := 0
+	var excepted []string
+	for _, name := range files {
+		if path.Ext(name) != ".yammm" || strings.HasPrefix(name, "internal/format/testdata/") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(moduleRoot, filepath.FromSlash(name)))
+		require.NoError(t, err)
+		got, err := format.Source(src)
+		canonical := bytes.Equal(src, got)
+		if reason, ok := unformatted[name]; ok {
+			excepted = append(excepted, name)
+			assert.False(t, canonical, "%s is formatted, so it is no exception: %s", name, reason)
+			continue
+		}
+		formatted++
+		if assert.NoError(t, err, name) {
+			assert.True(t, canonical, "%s is not formatted: run yammm fmt -w on it", name)
+		}
+	}
+	assert.Greater(t, formatted, 200)
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(unformatted)), excepted, "an exception names no tracked schema")
 }
 
 // fixtures returns the paths under testdata that end in suffix.

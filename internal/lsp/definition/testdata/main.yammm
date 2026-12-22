@@ -5,7 +5,7 @@ import "./parts" as parts
 type Label = String[1, 50]
 
 type Axle extends parts.Wheel, parts.Wheel {
-	label Label
+	label  Label
 	labels List<Label>
 	--> PAIR Axle {
 		since Date

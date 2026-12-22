@@ -4,15 +4,15 @@ import "base.yammm" as base
 
 abstract type Located {
 	--> IN_REGION (_) Region
-	*-> HOLDS (many) Item
+	*-> HOLDS     (many) Item
 }
 
 type Region {
-	id String primary
+	id   String primary
 	name String required
 
 	--> IN_BASIN (_) base.Basin
-	*-> CELLS (many) base.Cell
+	*-> CELLS    (many) base.Cell
 }
 
 part type Item {

@@ -1,13 +1,13 @@
 schema "runs"
 
 type Run {
-	at Timestamp primary
-	seen Timestamp
-	day Date
-	trace UUID
-	words List<String>
+	at     Timestamp primary
+	seen   Timestamp
+	day    Date
+	trace  UUID
+	words  List<String>
 	stamps List<Timestamp>
-	days List<Date>
+	days   List<Date>
 	traces List<UUID>
 	--> PREVIOUS (many) Run {
 		noted Timestamp
@@ -16,7 +16,7 @@ type Run {
 }
 
 part type Step {
-	at Timestamp primary
+	at   Timestamp primary
 	seen Timestamp
 }
 

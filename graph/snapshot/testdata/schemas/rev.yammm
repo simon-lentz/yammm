@@ -5,8 +5,8 @@ type Audit {
 }
 
 type Company {
-	id String primary
-	code String
+	id     String primary
+	code   String
 	region String
 }
 
@@ -23,11 +23,11 @@ type Office {
 }
 
 type Person {
-	id String primary
+	id       String primary
 	nickname String
 	--> WORKS_AT (_:one) Company {
 		since Integer
 	}
 	--> MENTORS (_:many) Person
-	*-> BADGES (many) Badge
+	*-> BADGES  (many) Badge
 }

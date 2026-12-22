@@ -1,8 +1,8 @@
 schema "values"
 
 part type Line {
-	id String primary
-	qty Integer required
+	id   String primary
+	qty  Integer required
 	note String
 }
 
@@ -16,28 +16,28 @@ type Region {
 }
 
 type Values {
-	id String primary
-	i Integer
-	big Integer
-	small Integer
-	f Float
-	s String
-	b Boolean
-	xs List<Integer>
-	fs List<Float>
-	ss List<String>
-	matrix List<List<Integer>>
-	when Timestamp
-	day Date
-	uid UUID
-	vec Vector[3]
-	absent String
+	id         String primary
+	i          Integer
+	big        Integer
+	small      Integer
+	f          Float
+	s          String
+	b          Boolean
+	xs         List<Integer>
+	fs         List<Float>
+	ss         List<String>
+	matrix     List<List<Integer>>
+	when       Timestamp
+	day        Date
+	uid        UUID
+	vec        Vector[3]
+	absent     String
 	absentList List<Integer>
 	absentFlag Boolean
-	absentInt Integer
-	*-> LINES (many) Line
-	*-> MAIN (_) Line
+	absentInt  Integer
+	*-> LINES     (many) Line
+	*-> MAIN      (_) Line
 	--> PLACED_BY (one) Customer
 	--> CUSTOMERS (many) Customer
-	--> REGION (one) Region
+	--> REGION    (one) Region
 }

@@ -1,7 +1,7 @@
 schema "issues"
 
 type Issuer {
-	id String primary
+	id   String primary
 	name String
 }
 
@@ -10,7 +10,7 @@ type Page {
 }
 
 abstract type Entry {
-	id String primary
+	id    String primary
 	title String
 	--> ISSUED_BY (many) Issuer {
 		role String
@@ -19,9 +19,9 @@ abstract type Entry {
 
 type Issue extends Entry {
 	--> LISTED_ON (one:many) Page
-	--> LEAD (_:one) Issuer
-	--> HOME (one) Page
-	*-> NOTES (many) Note
+	--> LEAD      (_:one) Issuer
+	--> HOME      (one) Page
+	*-> NOTES     (many) Note
 }
 
 part type Note {

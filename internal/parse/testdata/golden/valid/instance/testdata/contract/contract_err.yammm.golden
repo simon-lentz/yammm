@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 36,
-              "e": 42
+              "s": 41,
+              "e": 47
             }
           },
           "primary": true,
           "span": {
             "s": 33,
-            "e": 50
+            "e": 55
           }
         },
         {
@@ -34,18 +34,18 @@
             "elem": {
               "kind": "Integer",
               "span": {
-                "s": 65,
-                "e": 72
+                "s": 70,
+                "e": 77
               }
             },
             "span": {
-              "s": 60,
-              "e": 73
+              "s": 65,
+              "e": 78
             }
           },
           "span": {
-            "s": 52,
-            "e": 73
+            "s": 57,
+            "e": 78
           }
         },
         {
@@ -53,13 +53,13 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 80,
-              "e": 87
+              "s": 88,
+              "e": 95
             }
           },
           "span": {
-            "s": 75,
-            "e": 87
+            "s": 80,
+            "e": 95
           }
         }
       ],
@@ -68,81 +68,81 @@
           "msg": "\"x_reduce_empty_no_init\"",
           "expr": "(== (Reduce (p \"empties\") (args ) (params a x) ($ \"a\")) nil)",
           "span": {
-            "s": 380,
-            "e": 449
+            "s": 388,
+            "e": 457
           }
         },
         {
           "msg": "\"x_min_empty\"",
           "expr": "(== (Min (p \"empties\") (args ) (params ) \u003cnil\u003e) nil)",
           "span": {
-            "s": 451,
-            "e": 490
+            "s": 459,
+            "e": 498
           }
         },
         {
           "msg": "\"x_int_div_zero\"",
           "expr": "(== (/ 1 (p \"zero\")) 0)",
           "span": {
-            "s": 492,
-            "e": 524
+            "s": 500,
+            "e": 532
           }
         },
         {
           "msg": "\"x_mod_zero\"",
           "expr": "(== (% 1 (p \"zero\")) 0)",
           "span": {
-            "s": 526,
-            "e": 554
+            "s": 534,
+            "e": 562
           }
         },
         {
           "msg": "\"x_nonbool_invariant_result\"",
           "expr": "(Reduce ([] 5 1) (args 0) (params a x) (+ ($ \"a\") ($ \"x\")))",
           "span": {
-            "s": 556,
-            "e": 627
+            "s": 564,
+            "e": 635
           }
         },
         {
           "msg": "\"f_nil_result_is_falsey\"",
           "expr": "(Then nil (args ) (params v) true)",
           "span": {
-            "s": 629,
-            "e": 681
+            "s": 637,
+            "e": 689
           }
         }
       ],
       "span": {
         "s": 23,
-        "e": 683
+        "e": 691
       }
     }
   ],
   "expressions": [
     {
-      "s": 407,
-      "e": 449
+      "s": 415,
+      "e": 457
     },
     {
-      "s": 467,
-      "e": 490
+      "s": 475,
+      "e": 498
     },
     {
-      "s": 511,
-      "e": 524
+      "s": 519,
+      "e": 532
     },
     {
-      "s": 541,
-      "e": 554
+      "s": 549,
+      "e": 562
     },
     {
-      "s": 587,
-      "e": 627
+      "s": 595,
+      "e": 635
     },
     {
-      "s": 656,
-      "e": 681
+      "s": 664,
+      "e": 689
     }
   ]
 }

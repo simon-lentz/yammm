@@ -1,10 +1,10 @@
 schema "contract_pass"
 
 type T {
-	id String primary
+	id          String primary
 	absent_list List<Integer>
-	absent_str String
-	tags List<String>
+	absent_str  String
+	tags        List<String>
 
 	// --- Collection functions ---
 	! "p_all_empty_true" [] -> All |$x| { $x > 0 }

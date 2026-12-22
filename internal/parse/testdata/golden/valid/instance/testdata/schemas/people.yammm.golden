@@ -153,14 +153,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 212,
-              "e": 218
+              "s": 214,
+              "e": 220
             }
           },
           "primary": true,
           "span": {
             "s": 209,
-            "e": 226
+            "e": 228
           }
         },
         {
@@ -168,13 +168,13 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 233,
-              "e": 239
+              "s": 235,
+              "e": 241
             }
           },
           "span": {
-            "s": 228,
-            "e": 239
+            "s": 230,
+            "e": 241
           }
         }
       ],
@@ -183,114 +183,114 @@
           "kind": "assoc",
           "name": "BACKUP",
           "name_span": {
-            "s": 246,
-            "e": 252
+            "s": 248,
+            "e": 254
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 257,
-              "e": 264
+              "s": 261,
+              "e": 268
             }
           },
           "optional": true,
           "span": {
-            "s": 242,
-            "e": 264
+            "s": 244,
+            "e": 268
           }
         },
         {
           "kind": "assoc",
           "name": "LEAD",
           "name_span": {
-            "s": 270,
-            "e": 274
+            "s": 274,
+            "e": 278
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 281,
-              "e": 288
+              "s": 289,
+              "e": 296
             }
           },
           "span": {
-            "s": 266,
-            "e": 288
+            "s": 270,
+            "e": 296
           }
         },
         {
           "kind": "assoc",
           "name": "CLIENTS",
           "name_span": {
-            "s": 294,
-            "e": 301
+            "s": 302,
+            "e": 309
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 309,
-              "e": 316
+              "s": 318,
+              "e": 325
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 290,
-            "e": 316
+            "s": 298,
+            "e": 325
           }
         },
         {
           "kind": "assoc",
           "name": "PARTNERS",
           "name_span": {
-            "s": 322,
-            "e": 330
+            "s": 331,
+            "e": 339
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 342,
-              "e": 349
+              "s": 351,
+              "e": 358
             }
           },
           "many": true,
           "span": {
-            "s": 318,
-            "e": 349
+            "s": 327,
+            "e": 358
           }
         },
         {
           "kind": "assoc",
           "name": "SITE",
           "name_span": {
-            "s": 355,
-            "e": 359
+            "s": 364,
+            "e": 368
           },
           "target": {
             "name": "Site",
             "span": {
-              "s": 364,
-              "e": 368
+              "s": 377,
+              "e": 381
             }
           },
           "optional": true,
           "span": {
-            "s": 351,
-            "e": 368
+            "s": 360,
+            "e": 381
           }
         },
         {
           "kind": "assoc",
           "name": "EMPLOYER",
           "name_span": {
-            "s": 374,
-            "e": 382
+            "s": 387,
+            "e": 395
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 387,
-              "e": 394
+              "s": 400,
+              "e": 407
             }
           },
           "optional": true,
@@ -300,14 +300,14 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 404,
-                  "e": 410
+                  "s": 418,
+                  "e": 424
                 }
               },
               "required": true,
               "span": {
-                "s": 399,
-                "e": 419
+                "s": 412,
+                "e": 433
               }
             },
             {
@@ -318,21 +318,7 @@
                   "Grade"
                 ],
                 "span": {
-                  "s": 428,
-                  "e": 433
-                }
-              },
-              "span": {
-                "s": 422,
-                "e": 433
-              }
-            },
-            {
-              "name": "note",
-              "constraint": {
-                "kind": "String",
-                "span": {
-                  "s": 441,
+                  "s": 442,
                   "e": 447
                 }
               },
@@ -340,25 +326,39 @@
                 "s": 436,
                 "e": 447
               }
+            },
+            {
+              "name": "note",
+              "constraint": {
+                "kind": "String",
+                "span": {
+                  "s": 456,
+                  "e": 462
+                }
+              },
+              "span": {
+                "s": 450,
+                "e": 462
+              }
             }
           ],
           "span": {
-            "s": 370,
-            "e": 450
+            "s": 383,
+            "e": 465
           }
         },
         {
           "kind": "assoc",
           "name": "ASSETS",
           "name_span": {
-            "s": 456,
-            "e": 462
+            "s": 471,
+            "e": 477
           },
           "target": {
             "name": "Asset",
             "span": {
-              "s": 470,
-              "e": 475
+              "s": 485,
+              "e": 490
             }
           },
           "optional": true,
@@ -369,25 +369,25 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 486,
-                  "e": 492
+                  "s": 501,
+                  "e": 507
                 }
               },
               "span": {
-                "s": 480,
-                "e": 492
+                "s": 495,
+                "e": 507
               }
             }
           ],
           "span": {
-            "s": 452,
-            "e": 495
+            "s": 467,
+            "e": 510
           }
         }
       ],
       "span": {
         "s": 194,
-        "e": 497
+        "e": 512
       }
     }
   ]

@@ -7,14 +7,14 @@ type Company {
 type Employee {
 	id String primary
 	--> WORKS_AT (one) Company
-	--> KNOWS (_:many) Company
-	--> AUDITS (one:many) Company
+	--> KNOWS    (_:many) Company
+	--> AUDITS   (one:many) Company
 }
 
 type Order {
 	id String primary
 	*-> LINES (many) Line
-	*-> TAGS (many) Tag
+	*-> TAGS  (many) Tag
 }
 
 part type Line {

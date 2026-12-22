@@ -3,28 +3,28 @@ schema "values"
 type Short = String[2, 4]
 
 type Labelled {
-	id String primary
-	label String required
+	id     String primary
+	label  String required
 	labels List<String> required
 }
 
 // Values has a property of every kind.
 type Values {
-	id String primary
-	text String
-	short Short
-	count Integer
-	grade Integer[0, 5]
-	share Float
-	done Boolean
-	at Timestamp
-	day Date
-	uid UUID
-	kind Enum["ab", "cd"]
-	code Pattern["^a.b$"]
-	tags List<String>
+	id     String primary
+	text   String
+	short  Short
+	count  Integer
+	grade  Integer[0, 5]
+	share  Float
+	done   Boolean
+	at     Timestamp
+	day    Date
+	uid    UUID
+	kind   Enum["ab", "cd"]
+	code   Pattern["^a.b$"]
+	tags   List<String>
 	counts List<Integer>
-	codes List<Pattern["^a.b$"]>
-	grid List<List<String>>
-	point Vector[2]
+	codes  List<Pattern["^a.b$"]>
+	grid   List<List<String>>
+	point  Vector[2]
 }

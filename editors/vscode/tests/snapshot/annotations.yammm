@@ -3,11 +3,11 @@
 schema "annotations_snapshot"
 
 type Document {
-	content_hash String      primary
-	state        String      @index
-	embedding    Vector[768] @vector(cosine)
-	first_seen   Timestamp   @writeOnce
-	title        String      required @fulltext @writeOnce
+	content_hash String primary
+	state        String          @index
+	embedding    Vector[768]     @vector(cosine)
+	first_seen   Timestamp       @writeOnce
+	title        String required @fulltext @writeOnce
 
 	@@index(state, content_hash)
 

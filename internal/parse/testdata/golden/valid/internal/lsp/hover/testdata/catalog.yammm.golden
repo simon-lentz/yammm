@@ -69,14 +69,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 302,
-              "e": 308
+              "s": 304,
+              "e": 310
             }
           },
           "primary": true,
           "span": {
             "s": 298,
-            "e": 316
+            "e": 318
           }
         },
         {
@@ -87,14 +87,14 @@
               "Label"
             ],
             "span": {
-              "s": 324,
-              "e": 329
+              "s": 326,
+              "e": 331
             }
           },
           "required": true,
           "span": {
-            "s": 318,
-            "e": 338
+            "s": 320,
+            "e": 340
           }
         },
         {
@@ -105,22 +105,22 @@
               "Grade"
             ],
             "span": {
-              "s": 346,
-              "e": 351
+              "s": 348,
+              "e": 353
             }
           },
           "anns": [
             {
               "name": "index",
               "span": {
-                "s": 352,
-                "e": 358
+                "s": 354,
+                "e": 360
               }
             }
           ],
           "span": {
-            "s": 340,
-            "e": 358
+            "s": 342,
+            "e": 360
           }
         },
         {
@@ -128,41 +128,41 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 365,
-              "e": 371
+              "s": 368,
+              "e": 374
             }
           },
           "span": {
-            "s": 360,
-            "e": 371
+            "s": 362,
+            "e": 374
           }
         }
       ],
       "span": {
         "s": 251,
-        "e": 373
+        "e": 376
       }
     },
     {
       "name": "Car",
       "name_span": {
-        "s": 380,
-        "e": 383
+        "s": 383,
+        "e": 386
       },
       "extends": [
         {
           "name": "Item",
           "span": {
-            "s": 392,
-            "e": 396
+            "s": 395,
+            "e": 399
           }
         },
         {
           "qualifier": "parts",
           "name": "Asset",
           "span": {
-            "s": 398,
-            "e": 409
+            "s": 401,
+            "e": 412
           }
         }
       ],
@@ -172,13 +172,13 @@
           "constraint": {
             "kind": "Date",
             "span": {
-              "s": 419,
-              "e": 423
+              "s": 422,
+              "e": 426
             }
           },
           "span": {
-            "s": 413,
-            "e": 423
+            "s": 416,
+            "e": 426
           }
         }
       ],
@@ -187,15 +187,15 @@
           "kind": "assoc",
           "name": "DRIVER",
           "name_span": {
-            "s": 448,
-            "e": 454
+            "s": 451,
+            "e": 457
           },
           "doc": "The driver.",
           "target": {
             "name": "Driver",
             "span": {
-              "s": 455,
-              "e": 461
+              "s": 458,
+              "e": 464
             }
           },
           "optional": true,
@@ -205,61 +205,61 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 472,
-                  "e": 476
+                  "s": 475,
+                  "e": 479
                 }
               },
               "span": {
-                "s": 466,
-                "e": 476
+                "s": 469,
+                "e": 479
               }
             }
           ],
           "span": {
-            "s": 444,
-            "e": 479
+            "s": 447,
+            "e": 482
           }
         },
         {
           "kind": "assoc",
           "name": "OWNERS",
           "name_span": {
-            "s": 485,
-            "e": 491
+            "s": 488,
+            "e": 494
           },
           "target": {
             "name": "Driver",
             "span": {
-              "s": 503,
-              "e": 509
+              "s": 506,
+              "e": 512
             }
           },
           "many": true,
           "span": {
-            "s": 481,
-            "e": 509
+            "s": 484,
+            "e": 512
           }
         },
         {
           "kind": "comp",
           "name": "WHEELS",
           "name_span": {
-            "s": 515,
-            "e": 521
+            "s": 518,
+            "e": 524
           },
           "target": {
             "qualifier": "parts",
             "name": "Wheel",
             "span": {
-              "s": 529,
-              "e": 540
+              "s": 532,
+              "e": 543
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 511,
-            "e": 540
+            "s": 514,
+            "e": 543
           }
         }
       ],
@@ -269,21 +269,21 @@
           "doc": "A car has a label.",
           "expr": "(\u0026\u0026 (!= (p \"label\") \"\") (!= (p \"label\") \"```\"))",
           "span": {
-            "s": 568,
-            "e": 613
+            "s": 571,
+            "e": 616
           }
         }
       ],
       "span": {
-        "s": 375,
-        "e": 615
+        "s": 378,
+        "e": 618
       }
     },
     {
       "name": "Driver",
       "name_span": {
-        "s": 622,
-        "e": 628
+        "s": 625,
+        "e": 631
       },
       "props": [
         {
@@ -291,14 +291,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 635,
-              "e": 641
+              "s": 638,
+              "e": 644
             }
           },
           "primary": true,
           "span": {
-            "s": 632,
-            "e": 649
+            "s": 635,
+            "e": 652
           }
         }
       ],
@@ -307,53 +307,53 @@
           "kind": "assoc",
           "name": "NEXT",
           "name_span": {
-            "s": 655,
-            "e": 659
+            "s": 658,
+            "e": 662
           },
           "target": {
             "name": "Driver",
             "span": {
-              "s": 666,
-              "e": 672
+              "s": 672,
+              "e": 678
             }
           },
           "span": {
-            "s": 651,
-            "e": 672
+            "s": 654,
+            "e": 678
           }
         },
         {
           "kind": "assoc",
           "name": "HELPERS",
           "name_span": {
-            "s": 678,
-            "e": 685
+            "s": 684,
+            "e": 691
           },
           "target": {
             "name": "Driver",
             "span": {
-              "s": 693,
-              "e": 699
+              "s": 699,
+              "e": 705
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 674,
-            "e": 699
+            "s": 680,
+            "e": 705
           }
         }
       ],
       "span": {
-        "s": 617,
-        "e": 701
+        "s": 620,
+        "e": 707
       }
     }
   ],
   "expressions": [
     {
-      "s": 584,
-      "e": 613
+      "s": 587,
+      "e": 616
     }
   ]
 }

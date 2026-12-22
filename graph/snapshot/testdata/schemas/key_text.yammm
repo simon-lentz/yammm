@@ -13,7 +13,7 @@ type M {
 
 type T {
 	id String primary
-	--> TO_K (_) K
+	--> TO_K  (_) K
 	*-> PARTS (_:many) P
 }
 

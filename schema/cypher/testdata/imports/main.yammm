@@ -8,5 +8,7 @@ type Person extends lib.Contact {
 
 type Company {
 	id String primary
-	--> KNOWS (_:many) lib.Place { since Date required }
+	--> KNOWS (_:many) lib.Place {
+		since Date required
+	}
 }

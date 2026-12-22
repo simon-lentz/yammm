@@ -18,8 +18,8 @@
           "constraint": {
             "kind": "Timestamp",
             "span": {
-              "s": 52,
-              "e": 61
+              "s": 49,
+              "e": 58
             }
           },
           "required": true,
@@ -27,14 +27,14 @@
             {
               "name": "writeOnce",
               "span": {
-                "s": 71,
-                "e": 81
+                "s": 68,
+                "e": 78
               }
             }
           ],
           "span": {
-            "s": 41,
-            "e": 81
+            "s": 38,
+            "e": 78
           }
         }
       ],
@@ -46,35 +46,35 @@
               "kind": "ident",
               "text": "first_seen",
               "span": {
-                "s": 95,
-                "e": 105
+                "s": 89,
+                "e": 99
               }
             }
           ],
           "has_parens": true,
           "span": {
-            "s": 87,
-            "e": 106
+            "s": 81,
+            "e": 100
           }
         }
       ],
       "span": {
         "s": 13,
-        "e": 108
+        "e": 102
       }
     },
     {
       "name": "Document",
       "name_span": {
-        "s": 115,
-        "e": 123
+        "s": 109,
+        "e": 117
       },
       "extends": [
         {
           "name": "Tracked",
           "span": {
-            "s": 132,
-            "e": 139
+            "s": 126,
+            "e": 133
           }
         }
       ],
@@ -84,14 +84,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 159,
-              "e": 165
+              "s": 150,
+              "e": 156
             }
           },
           "primary": true,
           "span": {
-            "s": 146,
-            "e": 176
+            "s": 137,
+            "e": 164
           }
         },
         {
@@ -99,22 +99,22 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 194,
-              "e": 200
+              "s": 179,
+              "e": 185
             }
           },
           "anns": [
             {
               "name": "index",
               "span": {
-                "s": 204,
-                "e": 210
+                "s": 195,
+                "e": 201
               }
             }
           ],
           "span": {
-            "s": 181,
-            "e": 210
+            "s": 166,
+            "e": 201
           }
         },
         {
@@ -122,22 +122,22 @@
           "constraint": {
             "kind": "Date",
             "span": {
-              "s": 228,
-              "e": 232
+              "s": 216,
+              "e": 220
             }
           },
           "anns": [
             {
               "name": "index",
               "span": {
-                "s": 238,
-                "e": 244
+                "s": 232,
+                "e": 238
               }
             }
           ],
           "span": {
-            "s": 215,
-            "e": 244
+            "s": 203,
+            "e": 238
           }
         },
         {
@@ -148,8 +148,8 @@
               "4"
             ],
             "span": {
-              "s": 262,
-              "e": 271
+              "s": 253,
+              "e": 262
             }
           },
           "anns": [
@@ -160,21 +160,21 @@
                   "kind": "ident",
                   "text": "cosine",
                   "span": {
-                    "s": 280,
-                    "e": 286
+                    "s": 277,
+                    "e": 283
                   }
                 }
               ],
               "has_parens": true,
               "span": {
-                "s": 272,
-                "e": 287
+                "s": 269,
+                "e": 284
               }
             }
           ],
           "span": {
-            "s": 249,
-            "e": 287
+            "s": 240,
+            "e": 284
           }
         },
         {
@@ -182,8 +182,8 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 305,
-              "e": 311
+              "s": 299,
+              "e": 305
             }
           },
           "required": true,
@@ -191,14 +191,14 @@
             {
               "name": "fulltext",
               "span": {
-                "s": 324,
-                "e": 333
+                "s": 315,
+                "e": 324
               }
             }
           ],
           "span": {
-            "s": 292,
-            "e": 333
+            "s": 286,
+            "e": 324
           }
         }
       ],
@@ -210,23 +210,23 @@
               "kind": "ident",
               "text": "state",
               "span": {
-                "s": 347,
-                "e": 352
+                "s": 335,
+                "e": 340
               }
             },
             {
               "kind": "ident",
               "text": "published_on",
               "span": {
-                "s": 354,
-                "e": 366
+                "s": 342,
+                "e": 354
               }
             }
           ],
           "has_parens": true,
           "span": {
-            "s": 339,
-            "e": 367
+            "s": 327,
+            "e": 355
           }
         },
         {
@@ -236,43 +236,43 @@
               "kind": "ident",
               "text": "title",
               "span": {
-                "s": 383,
-                "e": 388
+                "s": 368,
+                "e": 373
               }
             },
             {
               "kind": "ident",
               "text": "state",
               "span": {
-                "s": 390,
-                "e": 395
+                "s": 375,
+                "e": 380
               }
             }
           ],
           "has_parens": true,
           "span": {
-            "s": 372,
-            "e": 396
+            "s": 357,
+            "e": 381
           }
         }
       ],
       "span": {
-        "s": 110,
-        "e": 398
+        "s": 104,
+        "e": 383
       }
     },
     {
       "name": "Note",
       "name_span": {
-        "s": 405,
-        "e": 409
+        "s": 390,
+        "e": 394
       },
       "extends": [
         {
           "name": "Tracked",
           "span": {
-            "s": 418,
-            "e": 425
+            "s": 403,
+            "e": 410
           }
         }
       ],
@@ -282,14 +282,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 440,
-              "e": 446
+              "s": 422,
+              "e": 428
             }
           },
           "primary": true,
           "span": {
-            "s": 432,
-            "e": 454
+            "s": 414,
+            "e": 436
           }
         },
         {
@@ -297,35 +297,35 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 467,
-              "e": 473
+              "s": 446,
+              "e": 452
             }
           },
           "anns": [
             {
               "name": "index",
               "span": {
-                "s": 474,
-                "e": 480
+                "s": 453,
+                "e": 459
               }
             }
           ],
           "span": {
-            "s": 459,
-            "e": 480
+            "s": 438,
+            "e": 459
           }
         }
       ],
       "span": {
-        "s": 400,
-        "e": 482
+        "s": 385,
+        "e": 461
       }
     },
     {
       "name": "Typed",
       "name_span": {
-        "s": 1108,
-        "e": 1113
+        "s": 1087,
+        "e": 1092
       },
       "doc": "Carries one property per Neo4j type expression the adapter can emit that\nDocument and Note do not already cover, so every expression is applied to a\nreal server and read back. A TYPE constraint is compared against the\nserver's propertyType by exact string, and the two only agree because the\nadapter spells them the way Neo4j does — a claim that is worth checking\nagainst a server rather than against the mapping that makes it.\n\nDeliberately not extending Tracked: it stays out of the inheritance and\nannotation round-trips so those keep asserting over the shapes they were\nwritten for.",
       "props": [
@@ -334,14 +334,14 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 1130,
-              "e": 1134
+              "s": 1106,
+              "e": 1110
             }
           },
           "primary": true,
           "span": {
-            "s": 1120,
-            "e": 1145
+            "s": 1096,
+            "e": 1118
           }
         },
         {
@@ -349,14 +349,14 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 1160,
-              "e": 1167
+              "s": 1130,
+              "e": 1137
             }
           },
           "required": true,
           "span": {
-            "s": 1150,
-            "e": 1176
+            "s": 1120,
+            "e": 1146
           }
         },
         {
@@ -364,14 +364,14 @@
           "constraint": {
             "kind": "Float",
             "span": {
-              "s": 1191,
-              "e": 1196
+              "s": 1158,
+              "e": 1163
             }
           },
           "required": true,
           "span": {
-            "s": 1181,
-            "e": 1207
+            "s": 1148,
+            "e": 1172
           }
         },
         {
@@ -379,14 +379,14 @@
           "constraint": {
             "kind": "Boolean",
             "span": {
-              "s": 1222,
-              "e": 1229
+              "s": 1184,
+              "e": 1191
             }
           },
           "required": true,
           "span": {
-            "s": 1212,
-            "e": 1238
+            "s": 1174,
+            "e": 1200
           }
         },
         {
@@ -398,14 +398,14 @@
               "\"final\""
             ],
             "span": {
-              "s": 1253,
-              "e": 1275
+              "s": 1212,
+              "e": 1234
             }
           },
           "required": true,
           "span": {
-            "s": 1243,
-            "e": 1284
+            "s": 1202,
+            "e": 1243
           }
         },
         {
@@ -416,14 +416,14 @@
               "\"^[a-z]+$\""
             ],
             "span": {
-              "s": 1299,
-              "e": 1318
+              "s": 1255,
+              "e": 1274
             }
           },
           "required": true,
           "span": {
-            "s": 1289,
-            "e": 1330
+            "s": 1245,
+            "e": 1283
           }
         },
         {
@@ -433,19 +433,19 @@
             "elem": {
               "kind": "String",
               "span": {
-                "s": 1354,
-                "e": 1360
+                "s": 1304,
+                "e": 1310
               }
             },
             "span": {
-              "s": 1349,
-              "e": 1361
+              "s": 1299,
+              "e": 1311
             }
           },
           "required": true,
           "span": {
-            "s": 1336,
-            "e": 1373
+            "s": 1286,
+            "e": 1320
           }
         },
         {
@@ -455,19 +455,19 @@
             "elem": {
               "kind": "Integer",
               "span": {
-                "s": 1396,
-                "e": 1403
+                "s": 1340,
+                "e": 1347
               }
             },
             "span": {
-              "s": 1391,
-              "e": 1404
+              "s": 1335,
+              "e": 1348
             }
           },
           "required": true,
           "span": {
-            "s": 1378,
-            "e": 1415
+            "s": 1322,
+            "e": 1357
           }
         },
         {
@@ -477,19 +477,19 @@
             "elem": {
               "kind": "Boolean",
               "span": {
-                "s": 1438,
-                "e": 1445
+                "s": 1377,
+                "e": 1384
               }
             },
             "span": {
-              "s": 1433,
-              "e": 1446
+              "s": 1372,
+              "e": 1385
             }
           },
           "required": true,
           "span": {
-            "s": 1420,
-            "e": 1457
+            "s": 1359,
+            "e": 1394
           }
         },
         {
@@ -499,19 +499,19 @@
             "elem": {
               "kind": "Date",
               "span": {
-                "s": 1480,
-                "e": 1484
+                "s": 1414,
+                "e": 1418
               }
             },
             "span": {
-              "s": 1475,
-              "e": 1485
+              "s": 1409,
+              "e": 1419
             }
           },
           "required": true,
           "span": {
-            "s": 1462,
-            "e": 1499
+            "s": 1396,
+            "e": 1428
           }
         },
         {
@@ -521,25 +521,25 @@
             "elem": {
               "kind": "Timestamp",
               "span": {
-                "s": 1522,
-                "e": 1531
+                "s": 1448,
+                "e": 1457
               }
             },
             "span": {
-              "s": 1517,
-              "e": 1532
+              "s": 1443,
+              "e": 1458
             }
           },
           "required": true,
           "span": {
-            "s": 1504,
-            "e": 1541
+            "s": 1430,
+            "e": 1467
           }
         }
       ],
       "span": {
-        "s": 1103,
-        "e": 1543
+        "s": 1082,
+        "e": 1469
       }
     }
   ]

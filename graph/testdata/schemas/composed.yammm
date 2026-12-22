@@ -1,56 +1,56 @@
 schema "graph_corpus"
 
 type Order {
-    order_id String primary
-    customer String required
+	order_id String primary
+	customer String required
 
-    *-> SECTIONS (_:many) Section
-    *-> INVOICE (one) Invoice
-    *-> STAMP (one) Stamp
+	*-> SECTIONS (_:many) Section
+	*-> INVOICE  (one) Invoice
+	*-> STAMP    (one) Stamp
 }
 
 part type Section {
-    section_id String primary
-    heading    String required
+	section_id String primary
+	heading    String required
 
-    *-> NOTES (_:many) Note
+	*-> NOTES (_:many) Note
 }
 
 part type Note {
-    note_id String primary
-    body    String required
+	note_id String primary
+	body    String required
 }
 
 part type Invoice {
-    invoice_id String primary
-    amount     String required
+	invoice_id String primary
+	amount     String required
 }
 
 part type Stamp {
-    mark String required
+	mark String required
 }
 
 // A Timestamp-keyed root composing a (_:many) part, which composes a (one)
 // part, which composes keyless (_:many) parts: the depth-two and depth-three
 // composed-key shapes, under a root key that canonicalizes.
 type Run {
-    at Timestamp primary
+	at Timestamp primary
 
-    *-> STEPS (_:many) Step
+	*-> STEPS (_:many) Step
 }
 
 part type Step {
-    step_id String primary
+	step_id String primary
 
-    *-> SUMMARY (one) StepSummary
+	*-> SUMMARY (one) StepSummary
 }
 
 part type StepSummary {
-    label String required
+	label String required
 
-    *-> MARKS (_:many) Mark
+	*-> MARKS (_:many) Mark
 }
 
 part type Mark {
-    mark String required
+	mark String required
 }

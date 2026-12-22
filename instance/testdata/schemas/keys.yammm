@@ -1,7 +1,7 @@
 schema "keys"
 
 abstract type Entity {
-	id String primary
+	id   String primary
 	name String required
 }
 
@@ -17,14 +17,14 @@ type Office extends Site {
 type Account {
 	region String primary
 	opened Date primary
-	owner UUID primary
-	label String required
+	owner  UUID primary
+	label  String required
 }
 
 type Event {
-	at Timestamp primary
+	at   Timestamp primary
 	seen Timestamp
-	all List<Timestamp>
+	all  List<Timestamp>
 }
 
 type Code {

@@ -17,27 +17,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 41,
-              "e": 47
+              "s": 38,
+              "e": 44
             }
           },
           "primary": true,
           "span": {
-            "s": 31,
-            "e": 55
+            "s": 28,
+            "e": 52
           }
         }
       ],
       "span": {
         "s": 13,
-        "e": 57
+        "e": 54
       }
     },
     {
       "name": "Company",
       "name_span": {
-        "s": 404,
-        "e": 411
+        "s": 401,
+        "e": 408
       },
       "doc": "Each edge property kind a relationship type constraint can enforce, each\nrequired, so every relationship existence and type constraint the adapter\nemits is applied to a server and read back. Six types write FUNDS, each with\nanother type of amount, so its type constraint is a union of every type an\nedge property maps to.",
       "props": [
@@ -46,14 +46,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 429,
-              "e": 435
+              "s": 423,
+              "e": 429
             }
           },
           "primary": true,
           "span": {
-            "s": 418,
-            "e": 443
+            "s": 412,
+            "e": 437
           }
         }
       ],
@@ -62,14 +62,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 452,
-            "e": 457
+            "s": 443,
+            "e": 448
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 467,
-              "e": 473
+              "s": 458,
+              "e": 464
             }
           },
           "optional": true,
@@ -80,34 +80,34 @@
               "constraint": {
                 "kind": "Integer",
                 "span": {
-                  "s": 491,
-                  "e": 498
+                  "s": 476,
+                  "e": 483
                 }
               },
               "required": true,
               "span": {
-                "s": 484,
-                "e": 507
+                "s": 469,
+                "e": 492
               }
             }
           ],
           "span": {
-            "s": 448,
-            "e": 513
+            "s": 439,
+            "e": 495
           }
         },
         {
           "kind": "assoc",
           "name": "EMPLOYS",
           "name_span": {
-            "s": 522,
-            "e": 529
+            "s": 501,
+            "e": 508
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 539,
-              "e": 545
+              "s": 518,
+              "e": 524
             }
           },
           "optional": true,
@@ -118,14 +118,14 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 566,
-                  "e": 572
+                  "s": 538,
+                  "e": 544
                 }
               },
               "required": true,
               "span": {
-                "s": 556,
-                "e": 584
+                "s": 529,
+                "e": 553
               }
             },
             {
@@ -133,14 +133,14 @@
               "constraint": {
                 "kind": "Integer",
                 "span": {
-                  "s": 603,
-                  "e": 610
+                  "s": 565,
+                  "e": 572
                 }
               },
               "required": true,
               "span": {
-                "s": 593,
-                "e": 621
+                "s": 556,
+                "e": 581
               }
             },
             {
@@ -148,14 +148,14 @@
               "constraint": {
                 "kind": "Float",
                 "span": {
-                  "s": 640,
-                  "e": 645
+                  "s": 593,
+                  "e": 598
                 }
               },
               "required": true,
               "span": {
-                "s": 630,
-                "e": 658
+                "s": 584,
+                "e": 607
               }
             },
             {
@@ -163,14 +163,14 @@
               "constraint": {
                 "kind": "Boolean",
                 "span": {
-                  "s": 677,
-                  "e": 684
+                  "s": 619,
+                  "e": 626
                 }
               },
               "required": true,
               "span": {
-                "s": 667,
-                "e": 695
+                "s": 610,
+                "e": 635
               }
             },
             {
@@ -178,14 +178,14 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 714,
-                  "e": 718
+                  "s": 647,
+                  "e": 651
                 }
               },
               "required": true,
               "span": {
-                "s": 704,
-                "e": 732
+                "s": 638,
+                "e": 660
               }
             },
             {
@@ -193,14 +193,14 @@
               "constraint": {
                 "kind": "Timestamp",
                 "span": {
-                  "s": 751,
-                  "e": 760
+                  "s": 672,
+                  "e": 681
                 }
               },
               "required": true,
               "span": {
-                "s": 741,
-                "e": 769
+                "s": 663,
+                "e": 690
               }
             },
             {
@@ -208,14 +208,14 @@
               "constraint": {
                 "kind": "UUID",
                 "span": {
-                  "s": 788,
-                  "e": 792
+                  "s": 702,
+                  "e": 706
                 }
               },
               "required": true,
               "span": {
-                "s": 778,
-                "e": 806
+                "s": 693,
+                "e": 715
               }
             },
             {
@@ -227,33 +227,33 @@
                   "\"b\""
                 ],
                 "span": {
-                  "s": 825,
-                  "e": 839
+                  "s": 727,
+                  "e": 741
                 }
               },
               "required": true,
               "span": {
-                "s": 815,
-                "e": 848
+                "s": 718,
+                "e": 750
               }
             }
           ],
           "span": {
-            "s": 518,
-            "e": 854
+            "s": 497,
+            "e": 753
           }
         }
       ],
       "span": {
-        "s": 399,
-        "e": 856
+        "s": 396,
+        "e": 755
       }
     },
     {
       "name": "Bank",
       "name_span": {
-        "s": 863,
-        "e": 867
+        "s": 762,
+        "e": 766
       },
       "props": [
         {
@@ -261,14 +261,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 882,
-              "e": 888
+              "s": 778,
+              "e": 784
             }
           },
           "primary": true,
           "span": {
-            "s": 874,
-            "e": 896
+            "s": 770,
+            "e": 792
           }
         }
       ],
@@ -277,14 +277,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 905,
-            "e": 910
+            "s": 798,
+            "e": 803
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 920,
-              "e": 926
+              "s": 813,
+              "e": 819
             }
           },
           "optional": true,
@@ -295,33 +295,33 @@
               "constraint": {
                 "kind": "String",
                 "span": {
-                  "s": 944,
-                  "e": 950
+                  "s": 831,
+                  "e": 837
                 }
               },
               "required": true,
               "span": {
-                "s": 937,
-                "e": 959
+                "s": 824,
+                "e": 846
               }
             }
           ],
           "span": {
-            "s": 901,
-            "e": 965
+            "s": 794,
+            "e": 849
           }
         }
       ],
       "span": {
-        "s": 858,
-        "e": 967
+        "s": 757,
+        "e": 851
       }
     },
     {
       "name": "Trust",
       "name_span": {
-        "s": 974,
-        "e": 979
+        "s": 858,
+        "e": 863
       },
       "props": [
         {
@@ -329,14 +329,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 995,
-              "e": 1001
+              "s": 876,
+              "e": 882
             }
           },
           "primary": true,
           "span": {
-            "s": 986,
-            "e": 1009
+            "s": 867,
+            "e": 890
           }
         }
       ],
@@ -345,14 +345,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 1018,
-            "e": 1023
+            "s": 896,
+            "e": 901
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 1033,
-              "e": 1039
+              "s": 911,
+              "e": 917
             }
           },
           "optional": true,
@@ -363,33 +363,33 @@
               "constraint": {
                 "kind": "Float",
                 "span": {
-                  "s": 1057,
-                  "e": 1062
+                  "s": 929,
+                  "e": 934
                 }
               },
               "required": true,
               "span": {
-                "s": 1050,
-                "e": 1071
+                "s": 922,
+                "e": 943
               }
             }
           ],
           "span": {
-            "s": 1014,
-            "e": 1077
+            "s": 892,
+            "e": 946
           }
         }
       ],
       "span": {
-        "s": 969,
-        "e": 1079
+        "s": 853,
+        "e": 948
       }
     },
     {
       "name": "Donor",
       "name_span": {
-        "s": 1086,
-        "e": 1091
+        "s": 955,
+        "e": 960
       },
       "props": [
         {
@@ -397,14 +397,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 1107,
-              "e": 1113
+              "s": 973,
+              "e": 979
             }
           },
           "primary": true,
           "span": {
-            "s": 1098,
-            "e": 1121
+            "s": 964,
+            "e": 987
           }
         }
       ],
@@ -413,14 +413,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 1130,
-            "e": 1135
+            "s": 993,
+            "e": 998
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 1145,
-              "e": 1151
+              "s": 1008,
+              "e": 1014
             }
           },
           "optional": true,
@@ -431,33 +431,33 @@
               "constraint": {
                 "kind": "Boolean",
                 "span": {
-                  "s": 1169,
-                  "e": 1176
+                  "s": 1026,
+                  "e": 1033
                 }
               },
               "required": true,
               "span": {
-                "s": 1162,
-                "e": 1185
+                "s": 1019,
+                "e": 1042
               }
             }
           ],
           "span": {
-            "s": 1126,
-            "e": 1191
+            "s": 989,
+            "e": 1045
           }
         }
       ],
       "span": {
-        "s": 1081,
-        "e": 1193
+        "s": 950,
+        "e": 1047
       }
     },
     {
       "name": "Estate",
       "name_span": {
-        "s": 1200,
-        "e": 1206
+        "s": 1054,
+        "e": 1060
       },
       "props": [
         {
@@ -465,14 +465,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 1223,
-              "e": 1229
+              "s": 1074,
+              "e": 1080
             }
           },
           "primary": true,
           "span": {
-            "s": 1213,
-            "e": 1237
+            "s": 1064,
+            "e": 1088
           }
         }
       ],
@@ -481,14 +481,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 1246,
-            "e": 1251
+            "s": 1094,
+            "e": 1099
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 1261,
-              "e": 1267
+              "s": 1109,
+              "e": 1115
             }
           },
           "optional": true,
@@ -499,33 +499,33 @@
               "constraint": {
                 "kind": "Date",
                 "span": {
-                  "s": 1285,
-                  "e": 1289
+                  "s": 1127,
+                  "e": 1131
                 }
               },
               "required": true,
               "span": {
-                "s": 1278,
-                "e": 1298
+                "s": 1120,
+                "e": 1140
               }
             }
           ],
           "span": {
-            "s": 1242,
-            "e": 1304
+            "s": 1090,
+            "e": 1143
           }
         }
       ],
       "span": {
-        "s": 1195,
-        "e": 1306
+        "s": 1049,
+        "e": 1145
       }
     },
     {
       "name": "Agency",
       "name_span": {
-        "s": 1313,
-        "e": 1319
+        "s": 1152,
+        "e": 1158
       },
       "props": [
         {
@@ -533,14 +533,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 1336,
-              "e": 1342
+              "s": 1172,
+              "e": 1178
             }
           },
           "primary": true,
           "span": {
-            "s": 1326,
-            "e": 1350
+            "s": 1162,
+            "e": 1186
           }
         }
       ],
@@ -549,14 +549,14 @@
           "kind": "assoc",
           "name": "FUNDS",
           "name_span": {
-            "s": 1359,
-            "e": 1364
+            "s": 1192,
+            "e": 1197
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 1374,
-              "e": 1380
+              "s": 1207,
+              "e": 1213
             }
           },
           "optional": true,
@@ -567,26 +567,26 @@
               "constraint": {
                 "kind": "Timestamp",
                 "span": {
-                  "s": 1398,
-                  "e": 1407
+                  "s": 1225,
+                  "e": 1234
                 }
               },
               "required": true,
               "span": {
-                "s": 1391,
-                "e": 1416
+                "s": 1218,
+                "e": 1243
               }
             }
           ],
           "span": {
-            "s": 1355,
-            "e": 1422
+            "s": 1188,
+            "e": 1246
           }
         }
       ],
       "span": {
-        "s": 1308,
-        "e": 1424
+        "s": 1147,
+        "e": 1248
       }
     }
   ]

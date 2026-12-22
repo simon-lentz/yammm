@@ -6,7 +6,7 @@ type Pruefstueck {
 	id String primary
 	/* étiquette dernière */
 	label Enum["été", "hiver", "🌊 sæson"]
-	note String required @writeOnce
+	note  String required @writeOnce
 	@@index(label, note)
 	! "libellé non vide" label != "x" && note =~ /^é.+$/
 }

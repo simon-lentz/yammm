@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 37,
-              "e": 43
+              "s": 46,
+              "e": 52
             }
           },
           "primary": true,
           "span": {
             "s": 34,
-            "e": 51
+            "e": 60
           }
         },
         {
@@ -34,18 +34,18 @@
             "elem": {
               "kind": "Integer",
               "span": {
-                "s": 70,
-                "e": 77
+                "s": 79,
+                "e": 86
               }
             },
             "span": {
-              "s": 65,
-              "e": 78
+              "s": 74,
+              "e": 87
             }
           },
           "span": {
-            "s": 53,
-            "e": 78
+            "s": 62,
+            "e": 87
           }
         },
         {
@@ -53,13 +53,13 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 91,
-              "e": 97
+              "s": 101,
+              "e": 107
             }
           },
           "span": {
-            "s": 80,
-            "e": 97
+            "s": 89,
+            "e": 107
           }
         },
         {
@@ -69,18 +69,18 @@
             "elem": {
               "kind": "String",
               "span": {
-                "s": 109,
-                "e": 115
+                "s": 126,
+                "e": 132
               }
             },
             "span": {
-              "s": 104,
-              "e": 116
+              "s": 121,
+              "e": 133
             }
           },
           "span": {
-            "s": 99,
-            "e": 116
+            "s": 109,
+            "e": 133
           }
         }
       ],
@@ -89,1413 +89,1413 @@
           "msg": "\"p_all_empty_true\"",
           "expr": "(All ([]) (args ) (params x) (\u003e ($ \"x\") 0))",
           "span": {
-            "s": 152,
-            "e": 198
+            "s": 169,
+            "e": 215
           }
         },
         {
           "msg": "\"p_any_empty_false\"",
           "expr": "(! (Any ([]) (args ) (params x) (\u003e ($ \"x\") 0)))",
           "span": {
-            "s": 200,
-            "e": 250
+            "s": 217,
+            "e": 267
           }
         },
         {
           "msg": "\"p_allornone_empty_true\"",
           "expr": "(AllOrNone ([]) (args ) (params x) (\u003e ($ \"x\") 0))",
           "span": {
-            "s": 252,
-            "e": 310
+            "s": 269,
+            "e": 327
           }
         },
         {
           "msg": "\"p_allornone_mixed_false\"",
           "expr": "(! (AllOrNone ([] 1 -1) (args ) (params x) (\u003e ($ \"x\") 0)))",
           "span": {
-            "s": 312,
-            "e": 379
+            "s": 329,
+            "e": 396
           }
         },
         {
           "msg": "\"p_nil_input_is_empty_all\"",
           "expr": "(All (p \"absent_list\") (args ) (params x) (\u003e ($ \"x\") 0))",
           "span": {
-            "s": 381,
-            "e": 444
+            "s": 398,
+            "e": 461
           }
         },
         {
           "msg": "\"p_nil_len_zero\"",
           "expr": "(== (Len (p \"absent_list\") (args ) (params ) \u003cnil\u003e) 0)",
           "span": {
-            "s": 446,
-            "e": 488
+            "s": 463,
+            "e": 505
           }
         },
         {
           "msg": "\"p_unique\"",
           "expr": "(== (Len (Unique ([] 1 2 2 3) (args ) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 490,
-            "e": 537
+            "s": 507,
+            "e": 554
           }
         },
         {
           "msg": "\"p_compact\"",
           "expr": "(== (Len (Compact ([] 1 nil 2) (args ) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 2)",
           "span": {
-            "s": 539,
-            "e": 587
+            "s": 556,
+            "e": 604
           }
         },
         {
           "msg": "\"p_sort\"",
           "expr": "(== (Sort ([] 3 1 2) (args ) (params ) \u003cnil\u003e) ([] 1 2 3))",
           "span": {
-            "s": 589,
-            "e": 632
+            "s": 606,
+            "e": 649
           }
         },
         {
           "msg": "\"p_reverse\"",
           "expr": "(== (Reverse ([] 1 2) (args ) (params ) \u003cnil\u003e) ([] 2 1))",
           "span": {
-            "s": 634,
-            "e": 677
+            "s": 651,
+            "e": 694
           }
         },
         {
           "msg": "\"p_flatten_one_level\"",
           "expr": "(== (Len (Flatten ([] ([] 1 2) ([] 3)) (args ) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 679,
-            "e": 739
+            "s": 696,
+            "e": 756
           }
         },
         {
           "msg": "\"p_contains\"",
           "expr": "(Contains ([] 1 2 3) (args 2) (params ) \u003cnil\u003e)",
           "span": {
-            "s": 741,
-            "e": 780
+            "s": 758,
+            "e": 797
           }
         },
         {
           "msg": "\"p_contains_crosstype_false\"",
           "expr": "(! (Contains ([] 1 2 3) (args \"2\") (params ) \u003cnil\u003e))",
           "span": {
-            "s": 782,
-            "e": 842
+            "s": 799,
+            "e": 859
           }
         },
         {
           "msg": "\"p_first_empty_nil\"",
           "expr": "(== (First ([]) (args ) (params ) \u003cnil\u003e) nil)",
           "span": {
-            "s": 844,
-            "e": 886
+            "s": 861,
+            "e": 903
           }
         },
         {
           "msg": "\"p_last_empty_nil\"",
           "expr": "(== (Last ([]) (args ) (params ) \u003cnil\u003e) nil)",
           "span": {
-            "s": 888,
-            "e": 928
+            "s": 905,
+            "e": 945
           }
         },
         {
           "msg": "\"p_first\"",
           "expr": "(== (First ([] 1 2 3) (args ) (params ) \u003cnil\u003e) 1)",
           "span": {
-            "s": 930,
-            "e": 965
+            "s": 947,
+            "e": 982
           }
         },
         {
           "msg": "\"p_sum_empty_zero\"",
           "expr": "(== (Sum ([]) (args ) (params ) \u003cnil\u003e) 0)",
           "span": {
-            "s": 967,
-            "e": 1002
+            "s": 984,
+            "e": 1019
           }
         },
         {
           "msg": "\"p_sum_mixed_float\"",
           "expr": "(== (Sum ([] 1 2.5) (args ) (params ) \u003cnil\u003e) 3.5)",
           "span": {
-            "s": 1004,
-            "e": 1048
+            "s": 1021,
+            "e": 1065
           }
         },
         {
           "msg": "\"p_reduce_init\"",
           "expr": "(== (Reduce ([] 1 2 3) (args 0) (params acc x) (+ ($ \"acc\") ($ \"x\"))) 6)",
           "span": {
-            "s": 1050,
-            "e": 1120
+            "s": 1067,
+            "e": 1137
           }
         },
         {
           "msg": "\"p_reduce_seed_first\"",
           "expr": "(== (Reduce ([] 1 2 3) (args ) (params acc x) (+ ($ \"acc\") ($ \"x\"))) 6)",
           "span": {
-            "s": 1122,
-            "e": 1195
+            "s": 1139,
+            "e": 1212
           }
         },
         {
           "msg": "\"p_map\"",
           "expr": "(== (Sum (Map ([] 1 2 3) (args ) (params x) (* ($ \"x\") 2)) (args ) (params ) \u003cnil\u003e) 12)",
           "span": {
-            "s": 1197,
-            "e": 1252
+            "s": 1214,
+            "e": 1269
           }
         },
         {
           "msg": "\"p_filter\"",
           "expr": "(== (Len (Filter ([] 1 2 3) (args ) (params x) (\u003e ($ \"x\") 1)) (args ) (params ) \u003cnil\u003e) 2)",
           "span": {
-            "s": 1254,
-            "e": 1314
+            "s": 1271,
+            "e": 1331
           }
         },
         {
           "msg": "\"p_count\"",
           "expr": "(== (Count ([] 1 2 3) (args ) (params x) (\u003e ($ \"x\") 1)) 2)",
           "span": {
-            "s": 1316,
-            "e": 1367
+            "s": 1333,
+            "e": 1384
           }
         },
         {
           "msg": "\"p_abs\"",
           "expr": "(== (Abs -5 (args ) (params ) \u003cnil\u003e) 5)",
           "span": {
-            "s": 1400,
-            "e": 1426
+            "s": 1417,
+            "e": 1443
           }
         },
         {
           "msg": "\"p_round_bankers_down\"",
           "expr": "(== (Round 2.5 (args ) (params ) \u003cnil\u003e) 2)",
           "span": {
-            "s": 1428,
-            "e": 1470
+            "s": 1445,
+            "e": 1487
           }
         },
         {
           "msg": "\"p_round_bankers_up\"",
           "expr": "(== (Round 3.5 (args ) (params ) \u003cnil\u003e) 4)",
           "span": {
-            "s": 1472,
-            "e": 1512
+            "s": 1489,
+            "e": 1529
           }
         },
         {
           "msg": "\"p_round_int_passthrough\"",
           "expr": "(== (Round 7 (args ) (params ) \u003cnil\u003e) 7)",
           "span": {
-            "s": 1514,
-            "e": 1557
+            "s": 1531,
+            "e": 1574
           }
         },
         {
           "msg": "\"p_floor\"",
           "expr": "(== (Floor 2.7 (args ) (params ) \u003cnil\u003e) 2.0)",
           "span": {
-            "s": 1559,
-            "e": 1590
+            "s": 1576,
+            "e": 1607
           }
         },
         {
           "msg": "\"p_ceil\"",
           "expr": "(== (Ceil 2.1 (args ) (params ) \u003cnil\u003e) 3.0)",
           "span": {
-            "s": 1592,
-            "e": 1621
+            "s": 1609,
+            "e": 1638
           }
         },
         {
           "msg": "\"p_floor_int_passthrough\"",
           "expr": "(== (Floor 3 (args ) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 1623,
-            "e": 1666
+            "s": 1640,
+            "e": 1683
           }
         },
         {
           "msg": "\"p_min_two\"",
           "expr": "(== (Min 2 (args 3) (params ) \u003cnil\u003e) 2)",
           "span": {
-            "s": 1668,
-            "e": 1698
+            "s": 1685,
+            "e": 1715
           }
         },
         {
           "msg": "\"p_max_two\"",
           "expr": "(== (Max 2 (args 3) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 1700,
-            "e": 1730
+            "s": 1717,
+            "e": 1747
           }
         },
         {
           "msg": "\"p_min_slice\"",
           "expr": "(== (Min ([] 3 1 2) (args ) (params ) \u003cnil\u003e) 1)",
           "span": {
-            "s": 1732,
-            "e": 1769
+            "s": 1749,
+            "e": 1786
           }
         },
         {
           "msg": "\"p_max_slice\"",
           "expr": "(== (Max ([] 3 1 2) (args ) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 1771,
-            "e": 1808
+            "s": 1788,
+            "e": 1825
           }
         },
         {
           "msg": "\"p_compare_num\"",
           "expr": "(== (Compare 1 (args 2) (params ) \u003cnil\u003e) -1)",
           "span": {
-            "s": 1810,
-            "e": 1849
+            "s": 1827,
+            "e": 1866
           }
         },
         {
           "msg": "\"d_compare_strings_works\"",
           "expr": "(== (Compare \"a\" (args \"b\") (params ) \u003cnil\u003e) -1)",
           "span": {
-            "s": 1851,
-            "e": 1904
+            "s": 1868,
+            "e": 1921
           }
         },
         {
           "msg": "\"p_upper\"",
           "expr": "(== (Upper \"Hello\" (args ) (params ) \u003cnil\u003e) \"HELLO\")",
           "span": {
-            "s": 1936,
-            "e": 1975
+            "s": 1953,
+            "e": 1992
           }
         },
         {
           "msg": "\"p_lower\"",
           "expr": "(== (Lower \"Hello\" (args ) (params ) \u003cnil\u003e) \"hello\")",
           "span": {
-            "s": 1977,
-            "e": 2016
+            "s": 1994,
+            "e": 2033
           }
         },
         {
           "msg": "\"p_trim\"",
           "expr": "(== (Trim \"  x  \" (args ) (params ) \u003cnil\u003e) \"x\")",
           "span": {
-            "s": 2018,
-            "e": 2051
+            "s": 2035,
+            "e": 2068
           }
         },
         {
           "msg": "\"p_len_runes\"",
           "expr": "(== (Len \"préfix\" (args ) (params ) \u003cnil\u003e) 6)",
           "span": {
-            "s": 2053,
-            "e": 2090
+            "s": 2070,
+            "e": 2107
           }
         },
         {
           "msg": "\"p_substring_one_arg\"",
           "expr": "(== (Substring \"abc\" (args 1) (params ) \u003cnil\u003e) \"bc\")",
           "span": {
-            "s": 2092,
-            "e": 2145
+            "s": 2109,
+            "e": 2162
           }
         },
         {
           "msg": "\"p_substring_two_arg\"",
           "expr": "(== (Substring \"abc\" (args 0 2) (params ) \u003cnil\u003e) \"ab\")",
           "span": {
-            "s": 2147,
-            "e": 2203
+            "s": 2164,
+            "e": 2220
           }
         },
         {
           "msg": "\"d_substring_negative_start\"",
           "expr": "(== (Substring \"abc\" (args -2) (params ) \u003cnil\u003e) \"bc\")",
           "span": {
-            "s": 2205,
-            "e": 2266
+            "s": 2222,
+            "e": 2283
           }
         },
         {
           "msg": "\"d_substring_end_clamped\"",
           "expr": "(== (Substring \"abc\" (args 1 99) (params ) \u003cnil\u003e) \"bc\")",
           "span": {
-            "s": 2268,
-            "e": 2329
+            "s": 2285,
+            "e": 2346
           }
         },
         {
           "msg": "\"p_split\"",
           "expr": "(== (Len (Split \"a,b\" (args \",\") (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 2)",
           "span": {
-            "s": 2331,
-            "e": 2374
+            "s": 2348,
+            "e": 2391
           }
         },
         {
           "msg": "\"p_join\"",
           "expr": "(== (Join ([] \"a\" \"b\") (args \"-\") (params ) \u003cnil\u003e) \"a-b\")",
           "span": {
-            "s": 2376,
-            "e": 2419
+            "s": 2393,
+            "e": 2436
           }
         },
         {
           "msg": "\"p_startswith\"",
           "expr": "(StartsWith \"abc\" (args \"ab\") (params ) \u003cnil\u003e)",
           "span": {
-            "s": 2421,
-            "e": 2463
+            "s": 2438,
+            "e": 2480
           }
         },
         {
           "msg": "\"p_endswith\"",
           "expr": "(EndsWith \"abc\" (args \"bc\") (params ) \u003cnil\u003e)",
           "span": {
-            "s": 2465,
-            "e": 2503
+            "s": 2482,
+            "e": 2520
           }
         },
         {
           "msg": "\"p_replace_all\"",
           "expr": "(== (Replace \"aaa\" (args \"a\" \"b\") (params ) \u003cnil\u003e) \"bbb\")",
           "span": {
-            "s": 2505,
-            "e": 2558
+            "s": 2522,
+            "e": 2575
           }
         },
         {
           "msg": "\"p_trimprefix\"",
           "expr": "(== (TrimPrefix \"abc\" (args \"ab\") (params ) \u003cnil\u003e) \"c\")",
           "span": {
-            "s": 2560,
-            "e": 2609
+            "s": 2577,
+            "e": 2626
           }
         },
         {
           "msg": "\"d_trimprefix_absent_noop\"",
           "expr": "(== (TrimPrefix \"abc\" (args \"x\") (params ) \u003cnil\u003e) \"abc\")",
           "span": {
-            "s": 2611,
-            "e": 2673
+            "s": 2628,
+            "e": 2690
           }
         },
         {
           "msg": "\"p_trimsuffix\"",
           "expr": "(== (TrimSuffix \"abc\" (args \"bc\") (params ) \u003cnil\u003e) \"a\")",
           "span": {
-            "s": 2675,
-            "e": 2724
+            "s": 2692,
+            "e": 2741
           }
         },
         {
           "msg": "\"p_match_captures\"",
           "expr": "(== (Len (Match \"abc\" (args /b(c)/) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 2)",
           "span": {
-            "s": 2726,
-            "e": 2781
+            "s": 2743,
+            "e": 2798
           }
         },
         {
           "msg": "\"p_match_miss_empty\"",
           "expr": "(== (Match \"abc\" (args /z/) (params ) \u003cnil\u003e) ([]))",
           "span": {
-            "s": 2783,
-            "e": 2833
+            "s": 2800,
+            "e": 2850
           }
         },
         {
           "msg": "\"p_then_nil_shortcircuit\"",
           "expr": "(== (Then nil (args ) (params v) false) nil)",
           "span": {
-            "s": 2861,
-            "e": 2924
+            "s": 2878,
+            "e": 2941
           }
         },
         {
           "msg": "\"p_then_nonnil\"",
           "expr": "(Then 5 (args ) (params v) (\u003e ($ \"v\") 4))",
           "span": {
-            "s": 2926,
-            "e": 2969
+            "s": 2943,
+            "e": 2986
           }
         },
         {
           "msg": "\"p_lest_nil_runs_body\"",
           "expr": "(Lest nil (args ) (params ) true)",
           "span": {
-            "s": 2971,
-            "e": 3016
+            "s": 2988,
+            "e": 3033
           }
         },
         {
           "msg": "\"p_lest_nonnil_passthrough\"",
           "expr": "(== (Lest 5 (args ) (params ) 99) 5)",
           "span": {
-            "s": 3018,
-            "e": 3069
+            "s": 3035,
+            "e": 3086
           }
         },
         {
           "msg": "\"p_with_always_runs\"",
           "expr": "(With nil (args ) (params v) (== ($ \"v\") nil))",
           "span": {
-            "s": 3071,
-            "e": 3124
+            "s": 3088,
+            "e": 3141
           }
         },
         {
           "msg": "\"p_default_nil\"",
           "expr": "(== (Default nil (args 7) (params ) \u003cnil\u003e) 7)",
           "span": {
-            "s": 3126,
-            "e": 3166
+            "s": 3143,
+            "e": 3183
           }
         },
         {
           "msg": "\"p_default_nonnil\"",
           "expr": "(== (Default 5 (args 7) (params ) \u003cnil\u003e) 5)",
           "span": {
-            "s": 3168,
-            "e": 3209
+            "s": 3185,
+            "e": 3226
           }
         },
         {
           "msg": "\"p_default_list_fallback_types_the_next_stage\"",
           "expr": "(== (First (Default (p \"absent_list\") (args ([] 7)) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 7)",
           "span": {
-            "s": 3211,
-            "e": 3303
+            "s": 3228,
+            "e": 3320
           }
         },
         {
           "msg": "\"p_max_two_on_a_defaulted_scalar\"",
           "expr": "(== (Max (Default (p \"absent_str\") (args \"a\") (params ) \u003cnil\u003e) (args \"z\") (params ) \u003cnil\u003e) \"z\")",
           "span": {
-            "s": 3305,
-            "e": 3388
+            "s": 3322,
+            "e": 3405
           }
         },
         {
           "msg": "\"p_coalesce\"",
           "expr": "(== (Coalesce nil (args nil 3) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 3390,
-            "e": 3433
+            "s": 3407,
+            "e": 3450
           }
         },
         {
           "msg": "\"p_coalesce_all_nil\"",
           "expr": "(== (Coalesce nil (args nil nil) (params ) \u003cnil\u003e) nil)",
           "span": {
-            "s": 3435,
-            "e": 3492
+            "s": 3452,
+            "e": 3509
           }
         },
         {
           "msg": "\"p_isnil_nil\"",
           "expr": "(IsNil nil (args ) (params ) \u003cnil\u003e)",
           "span": {
-            "s": 3515,
-            "e": 3543
+            "s": 3532,
+            "e": 3560
           }
         },
         {
           "msg": "\"p_isnil_zero_false\"",
           "expr": "(! (IsNil 0 (args ) (params ) \u003cnil\u003e))",
           "span": {
-            "s": 3545,
-            "e": 3581
+            "s": 3562,
+            "e": 3598
           }
         },
         {
           "msg": "\"p_isnil_emptystr_false\"",
           "expr": "(! (IsNil \"\" (args ) (params ) \u003cnil\u003e))",
           "span": {
-            "s": 3583,
-            "e": 3624
+            "s": 3600,
+            "e": 3641
           }
         },
         {
           "msg": "\"p_isnil_absent_prop\"",
           "expr": "(IsNil (p \"absent_str\") (args ) (params ) \u003cnil\u003e)",
           "span": {
-            "s": 3626,
-            "e": 3669
+            "s": 3643,
+            "e": 3686
           }
         },
         {
           "msg": "\"d_typeof_int\"",
           "expr": "(== (TypeOf 5 (args ) (params ) \u003cnil\u003e) \"integer\")",
           "span": {
-            "s": 3671,
-            "e": 3712
+            "s": 3688,
+            "e": 3729
           }
         },
         {
           "msg": "\"d_typeof_float\"",
           "expr": "(== (TypeOf 5.5 (args ) (params ) \u003cnil\u003e) \"float\")",
           "span": {
-            "s": 3714,
-            "e": 3757
+            "s": 3731,
+            "e": 3774
           }
         },
         {
           "msg": "\"d_typeof_string\"",
           "expr": "(== (TypeOf \"x\" (args ) (params ) \u003cnil\u003e) \"string\")",
           "span": {
-            "s": 3759,
-            "e": 3804
+            "s": 3776,
+            "e": 3821
           }
         },
         {
           "msg": "\"d_typeof_bool\"",
           "expr": "(== (TypeOf true (args ) (params ) \u003cnil\u003e) \"boolean\")",
           "span": {
-            "s": 3806,
-            "e": 3851
+            "s": 3823,
+            "e": 3868
           }
         },
         {
           "msg": "\"d_typeof_nil\"",
           "expr": "(== (TypeOf nil (args ) (params ) \u003cnil\u003e) \"nil\")",
           "span": {
-            "s": 3853,
-            "e": 3892
+            "s": 3870,
+            "e": 3909
           }
         },
         {
           "msg": "\"d_typeof_list\"",
           "expr": "(== (TypeOf ([] 1) (args ) (params ) \u003cnil\u003e) \"list\")",
           "span": {
-            "s": 3894,
-            "e": 3937
+            "s": 3911,
+            "e": 3954
           }
         },
         {
           "msg": "\"p_eq_crosstype_false\"",
           "expr": "(! (== 1 \"1\"))",
           "span": {
-            "s": 3985,
-            "e": 4021
+            "s": 4002,
+            "e": 4038
           }
         },
         {
           "msg": "\"p_neq_crosstype_true\"",
           "expr": "(!= 1 \"1\")",
           "span": {
-            "s": 4023,
-            "e": 4056
+            "s": 4040,
+            "e": 4073
           }
         },
         {
           "msg": "\"d_lt_crosstype_strata_true\"",
           "expr": "(\u003c 1 \"a\")",
           "span": {
-            "s": 4058,
-            "e": 4096
+            "s": 4075,
+            "e": 4113
           }
         },
         {
           "msg": "\"d_gt_crosstype_strata\"",
           "expr": "(\u003e \"a\" 1)",
           "span": {
-            "s": 4098,
-            "e": 4131
+            "s": 4115,
+            "e": 4148
           }
         },
         {
           "msg": "\"d_lt_crosstype_strata_false\"",
           "expr": "(! (\u003c \"a\" 1))",
           "span": {
-            "s": 4133,
-            "e": 4175
+            "s": 4150,
+            "e": 4192
           }
         },
         {
           "msg": "\"d_nil_lt_number\"",
           "expr": "(\u003c nil 0)",
           "span": {
-            "s": 4177,
-            "e": 4204
+            "s": 4194,
+            "e": 4221
           }
         },
         {
           "msg": "\"d_bool_ordered\"",
           "expr": "(\u003c false true)",
           "span": {
-            "s": 4206,
-            "e": 4237
+            "s": 4223,
+            "e": 4254
           }
         },
         {
           "msg": "\"d_nan_eq_nan\"",
           "expr": "(== (* 0.0 (/ 1.0 0.0)) (* 0.0 (/ 1.0 0.0)))",
           "span": {
-            "s": 4239,
-            "e": 4300
+            "s": 4256,
+            "e": 4317
           }
         },
         {
           "msg": "\"d_nan_unique_collapses\"",
           "expr": "(== (Len (Unique ([] (* 0.0 (/ 1.0 0.0)) (* 0.0 (/ 1.0 0.0))) (args ) (params ) \u003cnil\u003e) (args ) (params ) \u003cnil\u003e) 1)",
           "span": {
-            "s": 4302,
-            "e": 4391
+            "s": 4319,
+            "e": 4408
           }
         },
         {
           "msg": "\"d_float_div_zero_inf\"",
           "expr": "(\u003e (/ 1.0 0.0) 999999999)",
           "span": {
-            "s": 4393,
-            "e": 4439
+            "s": 4410,
+            "e": 4456
           }
         },
         {
           "msg": "\"p_string_order\"",
           "expr": "(\u003e \"2030-01-02\" \"2030-01-01\")",
           "span": {
-            "s": 4441,
-            "e": 4487
+            "s": 4458,
+            "e": 4504
           }
         },
         {
           "msg": "\"d_timestamp_order_is_string_order\"",
           "expr": "(\u003e \"2030-01-01T10:00:00+09:00\" \"2030-01-01T02:00:00Z\")",
           "span": {
-            "s": 4489,
-            "e": 4579
+            "s": 4506,
+            "e": 4596
           }
         },
         {
           "msg": "\"p_int_div_truncates\"",
           "expr": "(== (/ 7 2) 3)",
           "span": {
-            "s": 4616,
-            "e": 4650
+            "s": 4633,
+            "e": 4667
           }
         },
         {
           "msg": "\"d_int_div_truncates_toward_zero\"",
           "expr": "(== (/ -7 2) -3)",
           "span": {
-            "s": 4652,
-            "e": 4702
+            "s": 4669,
+            "e": 4719
           }
         },
         {
           "msg": "\"p_mixed_div_float\"",
           "expr": "(== (/ 7.0 2) 3.5)",
           "span": {
-            "s": 4704,
-            "e": 4740
+            "s": 4721,
+            "e": 4757
           }
         },
         {
           "msg": "\"p_mod\"",
           "expr": "(== (% 7 3) 1)",
           "span": {
-            "s": 4742,
-            "e": 4762
+            "s": 4759,
+            "e": 4779
           }
         },
         {
           "msg": "\"d_mod_sign_of_dividend\"",
           "expr": "(== (% -7 3) -1)",
           "span": {
-            "s": 4764,
-            "e": 4805
+            "s": 4781,
+            "e": 4822
           }
         },
         {
           "msg": "\"p_promote_int_float\"",
           "expr": "(== (+ 1 2.5) 3.5)",
           "span": {
-            "s": 4807,
-            "e": 4845
+            "s": 4824,
+            "e": 4862
           }
         },
         {
           "msg": "\"p_string_concat\"",
           "expr": "(== (+ \"a\" \"b\") \"ab\")",
           "span": {
-            "s": 4847,
-            "e": 4884
+            "s": 4864,
+            "e": 4901
           }
         },
         {
           "msg": "\"d_list_concat\"",
           "expr": "(== (First (+ ([] 1) ([] 2)) (args ) (params ) \u003cnil\u003e) 1)",
           "span": {
-            "s": 4886,
-            "e": 4929
+            "s": 4903,
+            "e": 4946
           }
         },
         {
           "msg": "\"p_in\"",
           "expr": "(in 2 ([] 1 2))",
           "span": {
-            "s": 4980,
-            "e": 5000
+            "s": 4997,
+            "e": 5017
           }
         },
         {
           "msg": "\"p_in_crosstype_false\"",
           "expr": "(! (in \"2\" ([] 1 2)))",
           "span": {
-            "s": 5002,
-            "e": 5043
+            "s": 5019,
+            "e": 5060
           }
         },
         {
           "msg": "\"p_regex_match\"",
           "expr": "(=~ \"user@host.com\" /.+@.+\\..+/)",
           "span": {
-            "s": 5045,
-            "e": 5093
+            "s": 5062,
+            "e": 5110
           }
         },
         {
           "msg": "\"p_regex_not_match\"",
           "expr": "(!~ \"user\" /@/)",
           "span": {
-            "s": 5095,
-            "e": 5130
+            "s": 5112,
+            "e": 5147
           }
         },
         {
           "msg": "\"d_wholefloat_is_a_float\"",
           "expr": "(== (TypeOf 5.0 (args ) (params ) \u003cnil\u003e) \"float\")",
           "span": {
-            "s": 5132,
-            "e": 5184
+            "s": 5149,
+            "e": 5201
           }
         },
         {
           "msg": "\"d_exponent_literal_is_a_float\"",
           "expr": "(== (TypeOf 100.0 (args ) (params ) \u003cnil\u003e) \"float\")",
           "span": {
-            "s": 5186,
-            "e": 5246
+            "s": 5203,
+            "e": 5263
           }
         },
         {
           "msg": "\"d_negative_literal_is_one_token\"",
           "expr": "(\u003c -9223372036854775808 0)",
           "span": {
-            "s": 5248,
-            "e": 5308
+            "s": 5265,
+            "e": 5325
           }
         },
         {
           "msg": "\"p_ternary_true\"",
           "expr": "(== (? true 1 2) 1)",
           "span": {
-            "s": 5352,
-            "e": 5394
+            "s": 5369,
+            "e": 5411
           }
         },
         {
           "msg": "\"p_ternary_false\"",
           "expr": "(== (? false 1 2) 2)",
           "span": {
-            "s": 5396,
-            "e": 5440
+            "s": 5413,
+            "e": 5457
           }
         },
         {
           "msg": "\"p_index\"",
           "expr": "(== (@ ([] 10 20 30) 1) 20)",
           "span": {
-            "s": 5442,
-            "e": 5475
+            "s": 5459,
+            "e": 5492
           }
         },
         {
           "msg": "\"p_index_string_rune\"",
           "expr": "(== (@ \"abé\" 2) \"é\")",
           "span": {
-            "s": 5477,
-            "e": 5518
+            "s": 5494,
+            "e": 5535
           }
         },
         {
           "msg": "\"d_index_oob_nil\"",
           "expr": "(== (@ ([] 10) 5) nil)",
           "span": {
-            "s": 5520,
-            "e": 5556
+            "s": 5537,
+            "e": 5573
           }
         },
         {
           "msg": "\"p_index_list_property\"",
           "expr": "(== (@ (p \"tags\") 0) \"alpha\")",
           "span": {
-            "s": 5558,
-            "e": 5602
+            "s": 5575,
+            "e": 5619
           }
         },
         {
           "msg": "\"p_index_list_property_last\"",
           "expr": "(== (@ (p \"tags\") 2) \"gamma\")",
           "span": {
-            "s": 5604,
-            "e": 5653
+            "s": 5621,
+            "e": 5670
           }
         },
         {
           "msg": "\"d_index_list_property_oob_nil\"",
           "expr": "(== (@ (p \"tags\") 9) nil)",
           "span": {
-            "s": 5655,
-            "e": 5703
+            "s": 5672,
+            "e": 5720
           }
         },
         {
           "msg": "\"d_index_list_property_negative_nil\"",
           "expr": "(== (@ (p \"tags\") -1) nil)",
           "span": {
-            "s": 5705,
-            "e": 5759
+            "s": 5722,
+            "e": 5776
           }
         },
         {
           "msg": "\"p_member_then_index\"",
           "expr": "(== (@ (. ($ \"self\") \"tags\") 0) \"alpha\")",
           "span": {
-            "s": 5761,
-            "e": 5809
+            "s": 5778,
+            "e": 5826
           }
         },
         {
           "msg": "\"p_member_then_pipeline\"",
           "expr": "(== (Len (. ($ \"self\") \"tags\") (args ) (params ) \u003cnil\u003e) 3)",
           "span": {
-            "s": 5811,
-            "e": 5860
+            "s": 5828,
+            "e": 5877
           }
         },
         {
           "msg": "\"p_postfix_chain_equals_grouped\"",
           "expr": "(== (@ (. ($ \"self\") \"tags\") 0) (@ (. ($ \"self\") \"tags\") 0))",
           "span": {
-            "s": 5862,
-            "e": 5929
+            "s": 5879,
+            "e": 5946
           }
         },
         {
           "msg": "\"d_self_is_map\"",
           "expr": "(== (TypeOf ($ \"self\") (args ) (params ) \u003cnil\u003e) \"map\")",
           "span": {
-            "s": 5931,
-            "e": 5975
+            "s": 5948,
+            "e": 5992
           }
         },
         {
           "msg": "\"d_self_len_counts_properties\"",
           "expr": "(\u003e (Len ($ \"self\") (args ) (params ) \u003cnil\u003e) 0)",
           "span": {
-            "s": 5977,
-            "e": 6028
+            "s": 5994,
+            "e": 6045
           }
         },
         {
           "msg": "\"d_numeric_var_unset_nil\"",
           "expr": "(== ($ \"0\") nil)",
           "span": {
-            "s": 6030,
-            "e": 6067
+            "s": 6047,
+            "e": 6084
           }
         }
       ],
       "span": {
         "s": 24,
-        "e": 6069
+        "e": 6086
       }
     }
   ],
   "expressions": [
     {
-      "s": 173,
-      "e": 198
+      "s": 190,
+      "e": 215
     },
     {
-      "s": 222,
-      "e": 250
+      "s": 239,
+      "e": 267
     },
     {
-      "s": 279,
-      "e": 310
+      "s": 296,
+      "e": 327
     },
     {
-      "s": 340,
-      "e": 379
+      "s": 357,
+      "e": 396
     },
     {
-      "s": 410,
-      "e": 444
+      "s": 427,
+      "e": 461
     },
     {
-      "s": 465,
-      "e": 488
+      "s": 482,
+      "e": 505
     },
     {
-      "s": 503,
-      "e": 537
+      "s": 520,
+      "e": 554
     },
     {
-      "s": 553,
-      "e": 587
+      "s": 570,
+      "e": 604
     },
     {
-      "s": 600,
-      "e": 632
+      "s": 617,
+      "e": 649
     },
     {
-      "s": 648,
-      "e": 677
+      "s": 665,
+      "e": 694
     },
     {
-      "s": 703,
-      "e": 739
+      "s": 720,
+      "e": 756
     },
     {
-      "s": 756,
-      "e": 780
+      "s": 773,
+      "e": 797
     },
     {
-      "s": 813,
-      "e": 842
+      "s": 830,
+      "e": 859
     },
     {
-      "s": 866,
-      "e": 886
+      "s": 883,
+      "e": 903
     },
     {
-      "s": 909,
-      "e": 928
+      "s": 926,
+      "e": 945
     },
     {
-      "s": 942,
-      "e": 965
+      "s": 959,
+      "e": 982
     },
     {
-      "s": 988,
-      "e": 1002
+      "s": 1005,
+      "e": 1019
     },
     {
-      "s": 1026,
-      "e": 1048
+      "s": 1043,
+      "e": 1065
     },
     {
-      "s": 1068,
-      "e": 1120
+      "s": 1085,
+      "e": 1137
     },
     {
-      "s": 1146,
-      "e": 1195
+      "s": 1163,
+      "e": 1212
     },
     {
-      "s": 1207,
-      "e": 1252
+      "s": 1224,
+      "e": 1269
     },
     {
-      "s": 1267,
-      "e": 1314
+      "s": 1284,
+      "e": 1331
     },
     {
-      "s": 1328,
-      "e": 1367
+      "s": 1345,
+      "e": 1384
     },
     {
-      "s": 1410,
-      "e": 1426
+      "s": 1427,
+      "e": 1443
     },
     {
-      "s": 1453,
-      "e": 1470
+      "s": 1470,
+      "e": 1487
     },
     {
-      "s": 1495,
-      "e": 1512
+      "s": 1512,
+      "e": 1529
     },
     {
-      "s": 1542,
-      "e": 1557
+      "s": 1559,
+      "e": 1574
     },
     {
-      "s": 1571,
-      "e": 1590
+      "s": 1588,
+      "e": 1607
     },
     {
-      "s": 1603,
-      "e": 1621
+      "s": 1620,
+      "e": 1638
     },
     {
-      "s": 1651,
-      "e": 1666
+      "s": 1668,
+      "e": 1683
     },
     {
-      "s": 1682,
-      "e": 1698
+      "s": 1699,
+      "e": 1715
     },
     {
-      "s": 1714,
-      "e": 1730
+      "s": 1731,
+      "e": 1747
     },
     {
-      "s": 1748,
-      "e": 1769
+      "s": 1765,
+      "e": 1786
     },
     {
-      "s": 1787,
-      "e": 1808
+      "s": 1804,
+      "e": 1825
     },
     {
-      "s": 1828,
-      "e": 1849
+      "s": 1845,
+      "e": 1866
     },
     {
-      "s": 1879,
-      "e": 1904
+      "s": 1896,
+      "e": 1921
     },
     {
-      "s": 1948,
-      "e": 1975
+      "s": 1965,
+      "e": 1992
     },
     {
-      "s": 1989,
-      "e": 2016
+      "s": 2006,
+      "e": 2033
     },
     {
-      "s": 2029,
-      "e": 2051
+      "s": 2046,
+      "e": 2068
     },
     {
-      "s": 2069,
-      "e": 2090
+      "s": 2086,
+      "e": 2107
     },
     {
-      "s": 2116,
-      "e": 2145
+      "s": 2133,
+      "e": 2162
     },
     {
-      "s": 2171,
-      "e": 2203
+      "s": 2188,
+      "e": 2220
     },
     {
-      "s": 2236,
-      "e": 2266
+      "s": 2253,
+      "e": 2283
     },
     {
-      "s": 2296,
-      "e": 2329
+      "s": 2313,
+      "e": 2346
     },
     {
-      "s": 2343,
-      "e": 2374
+      "s": 2360,
+      "e": 2391
     },
     {
-      "s": 2387,
-      "e": 2419
+      "s": 2404,
+      "e": 2436
     },
     {
-      "s": 2438,
-      "e": 2463
+      "s": 2455,
+      "e": 2480
     },
     {
-      "s": 2480,
-      "e": 2503
+      "s": 2497,
+      "e": 2520
     },
     {
-      "s": 2523,
-      "e": 2558
+      "s": 2540,
+      "e": 2575
     },
     {
-      "s": 2577,
-      "e": 2609
+      "s": 2594,
+      "e": 2626
     },
     {
-      "s": 2640,
-      "e": 2673
+      "s": 2657,
+      "e": 2690
     },
     {
-      "s": 2692,
-      "e": 2724
+      "s": 2709,
+      "e": 2741
     },
     {
-      "s": 2747,
-      "e": 2781
+      "s": 2764,
+      "e": 2798
     },
     {
-      "s": 2806,
-      "e": 2833
+      "s": 2823,
+      "e": 2850
     },
     {
-      "s": 2889,
-      "e": 2924
+      "s": 2906,
+      "e": 2941
     },
     {
-      "s": 2944,
-      "e": 2969
+      "s": 2961,
+      "e": 2986
     },
     {
-      "s": 2996,
-      "e": 3016
+      "s": 3013,
+      "e": 3033
     },
     {
-      "s": 3048,
-      "e": 3069
+      "s": 3065,
+      "e": 3086
     },
     {
-      "s": 3094,
-      "e": 3124
+      "s": 3111,
+      "e": 3141
     },
     {
-      "s": 3144,
-      "e": 3166
+      "s": 3161,
+      "e": 3183
     },
     {
-      "s": 3189,
-      "e": 3209
+      "s": 3206,
+      "e": 3226
     },
     {
-      "s": 3260,
-      "e": 3303
+      "s": 3277,
+      "e": 3320
     },
     {
-      "s": 3341,
-      "e": 3388
+      "s": 3358,
+      "e": 3405
     },
     {
-      "s": 3405,
-      "e": 3433
+      "s": 3422,
+      "e": 3450
     },
     {
-      "s": 3458,
-      "e": 3492
+      "s": 3475,
+      "e": 3509
     },
     {
-      "s": 3531,
-      "e": 3543
+      "s": 3548,
+      "e": 3560
     },
     {
-      "s": 3568,
-      "e": 3581
+      "s": 3585,
+      "e": 3598
     },
     {
-      "s": 3610,
-      "e": 3624
+      "s": 3627,
+      "e": 3641
     },
     {
-      "s": 3650,
-      "e": 3669
+      "s": 3667,
+      "e": 3686
     },
     {
-      "s": 3688,
-      "e": 3712
+      "s": 3705,
+      "e": 3729
     },
     {
-      "s": 3733,
-      "e": 3757
+      "s": 3750,
+      "e": 3774
     },
     {
-      "s": 3779,
-      "e": 3804
+      "s": 3796,
+      "e": 3821
     },
     {
-      "s": 3824,
-      "e": 3851
+      "s": 3841,
+      "e": 3868
     },
     {
-      "s": 3870,
-      "e": 3892
+      "s": 3887,
+      "e": 3909
     },
     {
-      "s": 3912,
-      "e": 3937
+      "s": 3929,
+      "e": 3954
     },
     {
-      "s": 4010,
-      "e": 4021
+      "s": 4027,
+      "e": 4038
     },
     {
-      "s": 4048,
-      "e": 4056
+      "s": 4065,
+      "e": 4073
     },
     {
-      "s": 4089,
-      "e": 4096
+      "s": 4106,
+      "e": 4113
     },
     {
-      "s": 4124,
-      "e": 4131
+      "s": 4141,
+      "e": 4148
     },
     {
-      "s": 4165,
-      "e": 4175
+      "s": 4182,
+      "e": 4192
     },
     {
-      "s": 4197,
-      "e": 4204
+      "s": 4214,
+      "e": 4221
     },
     {
-      "s": 4225,
-      "e": 4237
+      "s": 4242,
+      "e": 4254
     },
     {
-      "s": 4256,
-      "e": 4300
+      "s": 4273,
+      "e": 4317
     },
     {
-      "s": 4329,
-      "e": 4391
+      "s": 4346,
+      "e": 4408
     },
     {
-      "s": 4418,
-      "e": 4439
+      "s": 4435,
+      "e": 4456
     },
     {
-      "s": 4460,
-      "e": 4487
+      "s": 4477,
+      "e": 4504
     },
     {
-      "s": 4527,
-      "e": 4579
+      "s": 4544,
+      "e": 4596
     },
     {
-      "s": 4640,
-      "e": 4650
+      "s": 4657,
+      "e": 4667
     },
     {
-      "s": 4688,
-      "e": 4702
+      "s": 4705,
+      "e": 4719
     },
     {
-      "s": 4726,
-      "e": 4740
+      "s": 4743,
+      "e": 4757
     },
     {
-      "s": 4752,
-      "e": 4762
+      "s": 4769,
+      "e": 4779
     },
     {
-      "s": 4791,
-      "e": 4805
+      "s": 4808,
+      "e": 4822
     },
     {
-      "s": 4831,
-      "e": 4845
+      "s": 4848,
+      "e": 4862
     },
     {
-      "s": 4867,
-      "e": 4884
+      "s": 4884,
+      "e": 4901
     },
     {
-      "s": 4904,
-      "e": 4929
+      "s": 4921,
+      "e": 4946
     },
     {
-      "s": 4989,
-      "e": 5000
+      "s": 5006,
+      "e": 5017
     },
     {
-      "s": 5027,
-      "e": 5043
+      "s": 5044,
+      "e": 5060
     },
     {
-      "s": 5063,
-      "e": 5093
+      "s": 5080,
+      "e": 5110
     },
     {
-      "s": 5117,
-      "e": 5130
+      "s": 5134,
+      "e": 5147
     },
     {
-      "s": 5160,
-      "e": 5184
+      "s": 5177,
+      "e": 5201
     },
     {
-      "s": 5220,
-      "e": 5246
+      "s": 5237,
+      "e": 5263
     },
     {
-      "s": 5284,
-      "e": 5308
+      "s": 5301,
+      "e": 5325
     },
     {
-      "s": 5371,
-      "e": 5394
+      "s": 5388,
+      "e": 5411
     },
     {
-      "s": 5416,
-      "e": 5440
+      "s": 5433,
+      "e": 5457
     },
     {
-      "s": 5454,
-      "e": 5475
+      "s": 5471,
+      "e": 5492
     },
     {
-      "s": 5501,
-      "e": 5518
+      "s": 5518,
+      "e": 5535
     },
     {
-      "s": 5540,
-      "e": 5556
+      "s": 5557,
+      "e": 5573
     },
     {
-      "s": 5584,
-      "e": 5602
+      "s": 5601,
+      "e": 5619
     },
     {
-      "s": 5635,
-      "e": 5653
+      "s": 5652,
+      "e": 5670
     },
     {
-      "s": 5689,
-      "e": 5703
+      "s": 5706,
+      "e": 5720
     },
     {
-      "s": 5744,
-      "e": 5759
+      "s": 5761,
+      "e": 5776
     },
     {
-      "s": 5785,
-      "e": 5809
+      "s": 5802,
+      "e": 5826
     },
     {
-      "s": 5838,
-      "e": 5860
+      "s": 5855,
+      "e": 5877
     },
     {
-      "s": 5897,
-      "e": 5929
+      "s": 5914,
+      "e": 5946
     },
     {
-      "s": 5949,
-      "e": 5975
+      "s": 5966,
+      "e": 5992
     },
     {
-      "s": 6010,
-      "e": 6028
+      "s": 6027,
+      "e": 6045
     },
     {
-      "s": 6058,
-      "e": 6067
+      "s": 6075,
+      "e": 6084
     }
   ]
 }

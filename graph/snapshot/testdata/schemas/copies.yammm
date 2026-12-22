@@ -19,15 +19,15 @@ type Company {
 }
 
 type Order {
-	id String primary
+	id   String primary
 	note String
 	--> PLACED_BY (_:one) Company {
 		role String
 	}
-	--> ALSO (many) Company
+	--> ALSO       (many) Company
 	--> AUDITED_BY (one) Company
-	*-> LINES (many) Line
-	*-> CFG (_:one) Cfg
+	*-> LINES      (many) Line
+	*-> CFG        (_:one) Cfg
 }
 
 type Zone {

@@ -14,7 +14,7 @@ type Peer {
 
 type Beacon {
 	id String primary
-	--> MATE (one) Peer
+	--> MATE  (one) Peer
 	--> PEERS (many) Peer
 	! "one_peer" PEERS -> Len <= 1
 }

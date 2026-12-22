@@ -19,10 +19,10 @@ See [Spec] and [Item], a ~~b~~ &amp; $5.
 */
 abstract type Item {
 	/* The stock number. */
-	sku String primary
+	sku   String primary
 	label Label required
 	grade Grade @index
-	note String
+	note  String
 }
 
 type Car extends Item, parts.Asset {
@@ -39,6 +39,6 @@ type Car extends Item, parts.Asset {
 
 type Driver {
 	id String primary
-	--> NEXT (one) Driver
+	--> NEXT    (one) Driver
 	--> HELPERS (many) Driver
 }

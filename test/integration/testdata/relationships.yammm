@@ -1,7 +1,7 @@
 schema "rc"
 
 type Person {
-    person_id String primary
+	person_id String primary
 }
 
 /* Each edge property kind a relationship type constraint can enforce, each
@@ -10,53 +10,53 @@ type Person {
    another type of amount, so its type constraint is a union of every type an
    edge property maps to. */
 type Company {
-    company_id String primary
-    --> FUNDS (_:many) Person {
-        amount Integer required
-    }
-    --> EMPLOYS (_:many) Person {
-        role      String    required
-        grade     Integer   required
-        rate      Float     required
-        active    Boolean   required
-        since     Date      required
-        hired_at  Timestamp required
-        badge     UUID      required
-        level     Enum["a", "b"] required
-    }
+	company_id String primary
+	--> FUNDS (_:many) Person {
+		amount Integer required
+	}
+	--> EMPLOYS (_:many) Person {
+		role     String required
+		grade    Integer required
+		rate     Float required
+		active   Boolean required
+		since    Date required
+		hired_at Timestamp required
+		badge    UUID required
+		level    Enum["a", "b"] required
+	}
 }
 
 type Bank {
-    bank_id String primary
-    --> FUNDS (_:many) Person {
-        amount String required
-    }
+	bank_id String primary
+	--> FUNDS (_:many) Person {
+		amount String required
+	}
 }
 
 type Trust {
-    trust_id String primary
-    --> FUNDS (_:many) Person {
-        amount Float required
-    }
+	trust_id String primary
+	--> FUNDS (_:many) Person {
+		amount Float required
+	}
 }
 
 type Donor {
-    donor_id String primary
-    --> FUNDS (_:many) Person {
-        amount Boolean required
-    }
+	donor_id String primary
+	--> FUNDS (_:many) Person {
+		amount Boolean required
+	}
 }
 
 type Estate {
-    estate_id String primary
-    --> FUNDS (_:many) Person {
-        amount Date required
-    }
+	estate_id String primary
+	--> FUNDS (_:many) Person {
+		amount Date required
+	}
 }
 
 type Agency {
-    agency_id String primary
-    --> FUNDS (_:many) Person {
-        amount Timestamp required
-    }
+	agency_id String primary
+	--> FUNDS (_:many) Person {
+		amount Timestamp required
+	}
 }
