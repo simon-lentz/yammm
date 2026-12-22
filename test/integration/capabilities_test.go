@@ -863,24 +863,36 @@ func TestNameHeldAcrossKinds_ServerResponse(t *testing.T) {
 	}
 }
 
-// The server refuses a key constraint only over an index in the same property order.
-func TestConstraintOverACompositeIndex_ServerResponse(t *testing.T) {
+// The server refuses a key constraint only over a plain RANGE node index in the same property order.
+func TestConstraintBesideAnIndex_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 	t.Cleanup(func() { dropAll(t, ctx) })
 
+	const (
+		uniqueX  = "CREATE CONSTRAINT c FOR (n:A) REQUIRE n.x IS UNIQUE"
+		uniqueXY = "CREATE CONSTRAINT c FOR (n:A) REQUIRE (n.x, n.y) IS UNIQUE"
+		uniqueYX = "CREATE CONSTRAINT c FOR (n:A) REQUIRE (n.y, n.x) IS UNIQUE"
+	)
 	tests := []struct {
 		name       string
+		index      string
 		constraint string
 		wantCode   string
 	}{
-		{name: "same property order", constraint: "CREATE CONSTRAINT c FOR (n:A) REQUIRE (n.x, n.y) IS UNIQUE", wantCode: "IndexAlreadyExists"},
-		{name: "reversed property order", constraint: "CREATE CONSTRAINT c FOR (n:A) REQUIRE (n.y, n.x) IS UNIQUE"},
+		{name: "RANGE", index: "CREATE INDEX i FOR (n:A) ON (n.x)", constraint: uniqueX, wantCode: "IndexAlreadyExists"},
+		{name: "RANGE in the same property order", index: "CREATE INDEX i FOR (n:A) ON (n.x, n.y)", constraint: uniqueXY, wantCode: "IndexAlreadyExists"},
+		{name: "RANGE in the reversed property order", index: "CREATE INDEX i FOR (n:A) ON (n.x, n.y)", constraint: uniqueYX},
+		{name: "TEXT", index: "CREATE TEXT INDEX i FOR (n:A) ON (n.x)", constraint: uniqueX},
+		{name: "POINT", index: "CREATE POINT INDEX i FOR (n:A) ON (n.x)", constraint: uniqueX},
+		{name: "FULLTEXT", index: "CREATE FULLTEXT INDEX i FOR (n:A) ON EACH [n.x]", constraint: uniqueX},
+		{name: "VECTOR", index: "CREATE VECTOR INDEX i FOR (n:A) ON (n.x)", constraint: uniqueX},
+		{name: "relationship RANGE", index: "CREATE INDEX i FOR ()-[r:A]-() ON (r.x)", constraint: uniqueX},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dropAll(t, ctx)
-			_, err := neo4jdriver.ExecuteQuery(ctx, driver(t), "CREATE INDEX i FOR (n:A) ON (n.x, n.y)", nil, neo4jdriver.EagerResultTransformer)
+			_, err := neo4jdriver.ExecuteQuery(ctx, driver(t), tt.index, nil, neo4jdriver.EagerResultTransformer)
 			require.NoError(t, err)
 			_, err = neo4jdriver.ExecuteQuery(ctx, driver(t), tt.constraint, nil, neo4jdriver.EagerResultTransformer)
 			if tt.wantCode == "" {

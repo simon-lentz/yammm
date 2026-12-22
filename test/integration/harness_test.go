@@ -20,7 +20,7 @@ import (
 
 // defaultImage is pinned, so a suite failure follows a code change and not a registry's. It is Enterprise,
 // since NOT NULL, TYPE and NODE KEY constraints are Enterprise-only.
-const defaultImage = "neo4j:2026.10.2-enterprise"
+const defaultImage = "neo4j:2026.11.0-enterprise"
 
 const adminPassword = "yammm-integration"
 

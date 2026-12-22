@@ -268,11 +268,11 @@ jobs:
           - image: neo4j:5.26-enterprise
             label: 5.26 Enterprise
           # test/integration's defaultImage.
-          - image: neo4j:2026.10.2-enterprise
-            label: 2026.10 Enterprise
+          - image: neo4j:2026.11.0-enterprise
+            label: 2026.11 Enterprise
           # The edition gating: the emitter drops to UNIQUE alone, and the Enterprise-only tests skip.
-          - image: neo4j:2026.10.2-community
-            label: 2026.10 Community
+          - image: neo4j:2026.11.0-community
+            label: 2026.11 Community
     steps:
       - name: Checkout
         uses: actions/checkout@v7

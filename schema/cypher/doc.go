@@ -36,7 +36,7 @@
 //     B__C writes a__B__C, so schema "a__B" is refused under "__", and so is
 //     "geo_".
 //   - A label, a relationship type or a property key holds at most 16,383
-//     characters, the most that Neo4j Enterprise stores.
+//     characters, the most that Neo4j's block store format holds.
 //
 // A constraint or index name is derived, never refused. A name over 8,000 bytes is
 // cut and given a digest suffix, since Neo4j 5.26 fails to create a name of 8,150

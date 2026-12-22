@@ -23,7 +23,7 @@
 // A message the server rejects before running it, such as a parameter it cannot
 // decode, leaves its connection in the Bolt "failed" state. A test that sends
 // one takes its own connection pool, through isolatedDriver rather than driver.
-// The next query on that connection recovers on 2026.10.2, and on 5.26 it fails
+// The next query on that connection recovers on 2026.11.0, and on 5.26 it fails
 // with "invalid state 4, expected: [0]", so the failure lands on an innocent
 // test and on the oldest image alone.
 //
