@@ -64,7 +64,7 @@ func wireValue(v any, c schema.Constraint) any {
 	resolved := schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch resolved.Kind() {
-	case schema.KindList:
+	case schema.ConstraintList:
 		lc, ok := resolved.(schema.ListConstraint)
 		if !ok {
 			return v
@@ -78,10 +78,10 @@ func wireValue(v any, c schema.Constraint) any {
 			elems[i] = wireValue(e, elem)
 		}
 		return elems
-	case schema.KindTimestamp, schema.KindDate, schema.KindUUID:
+	case schema.ConstraintTimestamp, schema.ConstraintDate, schema.ConstraintUUID:
 		return wireCanonical(v, resolved)
-	case schema.KindString, schema.KindInteger, schema.KindFloat, schema.KindBoolean,
-		schema.KindEnum, schema.KindPattern, schema.KindVector, schema.KindAlias:
+	case schema.ConstraintString, schema.ConstraintInteger, schema.ConstraintFloat, schema.ConstraintBoolean,
+		schema.ConstraintEnum, schema.ConstraintPattern, schema.ConstraintVector, schema.ConstraintAlias:
 		return wireUnconstrained(v)
 	}
 	return wireUnconstrained(v)

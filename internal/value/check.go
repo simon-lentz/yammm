@@ -102,29 +102,29 @@ func check(val any, c schema.Constraint) *CheckError {
 	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch c.Kind() {
-	case schema.KindString:
+	case schema.ConstraintString:
 		return checkString(val, as[schema.StringConstraint](c))
-	case schema.KindInteger:
+	case schema.ConstraintInteger:
 		return checkInteger(val, as[schema.IntegerConstraint](c))
-	case schema.KindFloat:
+	case schema.ConstraintFloat:
 		return checkFloat(val, as[schema.FloatConstraint](c))
-	case schema.KindBoolean:
+	case schema.ConstraintBoolean:
 		return checkBoolean(val)
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		return checkTimestamp(val)
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		return checkDate(val)
-	case schema.KindUUID:
+	case schema.ConstraintUUID:
 		return checkUUID(val)
-	case schema.KindEnum:
+	case schema.ConstraintEnum:
 		return checkEnum(val, as[schema.EnumConstraint](c))
-	case schema.KindPattern:
+	case schema.ConstraintPattern:
 		return checkPattern(val, as[schema.PatternConstraint](c))
-	case schema.KindVector:
+	case schema.ConstraintVector:
 		return checkVector(val, as[schema.VectorConstraint](c))
-	case schema.KindList:
+	case schema.ConstraintList:
 		return checkList(val, as[schema.ListConstraint](c))
-	case schema.KindAlias:
+	case schema.ConstraintAlias:
 	}
 	panic(noRule(c))
 }
@@ -146,19 +146,19 @@ func Coerce(val any, c schema.Constraint) (any, error) {
 	c = schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch c.Kind() {
-	case schema.KindInteger:
+	case schema.ConstraintInteger:
 		return coerceInteger(val)
-	case schema.KindFloat:
+	case schema.ConstraintFloat:
 		f, err := coerceFloat(val)
 		if err != nil {
 			return nil, err
 		}
 		return f, nil
-	case schema.KindVector:
+	case schema.ConstraintVector:
 		return coerceVector(val)
-	case schema.KindList:
+	case schema.ConstraintList:
 		return coerceList(val, as[schema.ListConstraint](c).Element())
-	case schema.KindTimestamp, schema.KindDate, schema.KindUUID:
+	case schema.ConstraintTimestamp, schema.ConstraintDate, schema.ConstraintUUID:
 		if err := invalidText(val); err != nil {
 			return nil, err
 		}
@@ -167,7 +167,7 @@ func Coerce(val any, c schema.Constraint) (any, error) {
 			return nil, err
 		}
 		return out, nil
-	case schema.KindString, schema.KindEnum, schema.KindPattern:
+	case schema.ConstraintString, schema.ConstraintEnum, schema.ConstraintPattern:
 		s, ok := GetString(val)
 		if !ok {
 			return nil, fmt.Errorf("cannot coerce %T to string", val)
@@ -176,12 +176,12 @@ func Coerce(val any, c schema.Constraint) (any, error) {
 			return nil, err
 		}
 		return s, nil
-	case schema.KindBoolean:
+	case schema.ConstraintBoolean:
 		if b, ok := GetBool(val); ok {
 			return b, nil
 		}
 		return nil, fmt.Errorf("cannot coerce %T to bool", val)
-	case schema.KindAlias:
+	case schema.ConstraintAlias:
 	}
 	panic(noRule(c))
 }

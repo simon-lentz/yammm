@@ -435,10 +435,10 @@ func validateIndexType(c *completer, t Type, _ Property, a Annotation) {
 func isIndexableScalar(constraint Constraint) bool {
 	//exhaustive:enforce
 	switch ResolveAlias(constraint).Kind() {
-	case KindString, KindUUID, KindEnum, KindPattern, KindInteger,
-		KindFloat, KindBoolean, KindDate, KindTimestamp:
+	case ConstraintString, ConstraintUUID, ConstraintEnum, ConstraintPattern, ConstraintInteger,
+		ConstraintFloat, ConstraintBoolean, ConstraintDate, ConstraintTimestamp:
 		return true
-	case KindVector, KindList, KindAlias:
+	case ConstraintVector, ConstraintList, ConstraintAlias:
 		return false
 	default:
 		return false
@@ -448,10 +448,10 @@ func isIndexableScalar(constraint Constraint) bool {
 func isFulltextEligible(constraint Constraint) bool {
 	//exhaustive:enforce
 	switch ResolveAlias(constraint).Kind() {
-	case KindString, KindPattern, KindEnum:
+	case ConstraintString, ConstraintPattern, ConstraintEnum:
 		return true
-	case KindUUID, KindInteger, KindFloat, KindBoolean, KindDate,
-		KindTimestamp, KindVector, KindList, KindAlias:
+	case ConstraintUUID, ConstraintInteger, ConstraintFloat, ConstraintBoolean, ConstraintDate,
+		ConstraintTimestamp, ConstraintVector, ConstraintList, ConstraintAlias:
 		return false
 	default:
 		return false

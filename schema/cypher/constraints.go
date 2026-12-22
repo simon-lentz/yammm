@@ -284,7 +284,7 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
 	var constraints []Constraint
 	for prop := range t.AllProperties() {
-		if schema.ResolveAlias(prop.Constraint()).Kind() != schema.KindList {
+		if schema.ResolveAlias(prop.Constraint()).Kind() != schema.ConstraintList {
 			continue
 		}
 		typeExpr, err := PropertyType(prop.Constraint())
@@ -310,7 +310,7 @@ func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string
 func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 	for prop := range t.AllProperties() {
-		if schema.ResolveAlias(prop.Constraint()).Kind() == schema.KindList || !c.typeConstraintsFor(prop.IsRequired()) {
+		if schema.ResolveAlias(prop.Constraint()).Kind() == schema.ConstraintList || !c.typeConstraintsFor(prop.IsRequired()) {
 			continue
 		}
 		if typeExpr, err := PropertyType(prop.Constraint()); err == nil {

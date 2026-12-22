@@ -395,19 +395,19 @@ func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	}
 	//exhaustive:enforce
 	switch elem.Kind() {
-	case schema.KindString, schema.KindUUID, schema.KindEnum, schema.KindPattern:
+	case schema.ConstraintString, schema.ConstraintUUID, schema.ConstraintEnum, schema.ConstraintPattern:
 		return elements[string](raw, elem)
-	case schema.KindInteger:
+	case schema.ConstraintInteger:
 		return elements[int64](raw, elem)
-	case schema.KindFloat:
+	case schema.ConstraintFloat:
 		return elements[float64](raw, elem)
-	case schema.KindBoolean:
+	case schema.ConstraintBoolean:
 		return elements[bool](raw, elem)
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		return elements[dbtype.Date](raw, elem)
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		return elements[time.Time](raw, elem)
-	case schema.KindVector, schema.KindList, schema.KindAlias:
+	case schema.ConstraintVector, schema.ConstraintList, schema.ConstraintAlias:
 	}
 	return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 }

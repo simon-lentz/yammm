@@ -30,12 +30,12 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 	}
 	//exhaustive:enforce
 	switch kind {
-	case schema.KindFloat:
+	case schema.ConstraintFloat:
 		if _, ok := raw.(float64); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want float64)", kind, raw)
 		}
 		return raw, nil
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		v, ok := raw.(string)
 		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want string)", kind, raw)
@@ -49,7 +49,7 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 			return raw, fmt.Errorf("coerce %s: cannot store %s: its UTC offset %s is past the 18 hours the server holds", kind, diagnostic.QuoteValue(v), t.Format("-07:00"))
 		}
 		return offsetForm(t, offset), nil
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		v, ok := raw.(string)
 		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want a YYYY-MM-DD string)", kind, raw)
@@ -58,17 +58,17 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 			return dbtype.Date(t), nil
 		}
 		return raw, fmt.Errorf("coerce %s: cannot parse %s as a YYYY-MM-DD date", kind, diagnostic.QuoteValue(v))
-	case schema.KindInteger:
+	case schema.ConstraintInteger:
 		if _, ok := raw.(int64); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want int64)", kind, raw)
 		}
 		return raw, nil
-	case schema.KindString, schema.KindEnum, schema.KindPattern:
+	case schema.ConstraintString, schema.ConstraintEnum, schema.ConstraintPattern:
 		if _, ok := raw.(string); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want string)", kind, raw)
 		}
 		return raw, nil
-	case schema.KindUUID:
+	case schema.ConstraintUUID:
 		s, ok := raw.(string)
 		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want string)", kind, raw)
@@ -77,19 +77,19 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 			return raw, fmt.Errorf("coerce %s: cannot parse %s as a UUID", kind, diagnostic.QuoteValue(s))
 		}
 		return raw, nil
-	case schema.KindBoolean:
+	case schema.ConstraintBoolean:
 		if _, ok := raw.(bool); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want bool)", kind, raw)
 		}
 		return raw, nil
-	case schema.KindVector:
+	case schema.ConstraintVector:
 		if _, ok := raw.([]float64); !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want a list of floats)", kind, raw)
 		}
 		return raw, nil
-	case schema.KindList:
+	case schema.ConstraintList:
 		return raw, fmt.Errorf("coerce %s: cannot use %T (want a list)", kind, raw)
-	case schema.KindAlias:
+	case schema.ConstraintAlias:
 	}
 	return raw, fmt.Errorf("coerce: unhandled schema.ConstraintKind %v", kind)
 }

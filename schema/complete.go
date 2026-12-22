@@ -784,7 +784,7 @@ func (c *completer) validateRelationProperties() {
 	for _, t := range c.schema.types {
 		for rel := range t.Associations() {
 			for p := range rel.Properties() {
-				if kind := ResolveAlias(p.Constraint()).Kind(); kind == KindVector || kind == KindList {
+				if kind := ResolveAlias(p.Constraint()).Kind(); kind == ConstraintVector || kind == ConstraintList {
 					c.errorf(p.Span(), E_INVALID_EDGE_PROPERTY_TYPE,
 						"relationship property %q cannot use %s type", p.Name(), kind)
 				}
@@ -796,10 +796,10 @@ func (c *completer) validateRelationProperties() {
 func isPrimaryKeyAllowed(constraint Constraint) bool {
 	//exhaustive:enforce
 	switch ResolveAlias(constraint).Kind() {
-	case KindString, KindUUID, KindDate, KindTimestamp:
+	case ConstraintString, ConstraintUUID, ConstraintDate, ConstraintTimestamp:
 		return true
-	case KindInteger, KindFloat, KindBoolean, KindEnum,
-		KindPattern, KindVector, KindList, KindAlias:
+	case ConstraintInteger, ConstraintFloat, ConstraintBoolean, ConstraintEnum,
+		ConstraintPattern, ConstraintVector, ConstraintList, ConstraintAlias:
 		return false
 	default:
 		return false

@@ -13,29 +13,29 @@ func (g *generator) goType(c schema.Constraint, dataType, enum string) string {
 		var elem string
 		//exhaustive:enforce
 		switch c.Kind() {
-		case schema.KindList:
+		case schema.ConstraintList:
 			c = c.(schema.ListConstraint).Element() //nolint:errcheck // a load builds no other Constraint of this kind
 			continue
-		case schema.KindAlias:
+		case schema.ConstraintAlias:
 			elem = dataType
-		case schema.KindEnum:
+		case schema.ConstraintEnum:
 			elem = enum
-		case schema.KindString, schema.KindUUID, schema.KindPattern:
+		case schema.ConstraintString, schema.ConstraintUUID, schema.ConstraintPattern:
 			elem = "string"
-		case schema.KindInteger:
+		case schema.ConstraintInteger:
 			elem = "int64"
-		case schema.KindFloat:
+		case schema.ConstraintFloat:
 			elem = "float64"
-		case schema.KindBoolean:
+		case schema.ConstraintBoolean:
 			elem = "bool"
-		case schema.KindTimestamp:
+		case schema.ConstraintTimestamp:
 			// The import is decided where time.Time is written, so no emitter can name it without importing it.
 			g.needsTime = true
 			elem = "time.Time"
-		case schema.KindDate:
+		case schema.ConstraintDate:
 			g.needsDate = true
 			elem = dateGoName
-		case schema.KindVector:
+		case schema.ConstraintVector:
 			elem = "[]float64"
 		}
 		return strings.Repeat("[]", depth) + elem
@@ -45,5 +45,5 @@ func (g *generator) goType(c schema.Constraint, dataType, enum string) string {
 // isSliceKind reports whether a resolved kind renders as a Go slice, which an optional field keeps
 // unpointered since nil already encodes absence.
 func isSliceKind(k schema.ConstraintKind) bool {
-	return k == schema.KindList || k == schema.KindVector
+	return k == schema.ConstraintList || k == schema.ConstraintVector
 }

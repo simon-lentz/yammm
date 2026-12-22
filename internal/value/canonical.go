@@ -23,17 +23,17 @@ func Canonical(val any, c schema.Constraint) (any, error) {
 	resolved := schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch resolved.Kind() {
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		return canonicalTimestamp(val)
-	case schema.KindUUID:
+	case schema.ConstraintUUID:
 		return canonicalUUID(val)
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		return canonicalDate(val)
-	case schema.KindList:
+	case schema.ConstraintList:
 		return canonicalList(val, as[schema.ListConstraint](resolved).Element())
-	case schema.KindString, schema.KindInteger, schema.KindFloat,
-		schema.KindBoolean, schema.KindEnum, schema.KindPattern,
-		schema.KindVector, schema.KindAlias:
+	case schema.ConstraintString, schema.ConstraintInteger, schema.ConstraintFloat,
+		schema.ConstraintBoolean, schema.ConstraintEnum, schema.ConstraintPattern,
+		schema.ConstraintVector, schema.ConstraintAlias:
 	}
 	return val, nil
 }
@@ -170,9 +170,9 @@ func canonicalList(val any, elem schema.Constraint) (any, error) {
 func Canonicalizes(c schema.Constraint) bool {
 	resolved := schema.ResolveAlias(c)
 	switch resolved.Kind() {
-	case schema.KindTimestamp, schema.KindUUID, schema.KindDate:
+	case schema.ConstraintTimestamp, schema.ConstraintUUID, schema.ConstraintDate:
 		return true
-	case schema.KindList:
+	case schema.ConstraintList:
 		return Canonicalizes(as[schema.ListConstraint](resolved).Element())
 	default:
 		return false

@@ -15,46 +15,46 @@ import (
 type ConstraintKind uint8
 
 const (
-	KindString ConstraintKind = iota + 1
-	KindInteger
-	KindFloat
-	KindBoolean
-	KindTimestamp
-	KindDate
-	KindUUID
-	KindEnum
-	KindPattern
-	KindVector
-	KindList
-	KindAlias // a reference to a DataType
+	ConstraintString ConstraintKind = iota + 1
+	ConstraintInteger
+	ConstraintFloat
+	ConstraintBoolean
+	ConstraintTimestamp
+	ConstraintDate
+	ConstraintUUID
+	ConstraintEnum
+	ConstraintPattern
+	ConstraintVector
+	ConstraintList
+	ConstraintAlias // a reference to a DataType
 )
 
 func (k ConstraintKind) String() string {
 	//exhaustive:enforce
 	switch k {
-	case KindString:
+	case ConstraintString:
 		return "String"
-	case KindInteger:
+	case ConstraintInteger:
 		return "Integer"
-	case KindFloat:
+	case ConstraintFloat:
 		return "Float"
-	case KindBoolean:
+	case ConstraintBoolean:
 		return "Boolean"
-	case KindTimestamp:
+	case ConstraintTimestamp:
 		return "Timestamp"
-	case KindDate:
+	case ConstraintDate:
 		return "Date"
-	case KindUUID:
+	case ConstraintUUID:
 		return "UUID"
-	case KindEnum:
+	case ConstraintEnum:
 		return "Enum"
-	case KindPattern:
+	case ConstraintPattern:
 		return "Pattern"
-	case KindVector:
+	case ConstraintVector:
 		return "Vector"
-	case KindList:
+	case ConstraintList:
 		return "List"
-	case KindAlias:
+	case ConstraintAlias:
 		return "Alias"
 	default:
 		return fmt.Sprintf("ConstraintKind(%d)", k)
@@ -107,7 +107,7 @@ func stringLenBetween(lo, hi int64) StringConstraint {
 	return StringConstraint{minLen: lo, maxLen: hi, hasMin: true, hasMax: true}
 }
 
-func (StringConstraint) Kind() ConstraintKind { return KindString }
+func (StringConstraint) Kind() ConstraintKind { return ConstraintString }
 func (StringConstraint) constraint()          {}
 
 func (c StringConstraint) MinLen() (int64, bool) { return c.minLen, c.hasMin }
@@ -175,7 +175,7 @@ func integerBetween(lo, hi int64) IntegerConstraint {
 	return IntegerConstraint{min: lo, max: hi, hasMin: true, hasMax: true}
 }
 
-func (IntegerConstraint) Kind() ConstraintKind { return KindInteger }
+func (IntegerConstraint) Kind() ConstraintKind { return ConstraintInteger }
 func (IntegerConstraint) constraint()          {}
 
 func (c IntegerConstraint) Min() (int64, bool) { return c.min, c.hasMin }
@@ -243,7 +243,7 @@ func floatBetween(lo, hi float64) FloatConstraint {
 	return FloatConstraint{min: lo, max: hi, hasMin: true, hasMax: true}
 }
 
-func (FloatConstraint) Kind() ConstraintKind { return KindFloat }
+func (FloatConstraint) Kind() ConstraintKind { return ConstraintFloat }
 func (FloatConstraint) constraint()          {}
 
 func (c FloatConstraint) Min() (float64, bool) { return c.min, c.hasMin }
@@ -292,7 +292,7 @@ func newBooleanConstraint() BooleanConstraint {
 	return BooleanConstraint{}
 }
 
-func (BooleanConstraint) Kind() ConstraintKind { return KindBoolean }
+func (BooleanConstraint) Kind() ConstraintKind { return ConstraintBoolean }
 func (BooleanConstraint) constraint()          {}
 func (BooleanConstraint) String() string       { return "Boolean" }
 
@@ -312,7 +312,7 @@ func newTimestampConstraint() TimestampConstraint {
 	return TimestampConstraint{}
 }
 
-func (TimestampConstraint) Kind() ConstraintKind { return KindTimestamp }
+func (TimestampConstraint) Kind() ConstraintKind { return ConstraintTimestamp }
 func (TimestampConstraint) constraint()          {}
 
 func (TimestampConstraint) String() string { return "Timestamp" }
@@ -333,7 +333,7 @@ func newDateConstraint() DateConstraint {
 	return DateConstraint{}
 }
 
-func (DateConstraint) Kind() ConstraintKind { return KindDate }
+func (DateConstraint) Kind() ConstraintKind { return ConstraintDate }
 func (DateConstraint) constraint()          {}
 func (DateConstraint) String() string       { return "Date" }
 
@@ -353,7 +353,7 @@ func newUUIDConstraint() UUIDConstraint {
 	return UUIDConstraint{}
 }
 
-func (UUIDConstraint) Kind() ConstraintKind { return KindUUID }
+func (UUIDConstraint) Kind() ConstraintKind { return ConstraintUUID }
 func (UUIDConstraint) constraint()          {}
 func (UUIDConstraint) String() string       { return "UUID" }
 
@@ -379,7 +379,7 @@ func parsedEnumConstraint(values []string, lost int) EnumConstraint {
 	return EnumConstraint{values: values, lost: lost}
 }
 
-func (EnumConstraint) Kind() ConstraintKind { return KindEnum }
+func (EnumConstraint) Kind() ConstraintKind { return ConstraintEnum }
 func (EnumConstraint) constraint()          {}
 
 // Values returns a copy of the allowed enum values.
@@ -439,7 +439,7 @@ type PatternConstraint struct {
 	compiled *regexp.Regexp // nil when the constraint holds no pattern
 }
 
-func (PatternConstraint) Kind() ConstraintKind { return KindPattern }
+func (PatternConstraint) Kind() ConstraintKind { return ConstraintPattern }
 func (PatternConstraint) constraint()          {}
 
 // Regexp returns the compiled pattern, or nil when the constraint holds none.
@@ -475,7 +475,7 @@ func newVectorConstraint(dimension int) VectorConstraint {
 	return VectorConstraint{dimension: dimension}
 }
 
-func (VectorConstraint) Kind() ConstraintKind { return KindVector }
+func (VectorConstraint) Kind() ConstraintKind { return ConstraintVector }
 func (VectorConstraint) constraint()          {}
 
 func (c VectorConstraint) Dimension() int { return c.dimension }
@@ -520,7 +520,7 @@ func listLenBetween(element Constraint, lo, hi int64) ListConstraint {
 	return ListConstraint{element: element, minLen: lo, maxLen: hi, hasMin: true, hasMax: true}
 }
 
-func (ListConstraint) Kind() ConstraintKind { return KindList }
+func (ListConstraint) Kind() ConstraintKind { return ConstraintList }
 func (ListConstraint) constraint()          {}
 
 func (c ListConstraint) Element() Constraint { return c.element }
@@ -821,7 +821,7 @@ func newAliasConstraint(dataTypeName string, resolved Constraint) AliasConstrain
 	return AliasConstraint{dataTypeName: dataTypeName, resolved: resolved}
 }
 
-func (AliasConstraint) Kind() ConstraintKind { return KindAlias }
+func (AliasConstraint) Kind() ConstraintKind { return ConstraintAlias }
 func (AliasConstraint) constraint()          {}
 
 func (c AliasConstraint) DataTypeName() string { return c.dataTypeName }

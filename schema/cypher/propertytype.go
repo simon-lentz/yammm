@@ -38,19 +38,19 @@ func PropertyType(c schema.Constraint) (string, error) {
 func scalarType(c schema.Constraint) (string, bool) {
 	//exhaustive:enforce
 	switch c.Kind() {
-	case schema.KindString, schema.KindUUID, schema.KindEnum, schema.KindPattern:
+	case schema.ConstraintString, schema.ConstraintUUID, schema.ConstraintEnum, schema.ConstraintPattern:
 		return "STRING", true
-	case schema.KindInteger:
+	case schema.ConstraintInteger:
 		return "INTEGER", true
-	case schema.KindFloat:
+	case schema.ConstraintFloat:
 		return "FLOAT", true
-	case schema.KindBoolean:
+	case schema.ConstraintBoolean:
 		return "BOOLEAN", true
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		return "ZONED DATETIME", true
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		return "DATE", true
-	case schema.KindVector, schema.KindList, schema.KindAlias:
+	case schema.ConstraintVector, schema.ConstraintList, schema.ConstraintAlias:
 	}
 	return "", false
 }
