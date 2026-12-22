@@ -9,37 +9,37 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// The kinds a ConstraintKind names are the ones the diff can pair with a database row, and no other value
-// names one.
-func TestConstraintKind_NamesEachDeclarableRemoteType(t *testing.T) {
+// A kind outside the enum names no remote type, and no edition holds it.
+func TestConstraintKind_NamesItsRemoteTypeEntityAndEdition(t *testing.T) {
 	t.Parallel()
-	for kind, want := range map[cypher.ConstraintKind]string{
-		cypher.ConstraintUnique:              "UNIQUENESS",
-		cypher.ConstraintNotNull:             "NODE_PROPERTY_EXISTENCE",
-		cypher.ConstraintType:                "NODE_PROPERTY_TYPE",
-		cypher.ConstraintNodeKey:             "NODE_KEY",
-		cypher.ConstraintRelationshipNotNull: "RELATIONSHIP_PROPERTY_EXISTENCE",
-		cypher.ConstraintRelationshipType:    "RELATIONSHIP_PROPERTY_TYPE",
-	} {
-		assert.Equal(t, want, kind.String())
+	type row struct {
+		remoteType              string
+		onRelationship          bool
+		enterprise, onCommunity bool
 	}
-	var named []string
+	named := map[cypher.ConstraintKind]row{
+		cypher.ConstraintUnique:              {"UNIQUENESS", false, true, true},
+		cypher.ConstraintNotNull:             {"NODE_PROPERTY_EXISTENCE", false, true, false},
+		cypher.ConstraintType:                {"NODE_PROPERTY_TYPE", false, true, false},
+		cypher.ConstraintNodeKey:             {"NODE_KEY", false, true, false},
+		cypher.ConstraintRelationshipNotNull: {"RELATIONSHIP_PROPERTY_EXISTENCE", true, true, false},
+		cypher.ConstraintRelationshipType:    {"RELATIONSHIP_PROPERTY_TYPE", true, true, false},
+	}
 	for i := -64; i < 64; i++ {
-		if name := cypher.ConstraintKind(i).String(); name != "ConstraintKind("+strconv.Itoa(i)+")" {
-			named = append(named, name)
+		k := cypher.ConstraintKind(i)
+		want, ok := named[k]
+		if !ok {
+			want = row{remoteType: "ConstraintKind(" + strconv.Itoa(i) + ")"}
 		}
+		assert.Equal(t, want, row{k.String(), k.OnRelationship(), cypher.Enterprise.CanHold(k), cypher.Community.CanHold(k)})
 	}
-	assert.ElementsMatch(t, mapping.DeclarableConstraintTypes(false), named)
-	assert.Equal(t, "ConstraintKind(0)", cypher.ConstraintKind(0).String())
-	assert.Equal(t, []string{cypher.ConstraintUnique.String()}, mapping.DeclarableConstraintTypes(true))
 }
 
 // The abstract_types and inheritance goldens hold no statement for their abstract types. In the collision
@@ -259,11 +259,11 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
 			} {
 				constraints, err := c.Constraints(s)
 				var refused []string
-				for is := range diagtest.Failures(t, err).Issues() {
+				for is := range diagnostictest.Failures(t, err).Issues() {
 					require.Equal(t, cypher.E_NEO4J_UNSUPPORTED_TYPE, is.Code())
-					kind, ok := strings.CutPrefix(detail(is, diag.DetailKeyDetail), "list element kind ")
+					kind, ok := strings.CutPrefix(detail(is, diagnostic.DetailKeyDetail), "list element kind ")
 					assert.True(t, ok, is.Message())
-					refused = append(refused, detail(is, diag.DetailKeyType)+"."+detail(is, diag.DetailKeyProperty)+" "+kind)
+					refused = append(refused, detail(is, diagnostic.DetailKeyType)+"."+detail(is, diagnostic.DetailKeyProperty)+" "+kind)
 				}
 				assert.Equal(t, tc.want, refused, "%+v", c)
 				assert.Equal(t, tc.want == nil, len(constraints) > 0, "%+v emitted %d constraints", c, len(constraints))
@@ -272,9 +272,9 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
 	}
 }
 
-func detail(is diag.Issue, key string) string {
+func detail(is diagnostic.Issue, key string) string {
 	details := is.Details()
-	if i := slices.IndexFunc(details, func(d diag.Detail) bool { return d.Key == key }); i >= 0 {
+	if i := slices.IndexFunc(details, func(d diagnostic.Detail) bool { return d.Key == key }); i >= 0 {
 		return details[i].Value
 	}
 	return ""
@@ -289,14 +289,14 @@ func TestConstraints_AnUnsupportedElementNamesAnImportedTypeByItsAlias(t *testin
 	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
 	require.NoError(t, err)
 	_, err = cypher.Config{}.Constraints(s)
-	issues := slices.Collect(diagtest.Failures(t, err).Issues())
+	issues := slices.Collect(diagnostictest.Failures(t, err).Issues())
 	require.Len(t, issues, 1)
 	assert.Equal(t, `unsupported list element type for property "matrix" on type "g.A": list element kind List`, issues[0].Message())
-	assert.ElementsMatch(t, []diag.Detail{
-		{Key: diag.DetailKeyFormat, Value: "neo4j"},
-		{Key: diag.DetailKeyType, Value: "g.A"},
-		{Key: diag.DetailKeyProperty, Value: "matrix"},
-		{Key: diag.DetailKeyDetail, Value: "list element kind List"},
+	assert.ElementsMatch(t, []diagnostic.Detail{
+		{Key: diagnostic.DetailKeyFormat, Value: "neo4j"},
+		{Key: diagnostic.DetailKeyType, Value: "g.A"},
+		{Key: diagnostic.DetailKeyProperty, Value: "matrix"},
+		{Key: diagnostic.DetailKeyDetail, Value: "list element kind List"},
 	}, issues[0].Details())
 }
 
@@ -350,12 +350,12 @@ func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := loadString(t, "schema \"p\"\n\ntype T {\n\t"+tc.body+"\n}\n")
-			var got []diag.Code
-			constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) { got = append(got, is.Code()) }))
-			assert.Equal(t, []diag.Code{cypher.W_NEO4J_NODE_KEY_UNSUPPORTED, cypher.W_NEO4J_EDITION_CONSTRAINT_OMITTED}, got)
+			var got []diagnostic.Code
+			constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) { got = append(got, is.Code()) }))
+			assert.Equal(t, []diagnostic.Code{cypher.W_NEO4J_NODE_KEY_UNSUPPORTED, cypher.W_NEO4J_EDITION_CONSTRAINT_OMITTED}, got)
 			require.ErrorIs(t, err, tc.want)
 			assert.Equal(t, tc.want != nil, constraints == nil)
-			assert.False(t, diagtest.Failures(t, err).HasWarnings(), "the error holds a warning")
+			assert.False(t, diagnostictest.Failures(t, err).HasWarnings(), "the error holds a warning")
 
 			for _, opts := range [][]cypher.Option{nil, {cypher.WithWarnings(nil)}} {
 				again, err := c.Constraints(s, opts...)
@@ -363,5 +363,21 @@ func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 				assert.Equal(t, constraints, again)
 			}
 		})
+	}
+}
+
+// The digest reads a key's properties sorted, so the order a key is declared in never renames a deployed
+// constraint.
+func TestConstraints_ADigestIgnoresTheKeysOrder(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"b String primary\n\ta String primary", "a String primary\n\tb String primary"} {
+		s := loadString(t, "schema \"n\"\n\ntype T {\n\t"+key+"\n}\n\ntype T_b { a String primary }\n\ntype T_a { b String primary }\n")
+		constraints, _ := constraintsOf(t, cypher.Config{Edition: cypher.Community}, s)
+		var names []string
+		for _, c := range constraints {
+			names = append(names, c.Name)
+		}
+		_, digest, _ := strings.Cut(names[0], "_unique_")
+		assert.Equal(t, "087c94", digest, "%v", names)
 	}
 }

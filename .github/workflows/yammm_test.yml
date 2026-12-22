@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           - name: Linux
-            os: ubuntu-24.04
+            os: ubuntu-26.04
           - name: Windows
             os: windows-2025
           - name: macOS
@@ -37,7 +37,7 @@ jobs:
         # pwsh reports only the last command's exit status.
         shell: bash
     steps:
-      # Git for Windows checks out with core.autocrlf=true, which would give diag's goldens CRLF line endings.
+      # Git for Windows checks out with core.autocrlf=true, which would give the goldens CRLF line endings.
       - name: Keep committed line endings
         run: git config --global core.autocrlf false
       - name: Checkout
@@ -113,7 +113,7 @@ jobs:
       matrix:
         include:
           - name: Linux
-            os: ubuntu-24.04
+            os: ubuntu-26.04
           - name: Windows
             os: windows-2025
           - name: macOS
@@ -174,7 +174,7 @@ jobs:
   cross-vet:
     name: Vet every target
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
@@ -218,7 +218,7 @@ jobs:
   # release.yml calls this workflow, so a reachable vulnerability also stops a release.
   vulncheck:
     name: Reachable vulnerabilities
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -234,7 +234,7 @@ jobs:
   mermaid:
     name: Mermaid reads the diagrams
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -258,7 +258,7 @@ jobs:
   integration:
     name: Neo4j ${{ matrix.label }}
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false

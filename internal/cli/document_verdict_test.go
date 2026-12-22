@@ -15,13 +15,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // people returns a document of persons, the first on line 2.
@@ -233,7 +233,7 @@ type Target {
 	assert.Equal(t, cli.ExitValidation, r.Code)
 	issues := r.Issues(t)
 	require.Equal(t, []string{"E_CONSTRAINT_FAIL", "E_UNRESOLVED_REQUIRED"}, clitest.Codes(issues), r.Stderr)
-	assert.Equal(t, "deep#Beacon", issues[1].Detail(diag.DetailKeyType))
+	assert.Equal(t, "deep#Beacon", issues[1].Detail(diagnostic.DetailKeyType))
 }
 
 // The duplicate of a holder the validator refused and the one [graph.Graph.Add] raises read alike, and both
@@ -246,7 +246,7 @@ func TestCheck_WordsEveryDuplicateAlike(t *testing.T) {
 		{"a long key", long, `duplicate primary key ["` + long[:30] + `… (104 bytes) for type "Team"`},
 	} {
 		want := clitest.Issue{Severity: "error", Code: "E_DUPLICATE_PK", Message: c.message, Details: []clitest.Detail{
-			{Key: diag.DetailKeyType, Value: "Team"}, {Key: diag.DetailKeyPK, Value: `["` + c.key + `"]`},
+			{Key: diagnostic.DetailKeyType, Value: "Team"}, {Key: diagnostic.DetailKeyPK, Value: `["` + c.key + `"]`},
 		}}
 		refused := fmt.Sprintf(`{"id": %q}`, c.key)
 		valid := fmt.Sprintf(`{"id": %q, "name": "A"}`, c.key)
@@ -325,7 +325,7 @@ type Person {
 			var got []string
 			for _, i := range issues {
 				if i.Code == "E_UNRESOLVED_REQUIRED" {
-					got = append(got, strings.Join([]string{i.Detail(diag.DetailKeyRelation), i.Detail(diag.DetailKeyPK), i.Detail(diag.DetailKeyReason)}, " "))
+					got = append(got, strings.Join([]string{i.Detail(diagnostic.DetailKeyRelation), i.Detail(diagnostic.DetailKeyPK), i.Detail(diagnostic.DetailKeyReason)}, " "))
 				}
 			}
 			slices.Sort(got)
@@ -340,7 +340,7 @@ func TestAssembleGraph_ACancelledRunReportsNoDuplicateOfARefusedInstance(t *test
 	data := clitest.WriteFile(t, "data.json", `{"Team": [{"id": "t"}, {"id": "t", "name": "A"}]}`)
 	require.True(t, assemble(t.Context(), s, nil, data).result.HasCode(graph.E_DUPLICATE_PK))
 	for at, run := range assembleCancelled(t, s, data) {
-		assert.True(t, run.result.HasCode(diag.E_CONTEXT_CANCELLED), "check %d", at+1)
+		assert.True(t, run.result.HasCode(diagnostic.E_CONTEXT_CANCELLED), "check %d", at+1)
 		assert.False(t, run.result.HasCode(graph.E_DUPLICATE_PK), "check %d: %s", at+1, run.result)
 	}
 }
@@ -419,7 +419,7 @@ func modelVerdict(base, doc []person) []string {
 }
 
 // verdictOf returns result's duplicates and unresolved managers as [modelVerdict] writes them.
-func verdictOf(result diag.Result) []string {
+func verdictOf(result diagnostic.Result) []string {
 	var got []string
 	for issue := range result.Issues() {
 		if issue.Code() != graph.E_DUPLICATE_PK && issue.Code() != graph.E_UNRESOLVED_REQUIRED {
@@ -429,7 +429,7 @@ func verdictOf(result diag.Result) []string {
 		for _, d := range issue.Details() {
 			details[d.Key] = d.Value
 		}
-		got = append(got, fmt.Sprintf("%s %s %s", issue.Code(), details[diag.DetailKeyPK], details[diag.DetailKeyReason]))
+		got = append(got, fmt.Sprintf("%s %s %s", issue.Code(), details[diagnostic.DetailKeyPK], details[diagnostic.DetailKeyReason]))
 	}
 	slices.Sort(got)
 	return got

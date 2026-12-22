@@ -13,14 +13,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
+	"github.com/simon-lentz/yammm/graph/snapshot/snapshottest"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
-	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
 // newsroom returns a graph over issues that holds Issuers a and b and Pages p1 and p2.
@@ -52,7 +52,7 @@ func mustMerge(t *testing.T, g *graph.Graph, insts ...instance.ValidInstance) {
 	}
 }
 
-func assertMergeRefused(t *testing.T, g *graph.Graph, inst instance.ValidInstance, code diag.Code) {
+func assertMergeRefused(t *testing.T, g *graph.Graph, inst instance.ValidInstance, code diagnostic.Code) {
 	t.Helper()
 	before := g.Snapshot()
 	merged, err := g.AddOrMerge(t.Context(), inst)
@@ -161,19 +161,19 @@ func TestAddOrMerge_RefusesEveryOneAssociationItWouldOverfill(t *testing.T) {
 		merged, err := g.AddOrMerge(t.Context(), incoming)
 		require.False(t, merged)
 		require.Equal(t, before, edgesOf(g.Snapshot()))
-		refused := diagtest.Failures(t, err)
+		refused := diagnostictest.Failures(t, err)
 		require.Equal(t, 2, refused.Len(), "%v", err)
 		for i, relation := range []string{"HOME", "LEAD"} {
 			is := slices.Collect(refused.Issues())[i]
 			require.Equal(t, graph.E_GRAPH_CARDINALITY, is.Code())
 			assert.Equal(t, `association "`+relation+`" on type "Issue" is (one), and Issue[["i"]] already holds a target the duplicate does not name`, is.Message())
-			assert.Equal(t, map[string]string{diag.DetailKeyType: "Issue", diag.DetailKeyPK: `["i"]`, diag.DetailKeyRelation: relation}, detailsOf(t, is))
+			assert.Equal(t, map[string]string{diagnostic.DetailKeyType: "Issue", diagnostic.DetailKeyPK: `["i"]`, diagnostic.DetailKeyRelation: relation}, detailsOf(t, is))
 			assertPlacedAt(t, is, rowAt(5))
-			assert.Equal(t, []diag.RelatedInfo{{Span: rowAt(2).Span(), SourceName: "people.json", Path: "$.Person[2]", Message: "first declared here"}}, is.Related())
+			assert.Equal(t, []diagnostic.RelatedInfo{{Span: rowAt(2).Span(), SourceName: "people.json", Path: "$.Person[2]", Message: "first declared here"}}, is.Related())
 		}
-		capped := diag.NewCollector(1)
+		capped := diagnostic.NewCollector(1)
 		capped.Merge(refused)
-		assert.Equal(t, "HOME", detailsOf(t, slices.Collect(capped.Result().Issues())[0])[diag.DetailKeyRelation])
+		assert.Equal(t, "HOME", detailsOf(t, slices.Collect(capped.Result().Issues())[0])[diagnostic.DetailKeyRelation])
 	}
 	unplaced := graph.New(s)
 	mustAdd(t, unplaced, issue(t, s, "i", object{"lead": to("a")}))
@@ -191,7 +191,7 @@ func TestAddOrMerge_CarriesAForwardReference(t *testing.T) {
 		`Issue["i"] LISTED_ON Page["gone"] target_missing required`,
 	}, unresolvedOf(g.Snapshot()))
 	assert.False(t, g.Snapshot().Attestation().Associations)
-	assert.Equal(t, "listed_on", detailsOf(t, onlyIssue(t, g.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED))[diag.DetailKeyJSONField])
+	assert.Equal(t, "listed_on", detailsOf(t, onlyIssue(t, g.Check(t.Context()), graph.E_UNRESOLVED_REQUIRED))[diagnostic.DetailKeyJSONField])
 
 	addValid(t, g, s, "Issuer", object{"id": "late"})
 	addValid(t, g, s, "Page", object{"id": "gone"})
@@ -306,7 +306,7 @@ func TestAddOrMerge_AKeptIndexAnswersAsANewOne(t *testing.T) {
 			wantMerged, wantErr := anew.AddOrMerge(t.Context(), inst)
 			merged, err := kept.AddOrMerge(t.Context(), inst)
 			require.Equal(t, wantMerged, merged, "seed %d, call %d", seed, call)
-			require.Equal(t, diagtest.Failures(t, wantErr).String(), diagtest.Failures(t, err).String(), "seed %d, call %d", seed, call)
+			require.Equal(t, diagnostictest.Failures(t, wantErr).String(), diagnostictest.Failures(t, err).String(), "seed %d, call %d", seed, call)
 			require.Equal(t, edgesOf(anew.Snapshot()), edgesOf(kept.Snapshot()), "seed %d, call %d", seed, call)
 			require.Equal(t, unresolvedOf(anew.Snapshot()), unresolvedOf(kept.Snapshot()), "seed %d, call %d", seed, call)
 			switch {

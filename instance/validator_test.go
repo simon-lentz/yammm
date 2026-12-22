@@ -18,12 +18,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -488,7 +488,7 @@ func rowAt(props object, i int) instance.RawInstance {
 }
 
 // placeOf renders where issue is placed, in its source and in the source's text.
-func placeOf(issue diag.Issue) string {
+func placeOf(issue diagnostic.Issue) string {
 	place := issue.SourceName() + " " + issue.Path()
 	if !issue.Span().IsZero() {
 		place += " " + issue.Span().String()
@@ -515,14 +515,14 @@ func TestValidator_ANameOfNoRootTypeIsRefused(t *testing.T) {
 			insts, err := v.Validate(t.Context(), name, batch.raws)
 			assert.Nil(t, insts, name)
 			assert.Equal(t, []string{strings.Replace(want, "PATH", "$", 1)}, linesOf(t, err))
-			for issue := range diagtest.Failures(t, err).Issues() {
+			for issue := range diagnostictest.Failures(t, err).Issues() {
 				assert.Equal(t, batch.place, placeOf(issue))
 			}
 		}
 		inst, err := v.ValidateOne(t.Context(), name, row)
 		assert.True(t, inst.IsZero(), name)
 		assert.Equal(t, []string{strings.Replace(want, "PATH", "$.Doc[1]", 1)}, linesOf(t, err))
-		for issue := range diagtest.Failures(t, err).Issues() {
+		for issue := range diagnostictest.Failures(t, err).Issues() {
 			assert.Equal(t, "rows.json $.Doc[1] rows.json:3:3", placeOf(issue))
 		}
 	}
@@ -544,7 +544,7 @@ func TestValidator_AnIssueIsPlacedWhereItsRowWasRead(t *testing.T) {
 		_, one := v.ValidateOne(t.Context(), "Doc", raw)
 		_, batch := v.Validate(t.Context(), "Doc", []instance.RawInstance{raw})
 		for _, err := range []error{one, batch} {
-			issues := slices.Collect(diagtest.Failures(t, err).Issues())
+			issues := slices.Collect(diagnostictest.Failures(t, err).Issues())
 			require.Len(t, issues, 1)
 			assert.Equal(t, row.want, placeOf(issues[0]))
 		}
@@ -582,7 +582,7 @@ func TestValidator_ACancelledCallReportsTheCancellationAlone(t *testing.T) {
 			inst, err := one(yammmtest.NewCheckContext(t.Context(), at+1))
 			assert.True(t, inst.IsZero())
 			assert.Equal(t, []string{"fatal E_CONTEXT_CANCELLED $.Doc[4]: context canceled"}, linesOf(t, err))
-			assert.Equal(t, "rows.json $.Doc[4] rows.json:6:3", placeOf(onlyIssue(t, err, diag.E_CONTEXT_CANCELLED)))
+			assert.Equal(t, "rows.json $.Doc[4] rows.json:6:3", placeOf(onlyIssue(t, err, diagnostic.E_CONTEXT_CANCELLED)))
 		}
 	}
 
@@ -595,7 +595,7 @@ func TestValidator_ACancelledCallReportsTheCancellationAlone(t *testing.T) {
 		insts, err := batch(yammmtest.NewCheckContext(t.Context(), at+1))
 		assert.Nil(t, insts)
 		got = append(got, strings.Join(linesOf(t, err), "\n"))
-		for issue := range diagtest.Failures(t, err).Issues() {
+		for issue := range diagnostictest.Failures(t, err).Issues() {
 			assert.Equal(t, "rows.json", issue.SourceName())
 		}
 	}
@@ -671,9 +671,9 @@ func TestValidator_AnInternalErrorOutlivesTheCancellation(t *testing.T) {
 			if err == nil {
 				continue // the check that panicked is made outside the invariants
 			}
-			require.ErrorIs(t, err, diag.E_CONTEXT_CANCELLED)
-			for issue := range diagtest.Failures(t, err).Issues() {
-				if issue.Code() == diag.E_INTERNAL {
+			require.ErrorIs(t, err, diagnostic.E_CONTEXT_CANCELLED)
+			for issue := range diagnostictest.Failures(t, err).Issues() {
+				if issue.Code() == diagnostic.E_INTERNAL {
 					assert.Equal(t, "invariant evaluation panic: a check panics", issue.Message())
 					assert.Contains(t, lineOf(issue), "stack_trace=goroutine")
 					defects[issue.Path()] = at + 1
@@ -684,8 +684,8 @@ func TestValidator_AnInternalErrorOutlivesTheCancellation(t *testing.T) {
 	}
 
 	err := batch(&panicsAtChecks{Context: t.Context(), at: []int64{defects["$.parcels[0]"], defects["$.parcels[1]"]}})
-	res := diagtest.Failures(t, err)
-	assert.Equal(t, map[diag.Code]int{diag.E_INTERNAL: 2, diag.E_CONTEXT_CANCELLED: 1}, res.CodeCounts(diag.Fatal), "a defect the limit dropped is counted")
+	res := diagnostictest.Failures(t, err)
+	assert.Equal(t, map[diagnostic.Code]int{diagnostic.E_INTERNAL: 2, diagnostic.E_CONTEXT_CANCELLED: 1}, res.CodeCounts(diagnostic.Fatal), "a defect the limit dropped is counted")
 	assert.Equal(t, 2, res.Len())
 	assert.Equal(t, 1, res.DroppedCount())
 	assert.True(t, res.LimitReached())

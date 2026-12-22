@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/neo4j"
@@ -122,8 +122,8 @@ func diffReason(plan neo4j.Plan) string {
 }
 
 // remoteRowIssues keeps the issues of result that judge a remote row.
-func remoteRowIssues(result diag.Result) diag.Result {
-	collector := diag.NewCollector(diag.NoLimit)
+func remoteRowIssues(result diagnostic.Result) diagnostic.Result {
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	for issue := range result.Issues() {
 		if issue.Code() == neo4j.E_NEO4J_INVALID_REMOTE_OBJECT {
 			collector.Collect(issue)

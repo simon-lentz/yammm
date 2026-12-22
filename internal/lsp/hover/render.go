@@ -56,11 +56,8 @@ func renderType(t schema.Type, source string) string {
 	var b strings.Builder
 
 	b.WriteString("**")
-	if t.IsAbstract() {
-		b.WriteString("abstract ")
-	}
-	if t.IsPart() {
-		b.WriteString("part ")
+	if k := t.Kind(); k != schema.TypeConcrete {
+		b.WriteString(k.String() + " ")
 	}
 	b.WriteString("type** ")
 	b.WriteString(codeSpan(t.Name()))

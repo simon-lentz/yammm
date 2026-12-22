@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -85,7 +85,7 @@ abstract type Base {
 type Concrete extends Base {
 	x String
 }`)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 }
 
 func TestAnnotation_IndexOnPrimary_TwoSoleKeyedDescendants_OneDiagnostic(t *testing.T) {
@@ -100,12 +100,12 @@ type C1 extends Base {
 type C2 extends Base {
 	y String
 }`)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 }
 
 func TestAnnotation_IndexOnPrimary_AbstractWithNoEmitter_Silent(t *testing.T) {
 	t.Parallel()
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), `schema "main"
 abstract type Mixin {
 	a String primary @index
@@ -115,7 +115,7 @@ type Unrelated {
 }`, "main.yammm", schema.WithWarnings(warn))
 	})
 	assert.Zero(t, codeCounts(res)[schema.E_INVALID_ANNOTATION_TARGET], "an abstract type with no concrete descendant emits no constraint to be redundant against: %v", res)
-	assert.NoError(t, diagtest.Err(res))
+	assert.NoError(t, diagnostictest.Err(res))
 }
 
 // The descendant may inherit a co-key once the reference resolves.
@@ -159,7 +159,7 @@ import "./base" as base
 type Concrete extends base.Mixin {
 	x String
 }`)
-	require.NoError(t, diagtest.Err(res))
+	require.NoError(t, diagnostictest.Err(res))
 	assert.Zero(t, codeCounts(res)[schema.E_INVALID_ANNOTATION_TARGET], "the cross-schema descendant is invisible to the rule, so it stays silent: %v", res)
 }
 
@@ -171,7 +171,7 @@ type T {
 	@@index(id)
 }`
 	res := loadErr(t, src)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 	assert.Contains(t, res.String(), `@@index over primary-key property "id" alone is redundant`)
 	for is := range res.Issues() {
 		at := src[is.Span().Start.Offset:]
@@ -190,7 +190,7 @@ type Concrete extends Base {
 	x String
 }`
 	res := loadErr(t, src)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 	for is := range res.Issues() {
 		assert.Contains(t, is.Message(), `"Concrete" keys on it alone`)
 		related := is.Related()
@@ -256,7 +256,7 @@ func TestAnnotation_IndexOnPrimary_DefersOnALostMember(t *testing.T) {
 		"schema \"main\"\nabstract type Base {\n\ta String primary\n\tb String Primary\n}\ntype C extends Base {\n\t@@index(a)\n}",
 	} {
 		res := loadErr(t, src)
-		wantCounts(t, res, map[diag.Code]int{schema.E_SYNTAX: 1})
+		wantCounts(t, res, map[diagnostic.Code]int{schema.E_SYNTAX: 1})
 	}
 }
 
@@ -268,7 +268,7 @@ func TestAnnotation_IndexOnPrimary_IsJudgedPastAnAnnotationNameApartFromItsAtSig
 		"schema \"main\"\ntype B {\n\tid String primary\n}\ntype T {\n\ta String primary\n\t@@index(a)\n\t--> R (one) B\n\t@ unique\n}",
 	} {
 		res := loadErr(t, src)
-		wantCounts(t, res, map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_INVALID_ANNOTATION_TARGET: 1})
+		wantCounts(t, res, map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_INVALID_ANNOTATION_TARGET: 1})
 	}
 }
 
@@ -282,7 +282,7 @@ type T {
 	b String primary
 	@@index(a, b)
 }`)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 	for is := range res.Issues() {
 		assert.Contains(t, is.Message(), `@@index over the primary key (a, b) in key order is redundant: "T" keys on it`)
 	}
@@ -308,7 +308,7 @@ type C extends Base {
 	x String
 }`
 	res = loadErr(t, throughBase)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 	for is := range res.Issues() {
 		related := is.Related()
 		if assert.Len(t, related, 1) {
@@ -326,7 +326,7 @@ func TestAnnotation_RefusalsReadInFull(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		body string
-		code diag.Code
+		code diagnostic.Code
 		want []string
 	}{
 		{
@@ -382,7 +382,7 @@ func TestAnnotation_Validation_Errors(t *testing.T) {
 	cases := []struct {
 		name   string
 		source string
-		want   map[diag.Code]int
+		want   map[diagnostic.Code]int
 	}{
 		{
 			name: "unknown property annotation",
@@ -391,7 +391,7 @@ type T {
 	id String primary
 	x String @nope
 }`,
-			want: map[diag.Code]int{schema.E_UNKNOWN_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_ANNOTATION: 1},
 		},
 		{
 			name: "unknown type annotation",
@@ -400,7 +400,7 @@ type T {
 	id String primary
 	@@nope(id)
 }`,
-			want: map[diag.Code]int{schema.E_UNKNOWN_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_ANNOTATION: 1},
 		},
 		{
 			name: "placement mismatch: writeOnce at type level",
@@ -409,7 +409,7 @@ type T {
 	id String primary
 	@@writeOnce
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "placement mismatch: vector at type level",
@@ -418,12 +418,12 @@ type T {
 	id String primary
 	@@vector(cosine)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name:   "@index takes no arguments",
 			source: indexOnIDSchema,
-			want:   map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want:   map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@index on non-scalar (Vector)",
@@ -432,7 +432,7 @@ type T {
 	id String primary
 	v Vector[4] @index
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@index on sole primary key",
@@ -440,7 +440,7 @@ type T {
 type T {
 	id String primary @index
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@@index unknown property",
@@ -449,7 +449,7 @@ type T {
 	id String primary
 	@@index(ghost)
 }`,
-			want: map[diag.Code]int{schema.E_UNKNOWN_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@@index duplicate reference",
@@ -459,7 +459,7 @@ type T {
 	x String
 	@@index(x, x)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@@index non-scalar member",
@@ -469,12 +469,12 @@ type T {
 	v Vector[4]
 	@@index(id, v)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name:   "@fulltext takes no arguments",
 			source: fulltextOnIDSchema,
-			want:   map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want:   map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@fulltext on non-text scalar (Integer)",
@@ -483,7 +483,7 @@ type T {
 	id String primary
 	n Integer @fulltext
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			// UUID is range-indexable but is an opaque identifier, not tokenized text.
@@ -493,7 +493,7 @@ type T {
 	id String primary
 	u UUID @fulltext
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@fulltext on Vector",
@@ -502,7 +502,7 @@ type T {
 	id String primary
 	v Vector[4] @fulltext
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@@fulltext with no arguments",
@@ -512,7 +512,7 @@ type T {
 	x String
 	@@fulltext
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@@fulltext unknown property",
@@ -521,7 +521,7 @@ type T {
 	id String primary
 	@@fulltext(ghost)
 }`,
-			want: map[diag.Code]int{schema.E_UNKNOWN_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@@fulltext duplicate reference",
@@ -531,7 +531,7 @@ type T {
 	x String
 	@@fulltext(x, x)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@@fulltext non-text member (Date)",
@@ -542,7 +542,7 @@ type T {
 	d Date
 	@@fulltext(x, d)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@@fulltext literal argument",
@@ -552,7 +552,7 @@ type T {
 	x String
 	@@fulltext("x")
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@vector wrong keyword",
@@ -561,7 +561,7 @@ type T {
 	id String primary
 	v Vector[4] @vector(hnsw)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "@vector on a Vector over 4096 dimensions",
@@ -570,7 +570,7 @@ type T {
 	id String primary
 	v Vector[4097] @vector(cosine)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@vector on a datatype Vector over 4096 dimensions",
@@ -580,7 +580,7 @@ type T {
 	id String primary
 	v Wide @vector(euclidean)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@vector on non-Vector",
@@ -589,7 +589,7 @@ type T {
 	id String primary
 	x String @vector(cosine)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@writeOnce on sole primary key",
@@ -597,7 +597,7 @@ type T {
 type T {
 	id String primary @writeOnce
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "@writeOnce on composite primary-key member",
@@ -606,7 +606,7 @@ type T {
 	a String primary @writeOnce
 	b String primary
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 		{
 			name: "literal argument where reference required",
@@ -616,7 +616,7 @@ type T {
 	x String
 	@@index("x")
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "own-body exact-duplicate @@index",
@@ -627,7 +627,7 @@ type T {
 	@@index(x)
 	@@index(x)
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "duplicate property annotation name",
@@ -636,7 +636,7 @@ type T {
 	id String primary
 	x String @index @index
 }`,
-			want: map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1},
+			want: map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1},
 		},
 		{
 			name: "multiple independent annotation errors reported together",
@@ -646,7 +646,7 @@ type T {
 	x String @nope
 	y String @vector(cosine)
 }`,
-			want: map[diag.Code]int{schema.E_UNKNOWN_ANNOTATION: 1, schema.E_INVALID_ANNOTATION_TARGET: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_ANNOTATION: 1, schema.E_INVALID_ANNOTATION_TARGET: 1},
 		},
 	}
 	for _, tc := range cases {
@@ -784,7 +784,7 @@ part type Wheel {
 	size Integer
 	first_seen Timestamp @writeOnce
 }`)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 
 	// On a part's declared primary the part rejection wins.
 	res = loadErr(t, `schema "main"
@@ -792,7 +792,7 @@ part type Wheel {
 	serial String primary @writeOnce
 	size Integer
 }`)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 }
 
 func TestAnnotation_Validation_StampsArgKinds(t *testing.T) {
@@ -847,9 +847,9 @@ func TestAnnotation_Validation_ARefusedVectorDimensionIsJudgedAsAVector(t *testi
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			load := func(dims string) map[diag.Code]int {
+			load := func(dims string) map[diagnostic.Code]int {
 				src := mainTHead + fmt.Sprintf(tt.body, dims) + "\n}"
-				_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+				_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 					return schema.LoadString(t.Context(), src, "main.yammm", schema.WithWarnings(warn))
 				})
 				return codeCounts(res)
@@ -963,7 +963,7 @@ type Doc {
 	@index
 	published_on Date
 }`)
-	wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION: 1})
 	var msg string
 	for i := range res.Issues() {
 		msg = i.Message()
@@ -983,7 +983,7 @@ func TestAnnotation_DetachedFromProperty_AdvisesOnlyAnAcceptedForm(t *testing.T)
 		"write it after that property on the line where the property ends"
 	for _, c := range []struct {
 		line string
-		code diag.Code
+		code diagnostic.Code
 		want string
 	}{
 		{"\t@index", schema.E_INVALID_ANNOTATION, "annotation @index " + detached + ", or use @@index for a type-level annotation"},
@@ -1053,7 +1053,7 @@ func TestAnnotation_Vector_OverTheBoundIsRefusedAtItsProperty(t *testing.T) {
 		"schema \"main\"\ntype Wide = Vector[5000]\ntype Doc {\n\tid String primary\n\tv Wide @vector(cosine)\n}",
 	} {
 		res := loadErr(t, src)
-		wantCounts(t, res, map[diag.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
+		wantCounts(t, res, map[diagnostic.Code]int{schema.E_INVALID_ANNOTATION_TARGET: 1})
 		for is := range res.Issues() {
 			at := src[is.Span().Start.Offset:]
 			assert.True(t, strings.HasPrefix(at, "v "), "%q: the refusal stands at %q, want the property", src, at)
@@ -1121,7 +1121,7 @@ type Leaf extends Base {
 
 func TestAnnotation_WriteOnce_DeclaredOnPartTypeReportsOnce(t *testing.T) {
 	t.Parallel()
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), carSchema, "part.yammm", schema.WithWarnings(warn))
 	})
 	var n int

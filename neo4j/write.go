@@ -12,11 +12,9 @@ import (
 
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
-	"github.com/simon-lentz/yammm/internal/mapping"
-	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -85,7 +83,7 @@ type config struct {
 	nodeChunkSize int
 	edgeChunkSize int
 
-	warnings func(diag.Issue)
+	warnings func(diagnostic.Issue)
 }
 
 const (
@@ -129,7 +127,10 @@ func (c *config) refuseValue(call string) error {
 
 // checkConfig refuses, under call's name, what [cypher.Config.Constraints] refuses of c.
 func checkConfig(call string, c cypher.Config) error {
-	return mapping.CheckConfig("neo4j."+call, c) //nolint:wrapcheck // the check names the call itself
+	if err := c.Check(); err != nil {
+		return fmt.Errorf("neo4j.%s: %w", call, err)
+	}
+	return nil
 }
 
 // WithNodeChunkSize sets how many nodes one UNWIND batch holds, 1 or more; the default is 5000. Only
@@ -154,7 +155,7 @@ func WithEdgeChunkSize(size int) Option {
 // generation's warnings. fn is called as each is found, on the goroutine that made the call and before it
 // returns, and no such issue is ever in the call's error. Without the option, and with a nil fn, such issues
 // are discarded. Only [Diff] takes it.
-func WithWarnings(fn func(diag.Issue)) Option {
+func WithWarnings(fn func(diagnostic.Issue)) Option {
 	return func(c *config) {
 		c.given = append(c.given, optWarnings)
 		c.warnings = fn
@@ -267,9 +268,8 @@ func EdgeQueries(
 	}
 
 	groups := groupEdgesBySignature(snap.Edges())
-	order := typeorder.New(snap.Schema())
 	sigs := slices.SortedFunc(maps.Keys(groups), func(a, b edgeSignature) int {
-		return cmp.Or(order.Compare(a.sourceType, b.sourceType), cmp.Compare(a.relType, b.relType))
+		return cmp.Or(a.sourceType.Compare(b.sourceType), cmp.Compare(a.relType, b.relType))
 	})
 
 	var queries []EdgeQuery
@@ -374,12 +374,11 @@ func driverValue(v any, c schema.Constraint) (any, error) {
 // nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
 // itself a collection, and nil otherwise.
 func nestedCollection(c schema.Constraint) error {
-	// Only a List can nest, and elementConstraint would allocate for every Vector value.
-	l, ok := schema.ResolveAlias(c).(schema.ListConstraint)
-	if !ok {
+	// Only a List can nest. Any other constraint's refusal is the coercion's.
+	if _, ok := schema.ResolveAlias(c).(schema.ListConstraint); !ok {
 		return nil
 	}
-	if _, err := mapping.ListElementType(l.Element()); err != nil {
+	if _, err := cypher.PropertyType(c); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsupportedListElem, err)
 	}
 	return nil
@@ -396,19 +395,19 @@ func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	}
 	//exhaustive:enforce
 	switch elem.Kind() {
-	case schema.KindString, schema.KindUUID, schema.KindEnum, schema.KindPattern:
+	case schema.ConstraintString, schema.ConstraintUUID, schema.ConstraintEnum, schema.ConstraintPattern:
 		return elements[string](raw, elem)
-	case schema.KindInteger:
+	case schema.ConstraintInteger:
 		return elements[int64](raw, elem)
-	case schema.KindFloat:
+	case schema.ConstraintFloat:
 		return elements[float64](raw, elem)
-	case schema.KindBoolean:
+	case schema.ConstraintBoolean:
 		return elements[bool](raw, elem)
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		return elements[dbtype.Date](raw, elem)
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		return elements[time.Time](raw, elem)
-	case schema.KindVector, schema.KindList, schema.KindAlias:
+	case schema.ConstraintVector, schema.ConstraintList, schema.ConstraintAlias:
 	}
 	return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 }

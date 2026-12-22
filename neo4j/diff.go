@@ -9,8 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -88,7 +87,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 	if err := checkConfig("Diff", c); err != nil {
 		return Plan{}, err
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	checkRemote(collector, constraints, indexes)
 	desired, err := c.Constraints(s, cypher.WithWarnings(cfg.warnings))
 	var desiredIndexes []cypher.Index
@@ -96,7 +95,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 		desiredIndexes, err = c.Indexes(s)
 	}
 	// Past checkConfig, a generator's one error is its diagnostics.
-	if re, ok := errors.AsType[*diag.ResultError](err); ok {
+	if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 		collector.Merge(re.Result)
 	}
 	if err := collector.Err(); err != nil {
@@ -107,7 +106,7 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 
 // checkRemote reports each remote row a plan cannot be made from, one [E_NEO4J_INVALID_REMOTE_OBJECT] per
 // break.
-func checkRemote(collector *diag.Collector, constraints []RemoteConstraint, indexes []RemoteIndex) {
+func checkRemote(collector *diagnostic.Collector, constraints []RemoteConstraint, indexes []RemoteIndex) {
 	checkNames(collector, "constraint", "constraints", constraints, func(rc RemoteConstraint) string { return rc.Name })
 	checkNames(collector, "index", "indexes", indexes, func(ri RemoteIndex) string { return ri.Name })
 	for i, rc := range constraints {
@@ -144,7 +143,7 @@ func entityTypeBreak(entityType string) string {
 }
 
 // checkNames reports each row with no name and each name two or more rows share.
-func checkNames[R any](collector *diag.Collector, kind, kinds string, rows []R, name func(R) string) {
+func checkNames[R any](collector *diagnostic.Collector, kind, kinds string, rows []R, name func(R) string) {
 	positions := make(map[string][]int, len(rows))
 	for i, r := range rows {
 		n := name(r)
@@ -169,8 +168,8 @@ func checkNames[R any](collector *diag.Collector, kind, kinds string, rows []R, 
 	}
 }
 
-func remoteIssue(message string) diag.Issue {
-	return diag.NewIssue(diag.Error, E_NEO4J_INVALID_REMOTE_OBJECT, message).Build()
+func remoteIssue(message string) diagnostic.Issue {
+	return diagnostic.NewIssue(diagnostic.Error, E_NEO4J_INVALID_REMOTE_OBJECT, message).Build()
 }
 
 func reportsNoPropertyType(rc RemoteConstraint) bool {
@@ -389,7 +388,7 @@ func newConstraintBlockerFinder(desired []cypher.Constraint, actual []RemoteCons
 		if _, named := keyLabels[rc.LabelsOrTypes[0]]; !named {
 			continue
 		}
-		if kind := canonicalRemoteConstraintType(rc.Type); kind == mapping.Uniqueness || kind == mapping.NodeKey {
+		if constraintHasBackingIndex(remoteConstraintKind(rc.Type)) {
 			def := constraintDefinitionKey(rc.LabelsOrTypes[0], rc.Properties)
 			f.keyKindByDef[def] = append(f.keyKindByDef[def], rc)
 		}
@@ -427,9 +426,8 @@ func (f constraintBlockerFinder) blockers(d cypher.Constraint) []blocker {
 		out = append(out, blocker{index: &ri, target: indexTarget(ri), why: fmt.Sprintf("a %s index %q already serves %s; the server refuses a constraint whose backing index an equivalent index provides, so drop that index before this constraint can be created",
 			ri.Type, ri.Name, describeLabels(ri.EntityType, ri.LabelsOrTypes))})
 	}
-	want := d.Kind.String()
 	for _, rc := range f.keyKindByDef[def] {
-		if canonicalRemoteConstraintType(rc.Type) == want {
+		if remoteConstraintKind(rc.Type) == d.Kind {
 			continue
 		}
 		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: fmt.Sprintf("%s already holds %s(%s); the server refuses a UNIQUE and a NODE KEY constraint over the same label and properties in the same order, so drop it before this constraint can be created",
@@ -502,18 +500,24 @@ func nameHeld(name, holding, holder, drop, creating string, ours bool) string {
 
 // desiredDefinitionKey keeps the declared property order, which [pairObjects]' exact phase pairs by.
 func desiredDefinitionKey(d cypher.Constraint) string {
-	return mapping.Key(append([]string{d.LabelOrType, d.Kind.String()}, d.Properties...)...)
+	return definitionKey(d.LabelOrType, d.Kind.String(), d.Properties)
 }
 
 func remoteDefinitionKey(o scoped[RemoteConstraint]) string {
-	return mapping.Key(append([]string{o.label, canonicalRemoteConstraintType(o.obj.Type)}, o.obj.Properties...)...)
+	return definitionKey(o.label, remoteConstraintKind(o.obj.Type).String(), o.obj.Properties)
+}
+
+// definitionKey encodes an object's definition, its properties in order. Quoting keeps every segment apart,
+// since Neo4j accepts any property name in backticks.
+func definitionKey(labelOrType, kind string, properties []string) string {
+	return fmt.Sprintf("%q", append([]string{labelOrType, kind}, properties...))
 }
 
 // nodeKeyExistence is a drift Reason's clause for a NODE KEY whose drop step removes a UNIQUE over members of
 // its key. The server refuses the NODE KEY while a node lacks a key property, which leaves the key
 // unenforced.
 func nodeKeyExistence(d cypher.Constraint, actual RemoteConstraint) string {
-	if d.Kind != cypher.ConstraintNodeKey || canonicalRemoteConstraintType(actual.Type) != mapping.Uniqueness ||
+	if d.Kind != cypher.ConstraintNodeKey || remoteConstraintKind(actual.Type) != cypher.ConstraintUnique ||
 		!slices.Equal(actual.LabelsOrTypes, []string{d.LabelOrType}) || len(actual.Properties) == 0 {
 		return ""
 	}
@@ -530,40 +534,39 @@ func describeConstraint(rc RemoteConstraint) string {
 }
 
 func desiredSemanticKey(d cypher.Constraint) string {
-	return mapping.ConstraintKey(d.LabelOrType, d.Kind.String(), d.Properties)
+	return definitionKey(d.LabelOrType, d.Kind.String(), slices.Sorted(slices.Values(d.Properties)))
 }
 
 func remoteSemanticKey(o scoped[RemoteConstraint]) string {
-	return mapping.ConstraintKey(o.label, canonicalRemoteConstraintType(o.obj.Type), o.obj.Properties)
+	return definitionKey(o.label, remoteConstraintKind(o.obj.Type).String(), slices.Sorted(slices.Values(o.obj.Properties)))
 }
 
-// canonicalRemoteConstraintType folds a server's constraint type onto [cypher.ConstraintKind.String]'s
-// spelling, for comparison only. CYPHER 5 reports UNIQUENESS where CYPHER 25 reports
-// NODE_PROPERTY_UNIQUENESS.
-func canonicalRemoteConstraintType(remoteType string) string {
-	upper := strings.ToUpper(remoteType)
-	if canonical, aliased := remoteConstraintTypeAliases[upper]; aliased {
-		return canonical
-	}
-	return upper
+// remoteConstraintKind returns the kind a server's constraint type names, in any case, or the zero kind for a
+// type no schema declares.
+func remoteConstraintKind(remoteType string) cypher.ConstraintKind {
+	return remoteConstraintKinds[strings.ToUpper(remoteType)]
 }
 
-// remoteConstraintTypeAliases has upper-case keys. A relationship spelling never folds onto a node kind,
-// since the kind decides which entity type [declarableRemoteConstraint] admits it on.
-var remoteConstraintTypeAliases = map[string]string{
-	"NODE_PROPERTY_UNIQUENESS": "UNIQUENESS",
+// remoteConstraintKinds has upper-case keys: each kind's CYPHER 5 spelling, and the one CYPHER 25 changes.
+var remoteConstraintKinds = map[string]cypher.ConstraintKind{
+	cypher.ConstraintUnique.String():              cypher.ConstraintUnique,
+	"NODE_PROPERTY_UNIQUENESS":                    cypher.ConstraintUnique,
+	cypher.ConstraintNotNull.String():             cypher.ConstraintNotNull,
+	cypher.ConstraintType.String():                cypher.ConstraintType,
+	cypher.ConstraintNodeKey.String():             cypher.ConstraintNodeKey,
+	cypher.ConstraintRelationshipNotNull.String(): cypher.ConstraintRelationshipNotNull,
+	cypher.ConstraintRelationshipType.String():    cypher.ConstraintRelationshipType,
 }
 
 // declarableRemoteConstraint reports whether c could have emitted a remote constraint. It reads c's edition,
 // since a [cypher.Community] plan would otherwise drop every NOT NULL and TYPE constraint the database has.
 func declarableRemoteConstraint(c cypher.Config, rc RemoteConstraint) bool {
-	kind := canonicalRemoteConstraintType(rc.Type)
+	kind := remoteConstraintKind(rc.Type)
 	entity := "NODE"
-	if mapping.RelationshipConstraintType(kind) {
+	if kind.OnRelationship() {
 		entity = "RELATIONSHIP"
 	}
-	return strings.EqualFold(rc.EntityType, entity) &&
-		slices.Contains(mapping.DeclarableConstraintTypes(c.Edition == cypher.Community), kind)
+	return strings.EqualFold(rc.EntityType, entity) && c.Edition.CanHold(kind)
 }
 
 func isPropertyType(k cypher.ConstraintKind) bool {
@@ -590,7 +593,7 @@ func typeMembers(expr string) []string {
 // constraintDefinitionKey identifies what a constraint constrains, its properties unsorted. The server
 // refuses a UNIQUE or NODE KEY beside a RANGE index, or the other kind, only in the same property order.
 func constraintDefinitionKey(label string, properties []string) string {
-	return mapping.Key(append([]string{label}, properties...)...)
+	return fmt.Sprintf("%q", append([]string{label}, properties...))
 }
 
 // constraintHasBackingIndex reports whether creating this kind creates an index the server refuses to

@@ -3,7 +3,7 @@ package neo4j
 import (
 	"strings"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 // batchKeyParamPrefix keeps a row's key entries apart from `props` and `update_props`, which are themselves
@@ -71,7 +71,7 @@ func BuildBatchRelationshipMergeQuery(
 	b.WriteString(")\nMATCH (to:")
 	writeKeyPattern(&b, toLabel, toKeyNames, RelToRowPrefix)
 	b.WriteString(")\nMERGE (from)-[r:")
-	b.WriteString(mapping.QuoteIdentifier(relType))
+	b.WriteString(cypher.QuoteIdentifier(relType))
 	b.WriteString("]->(to)")
 
 	if hasProps {
@@ -84,15 +84,15 @@ func BuildBatchRelationshipMergeQuery(
 // writeKeyPattern writes `<label> {<key>: row.<prefix><key>, ...}` with every name quoted. The row field is
 // quoted too, since a dot or a brace in a caller's key name would otherwise read as Cypher.
 func writeKeyPattern(b *strings.Builder, label string, keyNames []string, prefix string) {
-	b.WriteString(mapping.QuoteIdentifier(label))
+	b.WriteString(cypher.QuoteIdentifier(label))
 	b.WriteString(" {")
 	for i, name := range keyNames {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString(mapping.QuoteIdentifier(name))
+		b.WriteString(cypher.QuoteIdentifier(name))
 		b.WriteString(": row.")
-		b.WriteString(mapping.QuoteIdentifier(prefix + name))
+		b.WriteString(cypher.QuoteIdentifier(prefix + name))
 	}
 	b.WriteString("}")
 }

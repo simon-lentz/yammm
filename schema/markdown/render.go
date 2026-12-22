@@ -236,10 +236,10 @@ func inheritedFrom[T comparable](g *generator, t schema.Type, own func(schema.Ty
 // typeBadges renders the abstract or part marker and the Extends links, or "" when the type has none.
 func (g *generator) typeBadges(t schema.Type) string {
 	var parts []string
-	if t.IsAbstract() {
+	switch t.Kind() {
+	case schema.TypeAbstract:
 		parts = append(parts, "*Abstract type* — no direct instances.")
-	}
-	if t.IsPart() {
+	case schema.TypePart:
 		parts = append(parts, "*Part type* — instances exist only as composed children.")
 	}
 	if inherits := slices.Collect(t.Inherits()); len(inherits) > 0 {

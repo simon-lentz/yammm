@@ -3,7 +3,6 @@ package cypher
 import (
 	"strings"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -22,11 +21,11 @@ func (c Config) Ownership(s schema.Schema) *Ownership {
 		panic("cypher.Config.Ownership: zero Schema")
 	}
 	o := &Ownership{labels: make(map[string]struct{}), types: make(map[string]struct{})}
-	for _, label := range c.labels().LabeledTypes(s) {
+	for _, label := range c.Labels(s) {
 		o.labels[label] = struct{}{}
 	}
-	for _, rel := range mapping.Relationships(s) {
-		o.types[rel.Type] = struct{}{}
+	for _, rel := range relationships(s) {
+		o.types[rel.name] = struct{}{}
 	}
 	return o
 }

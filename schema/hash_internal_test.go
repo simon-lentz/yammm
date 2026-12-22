@@ -26,8 +26,7 @@ func TestStructuralHash_TypeFieldCoverage(t *testing.T) {
 
 	classified := map[string]string{
 		"name":            "hashed via ID().Name()",
-		"isAbstract":      "hashed: decides E_ABSTRACT_TYPE",
-		"isPart":          "hashed: decides part-at-root rejection",
+		"kind":            "hashed as two booleans: decides E_ABSTRACT_TYPE and part-at-root rejection",
 		"allProperties":   "hashed via AllProperties (linearized)",
 		"primaryKeys":     "hashed via PrimaryKeys",
 		"allAssociations": "hashed via AllAssociations, edge properties included",
@@ -77,11 +76,10 @@ func TestStructuralHash_SchemaFieldCoverage(t *testing.T) {
 		"closureOnce": "excluded: lifecycle marker for closure",
 		"typeByID":    "excluded: lookup index over the closure's types",
 
-		"sourceID":   "excluded: a hashed path would split embedded:// and disk loads",
-		"span":       "excluded: source location",
-		"doc":        "excluded: documentation",
-		"sources":    "excluded: the load's source registry, not a rule",
-		"moduleRoot": "excluded: load context",
+		"sourceID": "excluded: a hashed path would split embedded:// and disk loads",
+		"span":     "excluded: source location",
+		"doc":      "excluded: documentation",
+		"sources":  "excluded: what the load read and its module root, not a rule",
 
 		"typeByName":    "excluded: lookup index over types",
 		"dataByName":    "excluded: lookup index over dataTypes",
@@ -114,7 +112,7 @@ func TestStructuralHash_ConstraintFieldCoverage(t *testing.T) {
 		{DateConstraint{}, nil},
 		{UUIDConstraint{}, nil},
 		{EnumConstraint{}, map[string]string{"values": "hashed, order-independent", "lost": refused}},
-		{PatternConstraint{}, map[string]string{"pattern": "hashed", "compiled": "excluded: the compiled form of pattern"}},
+		{PatternConstraint{}, map[string]string{"compiled": "hashed by its text"}},
 		{VectorConstraint{}, map[string]string{"dimension": "hashed", "refused": refused}},
 		{ListConstraint{}, list},
 		{AliasConstraint{}, map[string]string{"dataTypeName": "excluded: the constraint it names is what decides", "resolved": "hashed via ResolveAlias"}},

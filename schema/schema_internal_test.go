@@ -19,7 +19,6 @@ func TestLoad_SealsItsSchemaAndDataTypes(t *testing.T) {
 		"setDataTypes":              func() { s.setDataTypes(nil) },
 		"setImports":                func() { s.setImports(nil) },
 		"setSources":                func() { s.setSources(Sources{}) },
-		"setModuleRoot":             func() { s.setModuleRoot("") },
 		"a data type's second seal": d.seal,
 		"a data type's constraint":  func() { d.setConstraint(nil) },
 	} {

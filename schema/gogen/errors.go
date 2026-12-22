@@ -6,6 +6,6 @@ import "errors"
 // value.
 var ErrInvalidPackageName = errors.New("gogen: invalid package name")
 
-// ErrInvalidInitialism marks a [WithInitialisms] acronym that is empty or holds a rune that is not a letter.
-// The message names the acronym.
+// ErrInvalidInitialism marks a [WithInitialisms] acronym that [CheckInitialism] refuses. The message names the
+// acronym.
 var ErrInvalidInitialism = errors.New("gogen: invalid initialism")

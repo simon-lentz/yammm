@@ -120,9 +120,9 @@ func parseGenerated(t *testing.T, src []byte) *ast.File {
 }
 
 // assertOutline holds a schema's generated declarations to want, one declaration on each line.
-func assertOutline(t *testing.T, s schema.Schema, want string) {
+func assertOutline(t *testing.T, s schema.Schema, want string, opts ...gogen.Option) {
 	t.Helper()
-	assert.Equal(t, strings.TrimSpace(want), outline(t, marshal(t, s)))
+	assert.Equal(t, strings.TrimSpace(want), outline(t, marshal(t, s, opts...)))
 }
 
 // outline writes each import, type, constant and method of src on a line, in file order, and a struct's field as its name,

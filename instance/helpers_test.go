@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -99,16 +99,16 @@ func wantOutcome(tb testing.TB, v *instance.Validator, typeName string, props ob
 func linesOf(tb testing.TB, err error) []string {
 	tb.Helper()
 	var lines []string
-	for issue := range diagtest.Failures(tb, err).Issues() {
+	for issue := range diagnostictest.Failures(tb, err).Issues() {
 		lines = append(lines, lineOf(issue))
 	}
 	return lines
 }
 
 // lineOf renders issue as "CODE path: message {key=value, …}", led by its severity when that is not Error.
-func lineOf(issue diag.Issue) string {
+func lineOf(issue diagnostic.Issue) string {
 	line := issue.Code().String() + " " + issue.Path() + ": " + issue.Message()
-	if issue.Severity() != diag.Error {
+	if issue.Severity() != diagnostic.Error {
 		line = issue.Severity().String() + " " + line
 	}
 	var details []string
@@ -122,9 +122,9 @@ func lineOf(issue diag.Issue) string {
 }
 
 // onlyIssue returns the one issue err holds, which must have code.
-func onlyIssue(tb testing.TB, err error, code diag.Code) diag.Issue {
+func onlyIssue(tb testing.TB, err error, code diagnostic.Code) diagnostic.Issue {
 	tb.Helper()
-	issues := slices.Collect(diagtest.Failures(tb, err).Issues())
+	issues := slices.Collect(diagnostictest.Failures(tb, err).Issues())
 	require.Len(tb, issues, 1, "%v", err)
 	require.Equal(tb, code, issues[0].Code(), "%v", err)
 	return issues[0]

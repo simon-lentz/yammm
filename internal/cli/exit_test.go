@@ -16,7 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/clicode"
@@ -24,7 +25,6 @@ import (
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 func TestExit(t *testing.T) {
@@ -108,24 +108,24 @@ func TestExitForError(t *testing.T) {
 // An unreadable file reaches some commands as a diagnostic and some as an error, so the two rules must agree.
 func TestExitForResult(t *testing.T) {
 	t.Parallel()
-	full := diag.NewCollector(1)
-	full.Collect(diag.NewIssue(diag.Error, instance.E_TYPE_MISMATCH, "kept").Build())
-	full.Collect(diag.NewIssue(diag.Error, diag.E_INTERNAL, "dropped").Build())
-	require.False(t, full.Result().HasCode(diag.E_INTERNAL))
+	full := diagnostic.NewCollector(1)
+	full.Collect(diagnostic.NewIssue(diagnostic.Error, instance.E_TYPE_MISMATCH, "kept").Build())
+	full.Collect(diagnostic.NewIssue(diagnostic.Error, diagnostic.E_INTERNAL, "dropped").Build())
+	require.False(t, full.Result().HasCode(diagnostic.E_INTERNAL))
 	for _, c := range []struct {
 		name   string
-		result diag.Result
+		result diagnostic.Result
 		want   int
 	}{
-		{"a clean result", diag.Result{}, cli.ExitOK},
-		{"a warning", oneIssue(diag.Warning, schema.W_ANNOTATION_SHADOWED, "boom"), cli.ExitOK},
-		{"an ordinary error", oneIssue(diag.Error, instance.E_MISSING_REQUIRED, "boom"), cli.ExitValidation},
-		{"a schema load I/O failure", oneIssue(diag.Error, schema.E_LOAD_IO_FAILURE, "boom"), cli.ExitRuntime},
-		{"a schema load I/O failure at Warning severity", oneIssue(diag.Warning, schema.E_LOAD_IO_FAILURE, "boom"), cli.ExitRuntime},
-		{"a snapshot I/O failure", oneIssue(diag.Error, snapshot.E_SNAPSHOT_IO, "boom"), cli.ExitRuntime},
-		{"a database answer the diff cannot plan from", oneIssue(diag.Error, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT, "boom"), cli.ExitRuntime},
-		{"an internal fault", oneIssue(diag.Error, diag.E_INTERNAL, "boom"), cli.ExitRuntime},
-		{"a cancelled context", oneIssue(diag.Error, diag.E_CONTEXT_CANCELLED, "boom"), cli.ExitRuntime},
+		{"a clean result", diagnostic.Result{}, cli.ExitOK},
+		{"a warning", oneIssue(diagnostic.Warning, schema.W_ANNOTATION_SHADOWED, "boom"), cli.ExitOK},
+		{"an ordinary error", oneIssue(diagnostic.Error, instance.E_MISSING_REQUIRED, "boom"), cli.ExitValidation},
+		{"a schema load I/O failure", oneIssue(diagnostic.Error, schema.E_LOAD_IO_FAILURE, "boom"), cli.ExitRuntime},
+		{"a schema load I/O failure at Warning severity", oneIssue(diagnostic.Warning, schema.E_LOAD_IO_FAILURE, "boom"), cli.ExitRuntime},
+		{"a snapshot I/O failure", oneIssue(diagnostic.Error, snapshot.E_SNAPSHOT_IO, "boom"), cli.ExitRuntime},
+		{"a database answer the diff cannot plan from", oneIssue(diagnostic.Error, neo4j.E_NEO4J_INVALID_REMOTE_OBJECT, "boom"), cli.ExitRuntime},
+		{"an internal fault", oneIssue(diagnostic.Error, diagnostic.E_INTERNAL, "boom"), cli.ExitRuntime},
+		{"a cancelled context", oneIssue(diagnostic.Error, diagnostic.E_CONTEXT_CANCELLED, "boom"), cli.ExitRuntime},
 		{"a runtime code a full collector dropped", full.Result(), cli.ExitRuntime},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -262,9 +262,9 @@ func TestFailureResult(t *testing.T) {
 			t.Parallel()
 			result, ok := cli.FailureResult(c.err)
 			assert.True(t, ok)
-			var want []diag.Issue
+			var want []diagnostic.Issue
 			for _, message := range c.want {
-				want = append(want, diag.NewIssue(diag.Error, clicode.CommandFailed, message).WithDetail("exit_code", c.exit).Build())
+				want = append(want, diagnostic.NewIssue(diagnostic.Error, clicode.CommandFailed, message).WithDetail("exit_code", c.exit).Build())
 			}
 			assert.Equal(t, want, slices.Collect(result.Issues()))
 		})

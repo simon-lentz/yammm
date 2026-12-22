@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
@@ -26,7 +26,7 @@ type resolvedImportMap map[string]importResolution
 func completeModel(
 	m *model,
 	sourceID location.SourceID,
-	collector *diag.Collector,
+	collector *diagnostic.Collector,
 	loaded map[location.SourceID]Schema,
 	resolvedImports resolvedImportMap,
 ) Schema {
@@ -55,11 +55,11 @@ func completeModel(
 // errorGate reports whether an operation added an error to a collector that a whole load shares. It is
 // correct only while the operation and the loads it starts are the collector's sole writers.
 type errorGate struct {
-	collector *diag.Collector
+	collector *diagnostic.Collector
 	entry     int
 }
 
-func newErrorGate(c *diag.Collector) errorGate {
+func newErrorGate(c *diagnostic.Collector) errorGate {
 	return errorGate{collector: c, entry: c.ErrorCount()}
 }
 
@@ -70,7 +70,7 @@ func (g errorGate) tripped() bool {
 type completer struct {
 	model           *model
 	sourceID        location.SourceID
-	collector       *diag.Collector
+	collector       *diagnostic.Collector
 	loaded          map[location.SourceID]Schema
 	resolvedImports resolvedImportMap
 	schema          Schema
@@ -249,7 +249,7 @@ func (c *completer) redeclared(kind, name string, index int, span location.Span)
 	if first.kind == kind && first.index == index {
 		return false
 	}
-	related := []diag.RelatedInfo{{Span: first.span, Message: "first defined here"}}
+	related := []diagnostic.RelatedInfo{{Span: first.span, Message: "first defined here"}}
 	if first.kind == kind {
 		c.errorfRelated(span, E_DUPLICATE_TYPE, related,
 			"%s %q is defined multiple times", kind, name)
@@ -261,6 +261,11 @@ func (c *completer) redeclared(kind, name string, index int, span location.Span)
 	return true
 }
 
+// typeID returns the identity of the type the schema being completed declares as name.
+func (c *completer) typeID(name string) TypeID {
+	return TypeID{sourceID: c.sourceID, schemaName: c.model.Name, name: name}
+}
+
 func (c *completer) indexTypes() {
 	types := make([]Type, 0, len(c.model.Types))
 
@@ -269,14 +274,7 @@ func (c *completer) indexTypes() {
 			continue
 		}
 
-		t := newType(
-			td.Name,
-			c.sourceID,
-			td.Span,
-			td.Documentation,
-			td.IsAbstract,
-			td.IsPart,
-		)
+		t := newType(c.typeID(td.Name), td.Span, td.Documentation, td.Kind)
 
 		t.setNameSpan(td.NameSpan)
 		t.lostMember = td.LostMember
@@ -382,10 +380,10 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 
 	for _, pd := range decls {
 		if existing, ok := seen[pd.Name]; ok {
-			c.collector.Collect(diag.NewIssue(diag.Error, E_DUPLICATE_PROPERTY,
+			c.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_DUPLICATE_PROPERTY,
 				fmt.Sprintf("property %q is defined multiple times in type %q", pd.Name, ownerType)).
 				WithSpan(pd.Span).
-				WithRelated(diag.RelatedInfo{
+				WithRelated(diagnostic.RelatedInfo{
 					Span:    existing.Span,
 					Message: "first defined here",
 				}).Build())
@@ -393,7 +391,7 @@ func (c *completer) convertProperties(decls []*propertyDecl, ownerType string) [
 		}
 		seen[pd.Name] = pd
 
-		scope := typeScope(TypeID{schemaPath: c.sourceID, name: ownerType})
+		scope := typeScope(c.typeID(ownerType))
 		p := newProperty(
 			pd.Name,
 			pd.Span,
@@ -423,8 +421,8 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			if existing.Name != rd.Name {
 				msg += fmt.Sprintf(" (first as %q)", existing.Name)
 			}
-			c.collector.Collect(diag.NewIssue(diag.Error, E_DUPLICATE_RELATION, msg).WithSpan(rd.Span).
-				WithRelated(diag.RelatedInfo{
+			c.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_DUPLICATE_RELATION, msg).WithSpan(rd.Span).
+				WithRelated(diagnostic.RelatedInfo{
 					Span:    existing.Span,
 					Message: "first defined here",
 				}).Build())
@@ -438,10 +436,10 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			seenProp := make(map[string]*propertyDecl, len(rd.Properties))
 			for _, pd := range rd.Properties {
 				if existing, ok := seenProp[pd.Name]; ok {
-					c.collector.Collect(diag.NewIssue(diag.Error, E_DUPLICATE_PROPERTY,
+					c.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_DUPLICATE_PROPERTY,
 						fmt.Sprintf("edge property %q is defined multiple times on relation %q in type %q", pd.Name, rd.Name, ownerType)).
 						WithSpan(pd.Span).
-						WithRelated(diag.RelatedInfo{Span: existing.Span, Message: "first defined here"}).Build())
+						WithRelated(diagnostic.RelatedInfo{Span: existing.Span, Message: "first defined here"}).Build())
 					continue
 				}
 				seenProp[pd.Name] = pd
@@ -471,7 +469,7 @@ func (c *completer) convertRelations(decls []*relationDecl, ownerType string) (a
 			rd.Documentation,
 			rd.Optional,
 			rd.Many,
-			TypeID{schemaPath: c.sourceID, name: ownerType},
+			c.typeID(ownerType),
 			props,
 		)
 
@@ -497,7 +495,7 @@ func (c *completer) convertInvariants(typeName string, decls []*invariantDecl) [
 		}
 		if prior, dup := first[id.Name]; dup {
 			c.errorfRelated(id.Span, E_DUPLICATE_INVARIANT,
-				[]diag.RelatedInfo{{Span: prior.Span, Message: "first declared here"}},
+				[]diagnostic.RelatedInfo{{Span: prior.Span, Message: "first declared here"}},
 				"type %q declares invariant %q twice", typeName, id.Name)
 			continue
 		}
@@ -621,10 +619,10 @@ func (c *completer) reportDataTypeCycle(cycle []DataType) {
 	}
 	ordered := append(slices.Clone(cycle[first:]), cycle[:first]...)
 	names := make([]string, 0, len(ordered)+1)
-	related := make([]diag.RelatedInfo, 0, len(ordered))
+	related := make([]diagnostic.RelatedInfo, 0, len(ordered))
 	for i, member := range ordered {
 		names = append(names, member.Name())
-		related = append(related, diag.RelatedInfo{
+		related = append(related, diagnostic.RelatedInfo{
 			Span:    c.dataTypeReferences[member],
 			Message: fmt.Sprintf("%s names %s", member.Name(), ordered[(i+1)%len(ordered)].Name()),
 		})
@@ -786,7 +784,7 @@ func (c *completer) validateRelationProperties() {
 	for _, t := range c.schema.types {
 		for rel := range t.Associations() {
 			for p := range rel.Properties() {
-				if kind := ResolveAlias(p.Constraint()).Kind(); kind == KindVector || kind == KindList {
+				if kind := ResolveAlias(p.Constraint()).Kind(); kind == ConstraintVector || kind == ConstraintList {
 					c.errorf(p.Span(), E_INVALID_EDGE_PROPERTY_TYPE,
 						"relationship property %q cannot use %s type", p.Name(), kind)
 				}
@@ -798,10 +796,10 @@ func (c *completer) validateRelationProperties() {
 func isPrimaryKeyAllowed(constraint Constraint) bool {
 	//exhaustive:enforce
 	switch ResolveAlias(constraint).Kind() {
-	case KindString, KindUUID, KindDate, KindTimestamp:
+	case ConstraintString, ConstraintUUID, ConstraintDate, ConstraintTimestamp:
 		return true
-	case KindInteger, KindFloat, KindBoolean, KindEnum,
-		KindPattern, KindVector, KindList, KindAlias:
+	case ConstraintInteger, ConstraintFloat, ConstraintBoolean, ConstraintEnum,
+		ConstraintPattern, ConstraintVector, ConstraintList, ConstraintAlias:
 		return false
 	default:
 		return false
@@ -826,7 +824,7 @@ func (c *completer) validatePropertyNames() {
 
 func (c *completer) validatePrimaryKeys() {
 	for _, t := range c.schema.types {
-		if t.IsAbstract() || t.IsPart() || t.HasPrimaryKey() {
+		if t.Kind() != TypeConcrete || t.HasPrimaryKey() {
 			continue
 		}
 		// A declared primary that key extraction rejected already drew E_INVALID_PRIMARY_KEY_TYPE.
@@ -877,13 +875,13 @@ func (c *completer) chainIncomplete(t Type) bool {
 
 // errorf reports an error at span. A message names a type by [completer.typeRef], which
 // TestCompleterMessages_NameATypeByTypeRef enforces.
-func (c *completer) errorf(span location.Span, code diag.Code, format string, args ...any) {
-	c.collector.Collect(diag.NewIssue(diag.Error, code, fmt.Sprintf(format, args...)).WithSpan(span).Build())
+func (c *completer) errorf(span location.Span, code diagnostic.Code, format string, args ...any) {
+	c.collector.Collect(diagnostic.NewIssue(diagnostic.Error, code, fmt.Sprintf(format, args...)).WithSpan(span).Build())
 }
 
 func (c *completer) errorfRelated(
-	span location.Span, code diag.Code, related []diag.RelatedInfo, format string, args ...any,
+	span location.Span, code diagnostic.Code, related []diagnostic.RelatedInfo, format string, args ...any,
 ) {
-	c.collector.Collect(diag.NewIssue(diag.Error, code, fmt.Sprintf(format, args...)).
+	c.collector.Collect(diagnostic.NewIssue(diagnostic.Error, code, fmt.Sprintf(format, args...)).
 		WithSpan(span).WithRelated(related...).Build())
 }

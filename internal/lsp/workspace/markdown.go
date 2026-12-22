@@ -2,15 +2,11 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"slices"
 
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
-
-	"github.com/simon-lentz/yammm/diag"
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
@@ -115,12 +111,8 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 		_, _, err = location.ResolveSourcePath(path)
 	}
 	if err != nil {
-		result := diag.NewCollector(diag.NoLimit)
-		result.Collect(moduleroot.Issue(err))
-		// The refusal is Fatal, so the snapshot always comes with an error.
-		refusal, fatal := w.sched.analyzer.SnapshotForResult(analysis.Document{URI: uri}, nil, result.Result())
-		w.logger.Debug("markdown document refused", slog.String("uri", uri), slog.Any("error", errors.Join(err, fatal)))
-		return markdownAnalysis{entryVersion: entryVersion, refusal: refusal}, true
+		w.logger.Debug("markdown document refused", slog.String("uri", uri), slog.Any("error", err))
+		return markdownAnalysis{entryVersion: entryVersion, refusal: analysis.Refused(uri, err)}, true
 	}
 
 	validBlocks := make([]markdown.CodeBlock, 0, len(blocks))
@@ -140,8 +132,7 @@ func (w *Workspace) analyzeMarkdown(analyzeCtx context.Context, uri string) (mar
 	snapshots := make([]*analysis.Snapshot, len(validBlocks))
 	for i, block := range validBlocks {
 		doc := analysis.Document{URI: uri, ID: block.SourceID, Key: block.SourceKey, Text: []byte(block.Content)}
-		snapshot, err := w.sched.analyzer.Analyze(analyzeCtx, doc, []analysis.Document{doc},
-			analysis.Load{SyntheticRoot: markdown.SyntheticRoot, NoImports: true})
+		snapshot, err := w.sched.analyzer.AnalyzeBlock(analyzeCtx, doc)
 		if err != nil {
 			w.logger.Warn("markdown block analysis failed",
 				slog.String("uri", uri), slog.Int("block", i), slog.Any("error", err))

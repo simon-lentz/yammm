@@ -19,15 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/location"
-)
-
-// The codes [Issue] raises, which package schema exports under their own names.
-var (
-	LoadIOFailure   = diag.NewCode("E_LOAD_IO_FAILURE")
-	MalformedMarker = diag.NewCode("E_LOAD_MODULE_ROOT_MALFORMED")
 )
 
 // Marker is the name of the file that marks its directory as a module root.
@@ -54,21 +47,21 @@ func (e *MalformedError) Error() string {
 }
 
 // Resolve returns the module root for a load of the schema at entry, and its origin. The root is configured
-// when that is not empty ([diag.ModuleRootExplicit]), else the nearest ancestor of entry's directory that
-// holds a [Marker] ([diag.ModuleRootDiscovered]), else that directory ([diag.ModuleRootDefault]). An error is
-// [Find]'s.
+// when that is not empty ([diagnostic.ModuleRootExplicit]), else the nearest ancestor of entry's directory
+// that holds a [Marker] ([diagnostic.ModuleRootDiscovered]), else that directory
+// ([diagnostic.ModuleRootDefault]). An error is [Find]'s.
 func Resolve(configured, entry string) (root, origin string, err error) {
 	if configured != "" {
-		return configured, diag.ModuleRootExplicit, nil
+		return configured, diagnostic.ModuleRootExplicit, nil
 	}
 	dir := filepath.Dir(entry)
 	switch discovered, found, err := Find(dir); {
 	case err != nil:
 		return "", "", err
 	case found:
-		return discovered, diag.ModuleRootDiscovered, nil
+		return discovered, diagnostic.ModuleRootDiscovered, nil
 	}
-	return dir, diag.ModuleRootDefault, nil
+	return dir, diagnostic.ModuleRootDefault, nil
 }
 
 // Find walks from dir, a directory, to the filesystem root, and returns the canonical directory holding the
@@ -196,20 +189,4 @@ func checkMarkerContent(path string, content []byte) error {
 		}
 		rest = rest[end+1:]
 	}
-}
-
-// Issue converts a [Find] error into the diagnostic a load reports for it. A [MalformedError] is an Error
-// E_LOAD_MODULE_ROOT_MALFORMED carrying the marker's directory, and any other error is a Fatal
-// E_LOAD_IO_FAILURE. The issue carries no span, since the source registry holds .yammm sources only.
-func Issue(err error) diag.Issue {
-	if malformed, ok := errors.AsType[*MalformedError](err); ok {
-		root := filepath.Dir(malformed.Path)
-		if id, err := location.SourceIDFromPath(root); err == nil {
-			root = id.String()
-		}
-		return diag.NewIssue(diag.Error, MalformedMarker, malformed.Error()).
-			WithDetail(diag.DetailKeyModuleRoot, root).
-			WithDetail(diag.DetailKeyModuleRootOrigin, diag.ModuleRootDiscovered).Build()
-	}
-	return diag.NewIssue(diag.Fatal, LoadIOFailure, err.Error()).Build()
 }

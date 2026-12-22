@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
@@ -81,9 +81,9 @@ func TestWriteFile_TheContextsEndStopsTheWaitForAReader(t *testing.T) {
 	})
 	ctx := stopSoon(t)
 	err := returnsWithin(t, 10*time.Second, func() error { return cli.WriteFile(ctx, fifo, []byte(payload)) })
-	stop, ok := errors.AsType[*diag.ResultError](err)
+	stop, ok := errors.AsType[*diagnostic.ResultError](err)
 	require.True(t, ok, "%v", err)
-	assert.True(t, stop.Result.HasCode(diag.E_CONTEXT_CANCELLED), "%v", err)
+	assert.True(t, stop.Result.HasCode(diagnostic.E_CONTEXT_CANCELLED), "%v", err)
 	require.ErrorContains(t, err, "write "+fifo+": stopped")
 }
 

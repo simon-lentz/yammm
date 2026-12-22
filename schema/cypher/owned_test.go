@@ -26,7 +26,7 @@ func TestOwnership_HoldsEveryEmittedLabelAndType(t *testing.T) {
 			assert.NotEmpty(t, constraints)
 			for _, con := range constraints {
 				entity := "NODE"
-				if onRelationship(con) {
+				if con.Kind.OnRelationship() {
 					entity = "RELATIONSHIP"
 				}
 				got, _ := owned.Lookup(entity, []string{con.LabelOrType})

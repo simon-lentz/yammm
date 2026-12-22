@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
@@ -121,8 +121,8 @@ func TestOpenDocument_ARefusedPathIsOpenAndShowsItsRefusal(t *testing.T) {
 		uri := lsputil.PathToURI(path)
 		s.OpenDocument(uri, 1, broken)
 		require.Len(t, s.DiagnosticsFor(uri), 1, name)
-		assert.Equal(t, moduleroot.Issue(want).Message(), s.DiagnosticsFor(uri)[0].Message, name)
-		assert.Equal(t, moduleroot.Issue(want).Code().String(), s.DiagnosticsFor(uri)[0].Code, name)
+		assert.Equal(t, want.Error(), s.DiagnosticsFor(uri)[0].Message, name)
+		assert.Equal(t, schema.E_LOAD_IO_FAILURE.String(), s.DiagnosticsFor(uri)[0].Code, name)
 		assert.Equal(t, broken, s.GetDocumentSnapshot(uri).Text, name)
 		assert.True(t, s.current(t, uri).Schema.IsZero(), name)
 	}
@@ -211,7 +211,7 @@ func TestOpenDocument_ReportsWhatTheLoaderReports(t *testing.T) {
 
 		_, err := schema.Load(t.Context(), entry, opts...)
 		var want []string
-		for issue := range diagtest.Failures(t, err).Issues() {
+		for issue := range diagnostictest.Failures(t, err).Issues() {
 			want = append(want, issue.Message())
 		}
 		require.Equal(t, tt.fails, want != nil, "%s: %v", name, want)

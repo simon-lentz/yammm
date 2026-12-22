@@ -4,9 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 
-	"github.com/simon-lentz/yammm/internal/mapping"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -35,27 +35,34 @@ type Index struct {
 
 // String returns the kind's Neo4j type name, and IndexKind(n) for any other value.
 func (k IndexKind) String() string {
-	if s := indexKindToRemoteType(k); s != mapping.UnknownRemoteType {
-		return s
+	//exhaustive:enforce
+	switch k {
+	case IndexRange:
+		return "RANGE"
+	case IndexVector:
+		return "VECTOR"
+	case IndexFulltext:
+		return "FULLTEXT"
+	default:
+		return fmt.Sprintf("IndexKind(%d)", int(k))
 	}
-	return fmt.Sprintf("IndexKind(%d)", int(k))
 }
 
 // Indexes generates the Neo4j index statements for s's index annotations, in a deterministic order, on every
-// edition. A refused schema returns nil beside a *[diag.ResultError]. It panics on a zero s.
+// edition. A refused schema returns nil beside a *[diagnostic.ResultError]. It panics on a zero s.
 func (c Config) Indexes(s schema.Schema) ([]Index, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Indexes: zero Schema")
 	}
-	if err := c.check("cypher.Config.Indexes"); err != nil {
-		return nil, err
+	if err := c.Check(); err != nil {
+		return nil, fmt.Errorf("cypher.Config.Indexes: %w", err)
 	}
 	if err := c.CheckIdentifiers(s); err != nil {
 		return nil, err
 	}
 
 	var indexes []Index
-	for t, label := range c.labels().LabeledTypes(s) {
+	for t, label := range c.Labels(s) {
 		indexes = append(indexes, indexesForType(t, label)...)
 	}
 
@@ -149,7 +156,7 @@ func vectorIndex(label, prop string, dimension int, similarity string) Index {
 }
 
 func renderIndexStatement(idx Index) string {
-	name, label := mapping.QuoteIdentifier(idx.Name), mapping.QuoteIdentifier(idx.Label)
+	name, label := QuoteIdentifier(idx.Name), QuoteIdentifier(idx.Label)
 	if idx.Kind == IndexVector {
 		return fmt.Sprintf(
 			"CREATE VECTOR INDEX %s IF NOT EXISTS FOR (n:%s) ON (%s) "+
@@ -230,20 +237,19 @@ func uniqueDigestName(base, identity string, taken map[string]bool) string {
 	return base + "_" + digest[:n]
 }
 
+// desiredIndexKey keeps the property order, which is significant in a composite index.
 func desiredIndexKey(idx Index) string {
-	return mapping.IndexKey(idx.Label, indexKindToRemoteType(idx.Kind), idx.Properties)
+	return identityKey(idx.Label, idx.Kind.String(), idx.Properties)
 }
 
-func indexKindToRemoteType(kind IndexKind) string {
-	//exhaustive:enforce
-	switch kind {
-	case IndexRange:
-		return mapping.Range
-	case IndexVector:
-		return mapping.Vector
-	case IndexFulltext:
-		return mapping.Fulltext
-	default:
-		return mapping.UnknownRemoteType
+// identityKey encodes each segment after its byte length, so no two objects share a key. A colliding name's
+// digest is taken over these bytes, so a change to them renames deployed constraints and indexes.
+func identityKey(labelOrType, kind string, properties []string) string {
+	var b strings.Builder
+	for _, s := range append([]string{labelOrType, kind}, properties...) {
+		b.WriteString(strconv.Itoa(len(s)))
+		b.WriteByte(':')
+		b.WriteString(s)
 	}
+	return b.String()
 }

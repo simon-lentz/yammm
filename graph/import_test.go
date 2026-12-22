@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
+	"github.com/simon-lentz/yammm/graph/snapshot/snapshottest"
 	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/snapshot"
-	"github.com/simon-lentz/yammm/snapshot/snapshottest"
 )
 
 func TestNewFromSnapshot_AZeroSnapshotPanics(t *testing.T) {

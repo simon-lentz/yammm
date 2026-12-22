@@ -3,10 +3,10 @@
 // schema. [github.com/simon-lentz/yammm/neo4j] holds the write path and the drift
 // diff, which take the [Config] this package defines.
 //
-// [Config.Constraints] and [Config.Indexes] refuse an Edition or a TypeConstraints
-// that is none of its constants, with a plain error. Any other refusal is a
-// *[diag.ResultError]. A Config's methods write only to
-// values they allocate, so one Config is safe for concurrent use.
+// [Config.Constraints] and [Config.Indexes] refuse a setting that [Config.Check]
+// refuses with a plain error, and a schema with a *[diagnostic.ResultError]. A Config's
+// methods write only to values they allocate, so one Config is safe for concurrent
+// use.
 //
 // # One Schema Describes the Database
 //

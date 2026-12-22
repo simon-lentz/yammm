@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -186,11 +186,11 @@ type Person extends Base {
 `)
 	base, ok := s.Type("Base")
 	require.True(t, ok, "ok is false")
-	assert.True(t, base.IsAbstract(), "base.IsAbstract() is false")
+	assert.Equal(t, schema.TypeAbstract, base.Kind())
 
 	person, ok := s.Type("Person")
 	require.True(t, ok, "ok is false")
-	assert.False(t, person.IsAbstract(), "person.IsAbstract() is true")
+	assert.Equal(t, schema.TypeConcrete, person.Kind())
 }
 
 func TestDeclaration_PartType(t *testing.T) {
@@ -202,7 +202,7 @@ part type Wheel {
 `)
 	wheel, ok := s.Type("Wheel")
 	require.True(t, ok, "ok is false")
-	assert.True(t, wheel.IsPart(), "wheel.IsPart() is false")
+	assert.Equal(t, schema.TypePart, wheel.Kind())
 }
 
 func TestDeclaration_DataType(t *testing.T) {
@@ -394,7 +394,7 @@ func TestLoad_AnAnnotationWhoseArgumentsDoNotParseDrawsOneIssue(t *testing.T) {
 		t.Run(member, func(t *testing.T) {
 			t.Parallel()
 			src := sTHead + member + "\n}\n"
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadString(t.Context(), src, "s.yammm", schema.WithWarnings(warn))
 			})
 			issues := slices.Collect(res.Issues())
@@ -414,7 +414,7 @@ func TestLoad_ABlockCommentBeforeAnnotationArgumentsIsTheOneIssue(t *testing.T) 
 		t.Run(member, func(t *testing.T) {
 			t.Parallel()
 			src := sTHead + member + "\n}\n"
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.LoadString(t.Context(), src, "s.yammm", schema.WithWarnings(warn))
 			})
 			issues := slices.Collect(res.Issues())
@@ -497,7 +497,7 @@ func TestExcerpt_MarksTheParsersSpan(t *testing.T) {
 	rows := []struct {
 		name  string
 		line  string
-		code  diag.Code
+		code  diagnostic.Code
 		marks string
 	}{
 		{"a tab-indented property of an unknown type", "\tname Strin", schema.E_UNKNOWN_TYPE, "\t" + strings.Repeat(" ", 5) + strings.Repeat("^", 5)},
@@ -514,10 +514,10 @@ func TestExcerpt_MarksTheParsersSpan(t *testing.T) {
 			p := filepath.Join(dir, "x.yammm")
 			writeHostPathFile(t, p, content)
 
-			_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 				return schema.Load(t.Context(), p, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 			})
-			var issue diag.Issue
+			var issue diagnostic.Issue
 			found := false
 			for is := range res.Issues() {
 				if is.Code() == row.code {
@@ -528,11 +528,11 @@ func TestExcerpt_MarksTheParsersSpan(t *testing.T) {
 			require.True(t, found, "no spanned %s in %v", row.code, issueCodes(res))
 			require.True(t, issue.HasSpan(), "no spanned %s in %v", row.code, issueCodes(res))
 
-			c := diag.NewCollector(0)
+			c := diagnostic.NewCollector(0)
 			c.Collect(issue)
-			out := diag.NewRenderer(
-				diag.WithSourceProvider(sourceBytes{id: issue.Span().Source, content: []byte(content)}),
-				diag.WithExcerpts(true),
+			out := diagnostic.NewRenderer(
+				diagnostic.WithSourceProvider(sourceBytes{id: issue.Span().Source, content: []byte(content)}),
+				diagnostic.WithExcerpts(true),
 			).FormatResult(c.Result())
 			want := "\n  |\n5 | " + row.line + "\n  | " + row.marks
 			assert.True(t, strings.HasSuffix(out, want), "span %v renders\n%q\nwant suffix\n%q", issue.Span(), out, want)
@@ -563,7 +563,7 @@ func loadIssues(t *testing.T, source string, siblings map[string]string) []strin
 	}
 	path := filepath.Join(dir, "main.yammm")
 	require.NoError(t, os.WriteFile(path, []byte(source), 0o600))
-	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, result := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.Load(context.Background(), path, schema.WithWarnings(warn))
 	})
 	placeholder := strings.NewReplacer(rootIdentity(t, dir), "<dir>", dir, "<dir>")
@@ -859,7 +859,7 @@ func TestStringValues_TheDSLAcceptsWhatJSONKeeps(t *testing.T) {
 func TestLoad_RefusesADocHoldingWhatTheSourceRulesRefuse(t *testing.T) {
 	for _, doc := range []string{"a\uFEFFb", "a\x00b", "a\xffb", "a\xe2\x82"} {
 		src := "schema \"s\"\n\n/* " + doc + " */\ntype Car {\n\tid String primary\n}\n"
-		_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+		_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.LoadString(context.Background(), src, "s.yammm", schema.WithWarnings(warn))
 		})
 		assert.True(t, res.HasCode(schema.E_SYNTAX), "the DSL loads a doc comment holding %q: %s", doc, res.String())
@@ -964,7 +964,7 @@ func TestSpans_LineCommentExcludesItsNewline(t *testing.T) {
 func TestSpans_DiagnosticSpansSliceBackToSource(t *testing.T) {
 	t.Parallel()
 	src := multibyteSource + "type Broken {\n\tx Vector[0]\n}\n"
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(context.Background(), src, "m.yammm", schema.WithWarnings(warn))
 	})
 

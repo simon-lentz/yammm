@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // A scan reports any name that ends in .ys, so the suffix alone hides the staging file.

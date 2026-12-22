@@ -19,9 +19,9 @@
 //
 // # Refusals
 //
-// A refusal is one *[diag.ResultError] that holds the failures as issues with stable codes. The validator
-// draws no issue below failure severity, so its calls take no warnings callback. A row a cancellation stopped
-// keeps only its E_INTERNAL issues beside the cancellation.
+// A refusal is one *[diagnostic.ResultError] that holds the failures as issues with stable codes. The
+// validator draws no issue below failure severity, so its calls take no warnings callback. A row a
+// cancellation stopped keeps only its E_INTERNAL issues beside the cancellation.
 //
 // # Names
 //

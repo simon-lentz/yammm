@@ -8,7 +8,7 @@
 import (
 	"context"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
@@ -18,7 +18,7 @@ import (
 // run executes one statement through the driver.
 type run func(statement string, params map[string]any) error
 
-func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(diag.Issue), run run) error {
+func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(diagnostic.Issue), run run) error {
 	c := cypher.Config{Edition: cypher.Community} // the zero Config is Enterprise
 
 	constraints, err := c.Constraints(s, cypher.WithWarnings(warn))

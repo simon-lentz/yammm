@@ -7,20 +7,21 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
-	"github.com/simon-lentz/yammm/internal/ident"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// goExportedIdent converts a yammm name to an exported Go identifier. An all-separator name converts to ""
-// and a digit-leading one, such as the enum value "2020", to an unexported "_" form, so both take an "X"
-// prefix.
+// goExportedIdent converts a yammm name to an exported Go identifier. Its UpperCamelCase form takes "X_" when
+// it starts with an ASCII digit, and "X" when it is empty or starts with another rune not in upper or title
+// case.
 func goExportedIdent(name string, inits map[string]bool) string {
-	out := ident.ToUpperCamelInitialisms(name, inits)
-	if out == "" {
-		return "X"
-	}
-	if r := []rune(out)[0]; !unicode.IsUpper(r) && !unicode.IsTitle(r) {
+	out := upperCamel(name, inits)
+	first, _ := utf8.DecodeRuneInString(out)
+	switch {
+	case '0' <= first && first <= '9':
+		return "X_" + out
+	case !unicode.IsUpper(first) && !unicode.IsTitle(first):
 		return "X" + out
 	}
 	return out

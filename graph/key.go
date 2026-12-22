@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/value"
 )
 
@@ -40,9 +40,9 @@ func ParseKey(s string) ([]any, error) {
 			return nil, fmt.Errorf("graph.ParseKey: component %d is not a scalar: %T", i, read)
 		case json.Number:
 			if value.IsIntegerLiteral(n) {
-				return nil, fmt.Errorf("graph.ParseKey: component %d is an integer literal no int64 holds: %v", i, diag.CutValue(string(n)))
+				return nil, fmt.Errorf("graph.ParseKey: component %d is an integer literal no int64 holds: %v", i, diagnostic.CutValue(string(n)))
 			}
-			return nil, fmt.Errorf("graph.ParseKey: component %d is a number literal no finite float64 holds: %v", i, diag.CutValue(string(n)))
+			return nil, fmt.Errorf("graph.ParseKey: component %d is a number literal no finite float64 holds: %v", i, diagnostic.CutValue(string(n)))
 		}
 		out[i] = read
 	}
@@ -56,13 +56,13 @@ func decodeKeyArray(s string) ([]any, error) {
 	dec.UseNumber()
 	var out []any
 	if err := dec.Decode(&out); err != nil {
-		return nil, fmt.Errorf("graph: parsing key %s: %w", diag.QuoteValue(s), err)
+		return nil, fmt.Errorf("graph: parsing key %s: %w", diagnostic.QuoteValue(s), err)
 	}
 	if out == nil {
-		return nil, fmt.Errorf("graph: parsing key %s: want a JSON array", diag.QuoteValue(s))
+		return nil, fmt.Errorf("graph: parsing key %s: want a JSON array", diagnostic.QuoteValue(s))
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("graph: parsing key %s: trailing content after the array", diag.QuoteValue(s))
+		return nil, fmt.Errorf("graph: parsing key %s: trailing content after the array", diagnostic.QuoteValue(s))
 	}
 	return out, nil
 }

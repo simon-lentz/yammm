@@ -24,7 +24,6 @@ type schemaState struct {
 	dataTypes     []DataType
 	imports       []Import
 	sources       Sources
-	moduleRoot    string
 	typeByName    map[string]Type
 	dataByName    map[string]DataType
 	importByAlias map[string]Import
@@ -153,16 +152,14 @@ func (s Schema) FindImportAlias(path location.SourceID) (string, bool) {
 	return "", false
 }
 
-// Sources returns the source content a load held, for diagnostic rendering.
+// Sources returns what the schema's load read, which every schema of one load shares.
 func (s Schema) Sources() Sources {
 	return s.sources
 }
 
-// ModuleRoot returns the canonical root the load resolved module-style imports against, which every schema of
-// one load records. Under [WithSyntheticRoot] it is the synthetic root. It is "" when no root was in play,
-// for [LoadString] and for a [LoadSourcesWithEntry] given no root.
+// ModuleRoot returns [Sources.ModuleRoot] of the schema's load.
 func (s Schema) ModuleRoot() string {
-	return s.moduleRoot
+	return s.sources.ModuleRoot()
 }
 
 func (s Schema) seal() {
@@ -210,11 +207,4 @@ func (s Schema) setSources(sources Sources) {
 		panic("schema: cannot mutate sealed schema")
 	}
 	s.sources = sources
-}
-
-func (s Schema) setModuleRoot(root string) {
-	if s.sealed {
-		panic("schema: cannot mutate sealed schema")
-	}
-	s.moduleRoot = root
 }

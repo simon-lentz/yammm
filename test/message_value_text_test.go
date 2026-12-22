@@ -11,17 +11,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
 	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 const echoSchema = `schema "echo"
@@ -81,7 +81,7 @@ func (c *echoChecker) text(where, s string) {
 	}
 }
 
-func (c *echoChecker) result(where string, res diag.Result) {
+func (c *echoChecker) result(where string, res diagnostic.Result) {
 	c.t.Helper()
 	for issue := range res.Issues() {
 		c.text(where, issue.Message())
@@ -113,13 +113,13 @@ func TestMessages_RepeatAValueCutToItsHead(t *testing.T) {
 		"e": longText, "d": longText, "ts": longText, "u": longText, "p": longText,
 		"s": longText + "\xff", "n": json.Number(longDigits), "f": json.Number(longDigits + "e400"),
 	} {
-		_, r := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+		_, r := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 			return v.ValidateOne(ctx, "T", instance.RawInstance{Properties: map[string]any{"id": "a", prop: val}})
 		})
-		require.Error(t, diagtest.Err(r), prop)
+		require.Error(t, diagnostictest.Err(r), prop)
 		c.result("validator", r)
 	}
-	_, r := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+	_, r := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 		return v.ValidateOne(ctx, "T", instance.RawInstance{Properties: map[string]any{"id": "a", "te\xffxt": "x"}})
 	})
 	c.result("validator", r)
@@ -128,7 +128,7 @@ func TestMessages_RepeatAValueCutToItsHead(t *testing.T) {
 	for range 2 {
 		inst, err := v.ValidateOne(ctx, "T", instance.RawInstance{Properties: map[string]any{"id": longText}})
 		require.False(t, inst.IsZero(), err)
-		c.result("graph.Add", diagtest.Failures(t, g.Add(ctx, inst)))
+		c.result("graph.Add", diagnostictest.Failures(t, g.Add(ctx, inst)))
 	}
 	root := func(key string, props map[string]any) snapparts.Instance {
 		return snapparts.Instance{TypeID: typ.ID(), PrimaryKey: immutable.WrapKey([]any{key}), Properties: immutable.WrapProperties(props)}
@@ -139,7 +139,7 @@ func TestMessages_RepeatAValueCutToItsHead(t *testing.T) {
 		Instances: []snapparts.Instance{root("h1", map[string]any{"id": "h1", "s": marker})},
 	})
 	for _, spelled := range []string{longText + "\xff", `\ud800` + longText} {
-		_, r = diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+		_, r = diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 			return snapshot.Unmarshal(ctx, bytes.Replace(clean, []byte(marker), []byte(spelled), 1), s, snapshot.WithWarnings(warn))
 		})
 		refused := false
@@ -161,8 +161,8 @@ func TestMessages_RepeatAValueCutToItsHead(t *testing.T) {
 		},
 		Duplicates: []snapparts.Instance{second},
 	})
-	_, r = diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
-		return snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diag.Warning), snapshot.WithWarnings(warn))
+	_, r = diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
+		return snapshot.Unmarshal(ctx, data, s, snapshot.WithRevalidation(diagnostic.Warning), snapshot.WithWarnings(warn))
 	})
 	c.result("snapshot.Load", r)
 

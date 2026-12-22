@@ -10,14 +10,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 const nameSchema = `schema "names"
@@ -52,13 +52,13 @@ func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 		{"id": "a", longText: "x"},
 		{"id": "a", "links": []any{map[string]any{"_target_id": "u", longText: 1}}},
 	} {
-		_, r := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+		_, r := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 			return v.ValidateOne(ctx, "T", instance.RawInstance{Properties: props})
 		})
-		require.Error(t, diagtest.Err(r), "%v", props)
+		require.Error(t, diagnostictest.Err(r), "%v", props)
 		c.result("validator", r)
 	}
-	_, r := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+	_, r := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 		return v.ValidateOne(ctx, longText, instance.RawInstance{Properties: map[string]any{"id": "a"}})
 	})
 	c.result("validator", r)
@@ -70,7 +70,7 @@ func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 	}})
 	require.False(t, inst.IsZero(), validateErr)
 	require.NoError(t, held.Add(ctx, inst))
-	data, mr := diagtest.Issues(t, func() ([]byte, error) {
+	data, mr := diagnostictest.Issues(t, func() ([]byte, error) {
 		return snapshot.Marshal(ctx, held.Snapshot())
 	})
 	require.NotNil(t, data, mr)
@@ -81,10 +81,10 @@ func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 		bytes.Replace(data, []byte(`"types"`), long, 1),
 		append(bytes.TrimSuffix(bytes.TrimSpace(data), []byte("}")), []byte(`, `+string(long)+`: 1}`)...),
 	} {
-		_, r := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+		_, r := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 			return snapshot.Unmarshal(ctx, doc, s, snapshot.WithWarnings(warn))
 		})
-		require.Error(t, diagtest.Err(r), "%.200s", doc)
+		require.Error(t, diagnostictest.Err(r), "%.200s", doc)
 		c.result("snapshot.Load", r)
 	}
 
@@ -100,10 +100,10 @@ func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 		{"id": "a", z + "_r": []any{map[string]any{"_target_" + upper: "g", "_target_" + mixed: "g"}}},
 		{"id": "a", z + "_r": []any{map[string]any{"_target_" + z: "g", upper: 1, mixed: 2}}},
 	} {
-		_, r := diagtest.Issues(t, func() (instance.ValidInstance, error) {
+		_, r := diagnostictest.Issues(t, func() (instance.ValidInstance, error) {
 			return fv.ValidateOne(ctx, "F", instance.RawInstance{Properties: props})
 		})
-		require.Error(t, diagtest.Err(r), "%v", props)
+		require.Error(t, diagnostictest.Err(r), "%v", props)
 		c.result("validator", r)
 	}
 	_, err := instance.BuilderFor(s, longText)
@@ -130,11 +130,11 @@ func TestMessages_RepeatANameCutToItsHead(t *testing.T) {
 	_, err = snapshot.Marshal(ctx, held.Snapshot(), snapshot.WithIndent(longText))
 	c.err("snapshot.Marshal", err)
 	unknown := bytes.Replace(data, []byte(`"U"`), long, 1)
-	_, r = diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+	_, r = diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 		return snapshot.Unmarshal(ctx, unknown, s, snapshot.WithWarnings(warn))
 	})
 	c.result("snapshot.Load", r)
-	_, r = diagtest.Issues(t, func() (*snapshot.Info, error) {
+	_, r = diagnostictest.Issues(t, func() (*snapshot.Info, error) {
 		return snapshot.Stat(ctx, bytes.Replace(unknown, []byte(`"T"`), long, 1))
 	})
 	c.result("snapshot.Info", r)

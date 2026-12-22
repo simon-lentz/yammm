@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/location"
 
@@ -226,20 +225,10 @@ func (w *Workspace) analyzeDocument(analyzeCtx context.Context, uri string) (doc
 	// Resolved outside the lock, since this reads the disk.
 	open, entry, resolveErr := resolveOpen(opened, uri)
 
-	// The analyzer never discovers a root. A path that does not resolve and a failed discovery are document
-	// diagnostics, as the command line reports them.
-	var moduleRoot, origin string
-	rootErr := resolveErr
-	if rootErr == nil {
-		moduleRoot, origin, rootErr = w.FindModuleRoot(entry.Key)
-	}
-	if rootErr != nil {
-		result := diag.NewCollector(diag.NoLimit)
-		result.Collect(moduleroot.Issue(rootErr))
-		run.snapshot, run.err = w.sched.analyzer.SnapshotForResult(entry, open, result.Result())
+	if resolveErr != nil {
+		run.snapshot, run.err = analysis.Refused(uri, resolveErr), resolveErr
 	} else {
-		run.snapshot, run.err = w.sched.analyzer.Analyze(analyzeCtx, entry, open,
-			analysis.Load{ModuleRoot: moduleRoot, Origin: origin})
+		run.snapshot, run.err = w.sched.analyzer.Analyze(analyzeCtx, entry, open, w.config.ModuleRoot)
 	}
 
 	if analyzeCtx.Err() != nil {
@@ -413,14 +402,6 @@ func (w *Workspace) FileChanged(uri string) {
 // that run. Neither kind starts after it.
 func (w *Workspace) Shutdown() {
 	w.sched.shutdown()
-}
-
-// FindModuleRoot returns the module root for a file path and the root's origin, as the loader finds them. An
-// error is moduleroot.Resolve's: a marker that cannot be honoured, or a path that cannot be searched. The
-// caller must not hold w.mu, since the search reads the disk.
-func (w *Workspace) FindModuleRoot(path string) (root, origin string, err error) {
-	// moduleroot.Issue gives the editor the command line's message, from the loader's own error.
-	return moduleroot.Resolve(w.config.ModuleRoot, path) //nolint:wrapcheck // the error is the loader's, unwrapped
 }
 
 // Current returns the analysis of the open .yammm document at uri and the document's text it read: the

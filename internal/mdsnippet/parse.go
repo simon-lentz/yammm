@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -14,8 +14,8 @@ import (
 func ParseErrors(source string) []string {
 	_, issues := parse.Parse([]byte(source), location.SourceID{})
 
-	kept := slices.DeleteFunc(issues, func(iss diag.Issue) bool {
-		return iss.Severity() > diag.Error
+	kept := slices.DeleteFunc(issues, func(iss diagnostic.Issue) bool {
+		return iss.Severity() > diagnostic.Error
 	})
 
 	out := make([]string, 0, len(kept))

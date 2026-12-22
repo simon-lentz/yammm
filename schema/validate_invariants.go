@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/parse"
 )
@@ -156,16 +156,16 @@ func (c *completer) typeRef(ty Type) string {
 // typeIDRef names id for the schema being completed, in the forms [TagForm] writes. It reads what completion
 // holds, since the schema's imports and closure are wired after completion.
 func (c *completer) typeIDRef(id TypeID) string {
-	path := id.SchemaPath()
-	if path == c.sourceID {
+	src := id.SourceID()
+	if src == c.sourceID {
 		return id.Name()
 	}
 	for _, imp := range c.model.Imports {
-		if c.resolvedImports[imp.Alias].sourceID == path {
+		if c.resolvedImports[imp.Alias].sourceID == src {
 			return imp.Alias + "." + id.Name()
 		}
 	}
-	return c.loaded[path].Name() + "#" + id.Name()
+	return id.String()
 }
 
 func (c *completer) typeNames(t staticType) string {
@@ -332,7 +332,7 @@ func propertyType(con Constraint) staticType {
 
 // invariantErrorf reports one defect once per invariant, since two occurrences of one bad name are one
 // mistake.
-func (c *completer) invariantErrorf(inv Invariant, code diag.Code, format string, args ...any) {
+func (c *completer) invariantErrorf(inv Invariant, code diagnostic.Code, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	key := code.String() + "\x00" + msg
 	if c.invariantSeen[key] {

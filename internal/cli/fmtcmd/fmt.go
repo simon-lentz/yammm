@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/format"
 	"github.com/simon-lentz/yammm/internal/termtext"
@@ -109,14 +109,14 @@ func fmtPath(cmd *cobra.Command, sink *cli.DiagnosticSink, path string, list, wr
 
 // syntaxResult places the formatter's issue, which names no source, in the file at path, whose bytes are
 // content.
-func syntaxResult(path string, content []byte, iss diag.Issue) diag.Result {
+func syntaxResult(path string, content []byte, iss diagnostic.Issue) diagnostic.Result {
 	source := cli.SourceOf(path)
 	span := iss.Span()
 	span.Source = source
 	span.Start.Offset = fileOffset(content, span.Start.Offset)
 	span.End.Offset = fileOffset(content, span.End.Offset)
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.FromIssue(iss).WithSpan(span).Build())
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.FromIssue(iss).WithSpan(span).Build())
 	return c.Result()
 }
 

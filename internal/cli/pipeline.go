@@ -3,7 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/schema"
@@ -25,14 +25,14 @@ func CheckDataOperands(paths ...string) error {
 // base.
 func AssembleGraph(cmd *cobra.Command, sink *DiagnosticSink, s schema.Schema, paths []string, base *graph.Graph) (*graph.Graph, error) {
 	parsed := make(map[string]jsondata.Batch)
-	var read []diag.Result
+	var read []diagnostic.Result
 	for _, path := range paths {
 		fileParsed, parseResult, err := loadAndParseJSON(cmd.Context(), path)
 		if err != nil {
 			return nil, err
 		}
 		sink.Add(parseResult)
-		if parseResult.HasCode(diag.E_CONTEXT_CANCELLED) {
+		if parseResult.HasCode(diagnostic.E_CONTEXT_CANCELLED) {
 			return base, nil
 		}
 		read = append(read, parseResult)
@@ -47,7 +47,7 @@ func AssembleGraph(cmd *cobra.Command, sink *DiagnosticSink, s schema.Schema, pa
 	}
 	doc, validateResult := validateInstances(cmd.Context(), s, parsed)
 	sink.Add(validateResult)
-	if validateResult.HasCode(diag.E_CONTEXT_CANCELLED) {
+	if validateResult.HasCode(diagnostic.E_CONTEXT_CANCELLED) {
 		return base, nil
 	}
 	g, graphResult := buildGraph(cmd.Context(), s, base, doc, MergeResults(read...))

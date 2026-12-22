@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -26,7 +26,7 @@ func (v *Validator) validateEdges(
 	ctx context.Context,
 	typ schema.Type,
 	props map[string]any,
-	collector *diag.Collector,
+	collector *diagnostic.Collector,
 	prov Provenance,
 	base path.Path,
 ) map[string]ValidEdgeData {
@@ -59,7 +59,7 @@ func (v *Validator) validateEdgeData(
 	ctx context.Context,
 	rel schema.Relation,
 	rawValue any,
-	collector *diag.Collector,
+	collector *diagnostic.Collector,
 	prov Provenance,
 	relPath path.Path,
 ) ValidEdgeData {
@@ -86,11 +86,11 @@ func (v *Validator) validateEdgeData(
 			}
 			key := target.targetKey.String()
 			if first, repeated := listedAt[key]; repeated {
-				issue := diag.NewIssue(diag.Error, E_DUPLICATE_EDGE,
-					fmt.Sprintf("edge %s: target key %s listed at indices %d and %d", rel.Name(), diag.CutValue(key), first, i)).
+				issue := diagnostic.NewIssue(diagnostic.Error, E_DUPLICATE_EDGE,
+					fmt.Sprintf("edge %s: target key %s listed at indices %d and %d", rel.Name(), diagnostic.CutValue(key), first, i)).
 					WithDetails(pathRelation(rel.Name(), rel.FieldName())...).
-					WithDetail(diag.DetailKeyTargetPK, key)
-				diagbuild.PlaceAt(issue, prov, relPath.Index(i))
+					WithDetail(diagnostic.DetailKeyTargetPK, key)
+				diagnosticbuild.PlaceAt(issue, prov, relPath.Index(i))
 				collector.Collect(issue.Build())
 				continue
 			}
@@ -117,36 +117,36 @@ func (v *Validator) validateEdgeData(
 }
 
 // shapeMismatch is the E_EDGE_SHAPE_MISMATCH for a value of shape got where expected is wanted.
-func shapeMismatch(rel schema.Relation, message, expected, got string, prov Provenance, at path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Error, E_EDGE_SHAPE_MISMATCH, message).
+func shapeMismatch(rel schema.Relation, message, expected, got string, prov Provenance, at path.Path) diagnostic.Issue {
+	issue := diagnostic.NewIssue(diagnostic.Error, E_EDGE_SHAPE_MISMATCH, message).
 		WithDetails(expectedGot(expected, got)...).
 		WithDetails(pathRelation(rel.Name(), rel.FieldName())...)
-	return diagbuild.PlaceAt(issue, prov, at).Build()
+	return diagnosticbuild.PlaceAt(issue, prov, at).Build()
 }
 
 // unknownEdgeField is the E_UNKNOWN_EDGE_FIELD for a key of the edge object at targetPath that names no
 // member of rel.
-func unknownEdgeField(rel schema.Relation, name string, prov Provenance, targetPath path.Path) diag.Issue {
-	issue := diag.NewIssue(diag.Error, E_UNKNOWN_EDGE_FIELD, "unknown field in edge object: "+diag.QuoteValue(name)).
+func unknownEdgeField(rel schema.Relation, name string, prov Provenance, targetPath path.Path) diagnostic.Issue {
+	issue := diagnostic.NewIssue(diagnostic.Error, E_UNKNOWN_EDGE_FIELD, "unknown field in edge object: "+diagnostic.QuoteValue(name)).
 		WithDetails(relationField(rel.Name(), name)...)
-	return diagbuild.PlaceAt(issue, prov, targetPath.Key(name)).Build()
+	return diagnosticbuild.PlaceAt(issue, prov, targetPath.Key(name)).Build()
 }
 
 // missingTargetFields is the issue for an edge object at targetPath that holds only present of the target-key
 // fields expected.
-func missingTargetFields(rel schema.Relation, expected, present []string, prov Provenance, targetPath path.Path) diag.Issue {
+func missingTargetFields(rel schema.Relation, expected, present []string, prov Provenance, targetPath path.Path) diagnostic.Issue {
 	all := strings.Join(expected, ", ")
 	if len(present) == 0 {
-		issue := diag.NewIssue(diag.Error, E_MISSING_FK_TARGET, "missing FK field(s): "+all).
-			WithDetail(diag.DetailKeyRelation, rel.Name()).
-			WithDetail(diag.DetailKeyExpected, all)
-		return diagbuild.PlaceAt(issue, prov, targetPath).Build()
+		issue := diagnostic.NewIssue(diagnostic.Error, E_MISSING_FK_TARGET, "missing FK field(s): "+all).
+			WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+			WithDetail(diagnostic.DetailKeyExpected, all)
+		return diagnosticbuild.PlaceAt(issue, prov, targetPath).Build()
 	}
 	missing := slices.DeleteFunc(slices.Clone(expected), func(f string) bool { return slices.Contains(present, f) })
-	issue := diag.NewIssue(diag.Error, E_PARTIAL_COMPOSITE_FK, "incomplete composite FK: missing "+strings.Join(missing, ", ")).
-		WithDetail(diag.DetailKeyRelation, rel.Name()).
+	issue := diagnostic.NewIssue(diagnostic.Error, E_PARTIAL_COMPOSITE_FK, "incomplete composite FK: missing "+strings.Join(missing, ", ")).
+		WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
 		WithDetails(expectedGot(all, strings.Join(present, ", "))...)
-	return diagbuild.PlaceAt(issue, prov, targetPath).Build()
+	return diagnosticbuild.PlaceAt(issue, prov, targetPath).Build()
 }
 
 // targetKeyFields returns the edge-object field of each of the target's primary keys pks.
@@ -163,12 +163,12 @@ func targetKeyFields(pks []schema.Property) []string {
 func (v *Validator) validateEdgeTarget(
 	rel schema.Relation,
 	elem any,
-	collector *diag.Collector,
+	collector *diagnostic.Collector,
 	prov Provenance,
 	targetPath path.Path,
 ) *ValidEdgeTarget {
 	// The parent applies the issue limit on merge.
-	targetCollector := diag.NewCollector(diag.NoLimit)
+	targetCollector := diagnostic.NewCollector(diagnostic.NoLimit)
 	defer func() { collector.Merge(targetCollector.Result()) }()
 
 	obj, ok := toMapOfAny(elem)
@@ -214,13 +214,13 @@ func (v *Validator) validateEdgeTarget(
 		}
 		if value.Absent(val) {
 			expectedType := strings.ToLower(schema.ResolveAlias(pk.Constraint()).Kind().String())
-			issue := diag.NewIssue(
-				diag.Error,
+			issue := diagnostic.NewIssue(
+				diagnostic.Error,
 				E_TYPE_MISMATCH,
 				fmt.Sprintf("FK field %q: expected %s, got null", fkFieldName, expectedType),
 			).WithDetails(relationField(rel.Name(), fkFieldName)...).
 				WithDetails(expectedGot(expectedType, "null")...)
-			diagbuild.PlaceAt(issue, prov, fkPath)
+			diagnosticbuild.PlaceAt(issue, prov, fkPath)
 			targetCollector.Collect(issue.Build())
 			continue
 		}
@@ -229,7 +229,7 @@ func (v *Validator) validateEdgeTarget(
 		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("FK field %q", fkFieldName)).
 				WithDetails(relationField(rel.Name(), fkFieldName)...)
-			diagbuild.PlaceAt(issue, prov, fkPath)
+			diagnosticbuild.PlaceAt(issue, prov, fkPath)
 			targetCollector.Collect(issue.Build())
 			if isInternal(err) {
 				return nil
@@ -262,9 +262,9 @@ func (v *Validator) validateEdgeTarget(
 		stored, err := storedValue(fieldVal, prop.Constraint())
 		if err != nil {
 			issue := checkIssue(err, fmt.Sprintf("edge property %q", prop.Name())).
-				WithDetail(diag.DetailKeyRelation, rel.Name()).
-				WithDetail(diag.DetailKeyProperty, prop.Name())
-			diagbuild.PlaceAt(issue, prov, targetPath.Key(prop.Name()))
+				WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+				WithDetail(diagnostic.DetailKeyProperty, prop.Name())
+			diagnosticbuild.PlaceAt(issue, prov, targetPath.Key(prop.Name()))
 			targetCollector.Collect(issue.Build())
 			if isInternal(err) {
 				return nil
@@ -277,13 +277,13 @@ func (v *Validator) validateEdgeTarget(
 	// A value that failed its check is present, so it is not also missing.
 	for prop := range rel.Properties() {
 		if prop.IsRequired() && !present[prop.Name()] {
-			issue := diag.NewIssue(
-				diag.Error,
+			issue := diagnostic.NewIssue(
+				diagnostic.Error,
 				E_MISSING_REQUIRED,
 				fmt.Sprintf("missing required edge property %q", prop.Name()),
-			).WithDetail(diag.DetailKeyRelation, rel.Name()).
-				WithDetail(diag.DetailKeyProperty, prop.Name())
-			diagbuild.PlaceAt(issue, prov, targetPath)
+			).WithDetail(diagnostic.DetailKeyRelation, rel.Name()).
+				WithDetail(diagnostic.DetailKeyProperty, prop.Name())
+			diagnosticbuild.PlaceAt(issue, prov, targetPath)
 			targetCollector.Collect(issue.Build())
 		}
 	}

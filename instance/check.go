@@ -3,7 +3,7 @@ package instance
 import (
 	"errors"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -24,7 +24,7 @@ func storedValue(val any, c schema.Constraint) (stored any, err error) {
 
 // checkIssue is the issue of a [storedValue] refusal: a recovered panic is a Fatal E_INTERNAL, and any other
 // is E_CONSTRAINT_FAIL or E_TYPE_MISMATCH led by message.
-func checkIssue(err error, message string) *diag.IssueBuilder {
+func checkIssue(err error, message string) *diagnostic.IssueBuilder {
 	if internalErr, ok := errors.AsType[*internalError](err); ok {
 		return internalErr.issue()
 	}
@@ -32,5 +32,5 @@ func checkIssue(err error, message string) *diag.IssueBuilder {
 	if checkErr, ok := errors.AsType[*value.CheckError](err); ok && checkErr.Kind == value.KindConstraintFail {
 		code = E_CONSTRAINT_FAIL
 	}
-	return diag.NewIssue(diag.Error, code, message+": "+err.Error())
+	return diagnostic.NewIssue(diagnostic.Error, code, message+": "+err.Error())
 }

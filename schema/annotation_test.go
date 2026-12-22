@@ -9,13 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 // loadAnnotationImport loads main from a temp module root, where it imports base as "./base".
-func loadAnnotationImport(t *testing.T, base, main string) (schema.Schema, diag.Result) {
+func loadAnnotationImport(t *testing.T, base, main string) (schema.Schema, diagnostic.Result) {
 	t.Helper()
 	dir := t.TempDir()
 	mainPath := filepath.Join(dir, "main.yammm")
@@ -25,7 +25,7 @@ func loadAnnotationImport(t *testing.T, base, main string) (schema.Schema, diag.
 	} {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600), path)
 	}
-	return diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	return diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.Load(t.Context(), mainPath, schema.WithModuleRoot(dir), schema.WithWarnings(warn))
 	})
 }

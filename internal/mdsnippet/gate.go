@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // TB is the slice of [testing.TB] these gates use. testing.TB cannot be implemented outside the standard
@@ -96,7 +96,7 @@ func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 		}
 		checked++
 		all := load(b.WrapForLoading()).all
-		if !slices.ContainsFunc(all, func(iss diag.Issue) bool { return iss.Code().String() == want }) {
+		if !slices.ContainsFunc(all, func(iss diagnostic.Issue) bool { return iss.Code().String() == want }) {
 			t.Errorf("%s documents %s but the loader reported [%s]",
 				b.Ref(), want, strings.Join(distinctCodes(all), " "))
 		}
@@ -104,7 +104,7 @@ func AssertDocumentedDiagnostics(t TB, blocks []Block) (checked int) {
 	return checked
 }
 
-func distinctCodes(issues []diag.Issue) []string {
+func distinctCodes(issues []diagnostic.Issue) []string {
 	var codes []string
 	for _, iss := range issues {
 		if c := iss.Code().String(); !slices.Contains(codes, c) {
@@ -114,7 +114,7 @@ func distinctCodes(issues []diag.Issue) []string {
 	return codes
 }
 
-func describe(issues []diag.Issue) string {
+func describe(issues []diagnostic.Issue) string {
 	lines := make([]string, 0, len(issues))
 	for _, iss := range issues {
 		span := iss.Span()

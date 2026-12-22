@@ -10,12 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -97,7 +97,7 @@ func validAt(tb testing.TB, s schema.Schema, typeName string, row instance.Prove
 }
 
 // onlyIssue returns the one issue err holds, which must have code.
-func onlyIssue(tb testing.TB, err error, code diag.Code) diag.Issue {
+func onlyIssue(tb testing.TB, err error, code diagnostic.Code) diagnostic.Issue {
 	tb.Helper()
 	issues := sortedIssues(tb, err)
 	require.Len(tb, issues, 1, "%v", err)
@@ -106,15 +106,15 @@ func onlyIssue(tb testing.TB, err error, code diag.Code) diag.Issue {
 }
 
 // sortedIssues returns err's issues in message order, since [graph.Graph.Check] reports its records in none.
-func sortedIssues(tb testing.TB, err error) []diag.Issue {
+func sortedIssues(tb testing.TB, err error) []diagnostic.Issue {
 	tb.Helper()
-	return slices.SortedFunc(diagtest.Failures(tb, err).Issues(), func(a, b diag.Issue) int {
+	return slices.SortedFunc(diagnostictest.Failures(tb, err).Issues(), func(a, b diagnostic.Issue) int {
 		return cmp.Compare(a.Message(), b.Message())
 	})
 }
 
 // detailsOf returns the issue's details by key, and no key repeats.
-func detailsOf(tb testing.TB, issue diag.Issue) map[string]string {
+func detailsOf(tb testing.TB, issue diagnostic.Issue) map[string]string {
 	tb.Helper()
 	details := map[string]string{}
 	for _, d := range issue.Details() {
@@ -124,7 +124,7 @@ func detailsOf(tb testing.TB, issue diag.Issue) map[string]string {
 	return details
 }
 
-func assertPlacedAt(tb testing.TB, issue diag.Issue, want instance.Provenance) {
+func assertPlacedAt(tb testing.TB, issue diagnostic.Issue, want instance.Provenance) {
 	tb.Helper()
 	assert.Equal(tb, want.SourceName(), issue.SourceName(), issue.Message())
 	assert.Equal(tb, want.Path().String(), issue.Path(), issue.Message())

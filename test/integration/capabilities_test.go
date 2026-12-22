@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	n4j "github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -92,11 +92,11 @@ func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
 	a := newConfig(t, ctx, cypher.Config{NodeKeys: true})
 	s := loadRoundTripSchema(t)
 
-	var warnings []diag.Issue
-	constraints, err := a.Constraints(s, cypher.WithWarnings(func(w diag.Issue) { warnings = append(warnings, w) }))
+	var warnings []diagnostic.Issue
+	constraints, err := a.Constraints(s, cypher.WithWarnings(func(w diagnostic.Issue) { warnings = append(warnings, w) }))
 	require.NoError(t, err)
 
-	gotWarning := slices.ContainsFunc(warnings, func(w diag.Issue) bool { return w.Code() == cypher.W_NEO4J_NODE_KEY_UNSUPPORTED })
+	gotWarning := slices.ContainsFunc(warnings, func(w diagnostic.Issue) bool { return w.Code() == cypher.W_NEO4J_NODE_KEY_UNSUPPORTED })
 	assert.Equal(t, !enterprise, gotWarning, "only Community substitutes UNIQUE for NODE KEY; warnings %v", warnings)
 
 	wantKind := cypher.ConstraintNodeKey

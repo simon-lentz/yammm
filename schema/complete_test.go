@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/schema"
@@ -81,11 +81,11 @@ func TestLoad_ANameOfTheOtherKindIsUnknown(t *testing.T) {
 		pair    = "type A = String\ntype A {\n    id String primary\n}\n"
 		libOnly = "import \"./lib\" as lib\n"
 	)
-	unknown := map[diag.Code]int{schema.E_UNKNOWN_TYPE: 1}
-	afterDuplicate := map[diag.Code]int{schema.E_DUPLICATE_TYPE: 1, schema.E_UNKNOWN_TYPE: 1}
+	unknown := map[diagnostic.Code]int{schema.E_UNKNOWN_TYPE: 1}
+	afterDuplicate := map[diagnostic.Code]int{schema.E_DUPLICATE_TYPE: 1, schema.E_UNKNOWN_TYPE: 1}
 	tests := map[string]struct {
 		body string
-		want map[diag.Code]int
+		want map[diagnostic.Code]int
 	}{
 		"a datatype as an association target": {
 			body: "type A = String\ntype T {\n    id String primary\n    --> LINK (one) A\n}\n",
@@ -173,82 +173,82 @@ func TestLoad_ALostDeclarationIsReportedOnce(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		body string
-		want map[diag.Code]int
+		want map[diagnostic.Code]int
 	}{
 		"a datatype lost after its name, named by two properties": {
 			body: "type Age = Integer[0 5]\ntype T {\n    id String primary\n    a Age\n    b List<Age>\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a type lost after its name, the target of three relations": {
 			body: "type T extends {\n    id String primary\n}\ntype A {\n    id String primary\n    --> R1 (one) T\n    --> R2 (one) T\n    --> R3 (one) T\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a type lost after its modifiers and name, extended": {
 			body: "abstract part type B {\n    x String\n}\ntype S extends B {\n    id String primary\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a type with two modifiers, after a lost datatype": {
 			body: "type A = Integer[0 5]\nabstract part type B {\n    x String\n}\ntype S extends B {\n    id String primary\n    a A\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 2},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 2},
 		},
 		"an edge body lost, read by an invariant": {
 			body: "type B {\n    id String primary\n}\ntype A {\n    id String primary\n    --> OWNER (one) B { since }\n    ! \"owned\" OWNER != nil\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a lost member, read through a supertype": {
 			body: "abstract type P {\n    n Integer[0 5]\n}\ntype C extends P {\n    id String primary\n    ! \"pos\" n > 0\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a lost member read as a variable": {
 			body: "type T {\n    id String primary\n    y Integer[1 2]\n    ! \"pos\" $y > 0\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a member read through a composition to a type that lost one": {
 			body: "part type Aa {\n    n String\n    y Integer[1 2]\n}\ntype T {\n    id String primary\n    *-> PA (one) Aa\n    ! \"u\" PA.name == \"z\"\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a member one alternative lacks, after one that lost a member": {
 			body: partsReadByChoice("Aa", "Bb"),
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_PROPERTY: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_PROPERTY: 1},
 		},
 		"a member one alternative lacks, before one that lost a member": {
 			body: partsReadByChoice("Zz", "Bb"),
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_PROPERTY: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_PROPERTY: 1},
 		},
 		"a type and its lost duplicate, named as a datatype": {
 			body: "type Money {\n    id String primary\n}\ntype Money extends {\ntype A {\n    id String primary\n    m Money\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_DUPLICATE_TYPE: 1, schema.E_UNKNOWN_TYPE: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_DUPLICATE_TYPE: 1, schema.E_UNKNOWN_TYPE: 1},
 		},
 		"a datatype and its lost duplicate, named as a relation target": {
 			body: "type Money = Integer\ntype Money = Integer[0 5]\ntype A {\n    id String primary\n    --> R (one) Money\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_DUPLICATE_TYPE: 1, schema.E_UNKNOWN_TYPE: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_DUPLICATE_TYPE: 1, schema.E_UNKNOWN_TYPE: 1},
 		},
 		"a member one alternative lacks, beside ones that lost a member or a supertype": {
 			body: "part type A extends Nope {\n    k String primary\n}\npart type L {\n    k String primary\n    y Integer[1 2]\n}\n" +
 				"part type B {\n    k String primary\n}\ntype H {\n    id String primary\n" +
 				"    *-> A_SLOT (one) A\n    *-> L_SLOT (one) L\n    *-> B_SLOT (one) B\n" +
 				"    ! \"v\" ((L_SLOT -> Default(B_SLOT)) -> Default(A_SLOT)).x > 0\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 1, schema.E_UNKNOWN_PROPERTY: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 1, schema.E_UNKNOWN_PROPERTY: 1},
 		},
 		"a member read beside a type that lost one is of unknown kind": {
 			body: "part type L {\n    k String primary\n    y Integer[1 2]\n}\npart type B {\n    k String primary\n    x Integer\n}\n" +
 				"type H {\n    id String primary\n    *-> L_SLOT (one) L\n    *-> B_SLOT (one) B\n" +
 				"    ! \"v\" ((L_SLOT -> Default(B_SLOT)).x -> Upper) == \"A\"\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a member one alternative lacks, which has a supertype that did not resolve": {
 			body: "part type A extends Nope {\n    k String primary\n}\npart type B {\n    k String primary\n    x Integer\n}\n" +
 				"type H {\n    id String primary\n    *-> A_SLOT (one) A\n    *-> B_SLOT (one) B\n" +
 				"    ! \"v\" (A_SLOT -> Default(B_SLOT)).x > 0\n}\n",
-			want: map[diag.Code]int{schema.E_UNKNOWN_TYPE: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_TYPE: 1},
 		},
 		"an unknown name beside a lost declaration": {
 			body: "type Age = Integer[0 5]\ntype T {\n    id String primary\n    a Nope\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 1},
 		},
 		"an unknown member read on a type that lost none": {
 			body: "type Age = Integer[0 5]\ntype T {\n    id String primary\n    ! \"pos\" n > 0\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_PROPERTY: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_PROPERTY: 1},
 		},
 	}
 	for name, tt := range tests {
@@ -442,7 +442,7 @@ func TestLoad_AFailedDatatypeKeepsItsShape(t *testing.T) {
 		})
 	}
 	_, res := loadWithLib(t, "import \"./missing\" as bad\ntype X = List<bad.Y>\n"+onEdge, "")
-	wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1, schema.E_INVALID_EDGE_PROPERTY_TYPE: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_IMPORT_RESOLVE: 1, schema.E_INVALID_EDGE_PROPERTY_TYPE: 1})
 }
 
 func TestLoad_ListNestingCountsThroughDatatypes(t *testing.T) {
@@ -627,7 +627,7 @@ func TestLoad_OnlyAConcreteTypeNeedsAPrimaryKey(t *testing.T) {
 func TestLoad_AKeyThatAFailedImportMayHoldIsNotMissed(t *testing.T) {
 	t.Parallel()
 	_, res := loadWithLib(t, "import \"./missing\" as base\ntype Mid extends base.Entity {\n}\ntype Leaf extends Mid {\n}\n", "")
-	wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_RESOLVE: 1})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_IMPORT_RESOLVE: 1})
 }
 
 // typesWithNoKey loads a body that holds a syntax error and returns the types refused for a missing key.
@@ -695,7 +695,7 @@ func TestLoad_AnIncompleteChainDefersOnlyWhatItMayLack(t *testing.T) {
 	const abCycle = "type A extends B {\n    x String\n}\ntype B extends A {\n    id String primary\n}\n"
 	tests := map[string]struct {
 		body string
-		want map[diag.Code]int
+		want map[diagnostic.Code]int
 	}{
 		"a cycle leaves every other type judged": {
 			body: "type A extends B {\n    id String primary\n}\ntype B extends A {\n    k String primary\n}\n" +
@@ -703,67 +703,67 @@ func TestLoad_AnIncompleteChainDefersOnlyWhatItMayLack(t *testing.T) {
 				"type K {\n    id Float primary\n}\n" +
 				"type N {\n    name String\n}\n" +
 				"type I {\n    id String primary\n    ! \"x\" nope > 0\n}\n",
-			want: map[diag.Code]int{
+			want: map[diagnostic.Code]int{
 				schema.E_INHERIT_CYCLE: 1, schema.E_UNKNOWN_TYPE: 1, schema.E_INVALID_PRIMARY_KEY_TYPE: 1,
 				schema.E_NO_PRIMARY_KEY: 1, schema.E_UNKNOWN_PROPERTY: 1,
 			},
 		},
 		"a cycle member's own declarations are checked": {
 			body: "type A extends B {\n    id String primary\n    self String\n}\ntype B extends A {\n    k Float primary\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_INVALID_NAME: 1, schema.E_INVALID_PRIMARY_KEY_TYPE: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_INVALID_NAME: 1, schema.E_INVALID_PRIMARY_KEY_TYPE: 1},
 		},
 		"a self-cycle's own supertype outside it is followed": {
 			body: "abstract type O {\n    o String\n}\ntype A extends A, O {\n    id String primary\n    ! \"o\" o != \"\"\n    ! \"p\" p != \"\"\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_UNKNOWN_PROPERTY: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_UNKNOWN_PROPERTY: 1},
 		},
 		"a self-cycle inherits from its supertype outside it": {
 			body: "abstract type O {\n    o String\n}\ntype A extends A, O {\n    id String primary\n    o Integer\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_PROPERTY_CONFLICT: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_PROPERTY_CONFLICT: 1},
 		},
 		"a self-cycle is judged as any type is": {
 			body: "type A extends A {\n    x String\n    ! \"v\" nope > 0\n    ! \"w\" $nope != \"\"\n}\n",
-			want: map[diag.Code]int{
+			want: map[diagnostic.Code]int{
 				schema.E_INHERIT_CYCLE: 1, schema.E_NO_PRIMARY_KEY: 1, schema.E_UNKNOWN_PROPERTY: 1, schema.E_INVALID_INVARIANT: 1,
 			},
 		},
 		"cycle members do not inherit through the cycle": {
 			body: "type A extends B {\n    id String primary\n    x String\n}\ntype B extends A {\n    k String primary\n    x Integer\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1},
 		},
 		"a cycle member's invariants do not meet through the cycle": {
 			body: "type A extends B {\n    id String primary\n    ! \"v\" id != \"\"\n}\ntype B extends A, C {\n    k String primary\n}\n" +
 				"abstract type C {\n    c String\n    ! \"v\" c != \"\"\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1},
 		},
 		"a cycle member inherits from a self-cycle": {
 			body: "type A extends A {\n    id String primary\n    x String\n}\ntype R extends D {\n    k String primary\n}\n" +
 				"type D extends A, R {\n    j String primary\n    x Integer\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 2, schema.E_PROPERTY_CONFLICT: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 2, schema.E_PROPERTY_CONFLICT: 1},
 		},
 		"an undefined variable in or below a cycle or an unresolved supertype": {
 			body: "type A extends Missing {\n    id String primary\n    ! \"v\" $nope != \"\"\n}\n" +
 				"type B extends C {\n    id String primary\n    ! \"v\" $nope != \"\"\n}\ntype C extends B {\n    k String primary\n}\n" +
 				"type D extends B {\n    ! \"v\" $nope != \"\"\n}\n",
-			want: map[diag.Code]int{schema.E_UNKNOWN_TYPE: 1, schema.E_INHERIT_CYCLE: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_TYPE: 1, schema.E_INHERIT_CYCLE: 1},
 		},
 		"a type below a cycle is not judged for what it may inherit": {
 			body: abCycle +
 				"type D extends A {\n    ! \"k\" k != \"\"\n    ! \"x\" x != \"\"\n    @@index(k)\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1},
 		},
 		"a type below a cycle is judged for what it declares": {
 			body: abCycle +
 				"type D extends A {\n    ! \"f\" x -> Frobnicate\n}\n",
-			want: map[diag.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_INVALID_INVARIANT: 1},
+			want: map[diagnostic.Code]int{schema.E_INHERIT_CYCLE: 1, schema.E_INVALID_INVARIANT: 1},
 		},
 		"an @@index or @@fulltext naming a member lost to a syntax error": {
 			body: "type T {\n    id String primary\n    y Integer[1 2]\n    @@index(y)\n    @@fulltext(y)\n}\n" +
 				"type S extends T {\n    @@index(y)\n}\n",
-			want: map[diag.Code]int{schema.E_SYNTAX: 1},
+			want: map[diagnostic.Code]int{schema.E_SYNTAX: 1},
 		},
 		"a type below an unresolved supertype keeps its invariants judged": {
 			body: "type T extends Missing {\n    id String primary\n    ! \"a\" inherited > 0\n    ! \"b\" id -> Frobnicate\n}\n",
-			want: map[diag.Code]int{schema.E_UNKNOWN_TYPE: 1, schema.E_INVALID_INVARIANT: 1},
+			want: map[diagnostic.Code]int{schema.E_UNKNOWN_TYPE: 1, schema.E_INVALID_INVARIANT: 1},
 		},
 	}
 	for name, tt := range tests {
@@ -865,32 +865,32 @@ func TestLoad_ATypeDeclaresOneRelationPerField(t *testing.T) {
 	const respelled = `relation "Works_At" is defined multiple times in type "C" (first as "WORKS_AT")`
 	tests := map[string]struct {
 		own     string
-		want    map[diag.Code]int
+		want    map[diagnostic.Code]int
 		message string
 	}{
 		"one name twice": {
 			own:     "    --> WORKS_AT B\n    --> WORKS_AT U\n",
-			want:    map[diag.Code]int{schema.E_DUPLICATE_RELATION: 1},
+			want:    map[diagnostic.Code]int{schema.E_DUPLICATE_RELATION: 1},
 			message: `relation "WORKS_AT" is defined multiple times in type "C"`,
 		},
 		"the first equals the inherited definition": {
 			own:     "    --> WORKS_AT B\n    --> Works_At U\n",
-			want:    map[diag.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1},
+			want:    map[diagnostic.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1},
 			message: respelled,
 		},
 		"the first differs from the inherited definition": {
 			own:     "    --> Works_At U\n    --> WORKS_AT B\n",
-			want:    map[diag.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1, schema.E_RELATION_COLLISION: 1},
+			want:    map[diagnostic.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1, schema.E_RELATION_COLLISION: 1},
 			message: `relation "WORKS_AT" is defined multiple times in type "C" (first as "Works_At")`,
 		},
 		"the first has a target that did not resolve": {
 			own:     "    --> WORKS_AT Nope\n    --> Works_At U\n",
-			want:    map[diag.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1, schema.E_UNKNOWN_TYPE: 1},
+			want:    map[diagnostic.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1, schema.E_UNKNOWN_TYPE: 1},
 			message: respelled,
 		},
 		"a composition of one field as an association": {
 			own:     "    --> WORKS_AT B\n    *-> Works_At P\n",
-			want:    map[diag.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1},
+			want:    map[diagnostic.Code]int{schema.E_INVALID_NAME: 1, schema.E_DUPLICATE_RELATION: 1},
 			message: respelled,
 		},
 	}
@@ -920,7 +920,7 @@ type Holder {
 }`),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_IMPORT_RESOLVE: 1,
 		schema.E_UNKNOWN_TYPE:   0,
 	})
@@ -941,7 +941,7 @@ type Thing { id String primary }`),
 		"c.yammm": []byte(`schema "c"`),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_DUPLICATE_IMPORT:       1,
 		schema.E_IMPORT_ALIAS_COLLISION: 1,
 	})
@@ -961,7 +961,7 @@ type Holder {
 		"other.yammm": []byte(otherCodeItemSchema),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_IMPORT_ALIAS_COLLISION: 1,
 		schema.E_UNKNOWN_TYPE:           0,
 	})
@@ -982,7 +982,7 @@ type Holder {
 		"other.yammm": []byte(otherCodeItemSchema),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_IMPORT_ALIAS_COLLISION: 1,
 		schema.E_UNKNOWN_TYPE:           0,
 	})
@@ -1000,7 +1000,7 @@ type Child extends other.Parent {
 }`),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_IMPORT_RESOLVE:   1,
 		schema.E_UNKNOWN_PROPERTY: 0,
 		schema.E_NO_PRIMARY_KEY:   0,
@@ -1025,7 +1025,7 @@ type TypeA { id String primary }`),
 		"b.yammm": []byte(bSchema),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_DUPLICATE_IMPORT: 1,
 		schema.E_UNKNOWN_TYPE:     0,
 	})
@@ -1046,7 +1046,7 @@ type Holder {
 		"b.yammm": []byte(bSchema),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_IMPORT_RESOLVE:   1,
 		schema.E_DUPLICATE_IMPORT: 1,
 		schema.E_UNKNOWN_TYPE:     0,
@@ -1065,7 +1065,7 @@ type NoKey {
 	name String required
 }
 `)
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_INVALID_CONSTRAINT: 1,
 		schema.E_NO_PRIMARY_KEY:     1,
 	})
@@ -1082,7 +1082,7 @@ type Thing {
 	id String primary
 	a Mystery
 }`)
-		wantCounts(t, res, map[diag.Code]int{
+		wantCounts(t, res, map[diagnostic.Code]int{
 			schema.E_UNKNOWN_TYPE: 1,
 		})
 	})
@@ -1098,7 +1098,7 @@ type Thing {
 }`),
 			"other.yammm": []byte(otherCodeSchema),
 		})
-		wantCounts(t, res, map[diag.Code]int{
+		wantCounts(t, res, map[diagnostic.Code]int{
 			schema.E_UNKNOWN_TYPE:   1,
 			schema.E_IMPORT_RESOLVE: 0,
 		})
@@ -1111,7 +1111,7 @@ type Thing {
 	id String primary
 	a nope.SomeType
 }`)
-		wantCounts(t, res, map[diag.Code]int{
+		wantCounts(t, res, map[diagnostic.Code]int{
 			schema.E_UNKNOWN_TYPE: 1,
 		})
 	})
@@ -1126,7 +1126,7 @@ type Thing {
 	a other.Code
 }`),
 		})
-		wantCounts(t, res, map[diag.Code]int{
+		wantCounts(t, res, map[diagnostic.Code]int{
 			schema.E_IMPORT_RESOLVE: 1,
 			schema.E_UNKNOWN_TYPE:   0,
 		})
@@ -1161,7 +1161,7 @@ type Thing { id String primary }`),
 		"b.yammm": []byte(`schema "b"`),
 	})
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_IMPORT_ALIAS_COLLISION: 1,
 		schema.E_DUPLICATE_IMPORT:       1,
 	})
@@ -1176,7 +1176,7 @@ type Person {
 	--> EMPLOYER (_:one) bogus.Organization
 }
 `)
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_UNKNOWN_TYPE: 1,
 	})
 }
@@ -1190,7 +1190,7 @@ type Thing {
 	code bogus.Code required
 }
 `)
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_UNKNOWN_TYPE: 1,
 	})
 }
@@ -1208,7 +1208,7 @@ type Thing {
 	b X required
 }
 `)
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_UNKNOWN_TYPE: 1,
 	})
 }
@@ -1223,7 +1223,7 @@ type Thing {
 	b Mystery
 }`)
 
-	wantCounts(t, res, map[diag.Code]int{
+	wantCounts(t, res, map[diagnostic.Code]int{
 		schema.E_UNKNOWN_TYPE: 2,
 	})
 }
@@ -1243,7 +1243,7 @@ func TestLoad_TypeCollidingAlias_ReferencesDefer(t *testing.T) {
 				"main.yammm": []byte("schema \"m\"\nimport \"./a\" as T\n" + body + "\n"),
 				"a.yammm":    []byte(aSchema),
 			})
-			wantCounts(t, res, map[diag.Code]int{schema.E_IMPORT_ALIAS_COLLISION: 1})
+			wantCounts(t, res, map[diagnostic.Code]int{schema.E_IMPORT_ALIAS_COLLISION: 1})
 		})
 	}
 }
@@ -1254,7 +1254,7 @@ func TestLoad_UnnamedRefusedImport_LeavesLocalReferencesJudged(t *testing.T) {
 	res := loadSourcesErr(t, map[string][]byte{
 		"main.yammm": []byte("schema \"m\"\nimport \"\xff\"\ntype T extends Nope { id String primary\n --> R (one) Nope2\n}\n"),
 	})
-	wantCounts(t, res, map[diag.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 2})
+	wantCounts(t, res, map[diagnostic.Code]int{schema.E_SYNTAX: 1, schema.E_UNKNOWN_TYPE: 2})
 }
 
 // duplicateAliasMessage is the diagnostic for a second import under the alias d, with each path as the
@@ -1354,7 +1354,7 @@ func TestLoad_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
 func TestLoadString_ADuplicateAliasShowsEachImportsPath(t *testing.T) {
 	t.Parallel()
 	source := "schema \"s\"\nimport \"./d\\xZZ\" as d\nimport \"./e\\xZZ\" as d\ntype T {\n\tid String primary\n}\n"
-	_, result := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, result := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(context.Background(), source, "s.yammm", schema.WithWarnings(warn))
 	})
 	var got []string

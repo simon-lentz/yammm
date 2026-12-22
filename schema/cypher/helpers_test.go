@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -31,10 +31,10 @@ func loadString(t *testing.T, src string) schema.Schema {
 }
 
 // constraintsOf returns the constraints c emits for s and the warnings it draws. A refusal fails t.
-func constraintsOf(t *testing.T, c cypher.Config, s schema.Schema) ([]cypher.Constraint, []diag.Issue) {
+func constraintsOf(t *testing.T, c cypher.Config, s schema.Schema) ([]cypher.Constraint, []diagnostic.Issue) {
 	t.Helper()
-	var warnings []diag.Issue
-	constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diag.Issue) { warnings = append(warnings, is) }))
+	var warnings []diagnostic.Issue
+	constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) { warnings = append(warnings, is) }))
 	require.NoError(t, err)
 	return constraints, warnings
 }
@@ -46,15 +46,11 @@ func indexesOf(t *testing.T, c cypher.Config, s schema.Schema) []cypher.Index {
 	return indexes
 }
 
-func onRelationship(c cypher.Constraint) bool {
-	return c.Kind == cypher.ConstraintRelationshipNotNull || c.Kind == cypher.ConstraintRelationshipType
-}
-
 // requirements returns what follows REQUIRE in the statement of each node constraint.
 func requirements(constraints []cypher.Constraint) []string {
 	var out []string
 	for _, c := range constraints {
-		if !onRelationship(c) {
+		if !c.Kind.OnRelationship() {
 			_, require, _ := strings.Cut(c.Statement, "REQUIRE ")
 			out = append(out, require)
 		}
@@ -65,7 +61,7 @@ func requirements(constraints []cypher.Constraint) []string {
 func relationshipStatements(constraints []cypher.Constraint) []string {
 	var out []string
 	for _, c := range constraints {
-		if onRelationship(c) {
+		if c.Kind.OnRelationship() {
 			out = append(out, c.Statement)
 		}
 	}
@@ -73,7 +69,7 @@ func relationshipStatements(constraints []cypher.Constraint) []string {
 }
 
 // lines renders each issue as "SEVERITY CODE message".
-func lines(issues []diag.Issue) []string {
+func lines(issues []diagnostic.Issue) []string {
 	var out []string
 	for _, is := range issues {
 		out = append(out, is.Severity().String()+" "+is.Code().String()+" "+is.Message())

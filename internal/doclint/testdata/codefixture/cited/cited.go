@@ -1,6 +1,6 @@
 // Package cited cites diagnostic codes in its comments.
 //
-// It reports E_KNOWN and diag.W_KNOWN_WARNING, and every E_KNOWN_* code, all
+// It reports E_KNOWN and diagnostic.W_KNOWN_WARNING, and every E_KNOWN_* code, all
 // registered. It never reports E_VANISHED, and no code starts E_GONE_*.
 package cited
 

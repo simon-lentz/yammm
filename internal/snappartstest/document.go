@@ -18,9 +18,9 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // Loaded loads the document [Document] writes for parts and fails tb when the reader refuses it.

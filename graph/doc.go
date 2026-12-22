@@ -26,9 +26,9 @@
 //
 // # Errors
 //
-// [Graph.Add], [Graph.AddOrMerge] and [Graph.Check] return a refusal as a *[diag.ResultError]. A call that
-// returns an error installs nothing of the record. The graph and its [Snapshot] keep no issue, so a caller
-// that needs every refusal keeps the errors. No call draws an issue below failure severity.
+// [Graph.Add], [Graph.AddOrMerge] and [Graph.Check] return a refusal as a *[diagnostic.ResultError]. A call
+// that returns an error installs nothing of the record. The graph and its [Snapshot] keep no issue, so a
+// caller that needs every refusal keeps the errors. No call draws an issue below failure severity.
 //
 // [Graph.Add] draws:
 //
@@ -97,8 +97,9 @@
 //
 // A stored value is nil, a bool, a string of valid UTF-8, an int64, a finite float64, a json.Number (an
 // integer literal past int64 where the type is neither a Float nor a Vector element, or a literal no finite
-// float64 holds), or a list or a string-keyed map of those. [github.com/simon-lentz/yammm/snapshot.Marshal]
-// writes every one. A data writer can still refuse one, as the neo4j package does.
+// float64 holds), or a list or a string-keyed map of those.
+// [github.com/simon-lentz/yammm/graph/snapshot.Marshal] writes every one. A data writer can still refuse one,
+// as the neo4j package does.
 //
 // # Merge on a Duplicate Key
 //

@@ -9,13 +9,12 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/mapping"
-	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 // compositionClosure returns the sorted composition relation names and part types reachable from rootType.
-func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.Type) (relNames []string, partIDs []schema.TypeID) {
+func compositionClosure(s schema.Schema, rootType schema.Type) (relNames []string, partIDs []schema.TypeID) {
 	visited := make(map[schema.TypeID]bool)
 	relSeen := make(map[string]bool)
 
@@ -39,7 +38,7 @@ func compositionClosure(s schema.Schema, order typeorder.Order, rootType schema.
 	walk(rootType)
 
 	slices.Sort(relNames)
-	slices.SortFunc(partIDs, order.Compare)
+	slices.SortFunc(partIDs, schema.TypeID.Compare)
 	return relNames, partIDs
 }
 
@@ -65,7 +64,7 @@ func buildCompositionReplaceQuery(rootLabel string, rootKeys, relNames, partLabe
 func quotedUnion(names []string) string {
 	quoted := make([]string, len(names))
 	for i, name := range names {
-		quoted[i] = mapping.QuoteIdentifier(name)
+		quoted[i] = cypher.QuoteIdentifier(name)
 	}
 	return strings.Join(quoted, "|")
 }
@@ -77,13 +76,13 @@ func buildCompositionCreateQuery(parentLabel string, parentKeys []string, relNam
 	b.WriteString("UNWIND $rows AS row\n")
 	b.WriteString("MATCH (p:")
 	if len(parentKeys) == 0 {
-		b.WriteString(mapping.QuoteIdentifier(parentLabel))
-		fmt.Fprintf(&b, " {%s: row.parent_ck}", mapping.QuoteIdentifier(mapping.ComposedKeyProp))
+		b.WriteString(cypher.QuoteIdentifier(parentLabel))
+		fmt.Fprintf(&b, " {%s: row.parent_ck}", cypher.QuoteIdentifier(cypher.ComposedKeyProperty))
 	} else {
 		writeKeyPattern(&b, parentLabel, parentKeys, batchKeyParamPrefix)
 	}
 	b.WriteString(")\n")
-	fmt.Fprintf(&b, "CREATE (p)-[:%s]->(c:%s)\n", mapping.QuoteIdentifier(relName), mapping.QuoteIdentifier(partLabel))
+	fmt.Fprintf(&b, "CREATE (p)-[:%s]->(c:%s)\n", cypher.QuoteIdentifier(relName), cypher.QuoteIdentifier(partLabel))
 	b.WriteString("SET c = row.props\n")
 	b.WriteString(returnMatchedRows)
 	return b.String()
@@ -112,7 +111,6 @@ func composedQueries(
 	chunkSize int,
 ) ([]NodeQuery, error) {
 	s := snap.Schema()
-	order := typeorder.New(s)
 	var queries []NodeQuery
 	add := func(kind NodeQueryKind, stmt string, rows []map[string]any) {
 		for _, chunk := range chunkSlice(rows, chunkSize) {
@@ -126,7 +124,7 @@ func composedQueries(
 			return nil, fmt.Errorf("composed queries: %w", err)
 		}
 		rootType, _ := s.TypeByID(typeID)
-		relNames, partIDs := compositionClosure(s, order, rootType)
+		relNames, partIDs := compositionClosure(s, rootType)
 		if len(relNames) == 0 {
 			continue
 		}
@@ -219,7 +217,7 @@ func collectCreateRows(
 				if err != nil {
 					return fmt.Errorf("part %s: %w", partLabel, err)
 				}
-				props[mapping.ComposedKeyProp] = ck
+				props[cypher.ComposedKeyProperty] = ck
 
 				row := map[string]any{"props": props}
 				if len(path) == 0 {

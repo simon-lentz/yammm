@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 )
 
 // Stdout is the CLI's standard output. It keeps its first write error, and each later write returns that
@@ -50,9 +50,9 @@ func (s *Stdout) write(p []byte) (int, error) {
 }
 
 // Err returns the first write error as a runtime failure that names standard output, or nil. A write the
-// run's end stopped is its *[diag.ResultError].
+// run's end stopped is its *[diagnostic.ResultError].
 func (s *Stdout) Err() error {
-	if _, ok := errors.AsType[*diag.ResultError](s.err); ok || s.err == nil {
+	if _, ok := errors.AsType[*diagnostic.ResultError](s.err); ok || s.err == nil {
 		return s.err
 	}
 	return Runtimef("write standard output: %w", bare(s.err))

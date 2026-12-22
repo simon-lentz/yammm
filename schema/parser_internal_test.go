@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -21,7 +21,7 @@ func parsed(t *testing.T, src string) (*parse.File, *schemaParser) {
 	id := yammmtest.Must(location.NewSourceID("test://s.yammm"))
 	file, issues := parse.Parse([]byte(src), id)
 	require.Empty(t, issues)
-	return file, newParser(id, diag.NewCollector(0))
+	return file, newParser(id, diagnostic.NewCollector(0))
 }
 
 // The loader builds the Enum without a second judgement: beside reading the values it allocates only the
@@ -58,8 +58,7 @@ func TestSchemaParser_KeepsTheParsersRegexp(t *testing.T) {
 		require.True(t, ok, "constraint = %T; want a PatternConstraint", c)
 		want := node.PatternRegexp()
 		require.NotNil(t, want)
-		assert.Same(t, want, held.compiled)
-		assert.Equal(t, want.String(), held.pattern)
+		assert.Same(t, want, held.Regexp())
 	}
 
 	raceskip.Skip(t)
@@ -67,7 +66,7 @@ func TestSchemaParser_KeepsTheParsersRegexp(t *testing.T) {
 	var compiled *regexp.Regexp
 	var built Constraint
 	assert.Zero(t, testing.AllocsPerRun(100, func() { compiled = node.PatternRegexp() }))
-	assert.Equal(t, 1.0, testing.AllocsPerRun(100, func() { built, _ = p.constraint(node) }), "building the Pattern allocates the constraint alone")
+	assert.Zero(t, testing.AllocsPerRun(100, func() { built, _ = p.constraint(node) }))
 	_, _ = compiled, built
 }
 

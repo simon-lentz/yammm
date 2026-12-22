@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/gittree"
 	"github.com/simon-lentz/yammm/internal/parse"
@@ -22,7 +22,7 @@ import (
 )
 
 // parseString parses src as the source "s.yammm".
-func parseString(src string) (*parse.File, []diag.Issue) {
+func parseString(src string) (*parse.File, []diagnostic.Issue) {
 	return parse.Parse([]byte(src), yammmtest.Must(location.NewSourceID("s.yammm")))
 }
 
@@ -45,7 +45,7 @@ func invariant(expression string) string {
 }
 
 // sites writes each issue as its code and the line and column it starts at.
-func sites(issues []diag.Issue) []string {
+func sites(issues []diagnostic.Issue) []string {
 	var out []string
 	for _, iss := range issues {
 		out = append(out, fmt.Sprintf("%s@%d:%d", iss.Code(), iss.Span().Start.Line, iss.Span().Start.Column))
@@ -55,11 +55,11 @@ func sites(issues []diag.Issue) []string {
 
 // lines writes each issue as its site, the text it covers in brackets, and its message. The severity comes
 // first when it is not error.
-func lines(src string, issues []diag.Issue) []string {
+func lines(src string, issues []diagnostic.Issue) []string {
 	out := sites(issues)
 	for i, iss := range issues {
 		out[i] += fmt.Sprintf(" [%s] %s", textAt(src, iss.Span()), iss.Message())
-		if iss.Severity() != diag.Error {
+		if iss.Severity() != diagnostic.Error {
 			out[i] = iss.Severity().String() + " " + out[i]
 		}
 	}
@@ -95,7 +95,7 @@ func literalsOf(e expr.Expression) []*expr.Literal {
 	return nil
 }
 
-func messages(issues []diag.Issue) []string {
+func messages(issues []diagnostic.Issue) []string {
 	var out []string
 	for _, iss := range issues {
 		out = append(out, iss.Message())
@@ -285,7 +285,7 @@ type projDiag struct {
 }
 
 // project parses one source and projects the result, adding no diagnostic of its own.
-func project(name, src string) (*projSchema, []diag.Issue) {
+func project(name, src string) (*projSchema, []diagnostic.Issue) {
 	file, issues := parse.Parse([]byte(src), yammmtest.Must(location.NewSourceID(name)))
 
 	p := projector{src: src}
@@ -499,7 +499,7 @@ func rawLits(lits []parse.Literal) []string {
 	return out
 }
 
-func (p projector) diag(iss diag.Issue) projDiag {
+func (p projector) diag(iss diagnostic.Issue) projDiag {
 	sp := iss.Span()
 	return projDiag{
 		Code:     iss.Code().String(),

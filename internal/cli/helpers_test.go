@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
@@ -33,9 +33,9 @@ func loadSchema(t *testing.T, path string) schema.Schema {
 }
 
 // oneIssue returns the result that holds one issue alone.
-func oneIssue(severity diag.Severity, code diag.Code, message string) diag.Result {
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diag.NewIssue(severity, code, message).Build())
+func oneIssue(severity diagnostic.Severity, code diagnostic.Code, message string) diagnostic.Result {
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.NewIssue(severity, code, message).Build())
 	return c.Result()
 }
 
@@ -53,7 +53,7 @@ func diagnose(ctx context.Context, stdout, stderr io.Writer, asJSON bool, run fu
 // assembly is what one [cli.AssembleGraph] call returned and diagnosed.
 type assembly struct {
 	graph  *graph.Graph
-	result diag.Result
+	result diagnostic.Result
 	err    error
 }
 
@@ -71,7 +71,7 @@ func assembleCancelled(t *testing.T, s schema.Schema, paths ...string) []assembl
 	var whole assembly
 	checks := yammmtest.CountChecks(t.Context(), func(ctx context.Context) { whole = assemble(ctx, s, nil, paths...) })
 	require.NoError(t, whole.err)
-	require.False(t, whole.result.HasCode(diag.E_CONTEXT_CANCELLED), whole.result)
+	require.False(t, whole.result.HasCode(diagnostic.E_CONTEXT_CANCELLED), whole.result)
 	require.Positive(t, checks)
 	runs := make([]assembly, checks)
 	for i := range runs {

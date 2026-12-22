@@ -27,17 +27,13 @@ func TestInvariant_AnswersWhatItsSourceStates(t *testing.T) {
 	assert.Empty(t, named.Documentation())
 }
 
-func TestExpressionHooks_PanicOnAnotherType(t *testing.T) {
+func TestInvariantExpression_PanicsOnAnotherType(t *testing.T) {
 	t.Parallel()
 	assert.Panics(t, func() { expr.InvariantExpression(42) })
-	assert.Panics(t, func() { expr.PatternRegexp(42) })
-	assert.Panics(t, func() { expr.PatternRegexp(schema.EnumConstraint{}) })
 }
 
-func TestExpressionReads_LeaveTheExportedSurface(t *testing.T) {
+func TestInvariant_ExportsItsExpressionAsText(t *testing.T) {
 	t.Parallel()
-	_, ok := reflect.TypeFor[schema.PatternConstraint]().MethodByName("CompiledPatterns")
-	assert.False(t, ok, "schema.PatternConstraint exports CompiledPatterns")
 	m, ok := reflect.TypeFor[schema.Invariant]().MethodByName("Expression")
 	require.True(t, ok, "schema.Invariant has no Expression method")
 	require.Equal(t, 1, m.Type.NumOut())

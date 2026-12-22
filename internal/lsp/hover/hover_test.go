@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/hover"
@@ -20,6 +19,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/location"
 )
 
 // hoverAt asks for the hover at the ‸ of cursor, a part of doc's text with that mark in it.
@@ -169,7 +169,7 @@ func TestAtPosition_ATypeNamesItsFileUnderTheModuleRoot(t *testing.T) {
 		"`" + testutil.DocumentAt(outside, nil).ID.String() + "`": {decomposed, outside},
 	} {
 		doc := testutil.DocumentAt(at.path, []byte(text))
-		snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), doc, []analysis.Document{doc}, analysis.Load{ModuleRoot: at.root})
+		snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), doc, []analysis.Document{doc}, at.root)
 		require.NoError(t, err)
 		assert.Contains(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "- Source: "+want+"\n")
 	}
@@ -178,21 +178,19 @@ func TestAtPosition_ATypeNamesItsFileUnderTheModuleRoot(t *testing.T) {
 // A path the resolver refuses gives its document no identity, and the analysis nothing but the refusal.
 func TestAtPosition_ARefusedDocumentHasNoHover(t *testing.T) {
 	t.Parallel()
-	doc := analysis.Document{URI: "file:///refused.yammm", Text: []byte("schema \"main\"\n")}
-	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diag.NewCollector(diag.NoLimit).Result())
-	require.NoError(t, err)
-	assert.Empty(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{URI: doc.URI, Text: string(doc.Text)}, "‸main")))
+	const uri = "file:///refused.yammm"
+	snapshot := analysis.Refused(uri, location.ErrInvalidUTF8Path)
+	assert.Empty(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{URI: uri, Text: "schema \"main\"\n"}, "‸main")))
 }
 
-// The key of a block under the synthetic root names no file.
+// A block's source name names no file.
 func TestAtPosition_ATypeInABlockNamesItsDocument(t *testing.T) {
 	t.Parallel()
 	const text = "schema \"main\"\ntype A {\n\tid String primary\n}\n"
 	path := yammmtest.HostAbs("/p/doc.md")
 	id, key := markdown.VirtualSourceID(0)
 	doc := analysis.Document{URI: lsputil.PathToURI(path), ID: id, Key: key, Text: []byte(text)}
-	snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), doc, []analysis.Document{doc},
-		analysis.Load{SyntheticRoot: markdown.SyntheticRoot, NoImports: true})
+	snapshot, err := analysis.NewAnalyzer(nil).AnalyzeBlock(t.Context(), doc)
 	require.NoError(t, err)
 	assert.Contains(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "- Source: `"+filepath.ToSlash(path)+"`\n")
 }
@@ -201,9 +199,10 @@ func TestAtPosition_ATypeInABlockNamesItsDocument(t *testing.T) {
 func TestAtPosition_WithNoModuleRoot(t *testing.T) {
 	t.Parallel()
 	const text = "schema \"main\"\ntype A {\n\tid String primary\n}\n"
-	doc := testutil.DocumentAt(yammmtest.HostAbs("/p/main.yammm"), []byte(text))
-	snapshot, err := analysis.NewAnalyzer(nil).SnapshotForResult(doc, []analysis.Document{doc}, diag.NewCollector(diag.NoLimit).Result())
-	require.NoError(t, err)
+	dir := t.TempDir()
+	doc := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte(text))
+	snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), doc, []analysis.Document{doc}, filepath.Join(dir, "absent"))
+	require.Error(t, err)
 	assert.Equal(t, "**schema** `main`\n", shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "schema \"‸main")))
 	assert.Empty(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "a declaration with no loaded record")
 }

@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 const (
@@ -83,7 +83,7 @@ func revalidated(t *testing.T, g *graph.Graph) error {
 	snap := g.Snapshot()
 	data, err := snapshot.Marshal(t.Context(), snap)
 	require.NoError(t, err)
-	_, err = snapshot.Unmarshal(t.Context(), data, snap.Schema(), snapshot.WithRevalidation(diag.Error), snapshot.WithIssueLimit(diag.NoLimit))
+	_, err = snapshot.Unmarshal(t.Context(), data, snap.Schema(), snapshot.WithRevalidation(diagnostic.Error), snapshot.WithIssueLimit(diagnostic.NoLimit))
 	return err
 }
 
@@ -93,7 +93,7 @@ func failedInvariants(t *testing.T, err error) []string {
 	names := []string{}
 	for _, is := range sortedIssues(t, err) {
 		require.Equal(t, instance.E_INVARIANT_FAIL, is.Code(), "%v", err)
-		names = append(names, detailsOf(t, is)[diag.DetailKeyInvariant])
+		names = append(names, detailsOf(t, is)[diagnostic.DetailKeyInvariant])
 	}
 	slices.Sort(names)
 	return names
@@ -145,8 +145,8 @@ func TestCheck_ReportsAGrownRootAsARevalidationDoes(t *testing.T) {
 	assert.Equal(t, `merged root Account[["a1"]]: few_vendors`, checked.Message())
 	assert.Equal(t, `revalidation of accounts#Account[["a1"]]: few_vendors`, read.Message())
 	assert.Equal(t, read.Details(), checked.Details())
-	assert.Equal(t, "Account", detailsOf(t, checked)[diag.DetailKeyType])
-	assert.Equal(t, `["a1"]`, detailsOf(t, checked)[diag.DetailKeyPK])
+	assert.Equal(t, "Account", detailsOf(t, checked)[diagnostic.DetailKeyType])
+	assert.Equal(t, `["a1"]`, detailsOf(t, checked)[diagnostic.DetailKeyPK])
 	assertPlacedAt(t, checked, rowAt(3))
 }
 
@@ -160,7 +160,7 @@ func TestCheck_JudgesARootTheEntrySchemaCannotName(t *testing.T) {
 	mustMerge(t, g, schematest.Valid(t, deep, "Beacon", object{"id": "b1", "peers": toAll("p2")}))
 	checked := onlyIssue(t, g.Check(t.Context()), instance.E_INVARIANT_FAIL)
 	assert.Equal(t, `merged root deep#Beacon[["b1"]]: one_peer`, checked.Message())
-	assert.Equal(t, "deep#Beacon", detailsOf(t, checked)[diag.DetailKeyType])
+	assert.Equal(t, "deep#Beacon", detailsOf(t, checked)[diagnostic.DetailKeyType])
 	assert.Equal(t, onlyIssue(t, revalidated(t, g), instance.E_INVARIANT_FAIL).Details(), checked.Details())
 }
 
@@ -339,7 +339,7 @@ func TestCheck_JudgesTheKeyOfAMissingTargetAlone(t *testing.T) {
 	for _, err := range []error{seeded.Check(t.Context()), revalidated(t, seeded)} {
 		is := onlyIssue(t, err, instance.E_CONSTRAINT_FAIL)
 		assert.True(t, strings.HasSuffix(is.Message(), `Account[["a1"]]: FK field "_target_id": invalid UUID: "not-a-uuid"`), is.Message())
-		assert.Equal(t, map[string]string{diag.DetailKeyRelation: "VENDORS", diag.DetailKeyField: "_target_id"}, detailsOf(t, is))
+		assert.Equal(t, map[string]string{diagnostic.DetailKeyRelation: "VENDORS", diagnostic.DetailKeyField: "_target_id"}, detailsOf(t, is))
 	}
 
 	held := graph.New(s)
@@ -348,7 +348,7 @@ func TestCheck_JudgesTheKeyOfAMissingTargetAlone(t *testing.T) {
 	seeded = seededFrom(t, held, vendor1, "not-a-uuid")
 	mustMerge(t, seeded, listing(t, s, "a1", vendors(vendor2)))
 	require.NoError(t, seeded.Check(t.Context()))
-	assert.Equal(t, "Vendor", detailsOf(t, onlyIssue(t, revalidated(t, seeded), instance.E_CONSTRAINT_FAIL))[diag.DetailKeyType])
+	assert.Equal(t, "Vendor", detailsOf(t, onlyIssue(t, revalidated(t, seeded), instance.E_CONSTRAINT_FAIL))[diagnostic.DetailKeyType])
 }
 
 // failingRoots holds the Accounts a, m and z, each grown past few_vendors, and a Ticket with no Vendor.
@@ -416,10 +416,10 @@ func TestCheck_KeepsARecoveredDefectFatal(t *testing.T) {
 	}
 	recovered := 0
 	for at := 1; at < 60; at++ {
-		if err := check(at); errors.Is(err, diag.E_INTERNAL) {
+		if err := check(at); errors.Is(err, diagnostic.E_INTERNAL) {
 			recovered++
-			is := onlyIssue(t, err, diag.E_INTERNAL)
-			assert.Equal(t, diag.Fatal, is.Severity())
+			is := onlyIssue(t, err, diagnostic.E_INTERNAL)
+			assert.Equal(t, diagnostic.Fatal, is.Severity())
 			assert.True(t, strings.HasPrefix(is.Message(), `merged root Account[["a1"]]: `), is.Message())
 		}
 	}

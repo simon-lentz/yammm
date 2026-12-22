@@ -12,13 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // A row holds at most one temporal position, so nothing else asks for the import or the Date type that it needs.
@@ -89,7 +89,7 @@ func TestMarshal_TheCompiledFileWritesBackWhatTheCLIReads(t *testing.T) {
 func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
 	t.Helper()
 	parsed, result := jsondata.Parse(t.Context(), documentSource, doc)
-	require.NoError(t, diagtest.Err(result), "%s", doc)
+	require.NoError(t, diagnostictest.Err(result), "%s", doc)
 	v := instance.NewValidator(s)
 	g := graph.New(s)
 	for _, typeName := range slices.Sorted(maps.Keys(parsed)) {
@@ -99,10 +99,10 @@ func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
 			require.NoError(t, g.Add(t.Context(), valid), "%s", doc)
 		}
 	}
-	ys, result := diagtest.Issues(t, func() ([]byte, error) {
+	ys, result := diagnostictest.Issues(t, func() ([]byte, error) {
 		return snapshot.Marshal(t.Context(), g.Snapshot())
 	})
-	require.NoError(t, diagtest.Err(result))
+	require.NoError(t, diagnostictest.Err(result))
 	return ys
 }
 
@@ -111,7 +111,7 @@ func readSnapshot(t *testing.T, s schema.Schema, doc []byte) []byte {
 func compositionsOf(t *testing.T, s schema.Schema, doc []byte) [][]string {
 	t.Helper()
 	parsed, result := jsondata.Parse(t.Context(), documentSource, doc)
-	require.NoError(t, diagtest.Err(result), "%s", doc)
+	require.NoError(t, diagnostictest.Err(result), "%s", doc)
 	v := instance.NewValidator(s)
 	sensor, ok := s.Type("Sensor")
 	require.True(t, ok, "no type Sensor")

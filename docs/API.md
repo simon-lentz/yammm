@@ -6,23 +6,23 @@ This document states what no single package states: the conventions that every p
 
 A call that can fail returns `(T, error)`, or an `error` alone when it has no value to return.
 
-**A failure is a `*diag.ResultError`.** A call that judges its input returns every Fatal and Error issue it drew as one `*diag.ResultError`. Any other failure is a plain error with no diagnostic code, such as:
+**A failure is a `*diagnostic.ResultError`.** A call that judges its input returns every Fatal and Error issue it drew as one `*diagnostic.ResultError`. Any other failure is a plain error with no diagnostic code, such as:
 
 - an option the call does not take, or an option, a `cypher.Edition` or a `cypher.TypeConstraints` outside its domain
 - a value or a snapshot that `neo4j` refuses, such as `neo4j.ErrUnrepresentable`
 - a failure of a call that draws no issues, such as `neo4j.CoerceParams`
 
-**Warnings go to a callback, never into the error.** A call that can draw a Warning, Info or Hint takes a `WithWarnings(func(diag.Issue))` option. The callback runs on the calling goroutine, once for each issue in the order found, before the call returns. Without a callback the issues are discarded.
+**Warnings go to a callback, never into the error.** A call that can draw a Warning, Info or Hint takes a `WithWarnings(func(diagnostic.Issue))` option. The callback runs on the calling goroutine, once for each issue in the order found, before the call returns. Without a callback the issues are discarded.
 
 ```go
-var warnings []diag.Issue
-s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diag.Issue) {
+var warnings []diagnostic.Issue
+s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(func(i diagnostic.Issue) {
     warnings = append(warnings, i)
 }))
 if errors.Is(err, schema.E_IMPORT_CYCLE) {
     // The load saw this code among its failures.
 }
-if re, ok := errors.AsType[*diag.ResultError](err); ok {
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
     for issue := range re.Result.Issues() {
         fmt.Fprintln(os.Stderr, issue.Code(), issue.Message())
     }
@@ -34,7 +34,7 @@ if err != nil {
 
 Both reads pass through any number of `%w` tags and through `errors.Join`.
 
-**A cancelled call's error matches its context's error under `errors.Is`.** It also holds a Fatal `E_CONTEXT_CANCELLED`, except from `snapshot.ScanDir` and the `neo4j` calls.
+**An I/O failure and a cancellation keep the error behind them.** `errors.Is` finds that error, and `Issue.Cause` returns it. So `errors.Is(err, fs.ErrNotExist)` is true when `schema.Load` finds no file at its path. A cancelled call's error matches its context's error. It also holds a Fatal `E_CONTEXT_CANCELLED`, except from `snapshot.ScanDir` and the `neo4j` calls.
 
 **Read the error first, then the value.** A value beside an error is a partial answer, and two calls return one:
 
@@ -59,7 +59,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 
 ### Values
 
-`instance`, `graph`, `snapshot` and `neo4j` read and store a property value by one set of rules. This table follows a value through them:
+`instance`, `graph`, `graph/snapshot` and `neo4j` read and store a property value by one set of rules. This table follows a value through them:
 
 | Kind | `instance` accepts | Stored, and written to `.ys` | `neo4j` sends | `gogen` type |
 | ---- | ------------------ | ---------------------------- | ------------- | ------------ |
@@ -116,9 +116,15 @@ A module-style import, such as `import "lib/dep"`, resolves against the module r
 
 A `yammm.mod` file gives imports read access to its directory's whole subtree. A file that holds anything but blank lines and `#` comment lines fails the load with `E_LOAD_MODULE_ROOT_MALFORMED`. An explicit root reads no marker. [SPEC.md](SPEC.md#imports) states the full rule.
 
-Discovery runs for `Load`, the `yammm` command and the language server, so one schema gets one root in all three. `LoadSourcesWithEntry` discovers no root. Its origin is `explicit`, `synthetic` under `schema.WithSyntheticRoot`, or `none`.
+Discovery is part of `Load`. The `yammm` command and the language server call it, so one schema gets one root in all three. `LoadSourcesWithEntry` discovers no root. Its origin is `explicit`, `synthetic` under `schema.WithSyntheticRoot`, or `none`.
 
 An issue about import resolution holds the root and its origin as its `module_root` and `module_root_origin` details.
+
+### Unsaved texts and a load's sources
+
+`schema.WithOverlay(files)` gives `Load` texts that stand in for the files at their paths, such as an editor's unsaved documents. The overlay can hold the entry, and a path in it can name no file on disk.
+
+`schema.WithSourcesTo(&src)` stores the load's `schema.Sources`, also for a load that fails. `src.Reads` names each source the load parsed or an import named, also when the import finds no file.
 
 ### Synthetic source identities
 
@@ -171,7 +177,7 @@ if err := g.Check(ctx); err != nil { // required associations with no target
 snap := g.Snapshot()
 ```
 
-A `Snapshot` is immutable and sorted, and it is what `snapshot` and `neo4j` read. The graph keeps no errors, so a clean `Check` does not mean that every `Add` succeeded.
+A `Snapshot` is immutable and sorted, and it is what `graph/snapshot` and `neo4j` read. The graph keeps no errors, so a clean `Check` does not mean that every `Add` succeeded.
 
 An instance's address is its type and its key as a JSON array, such as `["us","12345"]`. `immutable.Key.String`, `graph.FormatKey` and `Snapshot.InstanceByKey` share that form:
 
@@ -184,7 +190,7 @@ inst, ok := snap.InstanceByKey(typeID, graph.FormatKey("ABC123"))
 
 ## Snapshot Persistence
 
-Package `snapshot` writes a graph snapshot as a `.ys` document and reads it back.
+Package `graph/snapshot` writes a graph snapshot as a `.ys` document and reads it back.
 
 ```go
 data, err := snapshot.Marshal(ctx, snap)
@@ -208,43 +214,45 @@ g := graph.NewFromSnapshot(loaded) // add the records still outstanding
 
 To classify many files without reading their bodies, use `snapshot.ScanDir` and `Header.SchemaHashMatches`. To change a document's metadata and nothing else, use `snapshot.UpdateMetadata`.
 
-Package `snapshot/snapshottest` builds, round-trips and compares snapshots in tests.
+Package `graph/snapshot/snapshottest` builds, round-trips and compares snapshots in tests.
 
 ## Diagnostics
 
-Package `diag` holds the issues that every other package reports. An `Issue` has a severity, a stable code, a message and a place: a span in a schema, a path in instance data, or both. [SPEC.md](SPEC.md#diagnostics) lists the severities and the codes. Match on codes and details, since message text can change.
+Package `diagnostic` holds the issues that every other package reports. An `Issue` has a severity, a stable code, a message and a place: a span in a schema, a path in instance data, or both. [SPEC.md](SPEC.md#diagnostics) lists the severities and the codes. Match on codes and details, since message text can change.
 
 A code is a Go variable of the code's own name, in the lowest package that reports it:
 
 | Package | Codes |
 | ------- | ----- |
-| `diag` | `E_INTERNAL` and `E_CONTEXT_CANCELLED`, which every package can report |
+| `diagnostic` | `E_INTERNAL` and `E_CONTEXT_CANCELLED`, which every package can report |
 | `schema` | The schema, syntax and import codes |
 | `instance` | The instance codes |
 | `graph` | The graph codes, except `E_GRAPH_UNKNOWN_RELATION` |
-| `snapshot` | The snapshot codes, and `E_GRAPH_UNKNOWN_RELATION` |
+| `graph/snapshot` | The snapshot codes, and `E_GRAPH_UNKNOWN_RELATION` |
 | `schema/cypher`, `neo4j` | The Neo4j codes: `E_NEO4J_INVALID_REMOTE_OBJECT` is in `neo4j`, and the others are in `schema/cypher` |
 
 A package can also report a code that a package it imports declares, as `snapshot.Unmarshal` does with `graph.E_DUPLICATE_PK`.
 
-A `diag.Renderer` writes a failure for a person or as JSON:
+A `diagnostic.Renderer` writes a failure for a person or as JSON:
 
 ```go
-renderer := diag.NewRenderer(
-    diag.WithSourceProvider(s.Sources()), // source text for excerpts
-    diag.WithExcerpts(true),
-    diag.WithModuleRoot("/project"), // paths relative to this directory
+renderer := diagnostic.NewRenderer(
+    diagnostic.WithSourceProvider(s.Sources()), // source text for excerpts
+    diagnostic.WithExcerpts(true),
+    diagnostic.WithModuleRoot("/project"), // paths relative to this directory
 )
 fmt.Fprintln(os.Stderr, renderer.FormatResult(re.Result))
 os.Stdout.Write(renderer.FormatResultJSON(re.Result))
 ```
 
+A load that fails returns no schema. Pass `schema.WithSourcesTo(&src)` to the load, and give `src` to `WithSourceProvider`.
+
 A load, the validation of one instance and a snapshot read each store at most 100 failures by default, and keep the most severe. `Result.DroppedCount` states how many were dropped. `errors.Is` and the counts of a `Result` cover the dropped ones too, and `Result.HasCode` does not.
 
-To log a failure, pass the `*diag.ResultError` itself to `slog`. A tagged error logs as plain text:
+To log a failure, pass the `*diagnostic.ResultError` itself to `slog`. A tagged error logs as plain text:
 
 ```go
-if re, ok := errors.AsType[*diag.ResultError](err); ok {
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
     logger.Error("load failed", slog.Any("diagnostic", re))
 }
 ```
@@ -385,7 +393,7 @@ Each release states its changes in a GitHub release note, written once at the ta
 One semver tag covers five surfaces. Each has its own rules for a version bump:
 
 1. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`.
-2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `snapshot` reads. The header states the format's own version, currently `4`.
+2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `graph/snapshot` reads. The header states the format's own version, currently `4`.
 3. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
 4. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
 5. **Command line**: the `yammm` command's commands, operands, flags and exit codes, and the documents it writes.

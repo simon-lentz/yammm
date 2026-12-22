@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -121,9 +121,9 @@ func TestSchema_ResolveDataType(t *testing.T) {
 	}
 }
 
-func issuesOfSource(t *testing.T, src string) []diag.Issue {
+func issuesOfSource(t *testing.T, src string) []diagnostic.Issue {
 	t.Helper()
-	_, res := diagtest.Capture(t, func(warn func(diag.Issue)) (schema.Schema, error) {
+	_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 		return schema.LoadString(t.Context(), src, "m.yammm", schema.WithWarnings(warn))
 	})
 	return slices.Collect(res.Issues())

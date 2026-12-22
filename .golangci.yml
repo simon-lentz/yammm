@@ -89,7 +89,7 @@ linters:
         linters:
           - revive
       # A diagnostic code's variable has the code's own name.
-      - path: "^(diag/code|(schema|schema/cypher|instance|graph|snapshot|neo4j)/errors)\\.go"
+      - path: "^(diagnostic/code|(schema|schema/cypher|instance|graph|graph/snapshot|neo4j)/errors)\\.go"
         linters:
           - revive
       # The standard library has text/template/parse, and no caller imports both.
@@ -154,12 +154,11 @@ linters:
     errchkjson:
       check-error-free-encoding: true
     wrapcheck:
-      # A *diag.ResultError is the module's failure value, and its text is the rendered failures, so a call returns it
-      # unwrapped.
+      # A *diagnostic.ResultError is the module's failure value, and its text is the rendered failures, so a
+      # call returns it unwrapped.
       extra-ignore-sigs:
-        - "diag.Collector).Err() error"
+        - "diagnostic.Collector).Err() error"
         - "cypher.Config).CheckIdentifiers("
-        - "mapping.Labels).CheckIdentifiers("
     paralleltest:
       ignore-missing: true
       ignore-missing-subtests: true

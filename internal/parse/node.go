@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
@@ -29,7 +29,7 @@ type File struct {
 	// the language does not have, outside invariant expressions and annotation arguments. Beside any other
 	// issue the token stream is whole and the tree keeps its shape, though a literal may have no value. A
 	// reader of those two alone refuses a source on Unparsed and on no other diagnostic.
-	Unparsed []diag.Issue
+	Unparsed []diagnostic.Issue
 
 	Imports   []*Import
 	DataTypes []*DataTypeDecl

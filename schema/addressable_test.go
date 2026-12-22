@@ -156,7 +156,7 @@ func TestTagForm_DenotesOneTypeWithinALoad(t *testing.T) {
 }
 
 // An identity from another load can hold a name its schema does not declare.
-func TestTagForm_RendersAnIdentityByItsSchemaPath(t *testing.T) {
+func TestTagForm_RendersAnIdentityByItsSource(t *testing.T) {
 	t.Parallel()
 	s := loadAddrSchema(t)
 	other := loadAddrSchemaWith(t, noSuchType)

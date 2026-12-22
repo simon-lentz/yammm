@@ -1,7 +1,5 @@
 package cypher
 
-import "github.com/simon-lentz/yammm/internal/mapping"
-
 // DropConstraintStatement returns the Cypher that removes the constraint named name, quoted by
 // [QuoteIdentifier]. An index with an OwningConstraint is dropped by dropping that constraint.
 func DropConstraintStatement(name string) string {
@@ -24,5 +22,5 @@ func (i Index) DropStatement() string {
 }
 
 func dropStatement(kind, name string) string {
-	return "DROP " + kind + " " + mapping.QuoteIdentifier(name) + " IF EXISTS"
+	return "DROP " + kind + " " + QuoteIdentifier(name) + " IF EXISTS"
 }

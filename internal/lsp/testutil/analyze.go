@@ -44,7 +44,7 @@ func analyze(tb testing.TB, path string, text []byte) (*analysis.Snapshot, *docs
 	tb.Helper()
 	entry := DocumentAt(path, text)
 	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).Analyze(tb.Context(), entry,
-		[]analysis.Document{entry}, analysis.Load{ModuleRoot: filepath.Dir(entry.Key)})
+		[]analysis.Document{entry}, filepath.Dir(entry.Key))
 	require.NoError(tb, err)
 	return snapshot, &docstate.Snapshot{URI: entry.URI, Version: 1, Text: string(text)}
 }

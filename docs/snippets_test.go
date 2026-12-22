@@ -22,11 +22,11 @@ var g *graph.Graph
 var err error
 var valids []instance.ValidInstance
 var typeID schema.TypeID
-var re *diag.ResultError
+var re *diagnostic.ResultError
 var logger *slog.Logger
 var records []instance.RawInstance
-var onWarning func(diag.Issue)
-var warn func(diag.Issue)
+var onWarning func(diagnostic.Issue)
+var warn func(diagnostic.Issue)
 var c cypher.Config
 var t schema.Type
 var constraintRecords []map[string]any
@@ -41,7 +41,7 @@ var model struct {
 	SerializedSources func() map[string][]byte
 	SerializedEntry   string
 }
-var issue diag.Issue
+var issue diagnostic.Issue
 var span location.Span
 var data map[string]any
 var source string

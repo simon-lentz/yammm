@@ -9,7 +9,7 @@
 //
 //   - [github.com/simon-lentz/yammm/location]: Source identities, positions and spans
 //   - [github.com/simon-lentz/yammm/instance/path]: Instance path formatting
-//   - [github.com/simon-lentz/yammm/diag]: Structured diagnostics with stable error codes
+//   - [github.com/simon-lentz/yammm/diagnostic]: Structured diagnostics with stable error codes
 //   - [github.com/simon-lentz/yammm/immutable]: Immutable collection primitives
 //
 // Primary API — the load, validate, assemble, persist pipeline:
@@ -17,7 +17,7 @@
 //   - [github.com/simon-lentz/yammm/schema]: Type system, constraints, annotations, and schema loading
 //   - [github.com/simon-lentz/yammm/instance]: Instance validation and constraint checking
 //   - [github.com/simon-lentz/yammm/graph]: Instance graph construction and integrity checking
-//   - [github.com/simon-lentz/yammm/snapshot]: Graph snapshot persistence in the .ys format
+//   - [github.com/simon-lentz/yammm/graph/snapshot]: Graph snapshot persistence in the .ys format
 //
 // Generators — an artifact from a schema:
 //
@@ -32,17 +32,17 @@
 // The formatter and the language server are internal packages. Their surfaces
 // are the yammm CLI's fmt and lsp commands.
 //
-// Test helpers: [github.com/simon-lentz/yammm/snapshot/snapshottest] builds
+// Test helpers: [github.com/simon-lentz/yammm/graph/snapshot/snapshottest] builds
 // snapshot fixtures.
 //
 // # Entry Points
 //
 // Schema loading:
 //
-//	s, err := schema.Load(ctx, "path/to/schema.yammm", schema.WithWarnings(func(w diag.Issue) {
+//	s, err := schema.Load(ctx, "path/to/schema.yammm", schema.WithWarnings(func(w diagnostic.Issue) {
 //	    // Each warning, as the load finds it
 //	}))
-//	if re, ok := errors.AsType[*diag.ResultError](err); ok {
+//	if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 //	    // Schema compilation errors; re.Result.HasFatal() reports an I/O failure,
 //	    // a path the load cannot begin from, a cancellation, a header that does
 //	    // not parse, or an internal fault

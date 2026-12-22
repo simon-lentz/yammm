@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -29,10 +28,10 @@ type Symbol struct {
 	Name      string
 	Kind      SymbolKind
 	SourceID  location.SourceID
-	Range     location.Span // the declaration, its doc comment included for the schema
-	Selection location.Span // the name alone
-	Parent    *Symbol       // the enclosing symbol, nil for one at the top
-	TypeKind  typekind.Kind // a type's kind as declared
+	Range     location.Span   // the declaration, its doc comment included for the schema
+	Selection location.Span   // the name alone
+	Parent    *Symbol         // the enclosing symbol, nil for one at the top
+	TypeKind  schema.TypeKind // a type's kind as declared
 	Detail    string
 	Data      any // the loaded schema's record, such as a schema.Type; nil when the load failed
 }
@@ -218,15 +217,15 @@ func (b *indexer) dataTypeNode(dt *parse.DataTypeDecl) *node {
 }
 
 func (b *indexer) typeNode(t *parse.TypeDecl) *node {
-	detail := "type " + t.Name
-	if t.IsAbstract {
-		detail = "abstract " + detail
-	}
-	if t.IsPart {
-		detail = "part " + detail
+	detail, kind := "type "+t.Name, schema.TypeConcrete
+	switch {
+	case t.IsAbstract:
+		detail, kind = "abstract "+detail, schema.TypeAbstract
+	case t.IsPart:
+		detail, kind = "part "+detail, schema.TypePart
 	}
 	n := &node{sym: b.symbol(t.Name, SymbolType, t.Span, t.NameSpan, detail)}
-	n.sym.TypeKind = typekind.Of(t.IsAbstract, t.IsPart)
+	n.sym.TypeKind = kind
 	loaded, ok := schema.Type{}, false
 	if !b.s.IsZero() {
 		loaded, ok = b.s.Type(t.Name)

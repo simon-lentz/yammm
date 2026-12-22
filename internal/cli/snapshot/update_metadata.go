@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 func newUpdateMetadataCmd() *cobra.Command {

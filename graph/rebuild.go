@@ -7,7 +7,6 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/snapparts"
-	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -114,8 +113,8 @@ func tagForms(s schema.Schema) func(schema.TypeID) string {
 }
 
 // compareEdges orders edges by the tuple [Snapshot.Edges] sorts by.
-func compareEdges(o typeorder.Order, a, b Edge) int {
-	if c := o.Compare(a.source.typeID, b.source.typeID); c != 0 {
+func compareEdges(a, b Edge) int {
+	if c := a.source.typeID.Compare(b.source.typeID); c != 0 {
 		return c
 	}
 	if c := cmp.Compare(a.source.primaryKey.String(), b.source.primaryKey.String()); c != 0 {
@@ -124,7 +123,7 @@ func compareEdges(o typeorder.Order, a, b Edge) int {
 	if c := cmp.Compare(a.relation, b.relation); c != 0 {
 		return c
 	}
-	if c := o.Compare(a.target.typeID, b.target.typeID); c != 0 {
+	if c := a.target.typeID.Compare(b.target.typeID); c != 0 {
 		return c
 	}
 	return cmp.Compare(a.target.primaryKey.String(), b.target.primaryKey.String())
@@ -142,8 +141,8 @@ func compareProps(a, b immutable.Properties) int {
 
 // compareUnresolved orders unresolved records by the tuple [Snapshot.Unresolved] sorts by. A source's
 // "absent" or "empty" record under an association carries the empty key.
-func compareUnresolved(o typeorder.Order, a, b UnresolvedEdge) int {
-	if c := o.Compare(a.source.TypeID(), b.source.TypeID()); c != 0 {
+func compareUnresolved(a, b UnresolvedEdge) int {
+	if c := a.source.TypeID().Compare(b.source.TypeID()); c != 0 {
 		return c
 	}
 	if c := cmp.Compare(a.source.PrimaryKey().String(), b.source.PrimaryKey().String()); c != 0 {
@@ -152,15 +151,15 @@ func compareUnresolved(o typeorder.Order, a, b UnresolvedEdge) int {
 	if c := cmp.Compare(a.relation, b.relation); c != 0 {
 		return c
 	}
-	if c := o.Compare(a.targetType, b.targetType); c != 0 {
+	if c := a.targetType.Compare(b.targetType); c != 0 {
 		return c
 	}
 	return cmp.Compare(a.targetKey, b.targetKey)
 }
 
 // compareDuplicates orders duplicate records by the tuple [Snapshot.Duplicates] sorts by.
-func compareDuplicates(o typeorder.Order, a, b Duplicate) int {
-	if c := o.Compare(a.instance.TypeID(), b.instance.TypeID()); c != 0 {
+func compareDuplicates(a, b Duplicate) int {
+	if c := a.instance.TypeID().Compare(b.instance.TypeID()); c != 0 {
 		return c
 	}
 	if c := cmp.Compare(a.instance.PrimaryKey().String(), b.instance.PrimaryKey().String()); c != 0 {

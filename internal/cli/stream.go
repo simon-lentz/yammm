@@ -4,8 +4,8 @@ import (
 	"context"
 	"io/fs"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 )
 
 // untilDone returns op's value, or ctx's cause when ctx ends first, leaving op to end with the process. op
@@ -30,7 +30,7 @@ func untilDone[T any](ctx context.Context, op func() T) (T, error) {
 // E_CONTEXT_CANCELLED issue, as a cancelled parse or validation reports.
 func stopped(op, name string, cause error) error {
 	failure := &fs.PathError{Op: op, Path: name, Err: cause}
-	c := diag.NewCollector(diag.NoLimit)
-	c.Collect(diagbuild.Cancelled(failure, failure.Error()).Build())
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnosticbuild.Cancelled(failure, failure.Error()).Build())
 	return c.Err()
 }

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -23,17 +23,17 @@ func Canonical(val any, c schema.Constraint) (any, error) {
 	resolved := schema.ResolveAlias(c)
 	//exhaustive:enforce
 	switch resolved.Kind() {
-	case schema.KindTimestamp:
+	case schema.ConstraintTimestamp:
 		return canonicalTimestamp(val)
-	case schema.KindUUID:
+	case schema.ConstraintUUID:
 		return canonicalUUID(val)
-	case schema.KindDate:
+	case schema.ConstraintDate:
 		return canonicalDate(val)
-	case schema.KindList:
+	case schema.ConstraintList:
 		return canonicalList(val, as[schema.ListConstraint](resolved).Element())
-	case schema.KindString, schema.KindInteger, schema.KindFloat,
-		schema.KindBoolean, schema.KindEnum, schema.KindPattern,
-		schema.KindVector, schema.KindAlias:
+	case schema.ConstraintString, schema.ConstraintInteger, schema.ConstraintFloat,
+		schema.ConstraintBoolean, schema.ConstraintEnum, schema.ConstraintPattern,
+		schema.ConstraintVector, schema.ConstraintAlias:
 	}
 	return val, nil
 }
@@ -57,9 +57,9 @@ func canonicalTimestamp(val any) (any, error) {
 	case ok:
 		return string(stored), nil
 	case isTime:
-		return val, fmt.Errorf("value: a time.Time renders as %s, which is no RFC 3339 timestamp", diag.QuoteValue(s))
+		return val, fmt.Errorf("value: a time.Time renders as %s, which is no RFC 3339 timestamp", diagnostic.QuoteValue(s))
 	}
-	return val, fmt.Errorf("value: %s is not an RFC 3339 timestamp", diag.QuoteValue(s))
+	return val, fmt.Errorf("value: %s is not an RFC 3339 timestamp", diagnostic.QuoteValue(s))
 }
 
 // timestampTextSize holds a Timestamp's stored text on the stack: no stored text is longer than its layout.
@@ -119,7 +119,7 @@ func canonicalUUID(val any) (any, error) {
 	}
 	u, ok := ParseUUID(s)
 	if !ok {
-		return val, fmt.Errorf("value: %s is not a UUID", diag.QuoteValue(s))
+		return val, fmt.Errorf("value: %s is not a UUID", diagnostic.QuoteValue(s))
 	}
 	return u.String(), nil
 }
@@ -130,7 +130,7 @@ func canonicalDate(val any) (any, error) {
 	if t, ok := val.(time.Time); ok {
 		s, readsBack := DateText(t)
 		if !readsBack {
-			return val, fmt.Errorf("value: a time.Time renders as %s, which is no YYYY-MM-DD date", diag.QuoteValue(s))
+			return val, fmt.Errorf("value: a time.Time renders as %s, which is no YYYY-MM-DD date", diagnostic.QuoteValue(s))
 		}
 		return s, nil
 	}
@@ -140,7 +140,7 @@ func canonicalDate(val any) (any, error) {
 	}
 	t, err := time.Parse(time.DateOnly, s)
 	if err != nil {
-		return val, fmt.Errorf("value: %s is not a YYYY-MM-DD date", diag.QuoteValue(s))
+		return val, fmt.Errorf("value: %s is not a YYYY-MM-DD date", diagnostic.QuoteValue(s))
 	}
 	return t.Format(time.DateOnly), nil
 }
@@ -170,9 +170,9 @@ func canonicalList(val any, elem schema.Constraint) (any, error) {
 func Canonicalizes(c schema.Constraint) bool {
 	resolved := schema.ResolveAlias(c)
 	switch resolved.Kind() {
-	case schema.KindTimestamp, schema.KindUUID, schema.KindDate:
+	case schema.ConstraintTimestamp, schema.ConstraintUUID, schema.ConstraintDate:
 		return true
-	case schema.KindList:
+	case schema.ConstraintList:
 		return Canonicalizes(as[schema.ListConstraint](resolved).Element())
 	default:
 		return false

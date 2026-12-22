@@ -3,7 +3,6 @@ package schema
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/cases"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -21,7 +20,7 @@ func TestResolveImportToRelative_UnrecordedImporterIsAnError(t *testing.T) {
 
 	sid, err := location.SourceIDFromPath(filepath.Join(t.TempDir(), "main.yammm"))
 	require.NoError(t, err)
-	l := newLoader(newLoadConfig(nil), "", "", diag.ModuleRootNone)
+	l := newLoader(newLoadConfig(nil))
 	_, err = l.resolveImportToRelative(sid, "./dep")
 	assert.ErrorIs(t, err, errNoHostPath)
 }
@@ -32,8 +31,8 @@ func TestLoadImport_UnrecordedImporterIsInternal(t *testing.T) {
 
 	sid, err := location.SourceIDFromPath(filepath.Join(t.TempDir(), "main.yammm"))
 	require.NoError(t, err)
-	var warnings []diag.Issue
-	l := newLoader(newLoadConfig([]Option{WithWarnings(func(issue diag.Issue) { warnings = append(warnings, issue) })}), "", "", diag.ModuleRootNone)
+	var warnings []diagnostic.Issue
+	l := newLoader(newLoadConfig([]Option{WithWarnings(func(issue diagnostic.Issue) { warnings = append(warnings, issue) })}))
 	imp := &importDecl{
 		Path:  "./dep",
 		Alias: "dep",
@@ -45,15 +44,15 @@ func TestLoadImport_UnrecordedImporterIsInternal(t *testing.T) {
 	}
 	require.NoError(t, l.loadImport(t.Context(), sid, imp))
 
-	var issues []diag.Issue
+	var issues []diagnostic.Issue
 	for issue := range l.collector.Result().Issues() {
 		issues = append(issues, issue)
 	}
 	require.Len(t, issues, 1)
 	require.Empty(t, warnings)
 	got := issues[0]
-	assert.Equal(t, diag.E_INTERNAL, got.Code())
-	assert.Equal(t, diag.Fatal, got.Severity())
+	assert.Equal(t, diagnostic.E_INTERNAL, got.Code())
+	assert.Equal(t, diagnostic.Fatal, got.Severity())
 	assert.Equal(t, imp.Span, got.Span())
 	assert.Contains(t, got.Message(), errNoHostPath.Error())
 	b, ok := l.imports.byDecl[imp]
@@ -99,40 +98,27 @@ func TestLoad_ARegistryCollisionIsAnInternalFault(t *testing.T) {
 	require.NoError(t, err)
 	depID, err := location.SourceIDFromPath(depPath)
 	require.NoError(t, err)
-	for name, c := range map[string]struct {
-		held location.SourceID
-		want string
-		load func(l *loader) error
-	}{
-		// The message quotes the path as %q does, so a Windows path's separators read escaped.
-		"a file": {held: mainID, want: "register source " + strconv.Quote(mainPath), load: func(l *loader) error {
-			_, err := l.loadFile(t.Context(), mainID, mainPath, mainContent)
-			return err
-		}},
-		"a source": {held: mainID, want: "register source " + mainID.String(), load: func(l *loader) error {
-			_, err := l.loadSource(t.Context(), mainID, mainContent)
-			return err
-		}},
-		"an import": {held: depID, want: "register import source", load: func(l *loader) error {
-			_, err := l.loadFile(t.Context(), mainID, mainPath, mainContent)
-			return err
-		}},
-	} {
+	for name, held := range map[string]location.SourceID{"the entry": mainID, "an import": depID} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			l := newLoader(newLoadConfig(nil), dir, "", diag.ModuleRootDefault)
+			l := newLoader(newLoadConfig(nil))
+			l.setRoot(dir, diagnostic.ModuleRootDefault)
 			defer l.Close()
-			require.NoError(t, l.sourceRegistry.Register(c.held, []byte("other bytes")))
-			require.NoError(t, c.load(l))
-			var internal []diag.Issue
+			require.NoError(t, l.sources.registry.Register(held, []byte("other bytes")))
+			l.holdSource(mainID, mainPath, mainContent)
+			s, err := l.finish(l.loadSource(t.Context(), mainID))
+			assert.True(t, s.IsZero(), "a load that lost a source's bytes gave a schema")
+			require.ErrorIs(t, err, diagnostic.E_INTERNAL)
+			want := "register source " + held.String()
+			var internal []diagnostic.Issue
 			for issue := range l.collector.Result().Issues() {
-				if issue.Code() == diag.E_INTERNAL {
+				if issue.Code() == diagnostic.E_INTERNAL {
 					internal = append(internal, issue)
 				}
 			}
-			if assert.Len(t, internal, 1, "%q %s", c.want, l.collector.Result()) {
-				assert.Equal(t, diag.Fatal, internal[0].Severity(), "%q %s", c.want, l.collector.Result())
-				assert.True(t, strings.HasPrefix(internal[0].Message(), c.want), "E_INTERNAL issues %v, want one Fatal starting %q: %s", internal, c.want, l.collector.Result())
+			if assert.Len(t, internal, 1, "%s", l.collector.Result()) {
+				assert.Equal(t, diagnostic.Fatal, internal[0].Severity())
+				assert.True(t, strings.HasPrefix(internal[0].Message(), want), "%q does not start %q", internal[0].Message(), want)
 			}
 		})
 	}

@@ -11,11 +11,11 @@ import (
 
 	"github.com/tidwall/jsonc"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/clicode"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/jsonstring"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
@@ -41,13 +41,13 @@ type Batch struct {
 // Parse reads data and returns its elements by type name. Every valid type name whose value is an array has
 // an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
 // types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
-func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diag.Result) {
+func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diagnostic.Result) {
 	return parseWith(ctx, source, data, newPositionTable(data))
 }
 
 // parseWith is [Parse] over the caller's position table, so a test can read what the positions cost.
-func parseWith(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diag.Result) {
-	collector := diag.NewCollector(diag.NoLimit)
+func parseWith(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diagnostic.Result) {
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	result := make(map[string]Batch)
 
 	// jsonc writes one byte per input byte, so an offset into its buffer is an offset into data past the
@@ -81,7 +81,7 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 	keys := 0
 	for dec.More() {
 		if err := ctx.Err(); err != nil {
-			collector.Collect(diagbuild.Cancelled(err, fmt.Sprintf("json parse cancelled after %d top-level keys", keys)).Build())
+			collector.Collect(diagnosticbuild.Cancelled(err, fmt.Sprintf("json parse cancelled after %d top-level keys", keys)).Build())
 			return result, collector.Result()
 		}
 
@@ -114,7 +114,7 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 
 		// The document states both arrays' instances, where decoding into a map keeps the last.
 		if _, repeated := seen[typeName]; repeated {
-			collector.Collect(pc.parseError(keySpan, "repeated type key "+diag.QuoteValue(typeName),
+			collector.Collect(pc.parseError(keySpan, "repeated type key "+diagnostic.QuoteValue(typeName),
 				"a type name is a key of the root object once"))
 		}
 		seen[typeName] = struct{}{}
@@ -147,7 +147,7 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 }
 
 // skipMember reads past the value of a refused member. It returns false when the decoder cannot read on.
-func (pc *parseContext) skipMember(dec *json.Decoder, collector *diag.Collector) bool {
+func (pc *parseContext) skipMember(dec *json.Decoder, collector *diagnostic.Collector) bool {
 	var skip json.RawMessage
 	if err := dec.Decode(&skip); err != nil {
 		collector.Collect(pc.parseError(pc.faultSpan(), "error skipping value", err.Error()))
@@ -242,7 +242,7 @@ func describeByte(b []byte) string {
 
 // parseArray reads the array of instances under typeName. It returns the elements, non-nil when the value
 // opened as an array, and false when the decoder cannot read on.
-func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector *diag.Collector) ([]Element, bool) {
+func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector *diagnostic.Collector) ([]Element, bool) {
 	valueStart := int(dec.InputOffset())
 	tok, err := dec.Token()
 	if err != nil {
@@ -286,7 +286,7 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 		repeats, textFaults := pc.scanElement(elemStart, int(dec.InputOffset()))
 		for _, r := range repeats {
 			first := pc.spanAt(r.first).Start
-			collector.Collect(pc.parseError(pc.spanAt(r.at), "repeated member "+diag.QuoteValue(r.name),
+			collector.Collect(pc.parseError(pc.spanAt(r.at), "repeated member "+diagnostic.QuoteValue(r.name),
 				fmt.Sprintf("first at %d:%d; a member name is used once per object", first.Line, first.Column)))
 		}
 		// The element stays a stated instance, whose key a referrer or a repeat still finds.
@@ -352,7 +352,7 @@ const indexedAbove = 16
 // scanElement reads the JSON value in buf[start:end] at every depth. It returns each member name that repeats
 // an earlier name of its object, and each string's [parseContext.textFault]; a name with one is compared with
 // none.
-func (pc *parseContext) scanElement(start, end int) (repeats []repeatedMember, textFaults []diag.Issue) {
+func (pc *parseContext) scanElement(start, end int) (repeats []repeatedMember, textFaults []diagnostic.Issue) {
 	depth := 0
 	for i := start; i < end; i++ {
 		switch pc.buf[i] {
@@ -502,37 +502,37 @@ func decodeName(quoted []byte) []byte {
 
 // textFault returns an E_DATA_PARSE issue at the string buf[open:closing+1] when it holds a byte that is not
 // valid UTF-8 or a \u escape that is half of no surrogate pair. encoding/json reads each as U+FFFD.
-func (pc *parseContext) textFault(open, closing int) (diag.Issue, bool) {
+func (pc *parseContext) textFault(open, closing int) (diagnostic.Issue, bool) {
 	body := pc.buf[open+1 : closing]
 	if at := jsonstring.InvalidUTF8(body); at >= 0 {
 		return pc.parseError(pc.spanAt(open), "string is not valid UTF-8",
 			fmt.Sprintf("byte 0x%02x is not valid UTF-8; encoding/json would read it as U+FFFD", body[at])), true
 	}
 	if bytes.IndexByte(body, '\\') < 0 {
-		return diag.Issue{}, false
+		return diagnostic.Issue{}, false
 	}
 	if at := jsonstring.LoneSurrogate(body); at >= 0 {
 		return pc.parseError(pc.spanAt(open), "string holds a lone surrogate escape",
 			fmt.Sprintf("the escape %s is half of no surrogate pair; encoding/json would read it as U+FFFD", body[at:at+6])), true
 	}
-	return diag.Issue{}, false
+	return diagnostic.Issue{}, false
 }
 
 // parseError creates an E_DATA_PARSE issue at span.
-func (pc *parseContext) parseError(span location.Span, msg, detail string) diag.Issue {
-	return diag.NewIssue(diag.Error, clicode.DataParse, msg).
+func (pc *parseContext) parseError(span location.Span, msg, detail string) diagnostic.Issue {
+	return diagnostic.NewIssue(diagnostic.Error, clicode.DataParse, msg).
 		WithSpan(span).
-		WithDetail(diag.DetailKeyFormat, "json").
-		WithDetail(diag.DetailKeyDetail, detail).
+		WithDetail(diagnostic.DetailKeyFormat, "json").
+		WithDetail(diagnostic.DetailKeyDetail, detail).
 		Build()
 }
 
-func typeTagError(span location.Span, typeName, fault string) diag.Issue {
-	msg := fmt.Sprintf("invalid type name %s: %s", diag.QuoteValue(typeName), fault)
-	return diag.NewIssue(diag.Error, clicode.InvalidTypeTag, msg).
+func typeTagError(span location.Span, typeName, fault string) diagnostic.Issue {
+	msg := fmt.Sprintf("invalid type name %s: %s", diagnostic.QuoteValue(typeName), fault)
+	return diagnostic.NewIssue(diagnostic.Error, clicode.InvalidTypeTag, msg).
 		WithSpan(span).
-		WithDetail(diag.DetailKeyGot, typeName).
-		WithDetail(diag.DetailKeyDetail, fault).
+		WithDetail(diagnostic.DetailKeyGot, typeName).
+		WithDetail(diagnostic.DetailKeyDetail, fault).
 		Build()
 }
 

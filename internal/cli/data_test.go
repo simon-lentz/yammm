@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 	"github.com/simon-lentz/yammm/location"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // A diagnostic and a snapshot must agree on which file they name, however the operator spells it.
@@ -150,19 +150,19 @@ func TestDataFile_ATypeIssueStandsAtTheRootOfTheFirstFileThatStatesTheType(t *te
 
 func TestFailureIssues(t *testing.T) {
 	t.Parallel()
-	held := diag.NewCollector(diag.NoLimit)
-	held.Collect(diag.NewIssue(diag.Error, instance.E_CONSTRAINT_FAIL, "first").Build())
-	held.Collect(diag.NewIssue(diag.Fatal, snapshot.E_SNAPSHOT_MALFORMED, "second").Build())
+	held := diagnostic.NewCollector(diagnostic.NoLimit)
+	held.Collect(diagnostic.NewIssue(diagnostic.Error, instance.E_CONSTRAINT_FAIL, "first").Build())
+	held.Collect(diagnostic.NewIssue(diagnostic.Fatal, snapshot.E_SNAPSHOT_MALFORMED, "second").Build())
 	two := slices.Collect(held.Result().Issues())
 	for _, c := range []struct {
 		name string
 		err  error
-		want []diag.Issue
+		want []diagnostic.Issue
 	}{
 		{"a nil error is the empty result", nil, nil},
 		{"a ResultError is the result it holds", held.Err(), two},
 		{"a wrapped ResultError is the result it holds", fmt.Errorf("call: %w", held.Err()), two},
-		{"any other error is one Fatal E_INTERNAL", errors.New("x"), []diag.Issue{diag.NewIssue(diag.Fatal, diag.E_INTERNAL, "x").Build()}},
+		{"any other error is one Fatal E_INTERNAL", errors.New("x"), []diagnostic.Issue{diagnostic.NewIssue(diagnostic.Fatal, diagnostic.E_INTERNAL, "x").Build()}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -178,7 +178,7 @@ func TestLoadSnapshotFile_ARefusedDocumentHasNoHeader(t *testing.T) {
 	t.Parallel()
 	path := clitest.WriteFile(t, "a.ys", strings.Replace(readFile(t, "testdata/valid_snapshot.ys"), `"name":"Bob"`, `"name":"Rob"`, 1))
 	_, header, err := cli.LoadSnapshotFile(t.Context(), path, loadSchema(t, "testdata/valid.yammm"))
-	_, ok := errors.AsType[*diag.ResultError](err)
+	_, ok := errors.AsType[*diagnostic.ResultError](err)
 	assert.True(t, ok, "%T: %v", err, err)
 	assert.Nil(t, header)
 }

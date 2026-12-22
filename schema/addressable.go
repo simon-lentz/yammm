@@ -7,13 +7,13 @@ func AddressableTag(s Schema, id TypeID) (string, bool) {
 	if s.IsZero() || id.IsZero() {
 		return "", false
 	}
-	if id.SchemaPath() == s.SourceID() {
+	if id.SourceID() == s.SourceID() {
 		if _, ok := s.Type(id.Name()); !ok {
 			return "", false
 		}
 		return id.Name(), true
 	}
-	alias, ok := s.FindImportAlias(id.SchemaPath())
+	alias, ok := s.FindImportAlias(id.SourceID())
 	if !ok {
 		return "", false
 	}

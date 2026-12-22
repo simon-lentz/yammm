@@ -1,12 +1,49 @@
 package schema
 
 import (
+	"fmt"
 	"iter"
 	"slices"
 
-	"github.com/simon-lentz/yammm/internal/typekind"
 	"github.com/simon-lentz/yammm/location"
 )
+
+// TypeKind is the kind a type's declaration states. The zero TypeKind names no kind.
+type TypeKind uint8
+
+const (
+	// TypeConcrete is a type declared with "type".
+	TypeConcrete TypeKind = iota + 1
+	// TypeAbstract is a type declared with "abstract type".
+	TypeAbstract
+	// TypePart is a type declared with "part type".
+	TypePart
+)
+
+func (k TypeKind) String() string {
+	switch k {
+	case TypeConcrete:
+		return "concrete"
+	case TypeAbstract:
+		return "abstract"
+	case TypePart:
+		return "part"
+	default:
+		return fmt.Sprintf("TypeKind(%d)", uint8(k))
+	}
+}
+
+// CanExtend reports whether a type of kind k may extend a type of kind super: an abstract type, or one of
+// k's own kind.
+func (k TypeKind) CanExtend(super TypeKind) bool {
+	return super == TypeAbstract || super == k
+}
+
+// CanHold reports whether a type of kind k may carry a relation of kind rel. A part type carries no
+// association.
+func (k TypeKind) CanHold(rel RelationKind) bool {
+	return rel != RelationAssociation || k != TypePart
+}
 
 // Type is a type definition in a schema. It is immutable.
 type Type struct{ *typeState }
@@ -21,8 +58,7 @@ type typeState struct {
 	span       location.Span
 	nameSpan   location.Span
 	doc        string
-	isAbstract bool
-	isPart     bool
+	kind       TypeKind
 	lostMember bool // the source body may lack a member its author wrote
 
 	properties   []Property
@@ -55,20 +91,14 @@ type typeState struct {
 	sealed bool
 }
 
-func newType(
-	name string,
-	sourceID location.SourceID,
-	span location.Span,
-	doc string,
-	isAbstract, isPart bool,
-) Type {
+func newType(id TypeID, span location.Span, doc string, kind TypeKind) Type {
 	return Type{&typeState{
-		name:       name,
-		sourceID:   sourceID,
+		name:       id.name,
+		schemaName: id.schemaName,
+		sourceID:   id.sourceID,
 		span:       span,
 		doc:        doc,
-		isAbstract: isAbstract,
-		isPart:     isPart,
+		kind:       kind,
 		propByName: make(map[string]Property),
 		relByName:  make(map[string]Relation),
 		relByField: make(map[string]Relation),
@@ -80,7 +110,7 @@ func (t Type) Name() string {
 }
 
 func (t Type) ID() TypeID {
-	return TypeID{schemaPath: t.sourceID, name: t.name}
+	return TypeID{sourceID: t.sourceID, schemaName: t.schemaName, name: t.name}
 }
 
 func (t Type) SourceID() location.SourceID {
@@ -111,16 +141,8 @@ func (t Type) Documentation() string {
 	return t.doc
 }
 
-func (t Type) IsAbstract() bool {
-	return t.isAbstract
-}
-
-func (t Type) IsPart() bool {
-	return t.isPart
-}
-
-func (t Type) kind() typekind.Kind {
-	return typekind.Of(t.isAbstract, t.isPart)
+func (t Type) Kind() TypeKind {
+	return t.kind
 }
 
 // Property returns the own or inherited property with the given name. The match is exact.
@@ -250,13 +272,6 @@ func (t Type) seal() {
 		panic("type: sealed twice")
 	}
 	t.sealed = true
-}
-
-func (t Type) setSchemaName(name string) {
-	if t.sealed {
-		panic("schema: cannot mutate sealed type")
-	}
-	t.schemaName = name
 }
 
 func (t Type) setProperties(properties []Property) {

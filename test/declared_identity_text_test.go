@@ -9,12 +9,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 const (
@@ -54,14 +54,14 @@ func TestMessages_NameADeclaredIdentityWhole(t *testing.T) {
 	s, err := schema.LoadSourcesWithEntry(ctx, map[string][]byte{"vehicles.yammm": []byte(declaredSchema)},
 		"vehicles.yammm", schema.WithSourcesOnly(true), schema.WithSyntheticRoot(declaredRoot))
 	require.NoError(t, err)
-	messages := func(r diag.Result) string {
+	messages := func(r diagnostic.Result) string {
 		var b strings.Builder
 		for issue := range r.Issues() {
 			b.WriteString(issue.Message() + "\n")
 		}
 		return b.String()
 	}
-	wantWhole := func(where string, r diag.Result, want string) {
+	wantWhole := func(where string, r diagnostic.Result, want string) {
 		t.Helper()
 		assert.Contains(t, messages(r), want, where)
 	}
@@ -104,20 +104,20 @@ func TestMessages_NameADeclaredIdentityWhole(t *testing.T) {
 		{old: `"v2"`, replacement: `"v1"`, want: `"` + ref + `"`},
 		{old: `"name":"Garage"`, replacement: `"name":"` + declaredTypeName + `"`, want: "carry one identity " + ref},
 		{old: `"target_type":0`, replacement: `"target_type":1`, want: "targets " + ref},
-		{old: `"year":2020`, replacement: `"year":"x"`, want: "revalidation of " + ref + "[", opts: []snapshot.Option{snapshot.WithRevalidation(diag.Error)}},
+		{old: `"year":2020`, replacement: `"year":"x"`, want: "revalidation of " + ref + "[", opts: []snapshot.Option{snapshot.WithRevalidation(diagnostic.Error)}},
 		{old: `"name":"Garage"`, replacement: `"name":"MissingTypeWithANameRunningPastTheCut"`, want: "names " + declaredSchemaName + "#MissingType"},
 	} {
-		_, r := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+		_, r := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 			return snapshot.Unmarshal(ctx, edit(data, c.old, c.replacement), s, append([]snapshot.Option{snapshot.WithWarnings(warn)}, c.opts...)...)
 		})
 		wantWhole("snapshot.Load", r, c.want)
 	}
 	duplicated := marshal(map[string]any{"vin": "v1"}, map[string]any{"vin": "v1", "year": 2020})
-	_, r := diagtest.Capture(t, func(warn func(diag.Issue)) (graph.Snapshot, error) {
+	_, r := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (graph.Snapshot, error) {
 		return snapshot.Unmarshal(ctx, edit(duplicated, `,"conflict":{"type":0,"key":["v1"]}`, ""), s, snapshot.WithWarnings(warn))
 	})
 	wantWhole("snapshot.Load", r, "("+ref+"[")
-	_, r = diagtest.Issues(t, func() (*snapshot.Info, error) {
+	_, r = diagnostictest.Issues(t, func() (*snapshot.Info, error) {
 		return snapshot.Stat(ctx, edit(data, `"v2"`, `"v1"`))
 	})
 	wantWhole("snapshot.Info", r, `#"`+declaredTypeName[:32]+`"…`)

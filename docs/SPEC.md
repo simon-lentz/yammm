@@ -417,7 +417,7 @@ The language server follows the same rule, and an editor's workspace folder is n
 
 A marker file holds at most 64 KiB, and only blank lines and comment lines. A blank line holds only spaces (U+0020) and tabs (U+0009). A comment line's first byte after its spaces and tabs is `#`. A line ends at U+000A, U+000D or a CR LF pair. Any other content, a byte order mark included, fails the load with `E_LOAD_MODULE_ROOT_MALFORMED`.
 
-**Size:** A schema file that a load reads holds at most 16 MiB (16777216 bytes). A larger one is refused before it is parsed, with `E_LOAD_SOURCE_TOO_LARGE` at Error severity. The report stands at the import declaration, and has no position for the entry file. Text passed to `LoadString` or `LoadSourcesWithEntry` has no limit.
+**Size:** A schema file that a load reads holds at most 16 MiB (16777216 bytes). A larger one is refused before it is parsed, with `E_LOAD_SOURCE_TOO_LARGE` at Error severity. The report stands at the import declaration, and has no position for the entry file. Text passed to `LoadString`, `LoadSourcesWithEntry` or `WithOverlay` has no limit.
 
 **Security:** An import cannot leave the module root. The check follows the rule for the path's text ([File Extension and Conventions](#file-extension-and-conventions)) and precedes every lookup, so it holds for an in-memory source too. The path is cleaned first: `l/../x` is walked as `x`. A `yammm.mod` gives imports read access to its directory's whole subtree.
 
@@ -1971,7 +1971,6 @@ Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnost
 
 - `E_SNAPSHOT_MALFORMED` — the document is not a well-formed snapshot, for one of these reasons:
   - It is not valid JSON, or a required field is missing.
-  - Its header is longer than `MaxHeaderSize`, where `snapshot.ReadHeader` reads.
   - Its outer shape is wrong. The four top-level keys stand in order, each once and none null, with nothing after them. No object repeats a member name, or spells a declared one in another case.
   - A string holds invalid UTF-8, or a surrogate escape that is half of no pair.
   - `created_at` is not an RFC 3339 time, or states a leap second or the zero time. Every reader judges this.

@@ -5,8 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/mapping"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -24,11 +23,34 @@ const (
 
 // String returns the kind's SHOW CONSTRAINTS type under CYPHER 5, and ConstraintKind(n) for any other value.
 func (k ConstraintKind) String() string {
-	if s := constraintKindToRemoteType(k); s != mapping.UnknownRemoteType {
-		return s
+	//exhaustive:enforce
+	switch k {
+	case ConstraintUnique:
+		return "UNIQUENESS"
+	case ConstraintNotNull:
+		return "NODE_PROPERTY_EXISTENCE"
+	case ConstraintType:
+		return "NODE_PROPERTY_TYPE"
+	case ConstraintNodeKey:
+		return "NODE_KEY"
+	case ConstraintRelationshipNotNull:
+		return "RELATIONSHIP_PROPERTY_EXISTENCE"
+	case ConstraintRelationshipType:
+		return "RELATIONSHIP_PROPERTY_TYPE"
+	default:
+		return fmt.Sprintf("ConstraintKind(%d)", int(k))
 	}
-	return fmt.Sprintf("ConstraintKind(%d)", int(k))
 }
+
+// OnRelationship reports whether the kind constrains a relationship type rather than a node label.
+func (k ConstraintKind) OnRelationship() bool {
+	return k == ConstraintRelationshipNotNull || k == ConstraintRelationshipType
+}
+
+// ComposedKeyProperty is the property that holds a part node's composed path, its identity. A part's declared
+// primary key is unique among its siblings alone, so it cannot key the node. No declared property begins with
+// an underscore, so none has this name.
+const ComposedKeyProperty = "_composed_key"
 
 // Constraint is one Neo4j constraint that [Config.Constraints] returns.
 type Constraint struct {
@@ -41,48 +63,44 @@ type Constraint struct {
 }
 
 // Constraints generates the Neo4j 5 constraint statements for s, in a deterministic order; the package doc
-// states which constraints each type gets. A refused schema returns nil beside a *[diag.ResultError]. It
-// takes [WithWarnings], and panics on a zero s.
+// states which constraints each type gets. A refused schema returns nil beside a *[diagnostic.ResultError].
+// It takes [WithWarnings], and panics on a zero s.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
 	if s.IsZero() {
 		panic("cypher.Config.Constraints: zero Schema")
 	}
-	if err := c.check("cypher.Config.Constraints"); err != nil {
-		return nil, err
+	if err := c.Check(); err != nil {
+		return nil, fmt.Errorf("cypher.Config.Constraints: %w", err)
 	}
 	cfg := newCallConfig(opts)
 	if err := c.CheckIdentifiers(s); err != nil {
 		return nil, err
 	}
-	collector := diag.NewCollector(diag.NoLimit)
+	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	collector.RouteWarnings(cfg.warnings)
 
 	c.warnNodeKeyDegraded(collector)
 
 	var constraints []Constraint
-	for t, label := range c.labels().LabeledTypes(s) {
+	for t, label := range c.Labels(s) {
 		constraints = append(constraints, c.constraintsForType(s, t, label, collector)...)
 	}
-	for _, rel := range mapping.Relationships(s) {
+	for _, rel := range relationships(s) {
 		constraints = append(constraints, c.relationshipConstraints(s, rel, collector)...)
 	}
 
 	disambiguateConstraintNames(constraints)
 
-	// The neo4j package's diff decides declarability by the same list.
-	if kinds := c.declarableConstraintKinds(); len(kinds) < len(allConstraintKinds) {
-		filtered := make([]Constraint, 0, len(constraints))
-		omitted := make(map[ConstraintKind]int, len(allConstraintKinds))
-		for _, con := range constraints {
-			if slices.Contains(kinds, con.Kind) {
-				filtered = append(filtered, con)
-				continue
-			}
-			omitted[con.Kind]++
+	total := len(constraints)
+	omitted := make(map[ConstraintKind]int)
+	constraints = slices.DeleteFunc(constraints, func(con Constraint) bool {
+		if c.Edition.CanHold(con.Kind) {
+			return false
 		}
-		warnEditionOmitted(collector, omitted, len(constraints))
-		constraints = filtered
-	}
+		omitted[con.Kind]++
+		return true
+	})
+	warnEditionOmitted(collector, omitted, total)
 
 	if err := collector.Err(); err != nil {
 		return nil, err
@@ -92,10 +110,10 @@ func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, erro
 
 // constraintsForType keys a part's node on its composed path, never on its declared primary key. That key is
 // unique among siblings alone, so a UNIQUE on it would reject legal data.
-func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
+func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
 	var constraints []Constraint
 
-	if t.IsPart() {
+	if t.Kind() == schema.TypePart {
 		constraints = append(constraints, c.composedKeyConstraints(label)...)
 	} else {
 		constraints = append(constraints, c.primaryKeyConstraints(t, label)...)
@@ -111,17 +129,17 @@ func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string,
 // useNodeKeyConstraints is the one source of whether a primary key is a NODE KEY. If the emitters that choose
 // the kind and skip the key's NOT NULL disagreed, a Community key would lose its UNIQUE too.
 func (c Config) useNodeKeyConstraints() bool {
-	return c.NodeKeys && !c.community()
+	return c.NodeKeys && c.Edition.CanHold(ConstraintNodeKey)
 }
 
-func (c Config) warnNodeKeyDegraded(collector *diag.Collector) {
+func (c Config) warnNodeKeyDegraded(collector *diagnostic.Collector) {
 	if !c.NodeKeys || c.useNodeKeyConstraints() {
 		return
 	}
-	issue := diag.NewIssue(diag.Warning, W_NEO4J_NODE_KEY_UNSUPPORTED,
+	issue := diagnostic.NewIssue(diagnostic.Warning, W_NEO4J_NODE_KEY_UNSUPPORTED,
 		"NODE KEY constraints require Neo4j Enterprise; emitting UNIQUE for primary keys instead").
-		WithDetail(diag.DetailKeyFormat, "neo4j").
-		WithDetail(diag.DetailKeyDetail,
+		WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+		WithDetail(diagnostic.DetailKeyDetail,
 			"Community edition supports UNIQUE constraints only, so primary keys are enforced "+
 				"as unique but not as NOT NULL. Target Enterprise to emit NODE KEY.").
 		Build()
@@ -129,7 +147,7 @@ func (c Config) warnNodeKeyDegraded(collector *diag.Collector) {
 }
 
 // warnEditionOmitted reports, once per call, how many constraints of each kind the edition filter dropped.
-func warnEditionOmitted(collector *diag.Collector, omitted map[ConstraintKind]int, total int) {
+func warnEditionOmitted(collector *diagnostic.Collector, omitted map[ConstraintKind]int, total int) {
 	var parts []string
 	dropped := 0
 	for _, k := range allConstraintKinds {
@@ -141,11 +159,11 @@ func warnEditionOmitted(collector *diag.Collector, omitted map[ConstraintKind]in
 	if dropped == 0 {
 		return
 	}
-	issue := diag.NewIssue(diag.Warning, W_NEO4J_EDITION_CONSTRAINT_OMITTED,
+	issue := diagnostic.NewIssue(diagnostic.Warning, W_NEO4J_EDITION_CONSTRAINT_OMITTED,
 		fmt.Sprintf("the target Neo4j edition cannot hold %d of %d constraints; omitting %s",
 			dropped, total, strings.Join(parts, ", "))).
-		WithDetail(diag.DetailKeyFormat, "neo4j").
-		WithDetail(diag.DetailKeyDetail,
+		WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+		WithDetail(diagnostic.DetailKeyDetail,
 			"Community edition supports UNIQUE constraints only: required properties are not "+
 				"enforced as NOT NULL and property types are not enforced by the server. "+
 				"Target Enterprise to emit them.").
@@ -215,24 +233,24 @@ func (c Config) primaryKeyConstraints(t schema.Type, label string) []Constraint 
 // composedKeyConstraints emits UNIQUE and NOT NULL on the composed key the write path assigns to every part
 // node.
 func (c Config) composedKeyConstraints(label string) []Constraint {
-	props := []string{mapping.ComposedKeyProp}
+	props := []string{ComposedKeyProperty}
 	unique := c.buildStatement(label, props, ConstraintUnique,
-		"REQUIRE "+nodeProperty(mapping.ComposedKeyProp)+" IS UNIQUE")
+		"REQUIRE "+nodeProperty(ComposedKeyProperty)+" IS UNIQUE")
 	notNull := c.buildStatement(label, props, ConstraintNotNull,
-		"REQUIRE "+nodeProperty(mapping.ComposedKeyProp)+" IS NOT NULL")
+		"REQUIRE "+nodeProperty(ComposedKeyProperty)+" IS NOT NULL")
 	return []Constraint{
 		{
 			Name:        constraintName(label, props, ConstraintUnique),
 			Kind:        ConstraintUnique,
 			LabelOrType: label,
-			Properties:  []string{mapping.ComposedKeyProp},
+			Properties:  []string{ComposedKeyProperty},
 			Statement:   unique,
 		},
 		{
 			Name:        constraintName(label, props, ConstraintNotNull),
 			Kind:        ConstraintNotNull,
 			LabelOrType: label,
-			Properties:  []string{mapping.ComposedKeyProp},
+			Properties:  []string{ComposedKeyProperty},
 			Statement:   notNull,
 		},
 	}
@@ -242,7 +260,7 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 
 	// A NODE KEY implies its key's NOT NULL, but a part's declared key gets no NODE KEY.
-	useNodeKey := c.useNodeKeyConstraints() && !t.IsPart()
+	useNodeKey := c.useNodeKeyConstraints() && t.Kind() != schema.TypePart
 
 	for prop := range t.AllProperties() {
 		if !prop.IsRequired() || useNodeKey && prop.IsPrimaryKey() {
@@ -263,27 +281,26 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 
 // listTypeConstraints generates IS :: LIST<T> constraints for List properties. It refuses a list whose
 // element Neo4j cannot hold under every setting, the ones that emit no such constraint included.
-func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diag.Collector) []Constraint {
+func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
 	var constraints []Constraint
 	for prop := range t.AllProperties() {
-		lc, ok := schema.ResolveAlias(prop.Constraint()).(schema.ListConstraint)
-		if !ok {
+		if schema.ResolveAlias(prop.Constraint()).Kind() != schema.ConstraintList {
 			continue
 		}
-		elemType, err := mapping.ListElementType(lc.Element())
+		typeExpr, err := PropertyType(prop.Constraint())
 		if err != nil {
-			issue := diag.NewIssue(diag.Error, E_NEO4J_UNSUPPORTED_TYPE,
+			issue := diagnostic.NewIssue(diagnostic.Error, E_NEO4J_UNSUPPORTED_TYPE,
 				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", prop.Name(), schema.TagForm(s, t.ID()), err)).
-				WithDetail(diag.DetailKeyFormat, "neo4j").
-				WithDetail(diag.DetailKeyType, schema.TagForm(s, t.ID())).
-				WithDetail(diag.DetailKeyProperty, prop.Name()).
-				WithDetail(diag.DetailKeyDetail, err.Error()).
+				WithDetail(diagnostic.DetailKeyFormat, "neo4j").
+				WithDetail(diagnostic.DetailKeyType, schema.TagForm(s, t.ID())).
+				WithDetail(diagnostic.DetailKeyProperty, prop.Name()).
+				WithDetail(diagnostic.DetailKeyDetail, err.Error()).
 				Build()
 			collector.Collect(issue)
 			continue
 		}
 		if c.typeConstraintsFor(prop.IsRequired()) {
-			constraints = append(constraints, c.typeConstraint(label, prop.Name(), "LIST<"+elemType+">"))
+			constraints = append(constraints, c.typeConstraint(label, prop.Name(), typeExpr))
 		}
 	}
 	return constraints
@@ -293,8 +310,10 @@ func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string
 func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint {
 	var constraints []Constraint
 	for prop := range t.AllProperties() {
-		typeExpr, ok := neo4jScalarType(prop.Constraint())
-		if ok && c.typeConstraintsFor(prop.IsRequired()) {
+		if schema.ResolveAlias(prop.Constraint()).Kind() == schema.ConstraintList || !c.typeConstraintsFor(prop.IsRequired()) {
+			continue
+		}
+		if typeExpr, err := PropertyType(prop.Constraint()); err == nil {
 			constraints = append(constraints, c.typeConstraint(label, prop.Name(), typeExpr))
 		}
 	}
@@ -317,16 +336,16 @@ func (c Config) typeConstraint(label, prop, typeExpr string) Constraint {
 func (c Config) buildStatement(label string, properties []string, kind ConstraintKind, requireClause string) string {
 	var b strings.Builder
 	b.WriteString("CREATE CONSTRAINT ")
-	b.WriteString(mapping.QuoteIdentifier(constraintName(label, properties, kind)))
+	b.WriteString(QuoteIdentifier(constraintName(label, properties, kind)))
 	b.WriteString(" IF NOT EXISTS FOR (n:")
-	b.WriteString(mapping.QuoteIdentifier(label))
+	b.WriteString(QuoteIdentifier(label))
 	b.WriteString(") ")
 	b.WriteString(requireClause)
 	return b.String()
 }
 
 func nodeProperty(name string) string {
-	return "n." + mapping.QuoteIdentifier(name)
+	return "n." + QuoteIdentifier(name)
 }
 
 // constraintName joins names that can hold underscores, so [disambiguateConstraintNames] settles collisions.
@@ -350,32 +369,6 @@ func constraintName(label string, properties []string, kind ConstraintKind) stri
 	return label + "_" + strings.Join(properties, "_") + "_" + suffix
 }
 
-// neo4jScalarType maps a yammm constraint to a Neo4j property type, or returns false for a List, whose
-// mapping [Config.listTypeConstraints] owns.
-func neo4jScalarType(c schema.Constraint) (string, bool) {
-	//exhaustive:enforce
-	switch schema.ResolveAlias(c).Kind() {
-	case schema.KindString, schema.KindUUID, schema.KindEnum, schema.KindPattern:
-		return "STRING", true
-	case schema.KindInteger:
-		return "INTEGER", true
-	case schema.KindFloat:
-		return "FLOAT", true
-	case schema.KindBoolean:
-		return "BOOLEAN", true
-	case schema.KindTimestamp:
-		return "ZONED DATETIME", true
-	case schema.KindDate:
-		return "DATE", true
-	case schema.KindVector:
-		// The write path sends a list of floats, which Neo4j 2026's native VECTOR type refuses. A list of any
-		// length satisfies this type, so the declared dimension is held by validation alone.
-		return "LIST<FLOAT NOT NULL>", true
-	case schema.KindList, schema.KindAlias:
-	}
-	return "", false
-}
-
 // disambiguateConstraintNames adds a digest to each name two constraints share or that is too long, as
 // [disambiguateIndexNames] does. The name is a statement's first quoted text, so one replacement renames it.
 func disambiguateConstraintNames(constraints []Constraint) {
@@ -396,48 +389,16 @@ func disambiguateConstraintNames(constraints []Constraint) {
 		renamed := uniqueDigestName(c.Name, desiredSemanticKey(c), taken)
 		taken[renamed] = true
 		constraints[i].Name = renamed
-		constraints[i].Statement = strings.Replace(c.Statement, mapping.QuoteIdentifier(c.Name), mapping.QuoteIdentifier(renamed), 1)
+		constraints[i].Statement = strings.Replace(c.Statement, QuoteIdentifier(c.Name), QuoteIdentifier(renamed), 1)
 	}
 }
 
+// desiredSemanticKey sorts the properties, since their order is no part of what a constraint constrains.
 func desiredSemanticKey(con Constraint) string {
-	return mapping.ConstraintKey(con.LabelOrType, constraintKindToRemoteType(con.Kind), con.Properties)
+	return identityKey(con.LabelOrType, con.Kind.String(), slices.Sorted(slices.Values(con.Properties)))
 }
 
-func constraintKindToRemoteType(kind ConstraintKind) string {
-	//exhaustive:enforce
-	switch kind {
-	case ConstraintUnique:
-		return mapping.Uniqueness
-	case ConstraintNotNull:
-		return mapping.NodePropertyExistence
-	case ConstraintType:
-		return mapping.NodePropertyType
-	case ConstraintNodeKey:
-		return mapping.NodeKey
-	case ConstraintRelationshipNotNull:
-		return mapping.RelationshipPropertyExistence
-	case ConstraintRelationshipType:
-		return mapping.RelationshipPropertyType
-	default:
-		return mapping.UnknownRemoteType
-	}
-}
-
-// declarableConstraintKinds returns the kinds whose remote type [mapping.DeclarableConstraintTypes] lists for
-// the edition.
-func (c Config) declarableConstraintKinds() []ConstraintKind {
-	types := mapping.DeclarableConstraintTypes(c.community())
-	var kinds []ConstraintKind
-	for _, k := range allConstraintKinds {
-		if slices.Contains(types, constraintKindToRemoteType(k)) {
-			kinds = append(kinds, k)
-		}
-	}
-	return kinds
-}
-
-// allConstraintKinds lists every [ConstraintKind]. A kind missing from it is never emitted.
+// allConstraintKinds lists every [ConstraintKind], in the order the omission warning counts them.
 var allConstraintKinds = []ConstraintKind{
 	ConstraintUnique, ConstraintNotNull, ConstraintType, ConstraintNodeKey,
 	ConstraintRelationshipNotNull, ConstraintRelationshipType,

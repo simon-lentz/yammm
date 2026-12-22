@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/diagbuild"
+	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -78,7 +78,7 @@ func New(s schema.Schema) *Graph {
 }
 
 // Add adds a validated instance, resolves its associations and resolves the held records that name it. A
-// refusal returns a *[diag.ResultError] and installs nothing, but a duplicate is recorded for
+// refusal returns a *[diagnostic.ResultError] and installs nothing, but a duplicate is recorded for
 // [Snapshot.Duplicates]; the package doc's Errors section lists the codes. Add panics on a zero inst, and on
 // an inst whose [instance.ValidInstance.Type] is not the handle this graph's schema holds.
 // Another load's validator, even one over the same text, builds such an inst.
@@ -111,28 +111,28 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 		panic(name + ": instance was validated under another schema load, or its type is outside this schema's import closure")
 	}
 
-	opCollector := diag.NewCollector(diag.NoLimit)
+	opCollector := diagnostic.NewCollector(diagnostic.NoLimit)
 
 	if err := ctx.Err(); err != nil {
-		opCollector.Collect(diagbuild.Cancelled(err, name+" cancelled: "+err.Error()).Build())
+		opCollector.Collect(diagnosticbuild.Cancelled(err, name+" cancelled: "+err.Error()).Build())
 		return false, opCollector.Err()
 	}
 
 	// A validator refuses a part type at a root, so only a child read out of
 	// [instance.ValidInstance.Composed] arrives here.
 	if !typ.HasPrimaryKey() {
-		issue := diag.NewIssue(diag.Error, E_GRAPH_MISSING_PK,
-			fmt.Sprintf("type %s has no primary key; cannot add to graph", diag.QuoteValue(g.tagForm(typeID)))).
-			WithDetail(diag.DetailKeyType, g.tagForm(typeID))
-		opCollector.Collect(diagbuild.Place(issue, inst.Provenance()).Build())
+		issue := diagnostic.NewIssue(diagnostic.Error, E_GRAPH_MISSING_PK,
+			fmt.Sprintf("type %s has no primary key; cannot add to graph", diagnostic.QuoteValue(g.tagForm(typeID)))).
+			WithDetail(diagnostic.DetailKeyType, g.tagForm(typeID))
+		opCollector.Collect(diagnosticbuild.Place(issue, inst.Provenance()).Build())
 		return false, opCollector.Err()
 	}
 
-	if typ.IsPart() {
-		issue := diag.NewIssue(diag.Error, E_GRAPH_INVALID_COMPOSITION,
-			fmt.Sprintf("part type %s cannot be added directly; add it in its parent's composition", diag.QuoteValue(g.tagForm(typeID)))).
-			WithDetail(diag.DetailKeyType, g.tagForm(typeID))
-		opCollector.Collect(diagbuild.Place(issue, inst.Provenance()).Build())
+	if typ.Kind() == schema.TypePart {
+		issue := diagnostic.NewIssue(diagnostic.Error, E_GRAPH_INVALID_COMPOSITION,
+			fmt.Sprintf("part type %s cannot be added directly; add it in its parent's composition", diagnostic.QuoteValue(g.tagForm(typeID)))).
+			WithDetail(diagnostic.DetailKeyType, g.tagForm(typeID))
+		opCollector.Collect(diagnosticbuild.Place(issue, inst.Provenance()).Build())
 		return false, opCollector.Err()
 	}
 
@@ -165,7 +165,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 			// [Duplicate.Instance] carries no composed children.
 			rejected := newInstance(typeName, typeID, graphInst.PrimaryKey(), graphInst.Properties(), inst.Provenance(), true)
 			g.duplicates = append(g.duplicates, newDuplicate(rejected, existing))
-			opCollector.Collect(diagbuild.DuplicateRoot(typeName, pkString, inst.Provenance(), existing.Provenance()))
+			opCollector.Collect(diagnosticbuild.DuplicateRoot(typeName, pkString, inst.Provenance(), existing.Provenance()))
 			return false, opCollector.Err()
 		}
 	} else {
@@ -199,7 +199,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 
 // Check reports each unresolved record of a required association, as E_UNRESOLVED_REQUIRED. It also
 // judges the invariants of each root [Graph.AddOrMerge] grew in this graph, again at each call, and reports
-// what a validator draws. A failing graph returns a *[diag.ResultError], and a cancelled ctx a Fatal
+// what a validator draws. A failing graph returns a *[diagnostic.ResultError], and a cancelled ctx a Fatal
 // E_CONTEXT_CANCELLED.
 func (g *Graph) Check(ctx context.Context) error {
 	if g == nil {
@@ -210,10 +210,10 @@ func (g *Graph) Check(ctx context.Context) error {
 		panic("graph.Check: nil context")
 	}
 
-	opCollector := diag.NewCollector(diag.NoLimit)
+	opCollector := diagnostic.NewCollector(diagnostic.NoLimit)
 
 	if err := ctx.Err(); err != nil {
-		opCollector.Collect(diagbuild.Cancelled(err, "graph.Check cancelled: "+err.Error()).Build())
+		opCollector.Collect(diagnosticbuild.Cancelled(err, "graph.Check cancelled: "+err.Error()).Build())
 		return opCollector.Err()
 	}
 
@@ -237,25 +237,25 @@ func (g *Graph) Check(ctx context.Context) error {
 			case ReasonEmpty:
 				reason = "association array is empty"
 			default:
-				reason = fmt.Sprintf("target %s[%s] not found", targetType, diag.CutValue(pend.targetKey))
+				reason = fmt.Sprintf("target %s[%s] not found", targetType, diagnostic.CutValue(pend.targetKey))
 			}
 
 			typeName, key := pend.source.TypeName(), pend.source.PrimaryKey().String()
-			builder := diag.NewIssue(diag.Error, E_UNRESOLVED_REQUIRED,
-				fmt.Sprintf("required association %q of %s[%s] is unresolved: %s", pend.relation, typeName, diag.CutValue(key), reason)).
-				WithDetail(diag.DetailKeyType, typeName).
-				WithDetail(diag.DetailKeyPK, key).
-				WithDetail(diag.DetailKeyRelation, pend.relation).
-				WithDetail(diag.DetailKeyJSONField, pend.jsonField).
-				WithDetail(diag.DetailKeyReason, pend.reasonDetail.String())
+			builder := diagnostic.NewIssue(diagnostic.Error, E_UNRESOLVED_REQUIRED,
+				fmt.Sprintf("required association %q of %s[%s] is unresolved: %s", pend.relation, typeName, diagnostic.CutValue(key), reason)).
+				WithDetail(diagnostic.DetailKeyType, typeName).
+				WithDetail(diagnostic.DetailKeyPK, key).
+				WithDetail(diagnostic.DetailKeyRelation, pend.relation).
+				WithDetail(diagnostic.DetailKeyJSONField, pend.jsonField).
+				WithDetail(diagnostic.DetailKeyReason, pend.reasonDetail.String())
 
 			// The absent and empty reasons carry no target to name.
 			if pend.reasonDetail == ReasonTargetMissing {
-				builder = builder.WithDetail(diag.DetailKeyTargetType, targetType).
-					WithDetail(diag.DetailKeyTargetPK, pend.targetKey)
+				builder = builder.WithDetail(diagnostic.DetailKeyTargetType, targetType).
+					WithDetail(diagnostic.DetailKeyTargetPK, pend.targetKey)
 			}
 
-			opCollector.Collect(diagbuild.Place(builder, pend.source.Provenance()).Build())
+			opCollector.Collect(diagnosticbuild.Place(builder, pend.source.Provenance()).Build())
 		}
 	}
 

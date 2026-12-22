@@ -1,8 +1,6 @@
 package schema
 
 import (
-	"regexp"
-
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -10,9 +8,6 @@ import (
 func init() {
 	expr.InvariantExpression = func(inv any) expr.Expression {
 		return inv.(Invariant).expr //nolint:errcheck // each caller passes an Invariant
-	}
-	expr.PatternRegexp = func(constraint any) *regexp.Regexp {
-		return constraint.(PatternConstraint).compiled //nolint:errcheck // each caller passes a PatternConstraint
 	}
 }
 

@@ -2,11 +2,11 @@
 package analysis
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,10 +14,9 @@ import (
 	"time"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/internal/loadopt"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 
@@ -39,8 +38,7 @@ type Document struct {
 	// no load reads.
 	ID location.SourceID
 
-	// Key is the source's host path, which the loader resolves again, or a block's key under the synthetic
-	// root.
+	// Key is the source's host path, which the loader resolves again, or a block's source name.
 	Key string
 
 	Text []byte
@@ -61,15 +59,15 @@ type Snapshot struct {
 	// EntryVersion is the document version at analysis time, which a later edit outdates.
 	EntryVersion int
 
-	// Root is the root the load resolved imports against: a module root directory, or the synthetic root of a
-	// block's load.
+	// Root is the module root the load resolved imports against, or "" for a block and for a load that failed
+	// before it had one.
 	Root string
 
 	// Schema is the loaded schema, zero unless the load succeeded.
 	Schema schema.Schema
 
 	// Result holds all diagnostics from analysis.
-	Result diag.Result
+	Result diagnostic.Result
 
 	// Sources holds every overlay the analysis was given and every other source the load read, whether or not
 	// it produced a schema.
@@ -86,7 +84,7 @@ type Snapshot struct {
 	holder map[location.SourceID]string
 
 	// read holds every source the load parsed or an import named.
-	read map[location.SourceID]loadopt.Read
+	read map[location.SourceID]schema.SourceRead
 }
 
 // Reads reports whether the load parsed the source id or an import named it.
@@ -144,7 +142,7 @@ func (s *Snapshot) ReadsFile(c FileChange) bool {
 		if _, held := s.holder[id]; held {
 			continue
 		}
-		if c.unknown || (!c.id.IsZero() && id == c.id) || under(r.Host) || slices.ContainsFunc(r.Paths, under) {
+		if c.unknown || (!c.id.IsZero() && id == c.id) || under(r.HostPath) || slices.ContainsFunc(r.ImportPaths, under) {
 			return true
 		}
 	}
@@ -166,7 +164,7 @@ func (s *Snapshot) DocumentURI(id location.SourceID) (string, bool) {
 // is written from the host's path, since an identity's own text is in NFC and can name no file or another
 // one.
 func (s *Snapshot) FileURI(id location.SourceID) (string, bool) {
-	host := s.read[id].Host
+	host := s.read[id].HostPath
 	if host == "" {
 		return "", false
 	}
@@ -246,61 +244,58 @@ func NewAnalyzer(logger *slog.Logger) *Analyzer {
 	}
 }
 
-// Analyze loads entry under load and returns a snapshot, also beside an error. The error is not nil only when
-// the result holds a Fatal issue, such as a cancellation, so a schema with Error issues returns nil. open
-// lists every open document, first opened first, each resolved by the caller, and entry's identity is one a
-// document of open holds. Of the documents that hold one identity the first is the source, over the file on
-// disk, and one with the zero ID is skipped.
-func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document, load Load) (*Snapshot, error) {
-	moduleRoot := load.ModuleRoot
+// Analyze loads the schema file entry and returns a snapshot, also beside an error, which is not nil only when
+// the result holds a Fatal issue. open lists every open document, first opened first, entry's among them, each
+// resolved by the caller. Of the documents that hold one identity the first is the source, over the file on
+// disk, and one with the zero ID is skipped. An empty moduleRoot leaves the load to find the root.
+func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document, moduleRoot string) (*Snapshot, error) {
 	a.logger.Debug(
 		"starting analysis",
 		slog.String("entry", entry.Key),
 		slog.String("module_root", moduleRoot),
 		slog.Int("open_count", len(open)),
 	)
-
 	snapshot := newSnapshot(entry, open)
-	snapshot.Root = moduleRoot
-
-	sources := make(map[string][]byte, len(snapshot.holder))
+	overlay := make(map[string][]byte, len(snapshot.holder))
 	for _, doc := range open {
-		// A later twin of its identity, or a refused document.
-		if doc.ID.IsZero() || snapshot.holder[doc.ID] != doc.URI {
-			continue
+		// Not a later twin of its identity, nor a refused document.
+		if !doc.ID.IsZero() && snapshot.holder[doc.ID] == doc.URI {
+			overlay[doc.Key] = doc.Text
 		}
-		sources[doc.Key] = doc.Text
-		_ = snapshot.Sources.Register(doc.ID, doc.Text) //nolint:errcheck // each identity has one holder, so it is registered once
+	}
+	return a.analyze(snapshot, entry, open, func(opts ...schema.Option) (schema.Schema, error) {
+		return schema.Load(ctx, entry.Key, append(opts, schema.WithOverlay(overlay), schema.WithModuleRoot(moduleRoot))...)
+	})
+}
+
+// AnalyzeBlock is [Analyzer.Analyze] for a markdown block, which reads no other source.
+func (a *Analyzer) AnalyzeBlock(ctx context.Context, block Document) (*Snapshot, error) {
+	a.logger.Debug("starting analysis", slog.String("entry", block.Key))
+	open := []Document{block}
+	return a.analyze(newSnapshot(block, open), block, open, func(opts ...schema.Option) (schema.Schema, error) {
+		return schema.LoadString(ctx, string(block.Text), block.Key, opts...)
+	})
+}
+
+// analyze fills snapshot from what load reads.
+func (a *Analyzer) analyze(snapshot *Snapshot, entry Document, open []Document, load func(...schema.Option) (schema.Schema, error)) (*Snapshot, error) {
+	for _, doc := range open {
+		if !doc.ID.IsZero() && snapshot.holder[doc.ID] == doc.URI {
+			_ = snapshot.Sources.Register(doc.ID, doc.Text) //nolint:errcheck // each identity has one holder, so it is registered once
+		}
 	}
 
 	// The load's warnings and failures share one collector under one cap.
 	var loaded schema.Sources
-	collected := diag.NewCollector(analysisIssueLimit)
-	opts := []schema.Option{
-		loadopt.CaptureSources[schema.Option](&loaded),
-		loadopt.CaptureRead[schema.Option](&snapshot.read),
-		schema.WithWarnings(collected.Collect),
-		loadopt.WithImportsAllowed[schema.Option](!load.NoImports),
-	}
-	switch {
-	case load.SyntheticRoot != "":
-		opts = append(opts, schema.WithSyntheticRoot(load.SyntheticRoot))
-	case load.Origin != "" || moduleRoot != "":
-		opts = append(opts, loadopt.ModuleRoot[schema.Option](moduleRoot, cmp.Or(load.Origin, diag.ModuleRootExplicit)))
-	default:
-		opts = append(opts, schema.WithModuleRoot(moduleRoot))
-	}
-	schemaResult, loadErr := schema.LoadSourcesWithEntry(ctx, sources, entry.Key, opts...)
-	// The load takes every option given here, so its error is a *diag.ResultError or nil.
-	if re, ok := errors.AsType[*diag.ResultError](loadErr); ok {
+	collected := diagnostic.NewCollector(analysisIssueLimit)
+	schemaResult, loadErr := load(schema.WithSourcesTo(&loaded), schema.WithWarnings(collected.Collect))
+	// The load takes every option given here, so its error is a *diagnostic.ResultError or nil.
+	if re, ok := errors.AsType[*diagnostic.ResultError](loadErr); ok {
 		collected.Merge(re.Result)
 	}
 	diagResult := collected.Result()
 	snapshot.Schema, snapshot.Result = schemaResult, diagResult
-	if !schemaResult.IsZero() {
-		// The root as the loader resolved it, the spelling its identities share.
-		snapshot.Root = schemaResult.ModuleRoot()
-	}
+	snapshot.Root, snapshot.read = loaded.ModuleRoot(), maps.Collect(loaded.Reads())
 
 	// The loader resolved the entry's key again. When a link moved in between, the symbols, spans and text
 	// are filed under the schema's identity.
@@ -342,7 +337,7 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 			snapshot.SymbolsBySource[id] = symbols.NewIndex(content, id, loadedByID[id])
 		}
 	}
-	snapshot.indexEntry(entry)
+	snapshot.indexEntry()
 
 	if diagResult.HasFatal() {
 		a.logger.Warn(
@@ -356,25 +351,12 @@ func (a *Analyzer) Analyze(ctx context.Context, entry Document, open []Document,
 	a.logger.Debug(
 		"analysis complete",
 		slog.String("entry", entry.Key),
+		slog.String("module_root", snapshot.Root),
 		slog.Bool("ok", counts.Fatal+counts.Errors == 0),
 		slog.Int("issues", diagResult.Len()),
 	)
 
 	return snapshot, nil
-}
-
-// Load configures the load of one analysis.
-type Load struct {
-	// ModuleRoot is the root module-style imports resolve against; "" sets none.
-	ModuleRoot string
-	// SyntheticRoot, when not "", loads every open document under that synthetic root in place of ModuleRoot,
-	// and no source is read from disk.
-	SyntheticRoot string
-	// Origin is where ModuleRoot came from, one of diag's ModuleRoot values; "" reads as explicit. The load
-	// opens an explicit root before it reads a source.
-	Origin string
-	// NoImports refuses every import declaration with one E_IMPORT_NOT_ALLOWED.
-	NoImports bool
 }
 
 // newSnapshot returns the snapshot of an analysis of entry among open, before anything is loaded.
@@ -395,28 +377,25 @@ func newSnapshot(entry Document, open []Document) *Snapshot {
 	return snapshot
 }
 
-// SnapshotForResult builds a snapshot from diagnostics alone, for a document whose path or module root did
-// not resolve. The snapshot has no schema and no symbols. As for [Analyzer.Analyze], the error is not nil
-// only when result holds a Fatal issue.
-func (a *Analyzer) SnapshotForResult(entry Document, open []Document, result diag.Result) (*Snapshot, error) {
-	snapshot := newSnapshot(entry, open)
-	snapshot.Result = result
+// Refused returns the snapshot of the document at uri, whose path the resolver refused with err. It holds one
+// Fatal E_LOAD_IO_FAILURE, no schema and no symbols.
+func Refused(uri string, err error) *Snapshot {
+	snapshot := newSnapshot(Document{URI: uri}, nil)
+	c := diagnostic.NewCollector(diagnostic.NoLimit)
+	c.Collect(diagnostic.NewIssue(diagnostic.Fatal, schema.E_LOAD_IO_FAILURE, err.Error()).Build())
+	snapshot.Result = c.Result()
 	snapshot.LSPDiagnostics = snapshot.convertDiagnostics()
-	if !entry.ID.IsZero() {
-		_ = snapshot.Sources.Register(entry.ID, entry.Text) //nolint:errcheck // a fresh registry refuses no source
-		snapshot.indexEntry(entry)
-	}
-
-	if result.HasFatal() {
-		return snapshot, errors.New("load schema: fatal diagnostics")
-	}
-	return snapshot, nil
+	return snapshot
 }
 
-// indexEntry indexes the entry's open text when no load read it, so its outline survives a refused load.
-func (s *Snapshot) indexEntry(entry Document) {
-	if _, ok := s.SymbolsBySource[s.EntrySourceID]; !ok && s.EntrySourceID == entry.ID && !entry.ID.IsZero() {
-		s.SymbolsBySource[entry.ID] = symbols.NewIndex(entry.Text, entry.ID, schema.Schema{})
+// indexEntry indexes the entry when no load read it, so its outline survives a refused load. It reads the text
+// Sources holds, which converts the index's positions and can be that of the entry's first opened twin.
+func (s *Snapshot) indexEntry() {
+	if s.SymbolIndexAt(s.EntrySourceID) != nil {
+		return
+	}
+	if content, ok := s.Sources.ContentBySource(s.EntrySourceID); ok {
+		s.SymbolsBySource[s.EntrySourceID] = symbols.NewIndex(content, s.EntrySourceID, schema.Schema{})
 	}
 }
 
@@ -476,14 +455,14 @@ func (s *Snapshot) convertDiagnostics() []URIDiagnostic {
 	return uriDiags
 }
 
-func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
+func convertSeverity(sev diagnostic.Severity) *protocol.DiagnosticSeverity {
 	s := protocol.DiagnosticSeverityError
 	switch sev {
-	case diag.Warning:
+	case diagnostic.Warning:
 		s = protocol.DiagnosticSeverityWarning
-	case diag.Info:
+	case diagnostic.Info:
 		s = protocol.DiagnosticSeverityInformation
-	case diag.Hint:
+	case diagnostic.Hint:
 		s = protocol.DiagnosticSeverityHint
 	}
 	return &s
@@ -491,7 +470,7 @@ func convertSeverity(sev diag.Severity) *protocol.DiagnosticSeverity {
 
 // convertRelatedInfo converts related locations to the protocol's form. A location in a source with no URI is
 // left out.
-func (s *Snapshot) convertRelatedInfo(related []diag.RelatedInfo) []protocol.DiagnosticRelatedInformation {
+func (s *Snapshot) convertRelatedInfo(related []diagnostic.RelatedInfo) []protocol.DiagnosticRelatedInformation {
 	var result []protocol.DiagnosticRelatedInformation
 	for _, rel := range related {
 		uri, ok := s.SourceURI(rel.Span.Source)

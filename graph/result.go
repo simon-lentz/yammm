@@ -5,7 +5,6 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/simon-lentz/yammm/internal/typeorder"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -179,9 +178,8 @@ func newSnapshot(
 	unresolved []UnresolvedEdge,
 	attestation *Attestation,
 ) Snapshot {
-	order := typeorder.New(s)
 	// A repeated identity would yield every instance of its type twice.
-	slices.SortFunc(types, order.Compare)
+	slices.SortFunc(types, schema.TypeID.Compare)
 	types = slices.CompactFunc(types, func(a, b schema.TypeID) bool { return a == b })
 
 	for _, insts := range instances {
@@ -189,9 +187,9 @@ func newSnapshot(
 			return cmp.Compare(a.PrimaryKey().String(), b.PrimaryKey().String())
 		})
 	}
-	slices.SortFunc(edges, func(a, b Edge) int { return compareEdges(order, a, b) })
-	slices.SortFunc(duplicates, func(a, b Duplicate) int { return compareDuplicates(order, a, b) })
-	slices.SortFunc(unresolved, func(a, b UnresolvedEdge) int { return compareUnresolved(order, a, b) })
+	slices.SortFunc(edges, compareEdges)
+	slices.SortFunc(duplicates, compareDuplicates)
+	slices.SortFunc(unresolved, compareUnresolved)
 
 	snap := &snapshotState{
 		schema:        s,

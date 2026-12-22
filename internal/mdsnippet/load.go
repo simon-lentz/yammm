@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
@@ -21,8 +21,8 @@ const syntheticRoot = "snippet://docs"
 const entryKey = "snippet.yammm"
 
 type loadResult struct {
-	failures []diag.Issue
-	all      []diag.Issue
+	failures []diagnostic.Issue
+	all      []diagnostic.Issue
 }
 
 // load loads text as an in-memory entry and collects every issue the load draws.
@@ -30,14 +30,14 @@ func load(text string) loadResult {
 	sources := siblings(text)
 	sources[entryKey] = []byte(text)
 
-	issues := diag.NewCollector(diag.NoLimit)
+	issues := diagnostic.NewCollector(diagnostic.NoLimit)
 	_, err := schema.LoadSourcesWithEntry(context.Background(), sources, entryKey,
 		schema.WithSyntheticRoot(syntheticRoot), schema.WithWarnings(issues.Collect))
 
 	var res loadResult
 	if err != nil {
-		// With a synthetic root alone, every failure is a *diag.ResultError.
-		re, _ := errors.AsType[*diag.ResultError](err)
+		// With a synthetic root alone, every failure is a *diagnostic.ResultError.
+		re, _ := errors.AsType[*diagnostic.ResultError](err)
 		res.failures = slices.Collect(re.Result.Errors())
 		issues.Merge(re.Result)
 	}

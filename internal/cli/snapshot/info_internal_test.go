@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diag"
-	"github.com/simon-lentz/yammm/internal/diagtest"
+	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/graph/snapshot"
+	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
-	"github.com/simon-lentz/yammm/snapshot"
 )
 
 // No entry read before the cancellation stands beside the fatal issue.
@@ -25,7 +25,7 @@ func TestScanDir_ACancellationAtAnyCheckReturnsItsCauseAlone(t *testing.T) {
 	checks := yammmtest.CountChecks(t.Context(), func(ctx context.Context) {
 		entries, res := scanDir(ctx, dir)
 		assert.Len(t, entries, 3)
-		assert.NoError(t, diagtest.Err(res))
+		assert.NoError(t, diagnostictest.Err(res))
 	})
 	require.Greater(t, checks, int64(2), "no check comes after the scan read a file")
 
@@ -33,9 +33,9 @@ func TestScanDir_ACancellationAtAnyCheckReturnsItsCauseAlone(t *testing.T) {
 		entries, res := scanDir(ctx, dir)
 		if res.HasFatal() {
 			assert.Empty(t, entries)
-			assert.True(t, res.HasCode(diag.E_CONTEXT_CANCELLED))
+			assert.True(t, res.HasCode(diagnostic.E_CONTEXT_CANCELLED))
 			assert.False(t, res.HasCode(snapshot.E_SNAPSHOT_IO))
 		}
-		return diagtest.Err(res)
+		return diagnostictest.Err(res)
 	})
 }

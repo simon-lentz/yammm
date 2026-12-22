@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/simon-lentz/yammm/diag"
+	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 )
 
@@ -23,7 +23,7 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 	cmd.SetErr(stderr)
 	found, err := executeC(cmd)
 	if failure, ok := cli.FailureResult(err); ok && jsonRequested(found, args) {
-		_ = cli.RenderResult(stderr, diag.NewRenderer(), cli.FormatJSON, failure)
+		_ = cli.RenderResult(stderr, diagnostic.NewRenderer(), cli.FormatJSON, failure)
 	} else {
 		cli.ReportError(stderr, err)
 	}

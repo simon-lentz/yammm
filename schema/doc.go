@@ -14,10 +14,10 @@
 //
 //	s, err := schema.LoadSourcesWithEntry(ctx, sources, entryPath, schema.WithModuleRoot(moduleRoot))
 //
-// A load that fails returns a zero Schema and, save for an option it refuses, a *[diag.ResultError] holding
-// its failures, read with errors.AsType and tested by code with errors.Is. A Fatal failure, which
-// [diag.Result.HasFatal] reports on the error's Result, is a load that could not start or finish for one of
-// these reasons:
+// A load that fails returns a zero Schema and, save for an option it refuses, a *[diagnostic.ResultError]
+// holding its failures, read with errors.AsType and tested by code with errors.Is. A Fatal failure, which
+// [diagnostic.Result.HasFatal] reports on the error's Result, is a load that could not start or finish for
+// one of these reasons:
 //
 //   - an I/O failure, a cancellation, or an internal fault (E_INTERNAL)
 //   - no sources, an entry path that names none, a source key the loader refuses, or two keys that name one
@@ -25,8 +25,10 @@
 //   - a source name that is not valid UTF-8 or holds a character that does not print
 //   - a source whose header cannot be parsed (E_SYNTAX)
 //
-// The error holds at most 100 failures the load collected, and a Fatal that ended the load beside them. A
-// warning, info or hint reaches the caller through [WithWarnings] alone.
+// The error holds at most 100 failures the load collected, and a Fatal that ended the load beside them. An I/O
+// failure keeps the host's error, so errors.Is(err, fs.ErrNotExist) is true when [Load] finds no file at its
+// path. [WithSourcesTo] gives the sources of a load that fails, and a warning, info or hint reaches the caller
+// through [WithWarnings] alone.
 //
 // # Module Root
 //
@@ -37,8 +39,8 @@
 //
 // # Source Keys and Synthetic Roots
 //
-// A source key of [LoadSourcesWithEntry] names a file. An empty key, a root, a bare Windows volume, and a key that
-// ends in a separator or in a "." or ".." element are refused with E_LOAD_IO_FAILURE.
+// A source key of [LoadSourcesWithEntry] or [WithOverlay] names a file. An empty key, a root, a bare Windows
+// volume, and a key that ends in a separator or in a "." or ".." element are refused with E_LOAD_IO_FAILURE.
 //
 // Under [WithSyntheticRoot] a source keyed "a/b.yammm" has the identity "embedded://app/a/b.yammm" on every
 // host. A key that is absolute once cleaned, holds a backslash, or holds a character that does not print is
