@@ -266,6 +266,45 @@ func TestSource_BeginsEachDeclarationOnALine(t *testing.T) {
 	})
 }
 
+func TestSource_IndentsTheLinesInsideABracket(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 100)
+	checkLayouts(t, []layout{
+		{
+			"a type annotation's arguments",
+			typeHead + "\t@@fulltext(\ntitle, // first\n\t\t\tstate,\n\t\t)\n}\n",
+			typeHead + "\t@@fulltext(\n\t\ttitle, // first\n\t\tstate,\n\t)\n}\n",
+		},
+		kept("a property annotation's argument", typeHead+"\tv Vector[3] @vector(\n\t\tcosine\n\t)\n}\n"),
+		kept("a bound", typeHead+"\tn Integer[\n\t\t1, // low\n\t\t9\n\t] required\n}\n"),
+		kept("a multiplicity", typeHead+"\t--> R (\n\t\tone\n\t) T\n}\n"),
+		kept("an element type", typeHead+"\tx List<\n\t\tList<\n\t\t\tString\n\t\t>\n\t>\n}\n"),
+		kept("two brackets opened on one line", typeHead+"\tx List<Enum[\n\t\t\"a\", // c\n\t\t\"b\"\n\t]>\n}\n"),
+		kept("a bracket on an edge property", typeHead+"\t--> R (one) T {\n\t\tn Integer[\n\t\t\t1, 9\n\t\t]\n\t}\n}\n"),
+		kept("a bracket on a data type", fileHead+"type A = Pattern[\n\t\"a\" // re\n]\n"),
+		kept("a bracket opened on a closer's line", typeHead+"\tv Vector[\n\t\t3\n\t] @vector(\n\t\tcosine\n\t)\n}\n"),
+		{
+			"a bracket opened after an Enum that is joined",
+			typeHead + "\tk Enum[\n\t\t\"a\", \"b\"] @x(\n\t\tcosine\n\t)\n}\n",
+			typeHead + "\tk Enum[\"a\", \"b\"] @x(\n\t\tcosine\n\t)\n}\n",
+		},
+		{
+			"a bracket opened after an Enum that is wrapped",
+			typeHead + "\tk Enum[\n\t\t\"" + long + "\", \"b\"] @x(\n\t\tcosine\n\t)\n}\n",
+			typeHead + "\tk Enum[\n\t\t\"" + long + "\",\n\t\t\"b\",\n\t] @x(\n\t\tcosine\n\t)\n}\n",
+		},
+	})
+}
+
+func TestSource_AlignsPastBlanksThatEndTheFile(t *testing.T) {
+	t.Parallel()
+	checkLayouts(t, []layout{{
+		"blanks after the last declaration",
+		fileHead + "type A = Integer // c\ntype Bb = String \t\n",
+		fileHead + "type A  = Integer // c\ntype Bb = String\n",
+	}})
+}
+
 func TestSource_RewritesTheWhiteSpaceADocumentationLeavesOut(t *testing.T) {
 	t.Parallel()
 	above := func(comment string) string { return fileHead + comment + "\ntype T {\n}\n" }

@@ -35,8 +35,10 @@
 //
 //  1. Token-stream rewriting: canonical spacing and indentation. Each file-scope declaration, its doc comment
 //     first, and each type-body member starts a line. A type's head through "extends" stands on one line, and
-//     so do an Enum type's "Enum" and "[", unless a comment stands between. An Enum type's value lines and an
-//     extends clause's parent lines stand one level deeper. An invariant's expression keeps its own spacing.
+//     so do an Enum type's "Enum" and "[", unless a comment stands between. A line inside a "(", "[" or "<" stands
+//     one level deeper than the line that opens it, and a closer that begins a line stands level with that
+//     line. An extends clause's parent lines stand one level deeper than the type. An invariant's expression
+//     keeps its own spacing.
 //  2. Blank line collapsing.
 //  3. Line wrapping: an Enum type or an extends clause too wide for one line is written one item a line with a
 //     trailing comma, and one written over several lines is joined, without the comma, when it fits. A list
@@ -47,8 +49,8 @@
 //  5. Text finalization: no white space ends a line, no blank line ends the file, and a newline does.
 //
 // Phase 1 records what the lexer and the parse tree say of each line as it emits it, and phases 2 to 4 read
-// that record. Phase 3 builds lines from pieces of others, so when it changed the text, phase 4 reads
-// records built by parsing that text.
+// that record. Phase 3 builds lines from pieces of others, so when it changed the text, phase 1 runs
+// again over that text for phase 4.
 //
 // # Annotations
 //
