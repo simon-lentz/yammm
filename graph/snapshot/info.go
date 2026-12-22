@@ -3,6 +3,7 @@ package snapshot
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -137,13 +138,9 @@ func Stat(ctx context.Context, data []byte) (*Info, error) {
 	}, sd.collector.Err()
 }
 
-// MaxHeaderSize is the most bytes of a document [ReadHeader] reads to the end of the types table. It refuses
-// a longer read with E_SNAPSHOT_MALFORMED. [Stat], [Unmarshal] and [UpdateMetadata] cap no input.
-const MaxHeaderSize = 16 * 1024 * 1024
-
-// ReadHeader reads a .ys document's header and types table from r, within [MaxHeaderSize] bytes, without
-// decoding the body or verifying the integrity hash. It accepts a schema hash algorithm this package does not
-// read, and [Header.SchemaHashMatches] compares the header with a loaded schema. It returns nil and a
+// ReadHeader reads a .ys document's header and types table from r, without decoding the body or verifying the
+// integrity hash. It accepts a schema hash algorithm this package does not read, and
+// [Header.SchemaHashMatches] compares the header with a loaded schema. It returns nil and a
 // *[diagnostic.ResultError] for a header it refuses: a truncated one is E_SNAPSHOT_MALFORMED, and an error
 // from r a Fatal E_SNAPSHOT_IO.
 func ReadHeader(ctx context.Context, r io.Reader) (*Header, error) {
@@ -158,27 +155,23 @@ func ReadHeader(ctx context.Context, r io.Reader) (*Header, error) {
 
 // readHeader is [ReadHeader] with no context.
 func readHeader(r io.Reader) (*Header, error) {
-	lr := newLimitReader(r, MaxHeaderSize)
+	input := &errorKeeper{r: r}
 	cfg := newConfig(nil)
 	cfg.headerOnly = true
 	// The decoder keeps no bytes it has decoded, so the text rule reads this copy.
 	var read bytes.Buffer
-	sd := newStreamDecoderFromReader(io.TeeReader(lr, &read), schema.Schema{}, cfg)
+	sd := newStreamDecoderFromReader(io.TeeReader(input, &read), schema.Schema{}, cfg)
 
 	if err := sd.decodeHeader(); err != nil {
-		if lr.readErr != nil {
+		if input.err != nil {
 			sd.collector.Collect(diagnostic.NewIssue(diagnostic.Fatal, E_SNAPSHOT_IO,
-				"read header: "+lr.readErr.Error()).
-				WithDetail(diagnostic.DetailKeyDetail, lr.readErr.Error()).
-				WithCause(lr.readErr).
+				"read header: "+input.err.Error()).
+				WithDetail(diagnostic.DetailKeyDetail, input.err.Error()).
+				WithCause(input.err).
 				Build())
 			return nil, sd.collector.Err()
 		}
-		msg := err.Error()
-		if lr.exceeded {
-			msg = fmt.Sprintf("header exceeded MaxHeaderSize (%d bytes)", MaxHeaderSize)
-		}
-		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, msg).Build())
+		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_SNAPSHOT_MALFORMED, err.Error()).Build())
 		return nil, sd.collector.Err()
 	}
 	if sd.collector.HasErrors() {
@@ -191,6 +184,21 @@ func readHeader(r io.Reader) (*Header, error) {
 
 	h := sd.decodedHeader()
 	return &h, nil
+}
+
+// errorKeeper keeps the first error of r that is no truncation, since the JSON decoder drops one returned
+// beside data.
+type errorKeeper struct {
+	r   io.Reader
+	err error
+}
+
+func (k *errorKeeper) Read(p []byte) (int, error) {
+	n, err := k.r.Read(p)
+	if err != nil && k.err == nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		k.err = err
+	}
+	return n, err //nolint:wrapcheck // io.Reader pass-through: callers depend on unwrapped io.EOF and io.ErrUnexpectedEOF sentinels.
 }
 
 func (sd *streamDecoder) decodedHeader() Header {

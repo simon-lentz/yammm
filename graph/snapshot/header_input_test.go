@@ -18,41 +18,19 @@ import (
 	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
-// The document whose types table ends at the limit is read, and one a byte longer is refused.
-func TestReadHeader_ReadsUpToMaxHeaderSizeAndNoFurther(t *testing.T) {
+func TestHeaderReaders_ReadAHeaderOfAnySize(t *testing.T) {
 	t.Parallel()
-	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
+	// The 17 MiB header is read on one goroutine, and the detector multiplies each byte.
 	raceskip.Skip(t)
-	ctx := t.Context()
-	sized := func(pad int) []byte {
-		return makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"big": strings.Repeat("x", pad)}))
-	}
-	typesEnd := func(data []byte) int {
-		at := bytes.Index(data, []byte(`"types":`))
-		return at + bytes.IndexByte(data[at:], ']') + 1
-	}
-	pad := snapshot.MaxHeaderSize - typesEnd(sized(0))
-	require.Equal(t, snapshot.MaxHeaderSize, typesEnd(sized(pad)))
-	_, err := snapshot.ReadHeader(ctx, bytes.NewReader(sized(pad)))
-	require.NoError(t, err)
-	_, res := headerIssues(t, bytes.NewReader(sized(pad+1)))
-	assert.Contains(t, res.String(), "header exceeded MaxHeaderSize")
-}
-
-// A read stops at the cap whether or not the input goes on, and only an input that goes on is over it.
-func TestReadHeader_ATruncationAtMaxHeaderSizeReadsAsOne(t *testing.T) {
-	t.Parallel()
-	raceskip.Skip(t)
-	ctx := t.Context()
-	data := makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"big": strings.Repeat("x", snapshot.MaxHeaderSize)}))
-	for length, want := range map[int]string{
-		snapshot.MaxHeaderSize - 1: "unexpected EOF",
-		snapshot.MaxHeaderSize:     "unexpected EOF",
-		snapshot.MaxHeaderSize + 1: fmt.Sprintf("header exceeded MaxHeaderSize (%d bytes)", snapshot.MaxHeaderSize),
-	} {
-		_, err := snapshot.ReadHeader(ctx, bytes.NewReader(data[:length]))
-		require.ErrorIs(t, err, snapshot.E_SNAPSHOT_MALFORMED, "%d bytes", length)
-		assert.Contains(t, err.Error(), want, "%d bytes", length)
+	want := strings.Repeat("x", 17<<20)
+	doc := makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"big": want}))
+	for _, r := range headerReaders {
+		t.Run(r.name, func(t *testing.T) {
+			t.Parallel()
+			h, res := r.read(t, doc)
+			require.Zero(t, res.Len(), "%s", res)
+			assert.True(t, h.Metadata["big"] == want, "the value is not whole") //nolint:testifylint // a diff of 17 MiB
+		})
 	}
 }
 
@@ -72,7 +50,6 @@ type errReader struct{ err error }
 func (er *errReader) Read(_ []byte) (int, error) { return 0, er.err }
 
 func TestReadHeader_ReaderErrors(t *testing.T) {
-	// A truncation is a malformed document, on disk or in transit. Any other reader error is an I/O failure.
 	cases := []struct {
 		name string
 		err  error
@@ -120,7 +97,6 @@ func (r *bytesThenErrors) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// The JSON decoder drops an error returned beside data.
 func TestReadHeader_ReportsTheFirstReaderError(t *testing.T) {
 	first, second := errors.New("first failure"), errors.New("second failure")
 	r := &bytesThenErrors{data: []byte(`{"yammm_snapshot":`), errs: []error{first, second}}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +15,6 @@ import (
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/jsondata"
-	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -196,9 +196,13 @@ func LoadSnapshotFile(ctx context.Context, path string, s schema.Schema) (graph.
 	if err != nil {
 		return graph.Snapshot{}, nil, fmt.Errorf("read snapshot file: %w", err)
 	}
-	snap, header, err := snapread.UnmarshalWithHeader(ctx, data, s)
+	snap, err := snapshot.Unmarshal(ctx, data, s)
 	if err != nil {
 		return graph.Snapshot{}, nil, err
 	}
-	return snap, header.(*snapshot.Header), nil
+	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(data))
+	if err != nil {
+		return graph.Snapshot{}, nil, err
+	}
+	return snap, header, nil
 }

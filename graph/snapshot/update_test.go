@@ -2,7 +2,6 @@ package snapshot_test
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
-	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -342,8 +340,7 @@ func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 	}
 }
 
-// A header past [snapshot.MaxHeaderSize], which ReadHeader refuses, is updated and keeps its created_at. An
-// indent may hold a line feed of its own.
+// An indent may hold a line feed of its own.
 func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "test")
@@ -369,29 +366,6 @@ func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestUpdateMetadata_UpdatesAHeaderPastMaxHeaderSize(t *testing.T) {
-	t.Parallel()
-	// The race detector multiplies the cost of scanning the 16 MiB header.
-	raceskip.Skip(t)
-	ctx := t.Context()
-	stamped := time.Date(2026, 8, 17, 14, 0, 0, 123456789, time.FixedZone("", 2*60*60))
-	big := strings.Repeat("x", snapshot.MaxHeaderSize)
-	data := makeSnapshotBytes(t, snapshot.WithCreatedAt(stamped), snapshot.WithMetadata(map[string]string{"big": big}))
-	spaced := editOnce(t, data, `},"types":`, `} ,"types":`)
-	spaced = rehashDocument(t, spaced)
-	_, err := snapshot.ReadHeader(ctx, bytes.NewReader(spaced))
-	require.Error(t, err, "ReadHeader accepted a header past MaxHeaderSize; the fixture tests nothing")
-
-	out, err := snapshot.UpdateMetadata(ctx, spaced, yammmtest.ReplaceMetadata(map[string]string{"big": big, "stage": "done"}))
-	require.NoError(t, err)
-	info, err := snapshot.Stat(ctx, out)
-	require.NoError(t, err)
-	assert.True(t, info.CreatedAt.Equal(stamped), "created_at %s, want %s", info.CreatedAt, stamped)
-	assert.Equal(t, []string{"big", "stage"}, slices.Sorted(maps.Keys(info.Metadata)))
-	assert.Equal(t, sha256.Sum256([]byte(big)), sha256.Sum256([]byte(info.Metadata["big"])), "the big value is not whole")
-	assert.Contains(t, string(out), `"created_at":"2026-08-17T14:00:00.123456789+02:00"`)
 }
 
 // Under the race detector the calls also prove that they share the input without a write to it.

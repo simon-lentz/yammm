@@ -1,12 +1,10 @@
 package snapshot_test
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,10 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
-	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -117,23 +113,6 @@ func TestSave_AFlagOverridesTheHeaderIntoCarries(t *testing.T) {
 	info := statFile(t, base)
 	assert.False(t, info.CreatedAt.Before(before), "created_at %s is before the save", info.CreatedAt)
 	assert.Equal(t, map[string]string{"env": "staging", "owner": "simon"}, info.Metadata)
-}
-
-// A header read refuses a header past [snapshot.MaxHeaderSize], and the load accepts it.
-func TestSave_IntoCarriesAHeaderPastTheHeaderCap(t *testing.T) {
-	t.Parallel()
-	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
-	raceskip.Skip(t)
-	want := map[string]string{"big": strings.Repeat("x", snapshot.MaxHeaderSize), "env": "prod"}
-	base := clitest.Save(t, "--timestamp", "-m", "big="+want["big"], "-m", "env=prod", validSchema, peopleData)
-	before := statFile(t, base)
-	require.False(t, before.CreatedAt.IsZero())
-
-	r := clitest.Run(t, "snapshot", "save", validSchema, carolData, "--into", base)
-	require.Equal(t, cli.ExitOK, r.Code, r.Stderr)
-	after := statFile(t, base)
-	assert.True(t, after.CreatedAt.Equal(before.CreatedAt), "created_at = %s, want %s", after.CreatedAt, before.CreatedAt)
-	assert.True(t, maps.Equal(want, after.Metadata), "metadata keys %v", slices.Sorted(maps.Keys(after.Metadata)))
 }
 
 func TestSave_IntoMergesEveryType(t *testing.T) {

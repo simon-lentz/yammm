@@ -25,7 +25,9 @@
 // second or the zero time.
 //
 // [ReadHeader] and [ScanDir] stop at the end of the types table. They judge the strings up to it, and refuse
-// a top level that is no object, a first section other than the header and a missing types section.
+// a top level that is no object, a first section other than the header and a missing types section. No call
+// caps its input. An [io.LimitReader] bounds what ReadHeader reads, and a header it cuts is refused as a
+// truncated one.
 //
 // [Unmarshal] and [Verify] also refuse a document that breaks a fact of the graph package doc's "Structural
 // facts", or holds two roots at one address ([graph.E_DUPLICATE_PK]). No option excuses them. [Stat] runs
@@ -65,8 +67,7 @@
 //
 // [UpdateMetadata] keeps the bytes of every header member except metadata and integrity_hash. It writes the
 // members in the order and the indent [Marshal] writes, and a member the format does not declare after them.
-// [MaxHeaderSize] does not bind it. It decodes no instance, so a body [Unmarshal] refuses for its instances is
-// updated and still refused.
+// It decodes no instance, so a body [Unmarshal] refuses for its instances is updated and still refused.
 //
 // # Errors
 //

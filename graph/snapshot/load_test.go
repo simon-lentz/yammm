@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,7 +17,6 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/internal/snapread"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -81,23 +79,6 @@ func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 			yammmtest.AssertCancelledCallsUnwrap(t, call)
 		})
 	}
-}
-
-func TestUnmarshalWithHeader_ReturnsTheHeaderOfAnAcceptedDocumentAlone(t *testing.T) {
-	t.Parallel()
-	s := loadSchema(t, "test")
-	data := makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"k": "v"}))
-	want, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(data))
-	require.NoError(t, err)
-	snap, h, err := snapread.UnmarshalWithHeader(t.Context(), data, s)
-	require.NoError(t, err)
-	assert.Equal(t, want, h)
-	assert.Len(t, slices.Collect(snap.Instances()), 2)
-
-	snap, h, err = snapread.UnmarshalWithHeader(t.Context(), data[:40], s)
-	require.Error(t, err)
-	assert.Nil(t, h)
-	assert.True(t, snap.IsZero())
 }
 
 // revalDocumentWithFailures is a document of n Things that each violate the count bound.

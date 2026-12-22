@@ -1971,7 +1971,6 @@ Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnost
 
 - `E_SNAPSHOT_MALFORMED` — the document is not a well-formed snapshot, for one of these reasons:
   - It is not valid JSON, or a required field is missing.
-  - Its header is longer than `MaxHeaderSize`, where `snapshot.ReadHeader` reads.
   - Its outer shape is wrong. The four top-level keys stand in order, each once and none null, with nothing after them. No object repeats a member name, or spells a declared one in another case.
   - A string holds invalid UTF-8, or a surrogate escape that is half of no pair.
   - `created_at` is not an RFC 3339 time, or states a leap second or the zero time. Every reader judges this.

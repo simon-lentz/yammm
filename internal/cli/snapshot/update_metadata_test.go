@@ -2,11 +2,9 @@ package snapshot_test
 
 import (
 	"context"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
-	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
 func TestUpdateMetadata_RefusesItsFlagsBeforeAnyRead(t *testing.T) {
@@ -78,19 +75,6 @@ func TestUpdateMetadata_RewritesTheHeader(t *testing.T) {
 			assert.Equal(t, c.want, statFile(t, path).Metadata)
 		})
 	}
-}
-
-// [snapshot.ReadHeader] refuses a header past [snapshot.MaxHeaderSize], and the command must not.
-func TestUpdateMetadata_UpdatesAHeaderPastTheHeaderCap(t *testing.T) {
-	t.Parallel()
-	// The 16 MiB header is read on one goroutine, and the detector multiplies each byte.
-	raceskip.Skip(t)
-	want := map[string]string{"big": strings.Repeat("x", snapshot.MaxHeaderSize), "k": "v"}
-	path := clitest.Save(t, "-m", "big="+want["big"], validSchema, peopleData)
-	r := clitest.Run(t, "snapshot", "update-metadata", "-s", "k=v", path)
-	require.Equal(t, cli.ExitOK, r.Code, r.Stderr)
-	got := statFile(t, path).Metadata
-	assert.True(t, maps.Equal(want, got), "metadata keys %v", slices.Sorted(maps.Keys(got)))
 }
 
 // The command checks the hash and the document's shape alone, so it updates a body info refuses.
