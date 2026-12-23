@@ -114,7 +114,7 @@ func (g *Graph) add(ctx context.Context, inst instance.ValidInstance, name strin
 	opCollector := diagnostic.NewCollector(diagnostic.NoLimit)
 
 	if err := ctx.Err(); err != nil {
-		opCollector.Collect(diagnosticbuild.Cancelled(err, name+" cancelled: "+err.Error()).Build())
+		opCollector.Collect(cancelled(name, err))
 		return false, opCollector.Err()
 	}
 
@@ -213,7 +213,7 @@ func (g *Graph) Check(ctx context.Context) error {
 	opCollector := diagnostic.NewCollector(diagnostic.NoLimit)
 
 	if err := ctx.Err(); err != nil {
-		opCollector.Collect(diagnosticbuild.Cancelled(err, "graph.Check cancelled: "+err.Error()).Build())
+		opCollector.Collect(cancelled("graph.Check", err))
 		return opCollector.Err()
 	}
 
@@ -260,6 +260,10 @@ func (g *Graph) Check(ctx context.Context) error {
 	}
 
 	return opCollector.Err()
+}
+
+func cancelled(call string, cause error) diagnostic.Issue {
+	return diagnosticbuild.Cancelled(cause, call+" cancelled: "+cause.Error()).Build()
 }
 
 // Snapshot returns a copy of the graph that later changes do not reach. A nil g gives the zero Snapshot.

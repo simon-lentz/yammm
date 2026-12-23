@@ -65,7 +65,7 @@ func (g *Graph) judgeFor(t schema.Type) judgeTarget {
 const mergedRoot = "merged root"
 
 // judgeMerged validates each merged root's held form, in (type name, key) order, and adds what it finds to c.
-// It reports false when ctx is cancelled, having added the cancellation.
+// It reports false when a cancellation stops it, having added the cancellation.
 func (g *Graph) judgeMerged(ctx context.Context, c *diagnostic.Collector) bool {
 	if len(g.merged) == 0 {
 		return true
@@ -80,19 +80,23 @@ func (g *Graph) judgeMerged(ctx context.Context, c *diagnostic.Collector) bool {
 			Properties: g.heldForm(typ, root),
 			Provenance: root.provenance,
 		})
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			c.Collect(diagnosticbuild.Cancelled(ctxErr, "graph.Check cancelled: "+ctxErr.Error()).Build())
-			return false
-		}
 		if err == nil {
 			continue
 		}
 		judged := diagnosticbuild.Root{Name: root.typeName, Type: root.typeName, Judged: target.name, Key: root.primaryKey.String()}
 		// The validator refuses no option given here, so each of its errors holds a Result.
 		re, _ := errors.AsType[*diagnostic.ResultError](err)
+		stopped := false
 		c.MergeFunc(re.Result, func(issue diagnostic.Issue) diagnostic.Issue {
+			if issue.Code() == diagnostic.E_CONTEXT_CANCELLED {
+				stopped = true
+				return cancelled("graph.Check", issue.Cause())
+			}
 			return diagnosticbuild.OnRoot(issue, issue.Severity(), mergedRoot, judged)
 		})
+		if stopped {
+			return false
+		}
 	}
 	return true
 }
