@@ -453,13 +453,14 @@ A patch release never removes or renames an exported name, changes a signature, 
 
 #### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
 
-- A refusal of a schema that loaded, unless SPEC.md at the last tag refused it. A new reserved word is such a refusal, and so is a new data type, whose name is reserved.
+- A refusal of a schema that loaded, unless SPEC.md at the last tag refused it. A new reserved word is such a refusal.
 - A change to which data is valid under an unchanged schema, or to the value that validation stores. A correction (below) is not one.
 - A change to the structural hash of an unchanged schema. It raises `schema.StructuralHashVersion`, and each call that reads a `.ys` document's body refuses one of another hash version.
 
 #### Additive / behavioral (minor or patch, release-noted)
 
-- A schema that was refused now loads, through new syntax, a new built-in function, a new annotation or a raised limit. Each is a minor release.
+- A schema that was refused now loads, through new syntax, a new data type, a new built-in function, a new annotation or a raised limit. Each is a minor release.
+- A new data type reserves no name. In a schema that declares a type of that name, the declaration keeps its meaning.
 - A correction that makes yammm do what SPEC.md at the last tag states. The release note names the schemas or the data that it affects. A correction that refuses what was accepted is a minor release.
 
 #### Explicitly uncommitted
