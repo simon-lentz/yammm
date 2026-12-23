@@ -166,7 +166,7 @@
     "Properties": [
       "embed"
     ],
-    "TypeExpr": "LIST\u003cFLOAT NOT NULL\u003e",
-    "Statement": "CREATE CONSTRAINT `list_test__Entity_embed_type` IF NOT EXISTS FOR (n:`list_test__Entity`) REQUIRE n.`embed` IS :: LIST\u003cFLOAT NOT NULL\u003e"
+    "TypeExpr": "VECTOR\u003cFLOAT NOT NULL\u003e(3)",
+    "Statement": "CREATE CONSTRAINT `list_test__Entity_embed_type` IF NOT EXISTS FOR (n:`list_test__Entity`) REQUIRE n.`embed` IS :: VECTOR\u003cFLOAT NOT NULL\u003e(3)"
   }
 ]

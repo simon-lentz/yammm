@@ -83,10 +83,11 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 		}
 		return raw, nil
 	case schema.ConstraintVector:
-		if _, ok := raw.([]float64); !ok {
+		v, ok := raw.([]float64)
+		if !ok {
 			return raw, fmt.Errorf("coerce %s: cannot use %T (want a list of floats)", kind, raw)
 		}
-		return raw, nil
+		return vectorForm(v, resolved.(schema.VectorConstraint)) //nolint:errcheck // the one constraint of its kind
 	case schema.ConstraintList:
 		return raw, fmt.Errorf("coerce %s: cannot use %T (want a list)", kind, raw)
 	case schema.ConstraintAlias:
@@ -96,7 +97,7 @@ func scalarForm(resolved schema.Constraint, raw any) (any, error) {
 
 // directForm returns the value the validator stores for raw at c, or the validator's refusal.
 func directForm(raw any, c schema.Constraint) (any, error) {
-	if err := nestedCollection(c); err != nil {
+	if err := unstorable(c); err != nil {
 		return nil, err
 	}
 	if err := value.Check(raw, c); err != nil {
@@ -107,7 +108,7 @@ func directForm(raw any, c schema.Constraint) (any, error) {
 }
 
 // coerceValue returns raw, a value in the form the validator stores, as the driver's value at constraint: the
-// one rule the write path and [CoerceParams] share. Both refuse a [nestedCollection] first.
+// one rule the write path and [CoerceParams] share. Both refuse an [unstorable] type first.
 func coerceValue(constraint schema.Constraint, raw any) (any, error) {
 	var cv any
 	var err error

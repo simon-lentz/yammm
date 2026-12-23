@@ -156,7 +156,7 @@
     "Properties": [
       "embedding"
     ],
-    "TypeExpr": "LIST\u003cFLOAT NOT NULL\u003e",
-    "Statement": "CREATE CONSTRAINT `basic_test__Entity_embedding_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`embedding` IS :: LIST\u003cFLOAT NOT NULL\u003e"
+    "TypeExpr": "VECTOR\u003cFLOAT NOT NULL\u003e(3)",
+    "Statement": "CREATE CONSTRAINT `basic_test__Entity_embedding_type` IF NOT EXISTS FOR (n:`basic_test__Entity`) REQUIRE n.`embedding` IS :: VECTOR\u003cFLOAT NOT NULL\u003e(3)"
   }
 ]

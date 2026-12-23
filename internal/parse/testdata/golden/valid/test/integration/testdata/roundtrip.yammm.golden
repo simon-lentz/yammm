@@ -493,25 +493,47 @@
           }
         },
         {
+          "name": "tl_float",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Float",
+              "span": {
+                "s": 1414,
+                "e": 1419
+              }
+            },
+            "span": {
+              "s": 1409,
+              "e": 1420
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 1396,
+            "e": 1429
+          }
+        },
+        {
           "name": "tl_date",
           "constraint": {
             "kind": "List",
             "elem": {
               "kind": "Date",
               "span": {
-                "s": 1414,
-                "e": 1418
+                "s": 1449,
+                "e": 1453
               }
             },
             "span": {
-              "s": 1409,
-              "e": 1419
+              "s": 1444,
+              "e": 1454
             }
           },
           "required": true,
           "span": {
-            "s": 1396,
-            "e": 1428
+            "s": 1431,
+            "e": 1463
           }
         },
         {
@@ -521,25 +543,25 @@
             "elem": {
               "kind": "Timestamp",
               "span": {
-                "s": 1448,
-                "e": 1457
+                "s": 1483,
+                "e": 1492
               }
             },
             "span": {
-              "s": 1443,
-              "e": 1458
+              "s": 1478,
+              "e": 1493
             }
           },
           "required": true,
           "span": {
-            "s": 1430,
-            "e": 1467
+            "s": 1465,
+            "e": 1502
           }
         }
       ],
       "span": {
         "s": 1082,
-        "e": 1469
+        "e": 1504
       }
     }
   ]

@@ -54,9 +54,9 @@
 // type constraints below, and UNIQUE on its primary key. A part type is keyed on
 // its composed path instead: UNIQUE and NOT NULL on that path's property.
 //
-// No constraint holds a bound, an Enum's members, a Pattern, a UUID's form, a
-// Vector's dimension, an invariant, or a relation's multiplicity or endpoint
-// types. The validator and the graph judge these, and the database does not.
+// No constraint holds a bound, an Enum's members, a Pattern, a UUID's form, an
+// invariant, or a relation's multiplicity or endpoint types. The validator and the
+// graph judge these, and the database does not.
 //
 // Every constraint is named {label}_{props}_{kind}, or {type}_{prop}_rel_not_null
 // and _rel_type for a relationship kind. Two constraints whose readable names
@@ -67,20 +67,19 @@
 // statement, since a partial script looks complete and silently drops the
 // guarantees it omits.
 //
-// A list whose element resolves to a List or a Vector is valid yammm, but Neo4j has
-// no nested collection property type, so the property is refused with
-// [E_NEO4J_UNSUPPORTED_TYPE] whatever [Config.TypeConstraints] is. It is refused on
-// every type that gets constraints, the types that inherit it included, and never on
-// an abstract type. A model that must export to Neo4j represents the inner
-// collection as a part type reached by a composition. A bare Vector maps to
-// LIST<FLOAT NOT NULL>.
+// Two types are valid yammm that Neo4j cannot store: a list whose element resolves to
+// a List or a Vector, and a Vector past 4,096 numbers. A property of one is refused
+// with [E_NEO4J_UNSUPPORTED_TYPE] whatever [Config.TypeConstraints] is. It is refused
+// on every type that gets constraints, the types that inherit it included, and never
+// on an abstract type. A model that must export to Neo4j represents the inner
+// collection as a part type reached by a composition.
 //
 // # Property Type Constraints
 //
 // A property type constraint, REQUIRE n.`prop` IS :: T on a node and
 // REQUIRE r.`p` IS :: T on a relationship, holds a property's stored values to the
-// Neo4j type its yammm constraint maps to. [Config.TypeConstraints] selects the
-// properties that get one.
+// Neo4j type its yammm constraint maps to, as [PropertyType] gives it.
+// [Config.TypeConstraints] selects the properties that get one.
 //
 // # Relationship Constraints
 //

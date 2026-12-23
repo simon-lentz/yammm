@@ -119,7 +119,7 @@ func TestConstraints_TheConfigSelectsTheKinds(t *testing.T) {
 				"n.`id` IS UNIQUE",
 				"n.`id` IS NOT NULL", "n.`name` IS NOT NULL", "n.`active` IS NOT NULL", "n.`labels` IS NOT NULL", "n.`embed` IS NOT NULL",
 				"n.`labels` IS :: LIST<STRING NOT NULL>",
-				"n.`id` IS :: STRING", "n.`name` IS :: STRING", "n.`active` IS :: BOOLEAN", "n.`embed` IS :: LIST<FLOAT NOT NULL>",
+				"n.`id` IS :: STRING", "n.`name` IS :: STRING", "n.`active` IS :: BOOLEAN", "n.`embed` IS :: VECTOR<FLOAT NOT NULL>(3)",
 			},
 		},
 		{
@@ -183,58 +183,58 @@ func TestConstraints_WarnsOncePerCallOfWhatTheEditionCannotHold(t *testing.T) {
 	}
 }
 
-// Neo4j has no nested collection property type, and a setting decides only what is emitted for a schema the
-// generator accepts. One refused property withholds every statement.
-func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
+// A setting decides only what is emitted for a schema the generator accepts. One refused property withholds every
+// statement.
+func TestConstraints_ATypeNeo4jCannotStoreIsRefusedUnderEverySetting(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, source string
-		want         []string // each refused "type.property" and the element kind named
+		want         []string // each refused "type.property" and why
 	}{
 		{
 			"an optional list of lists",
 			"type A {\n id String primary\n m List<List<Integer>>\n}\n",
-			[]string{"A.m List"},
+			[]string{"A.m list element kind List"},
 		},
 		{
 			"a required list of lists",
 			"type A {\n id String primary\n m List<List<Integer>> required\n}\n",
-			[]string{"A.m List"},
+			[]string{"A.m list element kind List"},
 		},
 		{
 			"a list of vectors",
 			"type A {\n id String primary\n v List<Vector[2]>\n}\n",
-			[]string{"A.v Vector"},
+			[]string{"A.v list element kind Vector"},
 		},
 		{
 			"a list of a list-typed alias",
 			"type Codes = List<String>\ntype A {\n id String primary\n c List<Codes>\n}\n",
-			[]string{"A.c List"},
+			[]string{"A.c list element kind List"},
 		},
 		{
 			"an alias of a list of lists",
 			"type Grid = List<List<Float>>\ntype A {\n id String primary\n g Grid\n}\n",
-			[]string{"A.g List"},
+			[]string{"A.g list element kind List"},
 		},
 		{
 			"three levels",
 			"type A {\n id String primary\n d List<List<List<String>>>\n}\n",
-			[]string{"A.d List"},
+			[]string{"A.d list element kind List"},
 		},
 		{
 			"two properties of one type, beside a type that holds none",
 			"type A {\n id String primary\n m List<List<Integer>>\n v List<Vector[2]>\n}\ntype B {\n id String primary\n n Integer required\n}\n",
-			[]string{"A.m List", "A.v Vector"},
+			[]string{"A.m list element kind List", "A.v list element kind Vector"},
 		},
 		{
 			"on a part type",
 			"type O {\n id String primary\n *-> PS (many) P\n}\npart type P {\n k String primary\n m List<List<Integer>>\n}\n",
-			[]string{"P.m List"},
+			[]string{"P.m list element kind List"},
 		},
 		{
 			"inherited from an abstract type, once for each type that extends it",
 			"abstract type Q {\n id String primary\n m List<List<Integer>>\n}\ntype R extends Q {\n n Integer\n}\ntype S extends Q {\n}\n",
-			[]string{"R.m List", "S.m List"},
+			[]string{"R.m list element kind List", "S.m list element kind List"},
 		},
 		{
 			"on an abstract type nothing extends, which has no label",
@@ -242,8 +242,18 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
 			nil,
 		},
 		{
-			"no nested collection: a list, a vector and scalars",
-			"type A {\n id String primary\n tags List<String>\n e Vector[3]\n n Integer required\n}\n",
+			"a vector past the server's limit, beside a type that holds none",
+			"type A {\n id String primary\n v Vector[4097]\n}\ntype B {\n id String primary\n n Integer required\n}\n",
+			[]string{"A.v vector dimension 4097 exceeds the 4096 that Neo4j stores"},
+		},
+		{
+			"an alias of such a vector",
+			"type Wide = Vector[65536]\ntype A {\n id String primary\n v Wide required\n}\n",
+			[]string{"A.v vector dimension 65536 exceeds the 4096 that Neo4j stores"},
+		},
+		{
+			"none: a list, the widest vector and scalars",
+			"type A {\n id String primary\n tags List<String>\n e Vector[4096]\n n Integer required\n}\n",
 			nil,
 		},
 	} {
@@ -262,9 +272,7 @@ func TestConstraints_ANestedCollectionIsRefusedUnderEverySetting(t *testing.T) {
 				var refused []string
 				for is := range diagnostictest.Failures(t, err).Issues() {
 					require.Equal(t, cypher.E_NEO4J_UNSUPPORTED_TYPE, is.Code())
-					kind, ok := strings.CutPrefix(detail(is, diagnostic.DetailKeyDetail), "list element kind ")
-					assert.True(t, ok, is.Message())
-					refused = append(refused, detail(is, diagnostic.DetailKeyType)+"."+detail(is, diagnostic.DetailKeyProperty)+" "+kind)
+					refused = append(refused, detail(is, diagnostic.DetailKeyType)+"."+detail(is, diagnostic.DetailKeyProperty)+" "+detail(is, diagnostic.DetailKeyDetail))
 				}
 				assert.Equal(t, tc.want, refused, "%+v", c)
 				assert.Equal(t, tc.want == nil, len(constraints) > 0, "%+v emitted %d constraints", c, len(constraints))
@@ -292,7 +300,7 @@ func TestConstraints_AnUnsupportedElementNamesAnImportedTypeByItsAlias(t *testin
 	_, err = cypher.Config{}.Constraints(s)
 	issues := slices.Collect(diagnostictest.Failures(t, err).Issues())
 	require.Len(t, issues, 1)
-	assert.Equal(t, `unsupported list element type for property "matrix" on type "g.A": list element kind List`, issues[0].Message())
+	assert.Equal(t, `unsupported type for property "matrix" on type "g.A": list element kind List`, issues[0].Message())
 	assert.ElementsMatch(t, []diagnostic.Detail{
 		{Key: diagnostic.DetailKeyFormat, Value: "neo4j"},
 		{Key: diagnostic.DetailKeyType, Value: "g.A"},

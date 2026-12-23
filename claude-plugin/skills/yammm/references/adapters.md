@@ -78,7 +78,7 @@ How the graph is stored:
 - A relation's name is the relationship type, shared by every schema that writes the database.
 - A part is a node of its own, linked by its composition. Writing a parent replaces its parts.
 - A `@writeOnce` property is set when its node is created, and kept after that.
-- `Date` and `Timestamp` values become Neo4j temporal values.
+- `Date` and `Timestamp` values become Neo4j temporal values, and a `Vector` becomes a native `VECTOR` of 64-bit floats.
 
 Identifier rule (`c.CheckIdentifiers(s)`), else `E_NEO4J_INVALID_IDENTIFIER`:
 
@@ -89,6 +89,7 @@ Identifier rule (`c.CheckIdentifiers(s)`), else `E_NEO4J_INVALID_IDENTIFIER`:
 ## Values Neo4j Cannot Store
 
 - A `List` of `List` or `Vector`: the DDL fails as a whole with `E_NEO4J_UNSUPPORTED_TYPE`. Model the inner list as a `part type`.
+- A `Vector` past 4,096 numbers: the same code, and nothing is generated.
 - A `Timestamp` with an offset past 18 hours.
 
 A write refuses such a value with an error that matches `neo4j.ErrUnrepresentable`.

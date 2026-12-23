@@ -120,10 +120,7 @@ func (c Config) constraintsForType(s schema.Schema, t schema.Type, label string,
 	}
 
 	constraints = append(constraints, c.notNullConstraints(t, label)...)
-
-	// Runs under every setting: it also judges each list's element.
-	constraints = append(constraints, c.listTypeConstraints(s, t, label, collector)...)
-	return append(constraints, c.scalarTypeConstraints(t, label)...)
+	return append(constraints, c.typeConstraints(s, t, label, collector)...)
 }
 
 // useNodeKeyConstraints is the one source of whether a primary key is a NODE KEY. If the emitters that choose
@@ -279,45 +276,30 @@ func (c Config) notNullConstraints(t schema.Type, label string) []Constraint {
 	return constraints
 }
 
-// listTypeConstraints generates IS :: LIST<T> constraints for List properties. It refuses a list whose
-// element Neo4j cannot hold under every setting, the ones that emit no such constraint included.
-func (c Config) listTypeConstraints(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
-	var constraints []Constraint
+// typeConstraints generates the IS :: T constraints of t's properties, the lists first. It refuses a property of
+// a type Neo4j cannot store under every setting, the ones that emit no such constraint included.
+func (c Config) typeConstraints(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) []Constraint {
+	var lists, others []Constraint
 	for prop := range t.AllProperties() {
-		if schema.ResolveAlias(prop.Constraint()).Kind() != schema.ConstraintList {
-			continue
-		}
 		typeExpr, err := PropertyType(prop.Constraint())
-		if err != nil {
+		switch {
+		case err != nil:
 			issue := diagnostic.NewIssue(diagnostic.Error, E_NEO4J_UNSUPPORTED_TYPE,
-				fmt.Sprintf("unsupported list element type for property %q on type %q: %s", prop.Name(), schema.TagForm(s, t.ID()), err)).
+				fmt.Sprintf("unsupported type for property %q on type %q: %s", prop.Name(), schema.TagForm(s, t.ID()), err)).
 				WithDetail(diagnostic.DetailKeyFormat, "neo4j").
 				WithDetail(diagnostic.DetailKeyType, schema.TagForm(s, t.ID())).
 				WithDetail(diagnostic.DetailKeyProperty, prop.Name()).
 				WithDetail(diagnostic.DetailKeyDetail, err.Error()).
 				Build()
 			collector.Collect(issue)
-			continue
-		}
-		if c.typeConstraintsFor(prop.IsRequired()) {
-			constraints = append(constraints, c.typeConstraint(label, prop.Name(), typeExpr))
-		}
-	}
-	return constraints
-}
-
-// scalarTypeConstraints generates IS :: T constraints for every property that is no List.
-func (c Config) scalarTypeConstraints(t schema.Type, label string) []Constraint {
-	var constraints []Constraint
-	for prop := range t.AllProperties() {
-		if schema.ResolveAlias(prop.Constraint()).Kind() == schema.ConstraintList || !c.typeConstraintsFor(prop.IsRequired()) {
-			continue
-		}
-		if typeExpr, err := PropertyType(prop.Constraint()); err == nil {
-			constraints = append(constraints, c.typeConstraint(label, prop.Name(), typeExpr))
+		case !c.typeConstraintsFor(prop.IsRequired()):
+		case schema.ResolveAlias(prop.Constraint()).Kind() == schema.ConstraintList:
+			lists = append(lists, c.typeConstraint(label, prop.Name(), typeExpr))
+		default:
+			others = append(others, c.typeConstraint(label, prop.Name(), typeExpr))
 		}
 	}
-	return constraints
+	return append(lists, others...)
 }
 
 func (c Config) typeConstraint(label, prop, typeExpr string) Constraint {

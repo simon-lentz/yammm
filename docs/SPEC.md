@@ -977,6 +977,8 @@ coordinates Vector[3]       // 3D coordinates
 
 Validation accepts a Go slice of numbers, a named type included, or an `immutable.Slice` of numbers. Each element is stored as a `float64`. It refuses a Go array, a pointer to a slice, and a `NaN`, infinite or non-numeric element. A nil slice holds no value.
 
+**Neo4j portability.** Neo4j stores at most 4,096 numbers in a vector. A longer `Vector` is valid yammm. For one, `yammm gen --to cypher` reports `E_NEO4J_UNSUPPORTED_TYPE` and emits nothing for the whole schema, and the `neo4j` write path refuses each value.
+
 #### List
 
 An ordered collection of values of one type:
@@ -2005,7 +2007,7 @@ Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnost
 **Neo4j** — Neo4j mapping, diff and write errors:
 
 - `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name composes no label, or a label, relationship type or property key holds more than 16,383 characters
-- `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector
+- `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector, or a vector past 4,096 numbers
 - `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
 - `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
 - `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted

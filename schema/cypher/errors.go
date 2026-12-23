@@ -7,8 +7,8 @@ var (
 	// [Config.CheckIdentifiers] judges.
 	E_NEO4J_INVALID_IDENTIFIER = diagnostic.NewCode("E_NEO4J_INVALID_IDENTIFIER")
 
-	// E_NEO4J_UNSUPPORTED_TYPE indicates a List property whose element is a List or a Vector, which Neo4j
-	// cannot store in a list.
+	// E_NEO4J_UNSUPPORTED_TYPE indicates a property of a type Neo4j cannot store: a List whose element is a
+	// List or a Vector, or a Vector past 4,096 numbers.
 	E_NEO4J_UNSUPPORTED_TYPE = diagnostic.NewCode("E_NEO4J_UNSUPPORTED_TYPE")
 )
 

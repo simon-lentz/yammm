@@ -43,6 +43,7 @@ type Typed {
 	tl_string    List<String> required
 	tl_integer   List<Integer> required
 	tl_boolean   List<Boolean> required
+	tl_float     List<Float> required
 	tl_date      List<Date> required
 	tl_timestamp List<Timestamp> required
 }

@@ -365,32 +365,36 @@ func driverProps(props immutable.Properties, property func(name string) (schema.
 // driverValue returns v, a value a snapshot holds at c, as the driver's value. No snapshot holds a null.
 func driverValue(v any, c schema.Constraint) (any, error) {
 	// A property type Neo4j cannot store is refused first, so no element's own fault takes its place.
-	if err := nestedCollection(c); err != nil {
+	if err := unstorable(c); err != nil {
 		return nil, markUnrepresentable(err)
 	}
 	return coerceValue(c, v)
 }
 
-// nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
-// itself a collection, and nil otherwise.
-func nestedCollection(c schema.Constraint) error {
-	// Only a List can nest. Any other constraint's refusal is the coercion's.
-	if _, ok := schema.ResolveAlias(c).(schema.ListConstraint); !ok {
-		return nil
-	}
-	if _, err := cypher.PropertyType(c); err != nil {
+// unstorable returns the refusal of a property type Neo4j cannot store, and nil for any other. A nested
+// collection's wraps [ErrUnsupportedListElem].
+func unstorable(c schema.Constraint) error {
+	_, err := cypher.PropertyType(c)
+	if err != nil && schema.ResolveAlias(c).Kind() == schema.ConstraintList {
 		return fmt.Errorf("%w: %w", ErrUnsupportedListElem, err)
 	}
-	return nil
+	return err //nolint:wrapcheck // the message is the refusal, and the caller names the property or the param
 }
 
-// coerceSlice converts raw, a list in the form the validator stores, to the typed slice Neo4j requires at c,
-// which [nestedCollection] accepts. A list under a scalar constraint is an error.
+// coerceSlice converts raw, a list in the form the validator stores, to the driver's value at c, which
+// [unstorable] accepts. A list under a scalar constraint is an error.
 func coerceSlice(raw []any, c schema.Constraint) (any, error) {
-	c = schema.ResolveAlias(c)
-	// A judged constraint's List holds an element, so no element means a scalar.
-	elem := schema.ResolveAlias(elementConstraint(c))
-	if elem == nil {
+	var elem schema.Constraint
+	switch c := schema.ResolveAlias(c).(type) {
+	case schema.VectorConstraint:
+		elems, err := elements[float64](raw, schema.FloatConstraint{})
+		if err != nil {
+			return nil, err
+		}
+		return vectorForm(elems, c)
+	case schema.ListConstraint:
+		elem = schema.ResolveAlias(c.Element())
+	default:
 		return nil, fmt.Errorf("cannot coerce a list value against a scalar %s constraint", c.Kind())
 	}
 	//exhaustive:enforce
@@ -412,8 +416,17 @@ func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 }
 
+// vectorForm returns elems as the driver's value at c. The dimension is part of the type that Neo4j stores, so
+// elems of another count are no value of it.
+func vectorForm(elems []float64, c schema.VectorConstraint) (any, error) {
+	if len(elems) != c.Dimension() {
+		return nil, fmt.Errorf("vector has %d elements, expected %d", len(elems), c.Dimension())
+	}
+	return dbtype.Vector[float64]{Elems: elems}, nil
+}
+
 // elements returns raw as the []T the driver sends. T is the Go type [scalarForm] returns at elem's kind.
-func elements[T any](raw []any, elem schema.Constraint) (any, error) {
+func elements[T any](raw []any, elem schema.Constraint) ([]T, error) {
 	out := make([]T, len(raw))
 	for i, v := range raw {
 		cv, err := scalarForm(elem, v)

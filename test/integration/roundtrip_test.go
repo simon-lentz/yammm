@@ -93,6 +93,7 @@ var everyTypeExpression = []string{
 	"LIST<INTEGER NOT NULL>",
 	"LIST<STRING NOT NULL>",
 	"LIST<ZONED DATETIME NOT NULL>",
+	"VECTOR<FLOAT NOT NULL>(4)",
 }
 
 // assertEveryTypeExpressionExercised fails when the fixture and [everyTypeExpression] differ in either

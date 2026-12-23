@@ -71,7 +71,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 | `UUID` | `string` or `uuid.UUID` | lower-case hyphenated text | that text | `string` |
 | `Timestamp` | RFC 3339 text or `time.Time` | RFC 3339 text with its fraction and offset | `ZONED DATETIME` at that offset | `time.Time` |
 | `Date` | `2006-01-02` text or `time.Time` | `2006-01-02` text | `DATE` | a generated `Date` |
-| `Vector` | a slice of numbers | a list of `float64` | `[]float64` | `[]float64` |
+| `Vector` | a slice of numbers | a list of `float64` | `VECTOR` of 64-bit floats | `[]float64` |
 | `List` | a slice | a list of stored elements | a typed slice | a slice |
 
 - A named type over a string, a bool or a number is read as its base value.
@@ -82,6 +82,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 - **Absent is not empty.** nil, a nil slice, a nil map and a nil `immutable` container are read as a member left out. `[]any{}` is an empty list.
 - Every primary-key kind stores text, so each component of a key in a `.ys` document is a string.
 - A `List` whose element is a `List` or a `Vector` passes the validator and the `.ys` format. `schema/cypher` and `neo4j` refuse it, since Neo4j has no nested collection type.
+- `schema/cypher` and `neo4j` also refuse a `Vector` past 4,096 numbers, the most that Neo4j stores.
 - `neo4j` refuses a `Timestamp` at a UTC offset past 18 hours, which the validator accepts.
 
 ## Loading Schemas

@@ -134,7 +134,7 @@ func TestGen_CypherReportsEveryRefusedProperty(t *testing.T) {
 	assert.Empty(t, r.Stdout)
 	assert.Equal(t, types, strings.Count(r.Stderr, "error[E_NEO4J_UNSUPPORTED_TYPE]"))
 	for i := range types {
-		assert.Contains(t, r.Stderr, fmt.Sprintf(`unsupported list element type for property "nested" on type "T%03d": list element kind List`, i))
+		assert.Contains(t, r.Stderr, fmt.Sprintf(`unsupported type for property "nested" on type "T%03d": list element kind List`, i))
 	}
 	assert.NotContains(t, r.Stderr, "dropped at an issue limit")
 }

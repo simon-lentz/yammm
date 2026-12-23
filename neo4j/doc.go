@@ -33,11 +33,13 @@
 //   - a value its constraint's coercion refuses (Parameter Coercion, below);
 //   - a value at a List whose element is a List or a Vector, an empty list
 //     included, since Neo4j has no nested collection property type. The error
-//     matches [ErrUnsupportedListElem] too.
+//     matches [ErrUnsupportedListElem] too;
+//   - a value at a Vector past 4,096 numbers, the most that Neo4j stores.
 //
-// The validator accepts two such values, so a validated snapshot can hold them: a
-// nested collection's value, and an instant at a UTC offset past 18 hours. Any
-// other is held only by a snapshot whose values no validator refused at Error.
+// The validator accepts three such values, so a validated snapshot can hold them: a
+// nested collection's value, a Vector past 4,096 numbers, and an instant at a UTC
+// offset past 18 hours. Any other is held only by a snapshot whose values no
+// validator refused at Error.
 //
 // # Parameter Coercion
 //
@@ -53,8 +55,10 @@
 //     as two unequal values. An offset past 18 hours is refused, as the server
 //     holds no wider one.
 //   - Date: a "2006-01-02" string -> dbtype.Date (Neo4j DATE).
-//   - List and Vector: a []any -> a typed slice, each element by the rules above.
-//     A []float64 passes through at a Vector.
+//   - List: a []any -> a typed slice, each element by the rules above.
+//   - Vector: a []any or a []float64 -> dbtype.Vector[float64] (Neo4j VECTOR). A
+//     list of another length than the Vector's dimension is refused, as the
+//     dimension is part of the Neo4j type.
 //
 // Any other value is refused, and a map is refused under every constraint.
 //
@@ -65,13 +69,12 @@
 // integer of any width, a named type, and a time.Time at a Timestamp or a Date are
 // therefore accepted, and a value the validator refuses (a wrong kind, a bound, a
 // member, a pattern) is an error. At a key that holds a constraint it refuses a
-// pointer, a nil one included, and a dbtype.Date. A time.Time goes through the
-// text the validator stores, which holds an offset in whole minutes, so one whose
-// offset holds seconds moves by those seconds. CoerceParams walks no value: to
-// coerce a nested map or a row, call it on that map.
+// pointer, a nil one included, a dbtype.Date and a dbtype.Vector. A time.Time goes
+// through the text the validator stores, which holds an offset in whole minutes, so
+// one whose offset holds seconds moves by those seconds. CoerceParams walks no value:
+// to coerce a nested map or a row, call it on that map.
 //
-// The write path judges a value's form and never its bounds, members or pattern,
-// nor a Vector's dimension.
+// The write path judges a value's form and never its bounds, members or pattern.
 //
 // # Composition Ownership
 //
@@ -239,8 +242,20 @@
 //   - NODE KEY: both the UNIQUE and the NOT NULL preconditions, for every key
 //     property.
 //
+// A list of floats is not of a Vector's type. After step 1, convert such values, here
+// at a Vector[768]:
+//
+//	CYPHER 25 MATCH (n:`shop__Item`) WHERE valueType(n.embedding) STARTS WITH 'LIST'
+//	SET n.embedding = vector(n.embedding, 768, FLOAT64)
+//
+// A plan reports these lists only where the Config declares the property's TYPE
+// constraint.
+//
 // # Neo4j Version
 //
 // The supported floor is Neo4j 2026.11 with Cypher 25, the oldest that the
-// integration suite runs.
+// integration suite runs. A Vector's value needs a database in the block store
+// format, the default for a new one. In the aligned format the server accepts the
+// Vector's TYPE constraint and refuses each write of a value. SHOW DATABASES YIELD
+// name, store reports the format, and neo4j-admin database migrate changes it.
 package neo4j

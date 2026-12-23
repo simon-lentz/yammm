@@ -90,7 +90,7 @@ func TestCoercion_SendsOneFormOnBothPaths(t *testing.T) {
 		// A date is the wall clock's, with no time of day.
 		{"d", []any{"1969-07-20", time.Date(1969, 7, 20, 18, 0, 0, 0, time.UTC), time.Date(1969, 7, 20, 23, 0, 0, 0, newYork)}, date("1969-07-20")},
 
-		{"v", []any{[]any{1.0, 2.5}, []any{int64(1), 2.5}, []float64{1, 2.5}, []float32{1, 2.5}, []any{json.Number("1"), 2.5}}, []float64{1, 2.5}},
+		{"v", []any{[]any{1.0, 2.5}, []any{int64(1), 2.5}, []float64{1, 2.5}, []float32{1, 2.5}, []any{json.Number("1"), 2.5}}, dbtype.Vector[float64]{Elems: []float64{1, 2.5}}},
 		{"ls", []any{[]any{"a", "b"}, []string{"a", "b"}, []namedText{"a", "b"}}, []string{"a", "b"}},
 		{"ls", []any{[]any{}}, []string{}},
 		{"li", []any{[]any{int64(1), int32(2), json.Number("3")}, []int{1, 2, 3}}, []int64{1, 2, 3}},
@@ -173,6 +173,7 @@ func TestCoerceParams_RefusesWhatTheValidatorRefuses(t *testing.T) {
 		{"v", []any{1.0, nil}, "vector element [1]: expected float, got null"},
 		{"v", []any{1.0, math.NaN()}, "vector element [1]: float value is not finite (NaN or Inf)"},
 		{"v", 1.0, "expected a slice for vector, got float64"},
+		{"v", dbtype.Vector[float64]{Elems: []float64{1, 2.5}}, "expected a slice for vector, got dbtype.Vector[float64]"},
 		{"ls", "a", "expected a slice for list, got string"},
 		{"ls", []any{"a", 5}, "element [1]: expected string, got int"},
 		{"ls", []any{"a", nil}, "element [1]: expected string, got null"},
@@ -194,7 +195,8 @@ func TestCoerceParams_RefusesWhatTheValidatorRefuses(t *testing.T) {
 	}
 }
 
-// Neo4j stores no nested collection, an empty one included, and no offset past 18 hours.
+// Neo4j stores no nested collection, an empty one included, no vector past 4,096 numbers and no offset past 18
+// hours.
 func TestCoercion_RefusesWhatTheServerCannotStore(t *testing.T) {
 	t.Parallel()
 	s := loadFixture(t, "values")
@@ -216,6 +218,7 @@ func TestCoercion_RefusesWhatTheServerCannotStore(t *testing.T) {
 		{"matrix", []any{}, "neo4j: unsupported list element type: list element kind List"},
 		{"rows", [][]string{{"a"}}, "neo4j: unsupported list element type: list element kind List"},
 		{"grid", []any{[]any{1.0, 2.0}}, "neo4j: unsupported list element type: list element kind Vector"},
+		{"wide", make([]float64, 4097), "vector dimension 4097 exceeds the 4096 that Neo4j stores"},
 	} {
 		_, paramErr := neo4j.CoerceParams(object{tc.property: tc.given}, types)
 		require.EqualError(t, paramErr, fmt.Sprintf("param %q: %s", tc.property, tc.want))
@@ -271,7 +274,7 @@ func TestQueries_RefuseADocumentsValueOfTheWrongForm(t *testing.T) {
 		held         held
 		nodes, edges string
 	}{
-		{held: held{props: object{"s": "past its bound", "i": int64(99), "e": "c", "p": "no", "v": []any{1.0}, "ls": []any{"", "", ""}}, link: object{"label": nil}}},
+		{held: held{props: object{"s": "past its bound", "i": int64(99), "e": "c", "p": "no", "ls": []any{"", "", ""}}, link: object{"label": nil}}},
 		{held: held{props: object{"s": int64(5)}}, nodes: property("s", "coerce String: cannot use int64 (want string)")},
 		{held: held{props: object{"i": 1.5}}, nodes: property("i", "coerce Integer: cannot use float64 (want int64)")},
 		{held: held{props: object{"i": json.Number("9223372036854775808")}}, nodes: property("i", `coerce Integer: cannot store "9223372036854775808": no driver number holds it`)},
@@ -287,6 +290,9 @@ func TestQueries_RefuseADocumentsValueOfTheWrongForm(t *testing.T) {
 		{held: held{props: object{"d": int64(5)}}, nodes: property("d", "coerce Date: cannot use int64 (want a YYYY-MM-DD string)")},
 		{held: held{props: object{"d": dawn}}, nodes: property("d", `coerce Date: cannot parse "2024-01-02T03:04:05Z" as a YYYY-MM-DD date`)},
 		{held: held{props: object{"v": "x"}}, nodes: property("v", "coerce Vector: cannot use string (want a list of floats)")},
+		// A vector's dimension is part of the type that Neo4j stores.
+		{held: held{props: object{"v": []any{1.0}}}, nodes: property("v", "vector has 1 elements, expected 2")},
+		{held: held{props: object{"v": []any{}}}, nodes: property("v", "vector has 0 elements, expected 2")},
 		{held: held{props: object{"v": []any{1.0, "x"}}}, nodes: property("v", "list element 1: coerce Float: cannot use string (want float64)")},
 		{held: held{props: object{"ls": "a"}}, nodes: property("ls", "coerce List: cannot use string (want a list)")},
 		{held: held{props: object{"ls": []any{"a", nil}}}, nodes: property("ls", "list element 1: coerce String: cannot use <nil> (want string)")},
@@ -478,12 +484,12 @@ func TestCoerceParams_RefusesAConstraintNoSchemaHolds(t *testing.T) {
 	}
 }
 
-// A date is left out, since it goes as a dbtype.Date, which the validator refuses.
+// A date and a vector are left out: each goes as a driver type, which the validator refuses.
 func TestCoerceParams_ReadsItsOwnOutput(t *testing.T) {
 	t.Parallel()
 	types := valueTypes(t, loadFixture(t, "values"))
 	first, err := neo4j.CoerceParams(object{
-		"s": "x", "i": 4, "f": 3, "b": true, "ts": "2024-01-02T03:04:05.5+02:00", "u": strings.ToUpper(someID), "v": []any{1, 2.5},
+		"s": "x", "i": 4, "f": 3, "b": true, "ts": "2024-01-02T03:04:05.5+02:00", "u": strings.ToUpper(someID),
 		"ls": []any{"a"}, "lf": []any{1, 2.5}, "lt": []any{dawn, "2024-01-02T03:04:05-07:00"},
 	}, types)
 	require.NoError(t, err)
@@ -541,7 +547,8 @@ func TestCoerceParams_Allocations(t *testing.T) {
 	vector := func(n int) float64 {
 		return cost(object{"v": make([]float64, n)}, neo4j.ParamTypes{"v": schematest.Constraint(t, fmt.Sprintf("Vector[%d]", n))})
 	}
-	assert.Equal(t, vector(8), vector(1536), "a []float64 costs nothing per element")
+	// The type's text costs one allocation more from three digits on.
+	assert.Equal(t, vector(128), vector(1536), "a []float64 costs nothing per element")
 
 	// Most instants are UTC, and a location costs an allocation.
 	assert.Less(t, cost(object{"ts": dawn}, types), cost(object{"ts": "2024-01-02T03:04:05+02:00"}, types), "UTC instants share one location")
