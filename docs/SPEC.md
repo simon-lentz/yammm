@@ -405,6 +405,7 @@ import "./common/types" as common   // explicit alias
 - `.yammm` is appended to a path that does not end in it.
 - The path names a file. An empty path, a path that ends in `/`, and a path whose last segment is `.` or `..` draw `E_IMPORT_RESOLVE`.
 - Each element of the path is spelled as the disk spells it, even where the filesystem ignores case or Unicode normalization. `./Common` for `common.yammm` draws `E_IMPORT_RESOLVE`. The importing file's own directory is not judged.
+- Two files whose paths differ in Unicode normalization alone are one source, so a load takes one of them. An import that reaches the other draws `E_IMPORT_RESOLVE`.
 - A directory that holds such an element and that the load cannot list draws the Fatal `E_LOAD_IO_FAILURE` at the declaration. The report names the directory, or the file when the read of the file fails first.
 
 **The module root** of a schema file on disk is the first of these:

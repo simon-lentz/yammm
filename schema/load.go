@@ -283,13 +283,18 @@ func (sp *spellings) check(candidate, importPath string) error {
 		for _, name := range names {
 			if caselessKey(fold, name) == key {
 				// The two names fold alike and can print alike, so each is escaped to ASCII.
-				return fmt.Errorf("it spells %s, which the disk spells %s", strconv.QuoteToASCII(elem), strconv.QuoteToASCII(name))
+				return &importNameError{fmt.Sprintf("it spells %s, which the disk spells %s", strconv.QuoteToASCII(elem), strconv.QuoteToASCII(name))}
 			}
 		}
-		return fmt.Errorf("it spells %q, which its directory holds under no entry of that name", elem)
+		return &importNameError{fmt.Sprintf("it spells %q, which its directory holds under no entry of that name", elem)}
 	}
 	return nil
 }
+
+// importNameError refuses an import on the names it spells, which no other root would change.
+type importNameError struct{ reason string }
+
+func (e *importNameError) Error() string { return e.reason }
 
 // caselessKey returns one key for two names that Unicode's canonical caseless match (D145) matches, as a
 // filesystem that folds fully finds a file. The orbit step is for Cherokee, whose two cases x/text's fold swaps.
@@ -1183,6 +1188,10 @@ func (l *loader) findImport(candidate string, imp *importDecl) (id location.Sour
 	id, host, idErr := l.inMemorySource(candidate)
 	if idErr == nil {
 		l.namedBy(id, candidate)
+		if held, ok := l.hostPaths[id]; ok && !sameSource(held, host) {
+			return location.SourceID{}, false, &importNameError{fmt.Sprintf("it names %s, and the load holds %s, the same path in another Unicode form",
+				strconv.QuoteToASCII(host), strconv.QuoteToASCII(held))}
+		}
 		if l.bindIfKnown(imp, id) {
 			return id, true, nil
 		}
@@ -1213,6 +1222,20 @@ func (l *loader) findImport(candidate string, imp *importDecl) (id location.Sour
 	return id, false, nil
 }
 
+// sameSource reports whether two host paths of one identity, which is in NFC, name one file or are both not on
+// disk.
+func sameSource(a, b string) bool {
+	if a == b {
+		return true
+	}
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	if aErr != nil && bErr != nil {
+		return true
+	}
+	return os.SameFile(aInfo, bInfo)
+}
+
 func (l *loader) reportFindFailure(imp *importDecl, err error) {
 	root, origin := l.loaderRoot()
 	if escape, ok := errors.AsType[*pathEscapeError](err); ok {
@@ -1232,6 +1255,10 @@ func (l *loader) reportFindFailure(imp *importDecl, err error) {
 	}
 	if _, ok := errors.AsType[*importReadError](err); ok {
 		l.collector.Collect(readFailureIssue(fmt.Sprintf("cannot read import %q: %v", imp.Path, err), err, imp))
+		return
+	}
+	if _, ok := errors.AsType[*importNameError](err); ok {
+		l.collector.Collect(importPathRefusedIssue(root, origin, imp, err))
 		return
 	}
 	l.collector.Collect(importResolveIssue(root, origin,

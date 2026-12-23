@@ -78,8 +78,8 @@ func importResolveIssue(root, origin, message string, imp *importDecl) diagnosti
 	return resolutionIssue(E_IMPORT_RESOLVE, root, origin, message, imp)
 }
 
-// importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text. No root takes such a path,
-// so the message offers none.
+// importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text or the names it spells. No root
+// takes such a path, so the message offers none.
 func importPathRefusedIssue(root, origin string, imp *importDecl, err error) diagnostic.Issue {
 	return resolutionIssueWith(E_IMPORT_RESOLVE, root, origin,
 		fmt.Sprintf("cannot resolve import %q: %v", imp.Path, err), imp, rootClause)

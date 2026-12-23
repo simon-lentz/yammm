@@ -2567,6 +2567,7 @@ func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 			for issue := range res.Issues() {
 				assert.Equal(t, 4, issue.Span().Start.Line)
 				assert.Contains(t, issue.Message(), want)
+				assert.NotContains(t, issue.Message(), "would widen resolution")
 			}
 		})
 	}
@@ -2680,6 +2681,95 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 			assert.Contains(t, issue.Message(), "which the disk spells "+strconv.QuoteToASCII(disk))
 		}
 	})
+}
+
+// An identity is in NFC, so two files of one NFC form are one source, and the load holds the first it reads.
+func TestLoad_AnImportOfASecondFileOfOneIdentityIsRefused(t *testing.T) {
+	t.Parallel()
+	const composed, decomposed = "caf\u00e9", "cafe\u0301"
+	held := func(typ string) string {
+		return "schema \"" + typ + "\"\n\ntype " + typ + " {\n\tid String primary\n}\n"
+	}
+	for name, c := range map[string]struct {
+		files        map[string]string
+		names, holds string // the two files of the refusal, or none for a load that succeeds
+	}{
+		"both in one file": {map[string]string{
+			"main.yammm":          importerOf("main", [2]string{"./" + composed, "First"}, [2]string{"./" + decomposed, "Second"}),
+			composed + ".yammm":   held("First"),
+			decomposed + ".yammm": held("Second"),
+		}, decomposed + ".yammm", composed + ".yammm"},
+		"an ASCII name": {map[string]string{
+			"main.yammm":   importerOf("main", [2]string{"./K", "First"}, [2]string{"./\u212a", "Second"}),
+			"K.yammm":      held("First"),
+			"\u212a.yammm": held("Second"),
+		}, "\u212a.yammm", "K.yammm"},
+		"the second from another file": {map[string]string{
+			"main.yammm":          importerOf("main", [2]string{"./" + decomposed, "Second"}, [2]string{"./mid", "Sitemid"}),
+			"mid.yammm":           importerOf("mid", [2]string{"./" + composed, "First"}),
+			composed + ".yammm":   held("First"),
+			decomposed + ".yammm": held("Second"),
+		}, composed + ".yammm", decomposed + ".yammm"},
+		"two directories": {map[string]string{
+			"main.yammm":            importerOf("main", [2]string{"./" + composed + "/x", "First"}, [2]string{"./" + decomposed + "/x", "Second"}),
+			composed + "/x.yammm":   held("First"),
+			decomposed + "/x.yammm": held("Second"),
+		}, decomposed + "/x.yammm", composed + "/x.yammm"},
+		"through a link": {map[string]string{
+			"main.yammm":            importerOf("main", [2]string{"./" + composed + "/x", "First"}, [2]string{"./link/x", "Second"}),
+			composed + "/x.yammm":   held("First"),
+			decomposed + "/x.yammm": held("Second"),
+			"link->":                decomposed,
+		}, decomposed + "/x.yammm", composed + "/x.yammm"},
+		"a second name that names no file": {map[string]string{
+			"main.yammm":        importerOf("main", [2]string{"./" + composed, "First"}, [2]string{"./mid", "Sitemid"}),
+			"mid.yammm":         importerOf("mid", [2]string{"./" + decomposed, "First"}),
+			composed + ".yammm": held("First"),
+		}, decomposed + ".yammm", composed + ".yammm"},
+		"one of the two alone": {map[string]string{
+			"main.yammm":          importerOf("main", [2]string{"./" + decomposed, "Second"}),
+			composed + ".yammm":   held("First"),
+			decomposed + ".yammm": held("Second"),
+		}, "", ""},
+		"two names that differ by case": {map[string]string{
+			"main.yammm": importerOf("main", [2]string{"./K", "First"}, [2]string{"./k", "Second"}),
+			"K.yammm":    held("First"),
+			"k.yammm":    held("Second"),
+		}, "", ""},
+		"a ligature and its letters": {map[string]string{
+			"main.yammm":   importerOf("main", [2]string{"./fi", "First"}, [2]string{"./\ufb01", "Second"}),
+			"fi.yammm":     held("First"),
+			"\ufb01.yammm": held("Second"),
+		}, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for _, probe := range []string{composed, decomposed, "K", "k"} {
+				writeHostPathFile(t, filepath.Join(dir, probe), probe)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 4 {
+				t.Skipf("the filesystem holds two of the names as one: %v, %v", entries, err)
+			}
+			dir = sandboxTree(t, c.files)
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
+			})
+			if c.names == "" {
+				wantCounts(t, res, nil)
+				return
+			}
+			assert.Equal(t, 1, codeCounts(res)[schema.E_IMPORT_RESOLVE], "%v", res)
+			for issue := range res.Issues() {
+				if issue.Code() != schema.E_IMPORT_RESOLVE {
+					continue
+				}
+				quoted := func(name string) string { return strconv.QuoteToASCII(filepath.Join(dir, filepath.FromSlash(name))) }
+				assert.Contains(t, issue.Message(), "it names "+quoted(c.names)+", and the load holds "+quoted(c.holds))
+				assert.NotContains(t, issue.Message(), "would widen resolution")
+			}
+		})
+	}
 }
 
 func writeMarker(t *testing.T, dir, content string) {
