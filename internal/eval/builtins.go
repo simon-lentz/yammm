@@ -442,7 +442,7 @@ func builtinLast(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, 
 	return slice[len(slice)-1], nil
 }
 
-func builtinSort(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
+func builtinSort(ctx context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Sort", lhs)
 	if err != nil {
 		return nil, err
@@ -458,6 +458,9 @@ func builtinSort(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, 
 	var sortErr error
 
 	slices.SortFunc(result, func(a, b any) int {
+		if sortErr == nil {
+			sortErr = ctx.Err()
+		}
 		if sortErr != nil {
 			return 0 // Already have an error, just return 0 to complete sort
 		}

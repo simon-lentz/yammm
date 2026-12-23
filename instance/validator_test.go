@@ -624,6 +624,36 @@ func TestValidator_ACancelledCallsErrorReadsAsTheContexts(t *testing.T) {
 	})
 }
 
+// An invariant's run time grows with its data, so a cancellation has to stop it between two elements.
+func TestValidator_ACancellationStopsARunningInvariant(t *testing.T) {
+	t.Parallel()
+	const n = 20
+	counts := make([]any, n)
+	for i := range counts {
+		counts[i] = int64(n - i)
+	}
+	for expression, elements := range map[string]int64{
+		"counts -> All |$a| { counts -> All |$b| { $a + $b >= 0 } }": n * n,
+		"counts -> Sort -> Len == 20":                                n,
+	} {
+		t.Run(expression, func(t *testing.T) {
+			t.Parallel()
+			v := instance.NewValidator(probe(t, "values", "Values", expression))
+			one := func(ctx context.Context) error {
+				_, err := v.ValidateOne(ctx, "Values", instance.RawInstance{Properties: object{"id": "v", "counts": counts}})
+				return err
+			}
+			checks := yammmtest.CountChecks(t.Context(), func(ctx context.Context) { assert.NoError(t, one(ctx)) })
+			require.GreaterOrEqual(t, checks, elements, "a check for each element")
+			for at := int64(1); at <= checks; at++ {
+				ctx := yammmtest.NewCheckContext(t.Context(), at)
+				assert.Equal(t, []string{"fatal E_CONTEXT_CANCELLED $: context canceled"}, linesOf(t, one(ctx)))
+				assert.LessOrEqual(t, ctx.Checks()-at, int64(3), "the checks after the one that cancels")
+			}
+		})
+	}
+}
+
 // panicsAtChecks panics at each Err call whose number at lists, and is cancelled once they all have.
 type panicsAtChecks struct {
 	context.Context //nolint:containedctx // a decorator holds the context it wraps

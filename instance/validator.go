@@ -468,16 +468,15 @@ func (v *Validator) evaluateInvariants(
 
 	var scope *eval.Scope
 	for inv := range typ.AllInvariants() {
-		if err := ctx.Err(); err != nil {
-			return err //nolint:wrapcheck // spec: return ctx.Err() directly for cancellation
-		}
-
 		tree := expr.InvariantExpression(inv)
 		if scope == nil {
 			scope = eval.PropertyScopeOf(v.scopeOf(inst))
 		}
 
 		result, err := v.evaluator.EvaluateBool(ctx, tree, scope)
+		if err := ctx.Err(); err != nil {
+			return err //nolint:wrapcheck // the caller reports the context's own error
+		}
 		if err != nil {
 			issue := diagnostic.NewIssue(
 				diagnostic.Error,
