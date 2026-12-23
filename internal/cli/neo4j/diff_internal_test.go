@@ -73,7 +73,7 @@ func TestDiffSchema_ADatabaseInSync(t *testing.T) {
 	backing["owningConstraint"] = "test__Person_id_unique"
 	s := &server{
 		constraints: reply{rows: []map[string]any{
-			nodeRow("test__Person_id_unique", "UNIQUENESS", "test__Person", "id"),
+			nodeRow("test__Person_id_unique", "NODE_PROPERTY_UNIQUENESS", "test__Person", "id"),
 			nodeRow("test__Person_id_not_null", "NODE_PROPERTY_EXISTENCE", "test__Person", "id"),
 			nodeRow("test__Person_name_not_null", "NODE_PROPERTY_EXISTENCE", "test__Person", "name"),
 			{
@@ -154,7 +154,7 @@ func TestDiffSchema_AFailedReadExitsRuntime(t *testing.T) {
 		{"the constraint query fails", server{constraints: reply{err: gone}}, 1, "error: fetch constraints: server gone\n"},
 		{
 			"a constraint has no name",
-			server{constraints: reply{rows: []map[string]any{{"type": "UNIQUENESS"}}}},
+			server{constraints: reply{rows: []map[string]any{{"type": "NODE_PROPERTY_UNIQUENESS"}}}},
 			1, "error: parse constraints: record 0: missing constraint name\n",
 		},
 		{
@@ -385,7 +385,7 @@ summary: 0 matched, 1 drifted, 0 to create, 0 to drop (total: 1)
 			neo4j.Plan{
 				Constraints: neo4j.ConstraintDiff{
 					Drift: []neo4j.ConstraintDrift{{Desired: cypher.Constraint{Name: "c1"}, Reason: hostile, Blockers: neo4j.Blockers{
-						Constraints: []neo4j.RemoteConstraint{{Name: hostile, Type: "UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{hostile}, Properties: []string{"id"}}},
+						Constraints: []neo4j.RemoteConstraint{{Name: hostile, Type: "NODE_PROPERTY_UNIQUENESS", EntityType: "NODE", LabelsOrTypes: []string{hostile}, Properties: []string{"id"}}},
 					}}},
 					Drop: []neo4j.RemoteConstraint{{Name: hostile, CreateStatement: hostile}},
 				},
@@ -398,7 +398,7 @@ summary: 0 matched, 1 drifted, 0 to create, 0 to drop (total: 1)
 				},
 			},
 			`drift: c1 (x␛[2J␊forged: line)
-  blocker: UNIQUENESS constraint "x\x1b[2J\nforged: line" on x␛[2J␊forged: line(id)
+  blocker: NODE_PROPERTY_UNIQUENESS constraint "x\x1b[2J\nforged: line" on x␛[2J␊forged: line(id)
 drop: x␛[2J␊forged: line (name: x␛[2J␊forged: line)
 
 summary: 0 matched, 1 drifted, 0 to create, 1 to drop (total: 2)

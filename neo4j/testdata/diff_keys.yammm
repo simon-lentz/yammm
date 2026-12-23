@@ -2,21 +2,21 @@ schema "keys"
 
 // The index over the key is redundant on Pair alone, so it is accepted.
 abstract type Keyed {
-    b String primary
-    a String primary
+	b String primary
+	a String primary
 
-    @@index(b, a)
-    @@index(a, b)
+	@@index(b, a)
+	@@index(a, b)
 }
 
 type Pair extends Keyed {
-    note String
+	note String
 }
 
 type Triple extends Keyed {
-    c String primary
+	c String primary
 }
 
 type Sole {
-    code String primary @fulltext
+	code String primary @fulltext
 }

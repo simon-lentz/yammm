@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 33,
-              "e": 39
+              "s": 35,
+              "e": 41
             }
           },
           "primary": true,
           "span": {
             "s": 30,
-            "e": 47
+            "e": 49
           }
         },
         {
@@ -32,14 +32,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 54,
-              "e": 60
+              "s": 56,
+              "e": 62
             }
           },
           "required": true,
           "span": {
-            "s": 49,
-            "e": 69
+            "s": 51,
+            "e": 71
           }
         }
       ],
@@ -48,32 +48,32 @@
           "kind": "assoc",
           "name": "EMPLOYER",
           "name_span": {
-            "s": 75,
-            "e": 83
+            "s": 77,
+            "e": 85
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 90,
-              "e": 97
+              "s": 92,
+              "e": 99
             }
           },
           "span": {
-            "s": 71,
-            "e": 97
+            "s": 73,
+            "e": 99
           }
         }
       ],
       "span": {
         "s": 15,
-        "e": 99
+        "e": 101
       }
     },
     {
       "name": "Company",
       "name_span": {
-        "s": 106,
-        "e": 113
+        "s": 108,
+        "e": 115
       },
       "props": [
         {
@@ -81,14 +81,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 120,
-              "e": 126
+              "s": 125,
+              "e": 131
             }
           },
           "primary": true,
           "span": {
-            "s": 117,
-            "e": 134
+            "s": 119,
+            "e": 139
           }
         },
         {
@@ -96,20 +96,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 142,
-              "e": 148
+              "s": 147,
+              "e": 153
             }
           },
           "required": true,
           "span": {
-            "s": 136,
-            "e": 157
+            "s": 141,
+            "e": 162
           }
         }
       ],
       "span": {
-        "s": 101,
-        "e": 159
+        "s": 103,
+        "e": 164
       }
     }
   ]

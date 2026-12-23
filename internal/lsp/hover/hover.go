@@ -2,7 +2,6 @@ package hover
 
 import (
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/simon-lentz/yammm/location"
@@ -81,7 +80,7 @@ func annotationHoverAt(doc *docstate.Snapshot, line, char int) *protocol.Hover {
 	case schema.ArgPropertyRef:
 		value += "\n\n*Arguments:* property, …"
 	case schema.ArgKeyword:
-		value += "\n\n*Arguments:* " + strings.Join(slices.Collect(builtin.Keywords()), " | ")
+		value += "\n\n*Arguments:* " + strings.Join(builtin.Keywords(), " | ")
 	}
 	return &protocol.Hover{
 		Contents: protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: value},

@@ -1,4 +1,4 @@
-// Package neo4j builds the writes of a yammm graph to Neo4j 5 and plans a
+// Package neo4j builds the writes of a yammm graph to Neo4j and plans a
 // database's constraints and indexes against a schema. It produces Cypher and
 // driver-compatible parameters, and opens no connection: the caller supplies the
 // driver and executes the output. Every function reads its arguments and writes
@@ -239,5 +239,6 @@
 //
 // # Neo4j Version
 //
-// The supported floor is Neo4j 5.26, the oldest server the integration suite runs.
+// The supported floor is Neo4j 2026.11 with Cypher 25, the oldest that the
+// integration suite runs.
 package neo4j

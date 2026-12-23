@@ -1,6 +1,6 @@
 schema "deep"
 
 type Beacon {
-	id String primary
+	id    String primary
 	power Float
 }

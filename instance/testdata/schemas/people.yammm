@@ -18,18 +18,18 @@ type Asset {
 }
 
 type Person {
-	id String primary
+	id   String primary
 	name String
 
-	--> BACKUP (_) Company
-	--> LEAD (one) Company
-	--> CLIENTS (many) Company
+	--> BACKUP   (_) Company
+	--> LEAD     (one) Company
+	--> CLIENTS  (many) Company
 	--> PARTNERS (one:many) Company
-	--> SITE (_) Site
+	--> SITE     (_) Site
 	--> EMPLOYER (_) Company {
-		role String required
+		role  String required
 		grade Grade
-		note String
+		note  String
 	}
 	--> ASSETS (many) Asset {
 		since String

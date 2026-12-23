@@ -21,12 +21,12 @@ const (
 	ConstraintRelationshipType
 )
 
-// String returns the kind's SHOW CONSTRAINTS type under CYPHER 5, and ConstraintKind(n) for any other value.
+// String returns the kind's SHOW CONSTRAINTS type under Cypher 25, and ConstraintKind(n) for any other value.
 func (k ConstraintKind) String() string {
 	//exhaustive:enforce
 	switch k {
 	case ConstraintUnique:
-		return "UNIQUENESS"
+		return "NODE_PROPERTY_UNIQUENESS"
 	case ConstraintNotNull:
 		return "NODE_PROPERTY_EXISTENCE"
 	case ConstraintType:
@@ -62,7 +62,7 @@ type Constraint struct {
 	Statement   string
 }
 
-// Constraints generates the Neo4j 5 constraint statements for s, in a deterministic order; the package doc
+// Constraints generates the Neo4j constraint statements for s, in a deterministic order; the package doc
 // states which constraints each type gets. A refused schema returns nil beside a *[diagnostic.ResultError].
 // It takes [WithWarnings], and panics on a zero s.
 func (c Config) Constraints(s schema.Schema, opts ...Option) ([]Constraint, error) {
@@ -369,21 +369,16 @@ func constraintName(label string, properties []string, kind ConstraintKind) stri
 	return label + "_" + strings.Join(properties, "_") + "_" + suffix
 }
 
-// disambiguateConstraintNames adds a digest to each name two constraints share or that is too long, as
-// [disambiguateIndexNames] does. The name is a statement's first quoted text, so one replacement renames it.
+// disambiguateConstraintNames adds a digest to each name two constraints share, as [disambiguateIndexNames]
+// does. The name is a statement's first quoted text, so one replacement renames it.
 func disambiguateConstraintNames(constraints []Constraint) {
 	counts := make(map[string]int, len(constraints))
 	for _, c := range constraints {
 		counts[c.Name]++
 	}
-	taken := make(map[string]bool, len(constraints))
-	for _, c := range constraints {
-		if keepsName(c.Name, counts) {
-			taken[c.Name] = true
-		}
-	}
+	taken := make(map[string]bool)
 	for i, c := range constraints {
-		if keepsName(c.Name, counts) {
+		if counts[c.Name] == 1 {
 			continue
 		}
 		renamed := uniqueDigestName(c.Name, desiredSemanticKey(c), taken)

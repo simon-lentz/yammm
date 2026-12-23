@@ -1,23 +1,23 @@
 schema "people"
 
 type Company {
-	id String primary
+	id   String primary
 	name String
 }
 
 type Person {
-	id String primary
+	id   String primary
 	name String
 	--> EMPLOYER (one) Company {
-		role String
+		role  String
 		since Integer
 	}
 	--> CLIENTS (many) Company
 	--> MENTORS (many) Person
-	*-> NOTES (many) Note
+	*-> NOTES   (many) Note
 }
 
 part type Note {
-	id String primary
+	id   String primary
 	body String
 }

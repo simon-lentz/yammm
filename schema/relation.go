@@ -164,14 +164,6 @@ func (r Relation) Property(name string) (Property, bool) {
 	return Property{}, false
 }
 
-func (r Relation) IsAssociation() bool {
-	return r.kind == RelationAssociation
-}
-
-func (r Relation) IsComposition() bool {
-	return r.kind == RelationComposition
-}
-
 func (r Relation) HasProperties() bool {
 	return len(r.properties) > 0
 }

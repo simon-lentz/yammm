@@ -3,6 +3,6 @@ schema "entry"
 import "base.yammm" as base
 
 type Beacon {
-	id String primary
+	id    String primary
 	label String required
 }

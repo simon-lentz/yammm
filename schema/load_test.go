@@ -4846,7 +4846,7 @@ func TestLoadSourcesWithEntry_RecordsEachHostPathThatNamesASourceOnce(t *testing
 	require.NoError(t, err)
 	depID, err := location.SourceIDFromPath(filepath.Join(root, "dep.yammm"))
 	require.NoError(t, err)
-	assert.Equal(t, []string{filepath.Join(root, "dep.yammm")}, maps.Collect(loaded.Reads())[depID].ImportPaths)
+	assert.Equal(t, []string{filepath.Join(root, "dep.yammm")}, maps.Collect(loaded.Reads())[depID].ImportHostPaths)
 
 	sources := map[string][]byte{}
 	for name, text := range files {

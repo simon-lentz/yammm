@@ -8,8 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/simon-lentz/yammm/internal/termtext"
 )
 
 // SeverityCounts holds a count of issues per severity.
@@ -365,7 +363,7 @@ func (r Result) String() string {
 		fmt.Fprintf(&sb, " [limit reached, %d dropped]", r.droppedCount)
 	}
 	for _, issue := range r.issues {
-		fmt.Fprintf(&sb, "\n  %s: %s", termtext.String(issue.Code().String()), termtext.String(issue.Message()))
+		sb.WriteString("\n  " + issue.String())
 	}
 
 	return sb.String()

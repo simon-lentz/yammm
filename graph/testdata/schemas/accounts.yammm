@@ -6,7 +6,7 @@ type Vendor {
 
 type Site {
 	code String primary
-	day Date primary
+	day  Date primary
 }
 
 type Ticket {
@@ -17,34 +17,34 @@ type Ticket {
 // A merge can grow an Account past few_vendors or one_holder. It holds a property of every stored kind.
 abstract type Listed {
 	--> VENDORS (many) Vendor {
-		since Date
+		since  Date
 		weight Float
 	}
 	! "few_vendors" VENDORS -> Len <= 3
 }
 
 type Account extends Listed {
-	id String primary
+	id     String primary
 	opened Date
-	seen Timestamp
-	rate Float
-	count Integer
-	tags List<String>
-	on Boolean
-	vec Vector[2]
-	tier Enum["gold", "silver"]
-	--> SITES (many) Site
-	--> OWNER (_:one) Vendor
+	seen   Timestamp
+	rate   Float
+	count  Integer
+	tags   List<String>
+	on     Boolean
+	vec    Vector[2]
+	tier   Enum["gold", "silver"]
+	--> SITES   (many) Site
+	--> OWNER   (_:one) Vendor
 	--> COOWNER (_:one) Vendor
-	*-> LINES (many) Line
-	*-> NOTE (_:one) Note
+	*-> LINES   (many) Line
+	*-> NOTE    (_:one) Note
 	! "one_holder" OWNER == nil || COOWNER == nil
 }
 
 part type Line {
 	seq String primary
-	at Timestamp
-	n Integer
+	at  Timestamp
+	n   Integer
 }
 
 part type Note {

@@ -252,9 +252,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Parse the diagrams
         run: go test -count=1 -tags mermaid -timeout 5m -v ./schema/markdown/
-  # The strings a server reports change between generations: 5.x names a node uniqueness constraint UNIQUENESS and
-  # 2026.x names it NODE_PROPERTY_UNIQUENESS. A stale comparison reports a correct database as drifted, so one
-  # server of each supported generation runs. `make test-integration` runs the same matrix.
+  # The edition decides which constraints a server holds and the emitter writes, so one server of each runs.
+  # `make test-integration` runs the same matrix.
   integration:
     name: Neo4j ${{ matrix.label }}
     if: github.event_name != 'schedule'
@@ -264,15 +263,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest generation the Neo4j packages support.
-          - image: neo4j:5.26-enterprise
-            label: 5.26 Enterprise
           # test/integration's defaultImage.
-          - image: neo4j:2026.10.2-enterprise
-            label: 2026.10 Enterprise
+          - image: neo4j:2026.11.0-enterprise
+            label: 2026.11 Enterprise
           # The edition gating: the emitter drops to UNIQUE alone, and the Enterprise-only tests skip.
-          - image: neo4j:2026.10.2-community
-            label: 2026.10 Community
+          - image: neo4j:2026.11.0-community
+            label: 2026.11 Community
     steps:
       - name: Checkout
         uses: actions/checkout@v7

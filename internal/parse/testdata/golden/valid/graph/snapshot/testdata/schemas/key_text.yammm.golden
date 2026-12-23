@@ -147,48 +147,48 @@
           "target": {
             "name": "K",
             "span": {
-              "s": 179,
-              "e": 180
+              "s": 180,
+              "e": 181
             }
           },
           "optional": true,
           "span": {
             "s": 166,
-            "e": 180
+            "e": 181
           }
         },
         {
           "kind": "comp",
           "name": "PARTS",
           "name_span": {
-            "s": 186,
-            "e": 191
+            "s": 187,
+            "e": 192
           },
           "target": {
             "name": "P",
             "span": {
-              "s": 201,
-              "e": 202
+              "s": 202,
+              "e": 203
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 182,
-            "e": 202
+            "s": 183,
+            "e": 203
           }
         }
       ],
       "span": {
         "s": 137,
-        "e": 204
+        "e": 205
       }
     },
     {
       "name": "P",
       "name_span": {
-        "s": 216,
-        "e": 217
+        "s": 217,
+        "e": 218
       },
       "part": true,
       "props": [
@@ -197,14 +197,14 @@
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 224,
-              "e": 228
+              "s": 225,
+              "e": 229
             }
           },
           "primary": true,
           "span": {
-            "s": 221,
-            "e": 236
+            "s": 222,
+            "e": 237
           }
         },
         {
@@ -212,20 +212,20 @@
           "constraint": {
             "kind": "Timestamp",
             "span": {
-              "s": 241,
-              "e": 250
+              "s": 242,
+              "e": 251
             }
           },
           "primary": true,
           "span": {
-            "s": 238,
-            "e": 258
+            "s": 239,
+            "e": 259
           }
         }
       ],
       "span": {
-        "s": 206,
-        "e": 260
+        "s": 207,
+        "e": 261
       }
     }
   ]

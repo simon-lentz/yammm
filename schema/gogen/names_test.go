@@ -408,10 +408,10 @@ type Region {
 	fixture := loadFixture(t, "imports/contested_main")
 	text, ok := fixture.Sources().ContentBySource(fixture.SourceID())
 	require.True(t, ok)
-	head, body, ok := strings.Cut(string(text), "type Uri = ")
+	head, body, ok := strings.Cut(string(text), "type Uri ")
 	require.True(t, ok)
 	imports := []string{"import \"./a\" as a", "import \"./a_b\" as a_b", "import \"./ab\" as ab", "import \"./d\" as d"}
-	decls := strings.Split(strings.TrimSpace("type Uri = "+body), "\n\n")
+	decls := strings.Split(strings.TrimSpace("type Uri "+body), "\n\n")
 	decls = slices.Concat(strings.Split(decls[0], "\n"), decls[1:])
 
 	load := func() schema.Schema {

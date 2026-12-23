@@ -305,7 +305,7 @@ func (g *generator) writeRelationList(label string, rels []schema.Relation, orig
 	for _, rel := range rels {
 		g.buf.WriteString("\n")
 		arrow := "-->"
-		if rel.IsComposition() {
+		if rel.Kind() == schema.RelationComposition {
 			arrow = "*->"
 		}
 		mult := parse.Multiplicity(rel.IsOptional(), rel.IsMany())

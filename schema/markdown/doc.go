@@ -34,7 +34,7 @@
 // A class lists its own members, each with its DataType's name or its bare kind; the per-type tables hold
 // the constraints.
 // Inheritance edges convey inherited members and relations. An abstract type carries <<Abstract>>, and a part
-// type that is not abstract <<Part>>. An edge label is the relation's name and its DSL multiplicity.
+// type <<Part>>. An edge label is the relation's name and its DSL multiplicity.
 //
 // A class id is the type's display name with every character but an ASCII letter, a digit or an underscore
 // made an underscore, and every "direction" written "direc_tion". A later clash takes the suffix _2, _3, and

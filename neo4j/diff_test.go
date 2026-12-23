@@ -329,17 +329,13 @@ func TestDiff_PairsAConstraintWithItsRealisation(t *testing.T) {
 		{
 			note:        "under another name",
 			without:     []string{"app__Doc_id_unique"},
-			constraints: []neo4j.RemoteConstraint{constraint("hand", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("hand", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			want:        []string{"match c:app__Doc_id_unique by c:hand"},
-		},
-		{
-			note:        "CYPHER 25 spells the kind otherwise",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 		},
 		{
 			note:        "a lower-case kind",
 			without:     []string{"app__Doc_id_unique"},
-			constraints: []neo4j.RemoteConstraint{constraint("hand", "uniqueness", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("hand", "node_property_uniqueness", doc, "id")},
 			want:        []string{"match c:app__Doc_id_unique by c:hand"},
 		},
 		{
@@ -352,14 +348,14 @@ func TestDiff_PairsAConstraintWithItsRealisation(t *testing.T) {
 		},
 		{
 			note:        "the declared name wins",
-			constraints: []neo4j.RemoteConstraint{constraint("aaa", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("aaa", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			want:        []string{"drop c:aaa"},
 		},
 		{
 			note:    "then the first name",
 			without: []string{"app__Doc_id_unique"},
 			constraints: []neo4j.RemoteConstraint{
-				constraint("zzz", "UNIQUENESS", doc, "id"),
+				constraint("zzz", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 				constraint("aaa", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 			},
 			want: []string{"match c:app__Doc_id_unique by c:aaa", "drop c:zzz"},
@@ -387,7 +383,7 @@ func TestDiff_PairsAConstraintWithItsRealisation(t *testing.T) {
 			constraints: []neo4j.RemoteConstraint{
 				constraint("old", "NODE_PROPERTY_EXISTENCE", doc, "old"),
 				typed("old_type", "NODE_PROPERTY_TYPE", doc, "old", "STRING"),
-				constraint("old_unique", "UNIQUENESS", doc, "old"),
+				constraint("old_unique", "NODE_PROPERTY_UNIQUENESS", doc, "old"),
 				constraint("old_key", "NODE_KEY", doc, "old"),
 			},
 			want: []string{
@@ -413,10 +409,10 @@ func TestDiff_PairsAConstraintWithItsRealisation(t *testing.T) {
 		{
 			note: "on a label or type the schema does not own",
 			constraints: []neo4j.RemoteConstraint{
-				constraint("a", "UNIQUENESS", "other__Doc", "id"),
-				constraint("b", "UNIQUENESS", "app__legacy__Doc", "id"),
-				constraint("c", "UNIQUENESS", "app__Doc__Nested", "id"),
-				constraint("d", "UNIQUENESS", "Doc", "id"),
+				constraint("a", "NODE_PROPERTY_UNIQUENESS", "other__Doc", "id"),
+				constraint("b", "NODE_PROPERTY_UNIQUENESS", "app__legacy__Doc", "id"),
+				constraint("c", "NODE_PROPERTY_UNIQUENESS", "app__Doc__Nested", "id"),
+				constraint("d", "NODE_PROPERTY_UNIQUENESS", "Doc", "id"),
 				constraint("e", "RELATIONSHIP_PROPERTY_EXISTENCE", ":OTHER", "x"),
 				constraint("f", "RELATIONSHIP_PROPERTY_EXISTENCE", ":app__Doc", "x"),
 			},
@@ -426,23 +422,22 @@ func TestDiff_PairsAConstraintWithItsRealisation(t *testing.T) {
 			note: "of a kind no schema declares, or on the other entity type",
 			constraints: []neo4j.RemoteConstraint{
 				constraint("a", "NODE_LABEL_EXISTENCE", doc, "x"),
-				constraint("b", "RELATIONSHIP_UNIQUENESS", ":HAS_MEMBER", "x"),
-				constraint("c", "RELATIONSHIP_PROPERTY_EXISTENCE", doc, "x"),
-				constraint("d", "NODE_PROPERTY_EXISTENCE", ":HAS_MEMBER", "x"),
-				constraint("e", "RELATIONSHIP_PROPERTY_UNIQUENESS", ":HAS_MEMBER", "x"),
-				constraint("f", "UNIQUENESS", ":app__Doc", "id"),
+				constraint("b", "RELATIONSHIP_PROPERTY_EXISTENCE", doc, "x"),
+				constraint("c", "NODE_PROPERTY_EXISTENCE", ":HAS_MEMBER", "x"),
+				constraint("d", "RELATIONSHIP_PROPERTY_UNIQUENESS", ":HAS_MEMBER", "x"),
+				constraint("e", "NODE_PROPERTY_UNIQUENESS", ":app__Doc", "id"),
 			},
-			want: []string{"excluded 6 constraints"},
+			want: []string{"excluded 5 constraints"},
 		},
 		{
 			note:        "owned through its second label",
 			without:     []string{"app__Doc_id_unique"},
-			constraints: []neo4j.RemoteConstraint{constraint("two", "UNIQUENESS", "other__Doc|app__Doc", "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("two", "NODE_PROPERTY_UNIQUENESS", "other__Doc|app__Doc", "id")},
 			want:        []string{"match c:app__Doc_id_unique by c:two"},
 		},
 		{
 			note:        "on no label",
-			constraints: []neo4j.RemoteConstraint{constraint("bare", "UNIQUENESS", "", "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("bare", "NODE_PROPERTY_UNIQUENESS", "", "id")},
 			want:        []string{"excluded 1 constraints"},
 		},
 	})
@@ -505,16 +500,16 @@ func TestDiff_AHeldNameBlocksAConstraint(t *testing.T) {
 	runDiffCases(t, cypher.Config{}, "diff", []diffCase{
 		{
 			note:        "by an owned constraint of another definition",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_not_null", "UNIQUENESS", doc, "old", "older")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_not_null", "NODE_PROPERTY_UNIQUENESS", doc, "old", "older")},
 			want: []string{
-				`drift c:app__Doc_title_not_null drops c:app__Doc_title_not_null: constraint "app__Doc_title_not_null" exists with a different definition: schema NODE_PROPERTY_EXISTENCE(title), database UNIQUENESS(old, older)`,
+				`drift c:app__Doc_title_not_null drops c:app__Doc_title_not_null: constraint "app__Doc_title_not_null" exists with a different definition: schema NODE_PROPERTY_EXISTENCE(title), database NODE_PROPERTY_UNIQUENESS(old, older)`,
 			},
 		},
 		{
 			note:        "by a constraint on another label",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "UNIQUENESS", "other__Doc", "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", "other__Doc", "id")},
 			want: []string{
-				`drift c:app__Doc_id_unique drops c:app__Doc_id_unique: name "app__Doc_id_unique" is already held by a UNIQUENESS constraint on other__Doc; drop it before this constraint can be created`,
+				`drift c:app__Doc_id_unique drops c:app__Doc_id_unique: name "app__Doc_id_unique" is already held by a NODE_PROPERTY_UNIQUENESS constraint on other__Doc; drop it before this constraint can be created`,
 			},
 		},
 		{
@@ -553,16 +548,16 @@ func TestDiff_AHeldNameBlocksAConstraint(t *testing.T) {
 		},
 		{
 			note:        "by a constraint and its backing index, which are one object",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "UNIQUENESS", "other__Doc", "z")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", "other__Doc", "z")},
 			indexes:     []neo4j.RemoteIndex{backing("app__Doc_id_unique", "other__Doc", "z")},
 			want: []string{
-				`drift c:app__Doc_id_unique drops c:app__Doc_id_unique: name "app__Doc_id_unique" is already held by a UNIQUENESS constraint on other__Doc; drop it before this constraint can be created`,
+				`drift c:app__Doc_id_unique drops c:app__Doc_id_unique: name "app__Doc_id_unique" is already held by a NODE_PROPERTY_UNIQUENESS constraint on other__Doc; drop it before this constraint can be created`,
 			},
 		},
 		{
 			note: "while another object realises the declaration",
 			constraints: []neo4j.RemoteConstraint{
-				constraint("hand", "UNIQUENESS", doc, "id"),
+				constraint("hand", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 				constraint("app__Doc_id_unique", "NODE_PROPERTY_EXISTENCE", doc, "old"),
 			},
 			want: []string{"match c:app__Doc_id_unique by c:hand", "drop c:app__Doc_id_unique"},
@@ -582,11 +577,11 @@ func TestDiff_AHeldNameBlocksAConstraint(t *testing.T) {
 			without: []string{"app__Doc_id_unique"},
 			constraints: []neo4j.RemoteConstraint{
 				typed("a", "NODE_PROPERTY_TYPE", doc, "title", "INTEGER"),
-				constraint("app__Doc_title_type", "UNIQUENESS", doc, "id"),
+				constraint("app__Doc_title_type", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 			},
 			want: []string{
-				`drift c:app__Doc_id_unique drops c:app__Doc_title_type: a UNIQUENESS constraint "app__Doc_title_type" realises this declaration and the plan drops it; this constraint is created again under its own name`,
-				`drift c:app__Doc_title_type drops c:a c:app__Doc_title_type: property type mismatch: schema STRING, database INTEGER; name "app__Doc_title_type" is already held by a UNIQUENESS constraint on app__Doc` + anotherDeclarations,
+				`drift c:app__Doc_id_unique drops c:app__Doc_title_type: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_title_type" realises this declaration and the plan drops it; this constraint is created again under its own name`,
+				`drift c:app__Doc_title_type drops c:a c:app__Doc_title_type: property type mismatch: schema STRING, database INTEGER; name "app__Doc_title_type" is already held by a NODE_PROPERTY_UNIQUENESS constraint on app__Doc` + anotherDeclarations,
 			},
 		},
 	})
@@ -679,11 +674,11 @@ func TestDiff_AKeyOfTheOtherKindBlocksANodeKey(t *testing.T) {
 			note:    "a UNIQUE and its NOT NULL",
 			without: []string{"app__Doc_id_node_key"},
 			constraints: []neo4j.RemoteConstraint{
-				constraint("app__Doc_id_unique", "UNIQUENESS", doc, "id"),
+				constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 				constraint("app__Doc_id_not_null", "NODE_PROPERTY_EXISTENCE", doc, "id"),
 			},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_id_unique: a UNIQUENESS constraint "app__Doc_id_unique" already holds app__Doc(id)` + otherKind + existence,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_id_unique: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_id_unique" already holds app__Doc(id)` + otherKind + existence,
 				"drop c:app__Doc_id_not_null",
 			},
 		},
@@ -694,63 +689,55 @@ func TestDiff_AKeyOfTheOtherKindBlocksANodeKey(t *testing.T) {
 			want:        []string{"create c:app__Doc_id_node_key", "drop c:app__Doc_id_not_null"},
 		},
 		{
-			note:        "CYPHER 25's spelling",
-			without:     []string{"app__Doc_id_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
-			want: []string{
-				`drift c:app__Doc_id_node_key drops c:u: a NODE_PROPERTY_UNIQUENESS constraint "u" already holds app__Doc(id)` + otherKind + existence,
-			},
-		},
-		{
 			note:    "lower case",
 			without: []string{"app__Doc_id_node_key"},
 			constraints: []neo4j.RemoteConstraint{
-				{Name: "u", Type: "uniqueness", EntityType: "node", LabelsOrTypes: []string{doc}, Properties: []string{"id"}},
+				{Name: "u", Type: "node_property_uniqueness", EntityType: "node", LabelsOrTypes: []string{doc}, Properties: []string{"id"}},
 			},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:u: a uniqueness constraint "u" already holds app__Doc(id)` + otherKind + existence,
+				`drift c:app__Doc_id_node_key drops c:u: a node_property_uniqueness constraint "u" already holds app__Doc(id)` + otherKind + existence,
 			},
 		},
 		{
 			note:        "two UNIQUEs",
 			without:     []string{"app__Doc_id_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("v", "UNIQUENESS", doc, "id"), constraint("u", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("v", "NODE_PROPERTY_UNIQUENESS", doc, "id"), constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:u c:v: a UNIQUENESS constraint "u" already holds app__Doc(id)` + otherKind + `; a UNIQUENESS constraint "v" already holds app__Doc(id)` + otherKind + existence,
+				`drift c:app__Doc_id_node_key drops c:u c:v: a NODE_PROPERTY_UNIQUENESS constraint "u" already holds app__Doc(id)` + otherKind + `; a NODE_PROPERTY_UNIQUENESS constraint "v" already holds app__Doc(id)` + otherKind + existence,
 			},
 		},
 		{
 			note:        "a UNIQUE on a relationship",
 			without:     []string{"app__Doc_id_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", ":app__Doc", "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", ":app__Doc", "id")},
 			want:        []string{"create c:app__Doc_id_node_key", "excluded 1 constraints"},
 		},
 		{
 			note:        "a UNIQUE on two labels",
 			without:     []string{"app__Doc_id_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", "app__Doc|other__Doc", "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", "app__Doc|other__Doc", "id")},
 			want:        []string{"create c:app__Doc_id_node_key", "drop c:u"},
 		},
 		{
 			note:        "a UNIQUE that takes the name",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database UNIQUENESS(id)` + existence,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database NODE_PROPERTY_UNIQUENESS(id)` + existence,
 			},
 		},
 		{
 			note:        "a UNIQUE that takes the name, beside a RANGE index",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			indexes:     []neo4j.RemoteIndex{index("r", "RANGE", doc, "id")},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key i:r: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database UNIQUENESS(id); a RANGE index "r" already serves app__Doc` + equivalent + existence,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key i:r: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database NODE_PROPERTY_UNIQUENESS(id); a RANGE index "r" already serves app__Doc` + equivalent + existence,
 			},
 		},
 		{
 			note:        "a UNIQUE over another property that takes the name",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "UNIQUENESS", doc, "old")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "NODE_PROPERTY_UNIQUENESS", doc, "old")},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database UNIQUENESS(old)`,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database NODE_PROPERTY_UNIQUENESS(old)`,
 			},
 		},
 		{
@@ -763,27 +750,27 @@ func TestDiff_AKeyOfTheOtherKindBlocksANodeKey(t *testing.T) {
 		{
 			note: "a UNIQUE on another label that takes the name, beside one over the key",
 			constraints: []neo4j.RemoteConstraint{
-				constraint("app__Doc_id_node_key", "UNIQUENESS", "other__Doc", "z"),
-				constraint("u", "UNIQUENESS", doc, "id"),
+				constraint("app__Doc_id_node_key", "NODE_PROPERTY_UNIQUENESS", "other__Doc", "z"),
+				constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 			},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key c:u: name "app__Doc_id_node_key" is already held by a UNIQUENESS constraint on other__Doc; drop it before this constraint can be created; a UNIQUENESS constraint "u" already holds app__Doc(id)` + otherKind + existence,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key c:u: name "app__Doc_id_node_key" is already held by a NODE_PROPERTY_UNIQUENESS constraint on other__Doc; drop it before this constraint can be created; a NODE_PROPERTY_UNIQUENESS constraint "u" already holds app__Doc(id)` + otherKind + existence,
 			},
 		},
 		{
 			note:        "a UNIQUE on another owned label that takes the name",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "UNIQUENESS", "app__Bank", "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_node_key", "NODE_PROPERTY_UNIQUENESS", "app__Bank", "id")},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database UNIQUENESS(id)`,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_id_node_key: constraint "app__Doc_id_node_key" exists with a different definition: schema NODE_KEY(id), database NODE_PROPERTY_UNIQUENESS(id)`,
 			},
 		},
 		{
 			note:        "a UNIQUE that takes the name of a NOT NULL",
 			without:     []string{"app__Doc_id_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_not_null", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_not_null", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			want: []string{
-				`drift c:app__Doc_id_node_key drops c:app__Doc_title_not_null: a UNIQUENESS constraint "app__Doc_title_not_null" already holds app__Doc(id)` + otherKind + existence,
-				`drift c:app__Doc_title_not_null drops c:app__Doc_title_not_null: constraint "app__Doc_title_not_null" exists with a different definition: schema NODE_PROPERTY_EXISTENCE(title), database UNIQUENESS(id)`,
+				`drift c:app__Doc_id_node_key drops c:app__Doc_title_not_null: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_title_not_null" already holds app__Doc(id)` + otherKind + existence,
+				`drift c:app__Doc_title_not_null drops c:app__Doc_title_not_null: constraint "app__Doc_title_not_null" exists with a different definition: schema NODE_PROPERTY_EXISTENCE(title), database NODE_PROPERTY_UNIQUENESS(id)`,
 			},
 		},
 	})
@@ -817,16 +804,16 @@ func TestDiff_ACompositeKeyIsComparedInOrder(t *testing.T) {
 		{
 			note:        "a UNIQUE in the declared order blocks",
 			without:     []string{"keys__Pair_b_a_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", pair, "b", "a")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", pair, "b", "a")},
 			want: []string{
-				`drift c:keys__Pair_b_a_node_key drops c:u: a UNIQUENESS constraint "u" already holds keys__Pair(b, a)` + otherKind + existence,
+				`drift c:keys__Pair_b_a_node_key drops c:u: a NODE_PROPERTY_UNIQUENESS constraint "u" already holds keys__Pair(b, a)` + otherKind + existence,
 				"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_node_key",
 			},
 		},
 		{
 			note:        "a UNIQUE in another order does not",
 			without:     []string{"keys__Pair_b_a_node_key"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", pair, "a", "b")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", pair, "a", "b")},
 			want: []string{
 				"create c:keys__Pair_b_a_node_key",
 				"drop c:u",
@@ -845,25 +832,25 @@ func TestDiff_ACompositeKeyIsComparedInOrder(t *testing.T) {
 		},
 		{
 			note:        "a UNIQUE over the key in another order that takes the name",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_node_key", "UNIQUENESS", pair, "a", "b")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_node_key", "NODE_PROPERTY_UNIQUENESS", pair, "a", "b")},
 			want: []string{
-				`drift c:keys__Pair_b_a_node_key drops c:keys__Pair_b_a_node_key: constraint "keys__Pair_b_a_node_key" exists with a different definition: schema NODE_KEY(b, a), database UNIQUENESS(a, b)` + existence,
+				`drift c:keys__Pair_b_a_node_key drops c:keys__Pair_b_a_node_key: constraint "keys__Pair_b_a_node_key" exists with a different definition: schema NODE_KEY(b, a), database NODE_PROPERTY_UNIQUENESS(a, b)` + existence,
 				"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_node_key",
 			},
 		},
 		{
 			note:        "a UNIQUE over part of the key that takes the name",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_node_key", "UNIQUENESS", pair, "a")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_node_key", "NODE_PROPERTY_UNIQUENESS", pair, "a")},
 			want: []string{
-				`drift c:keys__Pair_b_a_node_key drops c:keys__Pair_b_a_node_key: constraint "keys__Pair_b_a_node_key" exists with a different definition: schema NODE_KEY(b, a), database UNIQUENESS(a)` + existence,
+				`drift c:keys__Pair_b_a_node_key drops c:keys__Pair_b_a_node_key: constraint "keys__Pair_b_a_node_key" exists with a different definition: schema NODE_KEY(b, a), database NODE_PROPERTY_UNIQUENESS(a)` + existence,
 				"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_node_key",
 			},
 		},
 		{
 			note:        "a UNIQUE over more than the key that takes the name",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_node_key", "UNIQUENESS", pair, "b", "a", "note")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_node_key", "NODE_PROPERTY_UNIQUENESS", pair, "b", "a", "note")},
 			want: []string{
-				`drift c:keys__Pair_b_a_node_key drops c:keys__Pair_b_a_node_key: constraint "keys__Pair_b_a_node_key" exists with a different definition: schema NODE_KEY(b, a), database UNIQUENESS(b, a, note)`,
+				`drift c:keys__Pair_b_a_node_key drops c:keys__Pair_b_a_node_key: constraint "keys__Pair_b_a_node_key" exists with a different definition: schema NODE_KEY(b, a), database NODE_PROPERTY_UNIQUENESS(b, a, note)`,
 				"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_node_key",
 			},
 		},
@@ -900,7 +887,7 @@ func TestDiff_ACommunityPlanLeavesWhatItCannotDeclare(t *testing.T) {
 		},
 		{
 			note:        "a UNIQUE it does not declare",
-			constraints: []neo4j.RemoteConstraint{constraint("old", "UNIQUENESS", doc, "old")},
+			constraints: []neo4j.RemoteConstraint{constraint("old", "NODE_PROPERTY_UNIQUENESS", doc, "old")},
 			want:        []string{"drop c:old"},
 		},
 		{
@@ -928,31 +915,31 @@ func TestDiff_SettlesBothSidesTogether(t *testing.T) {
 		{
 			note:        "a dropped constraint whose backing index serves a declaration",
 			without:     []string{"app__Doc_body_idx"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", doc, "body")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "body")},
 			indexes:     []neo4j.RemoteIndex{backing("u", doc, "body")},
 			want:        []string{"drop c:u", "create i:app__Doc_body_idx"},
 		},
 		{
 			note:        "a dropped constraint whose populating backing index serves a declaration",
 			without:     []string{"app__Doc_body_idx"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", doc, "body")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "body")},
 			indexes:     []neo4j.RemoteIndex{inState(backing("u", doc, "body"), "POPULATING")},
 			want:        []string{"drop c:u", "create i:app__Doc_body_idx"},
 		},
 		{
 			note:        "a constraint whose failed backing index serves a declaration",
 			without:     []string{"app__Doc_body_idx"},
-			constraints: []neo4j.RemoteConstraint{constraint("u", "UNIQUENESS", doc, "body")},
+			constraints: []neo4j.RemoteConstraint{constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "body")},
 			indexes:     []neo4j.RemoteIndex{inState(backing("u", doc, "body"), "FAILED")},
 			want:        []string{`drift i:app__Doc_body_idx drops i:u: index "u" is in state FAILED and does not serve queries; drop and recreate it`},
 		},
 		{
 			note:        "a blocking constraint whose backing index serves a declaration",
 			without:     []string{"app__Doc_body_idx"},
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_type", "UNIQUENESS", doc, "body")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_title_type", "NODE_PROPERTY_UNIQUENESS", doc, "body")},
 			indexes:     []neo4j.RemoteIndex{backing("app__Doc_title_type", doc, "body")},
 			want: []string{
-				`drift c:app__Doc_title_type drops c:app__Doc_title_type: constraint "app__Doc_title_type" exists with a different definition: schema NODE_PROPERTY_TYPE(title), database UNIQUENESS(body)`,
+				`drift c:app__Doc_title_type drops c:app__Doc_title_type: constraint "app__Doc_title_type" exists with a different definition: schema NODE_PROPERTY_TYPE(title), database NODE_PROPERTY_UNIQUENESS(body)`,
 				"create i:app__Doc_body_idx",
 			},
 		},
@@ -967,7 +954,7 @@ func TestDiff_SettlesBothSidesTogether(t *testing.T) {
 		},
 		{
 			note:        "a constraint whose own backing index failed",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			indexes:     []neo4j.RemoteIndex{inState(backing("app__Doc_id_unique", doc, "id"), "FAILED")},
 			want: []string{
 				`drift c:app__Doc_id_unique drops c:app__Doc_id_unique: its backing index "app__Doc_id_unique" is in state FAILED and does not serve queries; drop the constraint, and it is created again`,
@@ -976,7 +963,7 @@ func TestDiff_SettlesBothSidesTogether(t *testing.T) {
 		{
 			note: "a spare over the key of a constraint whose backing index failed",
 			constraints: []neo4j.RemoteConstraint{
-				constraint("app__Doc_id_unique", "UNIQUENESS", doc, "id"),
+				constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 				constraint("spare", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
 			},
 			indexes: []neo4j.RemoteIndex{inState(backing("app__Doc_id_unique", doc, "id"), "FAILED")},
@@ -987,19 +974,19 @@ func TestDiff_SettlesBothSidesTogether(t *testing.T) {
 		},
 		{
 			note:        "a constraint whose own backing index populates",
-			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "UNIQUENESS", doc, "id")},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			indexes:     []neo4j.RemoteIndex{inState(backing("app__Doc_id_unique", doc, "id"), "POPULATING")},
 			want:        []string{"excluded 1 indexes"},
 		},
 		{
 			note:        "a constraint dropped with its backing index",
-			constraints: []neo4j.RemoteConstraint{constraint("old", "UNIQUENESS", doc, "old")},
+			constraints: []neo4j.RemoteConstraint{constraint("old", "NODE_PROPERTY_UNIQUENESS", doc, "old")},
 			indexes:     []neo4j.RemoteIndex{backing("old", doc, "old")},
 			want:        []string{"drop c:old"},
 		},
 		{
 			note:        "an excluded constraint and its backing index",
-			constraints: []neo4j.RemoteConstraint{constraint("old", "UNIQUENESS", "other__Doc", "old")},
+			constraints: []neo4j.RemoteConstraint{constraint("old", "NODE_PROPERTY_UNIQUENESS", "other__Doc", "old")},
 			indexes:     []neo4j.RemoteIndex{backing("old", "other__Doc", "old")},
 			want:        []string{"excluded 1 constraints", "excluded 1 indexes"},
 		},
@@ -1016,8 +1003,8 @@ func TestDiff_SettlesBothSidesTogether(t *testing.T) {
 			note:    "drops of each side reach the other",
 			without: []string{"app__Doc_title_idx", "app__Doc_id_unique"},
 			constraints: []neo4j.RemoteConstraint{
-				constraint("app__Doc_body_idx", "UNIQUENESS", doc, "id"),
-				constraint("u", "UNIQUENESS", doc, "body"),
+				constraint("app__Doc_body_idx", "NODE_PROPERTY_UNIQUENESS", doc, "id"),
+				constraint("u", "NODE_PROPERTY_UNIQUENESS", doc, "body"),
 			},
 			indexes: []neo4j.RemoteIndex{
 				index("app__Doc_title_not_null", "RANGE", doc, "title"),
@@ -1025,7 +1012,7 @@ func TestDiff_SettlesBothSidesTogether(t *testing.T) {
 				backing("u", doc, "body"),
 			},
 			want: []string{
-				`drift c:app__Doc_id_unique drops c:app__Doc_body_idx: a UNIQUENESS constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again under its own name`,
+				`drift c:app__Doc_id_unique drops c:app__Doc_body_idx: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again under its own name`,
 				`drift c:app__Doc_title_not_null drops i:app__Doc_title_not_null: name "app__Doc_title_not_null" is already held by a RANGE index on app__Doc` + oneNamespace + anotherDeclarations,
 				"drop c:u",
 				`drift i:app__Doc_title_idx drops i:app__Doc_title_not_null: index "app__Doc_title_not_null" realises this declaration and the plan drops it; this index is created again under its own name`,
@@ -1044,7 +1031,7 @@ func TestDiff_AConstraintServesTheIndexOverItsKey(t *testing.T) {
 		},
 		{
 			note:        "in sync, its backing index listed",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "UNIQUENESS", pair, "b", "a")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "NODE_PROPERTY_UNIQUENESS", pair, "b", "a")},
 			indexes:     []neo4j.RemoteIndex{backing("keys__Pair_b_a_unique", pair, "b", "a")},
 			want:        []string{"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_unique", "excluded 1 indexes"},
 		},
@@ -1055,27 +1042,27 @@ func TestDiff_AConstraintServesTheIndexOverItsKey(t *testing.T) {
 		},
 		{
 			note:        "drifted",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "UNIQUENESS", pair, "note")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "NODE_PROPERTY_UNIQUENESS", pair, "note")},
 			want: []string{
-				`drift c:keys__Pair_b_a_unique drops c:keys__Pair_b_a_unique: constraint "keys__Pair_b_a_unique" exists with a different definition: schema UNIQUENESS(b, a), database UNIQUENESS(note)`,
+				`drift c:keys__Pair_b_a_unique drops c:keys__Pair_b_a_unique: constraint "keys__Pair_b_a_unique" exists with a different definition: schema NODE_PROPERTY_UNIQUENESS(b, a), database NODE_PROPERTY_UNIQUENESS(note)`,
 				"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_unique",
 			},
 		},
 		{
 			note:        "in another order",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "UNIQUENESS", pair, "a", "b")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "NODE_PROPERTY_UNIQUENESS", pair, "a", "b")},
 			indexes:     []neo4j.RemoteIndex{backing("keys__Pair_b_a_unique", pair, "a", "b")},
 			want:        []string{"create i:keys__Pair_b_a_idx", "excluded 1 indexes"},
 		},
 		{
 			note:        "populating",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "UNIQUENESS", pair, "b", "a")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "NODE_PROPERTY_UNIQUENESS", pair, "b", "a")},
 			indexes:     []neo4j.RemoteIndex{inState(backing("keys__Pair_b_a_unique", pair, "b", "a"), "POPULATING")},
 			want:        []string{"unverified i:keys__Pair_b_a_idx by i:keys__Pair_b_a_unique: index is still populating; it does not serve queries yet"},
 		},
 		{
 			note:        "failed",
-			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "UNIQUENESS", pair, "b", "a")},
+			constraints: []neo4j.RemoteConstraint{constraint("keys__Pair_b_a_unique", "NODE_PROPERTY_UNIQUENESS", pair, "b", "a")},
 			indexes:     []neo4j.RemoteIndex{inState(backing("keys__Pair_b_a_unique", pair, "b", "a"), "FAILED")},
 			want: []string{
 				`drift c:keys__Pair_b_a_unique drops c:keys__Pair_b_a_unique: its backing index "keys__Pair_b_a_unique" is in state FAILED and does not serve queries; drop the constraint, and it is created again`,
@@ -1155,7 +1142,7 @@ func TestDiff_AnEmptyDatabaseCreatesEverything(t *testing.T) {
 func TestDiff_OwnsTheLabelsTheConfigComposes(t *testing.T) {
 	t.Parallel()
 	c, s := cypher.Config{LabelPrefix: "x_"}, loadFixture(t, "diff")
-	stale := []neo4j.RemoteConstraint{constraint("a", "UNIQUENESS", "x_app__Doc", "old"), constraint("b", "UNIQUENESS", doc, "old")}
+	stale := []neo4j.RemoteConstraint{constraint("a", "NODE_PROPERTY_UNIQUENESS", "x_app__Doc", "old"), constraint("b", "NODE_PROPERTY_UNIQUENESS", doc, "old")}
 	assert.Equal(t, []string{"drop c:a", "excluded 1 constraints"}, planOf(t, c, s, inSync(t, c, s).with(nil, stale, nil)))
 }
 
@@ -1164,7 +1151,7 @@ func TestDiff_ReportsEveryFailureOfOneCall(t *testing.T) {
 	t.Parallel()
 	const nested = "schema \"p\"\n\ntype T {\n\tid String primary\n\tnested List<List<String>>\n}\n"
 	sound := "schema \"p\"\n\ntype T {\n\tid String primary\n\tx String @index\n}\n"
-	nameless := []neo4j.RemoteConstraint{constraint("", "UNIQUENESS", "p__T", "id")}
+	nameless := []neo4j.RemoteConstraint{constraint("", "NODE_PROPERTY_UNIQUENESS", "p__T", "id")}
 	omitting := cypher.Config{Edition: cypher.Community, NodeKeys: true, TypeConstraints: cypher.NoProperties}
 	for _, tc := range []struct {
 		src            string
@@ -1200,7 +1187,9 @@ func codes(issues []diagnostic.Issue) []string {
 func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 	t.Parallel()
 	s := loadFixture(t, "diff")
-	unique := func(name string) neo4j.RemoteConstraint { return constraint(name, "UNIQUENESS", doc, "id") }
+	unique := func(name string) neo4j.RemoteConstraint {
+		return constraint(name, "NODE_PROPERTY_UNIQUENESS", doc, "id")
+	}
 	ranged := func(name string) neo4j.RemoteIndex { return index(name, "RANGE", doc, "title") }
 	for _, tc := range []struct {
 		constraints []neo4j.RemoteConstraint
@@ -1218,7 +1207,7 @@ func TestDiff_RefusesARemoteRowItCannotPlanFrom(t *testing.T) {
 			want:    []string{`remote indexes 1, 2 and 4 share the name "i"`, `remote indexes 0 and 3 share the name "j"`},
 		},
 		{
-			constraints: []neo4j.RemoteConstraint{{Name: "a", Type: "UNIQUENESS"}, {Name: "b", Type: "UNIQUENESS", EntityType: "EDGE"}, {Name: "c", EntityType: "NODE"}},
+			constraints: []neo4j.RemoteConstraint{{Name: "a", Type: "NODE_PROPERTY_UNIQUENESS"}, {Name: "b", Type: "NODE_PROPERTY_UNIQUENESS", EntityType: "EDGE"}, {Name: "c", EntityType: "NODE"}},
 			want: []string{
 				"remote constraint 0 reports no entity type",
 				`remote constraint 1 reports the entity type "EDGE", which is neither NODE nor RELATIONSHIP`,
@@ -1295,5 +1284,5 @@ func TestDiff_AnUnownedKeyConstraintCostsWhatAnyUnownedRowCosts(t *testing.T) {
 			}
 		})
 	}
-	assert.Equal(t, cost("NODE_PROPERTY_EXISTENCE"), cost("UNIQUENESS"))
+	assert.Equal(t, cost("NODE_PROPERTY_EXISTENCE"), cost("NODE_PROPERTY_UNIQUENESS"))
 }

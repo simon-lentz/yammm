@@ -1,14 +1,14 @@
 schema "held"
 
 type T {
-	id String primary
-	n Integer
-	s String
-	ts Timestamp
-	d Date
-	u UUID
+	id  String primary
+	n   Integer
+	s   String
+	ts  Timestamp
+	d   Date
+	u   UUID
 	tss List<Timestamp>
-	v Vector[2]
-	l List<Integer>
-	f Float
+	v   Vector[2]
+	l   List<Integer>
+	f   Float
 }

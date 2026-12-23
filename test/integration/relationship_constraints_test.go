@@ -60,7 +60,7 @@ func TestRelationshipConstraints_ExecuteAndReadBackInSync(t *testing.T) {
 	require.Len(t, rel, 18)
 	i := slices.IndexFunc(rel, func(c cypher.Constraint) bool { return c.Name == "FUNDS_amount_rel_type" })
 	require.GreaterOrEqual(t, i, 0, "the schema emitted no FUNDS_amount_rel_type")
-	assert.Equal(t, "STRING | INTEGER", rel[i].TypeExpr)
+	assert.Equal(t, "BOOLEAN | STRING | INTEGER | FLOAT | DATE | ZONED DATETIME", rel[i].TypeExpr)
 
 	rows := readConstraints(t, ctx)
 	for _, c := range rel {
@@ -80,8 +80,8 @@ func TestRelationshipConstraints_ExecuteAndReadBackInSync(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
-// The FUNDS edges of Company and Bank hold one union over INTEGER and STRING. A NOT NULL whose property an
-// edge lacks is refused.
+// The FUNDS edges of Company and Bank fit one union of types. A NOT NULL whose property an edge lacks is
+// refused.
 func TestRelationshipConstraints_HoldTheWritePathsEdges(t *testing.T) {
 	ctx := context.Background()
 	driver(t)

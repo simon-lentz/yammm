@@ -424,7 +424,7 @@ func (sd *streamDecoder) checkAssociation(what string, sourceRow int, sourceKey 
 	source := sd.refAt(sourceRow)
 	at := fmt.Sprintf("%s of %s[%s] under ", what, sd.refText(sourceRow), diagnostic.CutValue(formatWireKey(sourceKey)))
 	rel, ok := t.Relation(relation)
-	if !ok || !rel.IsAssociation() {
+	if !ok || rel.Kind() != schema.RelationAssociation {
 		sd.collector.Collect(diagnostic.NewIssue(diagnostic.Error, E_GRAPH_UNKNOWN_RELATION,
 			at+relationText+", which the type does not declare as an association").
 			WithDetail(diagnostic.DetailKeyType, source).

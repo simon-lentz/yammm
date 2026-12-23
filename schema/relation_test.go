@@ -70,8 +70,6 @@ func TestRelation_AnswersWhatItsSourceStates(t *testing.T) {
 		assert.Equal(t, tt.name, r.Name())
 		assert.Equal(t, tt.field, r.FieldName())
 		assert.Equal(t, tt.kind, r.Kind(), tt.name)
-		assert.Equal(t, tt.kind == schema.RelationAssociation, r.IsAssociation(), tt.name)
-		assert.Equal(t, tt.kind == schema.RelationComposition, r.IsComposition(), tt.name)
 		assert.Equal(t, tt.target, r.Target().Name(), tt.name)
 		assert.Equal(t, tt.target, target.Name(), tt.name)
 		assert.Equal(t, schemaType(t, s, tt.owner).ID(), r.OwnerID(), tt.name)

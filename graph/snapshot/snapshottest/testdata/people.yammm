@@ -1,7 +1,7 @@
 schema "people"
 
 type Person {
-	id String primary
+	id   String primary
 	name String required
 	--> EMPLOYER (one) Company
 }

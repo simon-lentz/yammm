@@ -5,7 +5,7 @@ part type Item {
 }
 
 part type Line {
-	n String primary
+	n   String primary
 	qty Integer
 
 	*-> ITEM (_) Item
@@ -25,7 +25,7 @@ part type Note {
 }
 
 part type Parcel {
-	id String primary
+	id    String primary
 	grams Integer
 
 	// An absent grams makes this an evaluation error.
@@ -35,11 +35,11 @@ part type Parcel {
 type Doc {
 	id String primary
 
-	*-> COVER (_) Line
-	*-> LINES (many) Line
-	*-> CELLS (many) Cell
-	*-> STAMPS (many) Stamp
-	*-> NOTES (many) Note
+	*-> COVER   (_) Line
+	*-> LINES   (many) Line
+	*-> CELLS   (many) Cell
+	*-> STAMPS  (many) Stamp
+	*-> NOTES   (many) Note
 	*-> PARCELS (many) Parcel
 
 	--> NEXT (many) Doc
@@ -50,7 +50,7 @@ type Doc {
 type Book {
 	id String primary
 
-	*-> HEAD (one) Line
+	*-> HEAD  (one) Line
 	*-> PAGES (one:many) Line
 }
 

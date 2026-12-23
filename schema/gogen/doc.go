@@ -66,7 +66,7 @@
 // association points at the struct of the type that declares it. A composition is a []*Child field for every
 // multiplicity, since an instance document holds an array for (one) too.
 //
-// Graph holds one slice field per concrete, non-part type the entry schema can name, keyed by its
+// Graph holds one slice field per concrete type the entry schema can name, keyed by its
 // [github.com/simon-lentz/yammm/schema.AddressableTag]:
 //
 //	type Graph struct {

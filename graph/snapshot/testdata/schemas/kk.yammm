@@ -6,7 +6,7 @@ type U {
 
 type R {
 	id UUID primary
-	n String primary
+	n  String primary
 }
 
 type T {

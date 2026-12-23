@@ -3,6 +3,7 @@ package schema_test
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -496,7 +497,8 @@ func TestCheckConstraint_RefusesWhatNoSchemaHolds(t *testing.T) {
 		assert.Equal(t, constraintOf(t, c.String()), c)
 	}
 	assert.Equal(t, "Pattern[]", schema.PatternConstraint{}.String())
-	assert.Nil(t, schema.PatternConstraint{}.Regexp())
+	assert.Empty(t, schema.PatternConstraint{}.Pattern())
+	assert.False(t, schema.PatternConstraint{}.MatchString(""))
 	assert.Equal(t, "List<>", schema.ListConstraint{}.String())
 }
 
@@ -567,10 +569,10 @@ func TestLoad_HoldsThePatternItsSourceStates(t *testing.T) {
 		p := patternOf(t, c)
 		fmt.Fprintf(&b, "%s: %s as %s\n", name, c, p)
 		fmt.Fprintf(&b, "\tCheckConstraint: %v\n", schema.CheckConstraint(c))
-		re := p.Regexp()
+		re := regexp.MustCompile(p.Pattern())
 		var answers []string
 		for _, v := range patternLoadValues {
-			answers = append(answers, fmt.Sprintf("%t:%q", re.MatchString(v), re.FindString(v)))
+			answers = append(answers, fmt.Sprintf("%t:%q", p.MatchString(v), re.FindString(v)))
 		}
 		fmt.Fprintf(&b, "\t%q: %s\n", re, strings.Join(answers, " "))
 	}

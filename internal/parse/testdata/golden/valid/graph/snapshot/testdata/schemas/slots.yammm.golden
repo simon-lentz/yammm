@@ -177,60 +177,60 @@
           "target": {
             "name": "Badge",
             "span": {
-              "s": 358,
-              "e": 363
+              "s": 360,
+              "e": 365
             }
           },
           "optional": true,
           "many": true,
           "span": {
             "s": 340,
-            "e": 363
+            "e": 365
           }
         },
         {
           "kind": "comp",
           "name": "NOTE",
           "name_span": {
-            "s": 369,
-            "e": 373
+            "s": 371,
+            "e": 375
           },
           "target": {
             "name": "Note",
             "span": {
-              "s": 380,
-              "e": 384
+              "s": 386,
+              "e": 390
             }
           },
           "span": {
-            "s": 365,
-            "e": 384
+            "s": 367,
+            "e": 390
           }
         },
         {
           "kind": "assoc",
           "name": "WORKS_AT",
           "name_span": {
-            "s": 390,
-            "e": 398
+            "s": 396,
+            "e": 404
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 407,
-              "e": 414
+              "s": 413,
+              "e": 420
             }
           },
           "optional": true,
           "span": {
-            "s": 386,
-            "e": 414
+            "s": 392,
+            "e": 420
           }
         }
       ],
       "span": {
         "s": 298,
-        "e": 416
+        "e": 422
       }
     }
   ]

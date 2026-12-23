@@ -212,7 +212,7 @@ func TestCoerce_TheServerHoldsAnOffsetOfEighteenHoursAtMost(t *testing.T) {
 	// The server refuses an offset past the bound, by a second too.
 	for _, offset := range []int{bound + 60, -bound - 60, bound + 1, -bound - 1} {
 		at := time.Date(2026, 8, 19, 12, 0, 0, 0, time.FixedZone("Offset", offset))
-		_, err := neo4jdriver.ExecuteQuery(ctx, isolatedDriver(t), "RETURN $v AS v",
+		_, err := neo4jdriver.ExecuteQuery(ctx, driver(t), "RETURN $v AS v",
 			map[string]any{"v": at}, neo4jdriver.EagerResultTransformer)
 		assert.True(t, neo4jdriver.IsNeo4jError(err), "an offset of %d seconds: the server answered %v; want its own refusal, or the library's bound of 18 hours is no longer the server's", offset, err)
 	}

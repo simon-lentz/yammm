@@ -47,13 +47,13 @@ func (e Edition) String() string {
 	}
 }
 
-// CanHold reports whether a database of the edition can hold a constraint of kind k. No edition holds a value
-// that names no kind.
+// CanHold reports whether a database of the edition can hold a constraint of kind k. It is false for a value
+// that names no edition or no kind.
 func (e Edition) CanHold(k ConstraintKind) bool {
 	//exhaustive:enforce
 	switch k {
 	case ConstraintUnique:
-		return true
+		return e == Enterprise || e == Community
 	case ConstraintNotNull, ConstraintType, ConstraintNodeKey, ConstraintRelationshipNotNull, ConstraintRelationshipType:
 		return e == Enterprise
 	default:

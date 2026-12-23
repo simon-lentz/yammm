@@ -72,10 +72,10 @@ type Plan struct {
 	Indexes     IndexDiff
 }
 
-// Diff plans the changes that bring a database's constraints and indexes, as SHOW CONSTRAINTS and SHOW
-// INDEXES report them, to what s declares under c. s describes the whole database; the package doc's Diff
-// Scope states what a plan drops and what Diff refuses. It takes [WithWarnings] alone, and panics on a zero
-// s.
+// Diff plans the changes that bring a database's constraints and indexes, as [ShowConstraints] and
+// [ShowIndexes] report them, to what s declares under c. s describes the whole database; the package doc's
+// Diff Scope states what a plan drops and what Diff refuses. It takes [WithWarnings] alone, and panics on a
+// zero s.
 func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, indexes []RemoteIndex, opts ...Option) (Plan, error) {
 	if s.IsZero() {
 		panic("neo4j.Diff: zero Schema")
@@ -395,8 +395,8 @@ func newConstraintBlockerFinder(desired []cypher.Constraint, actual []RemoteCons
 	}
 	for _, ri := range indexes {
 		f.indexByName[ri.Name] = ri
-		// Only a plain RANGE node index blocks a key-backed constraint. Neo4j 5.26 and 2026.10.2 accept TEXT,
-		// POINT, FULLTEXT, VECTOR and any relationship index beside it.
+		// Only a plain RANGE node index blocks a key-backed constraint. The server accepts TEXT, POINT,
+		// FULLTEXT, VECTOR and any relationship index beside it.
 		if ri.OwningConstraint != "" || len(ri.LabelsOrTypes) != 1 || !strings.EqualFold(ri.EntityType, "NODE") {
 			continue
 		}
@@ -547,10 +547,9 @@ func remoteConstraintKind(remoteType string) cypher.ConstraintKind {
 	return remoteConstraintKinds[strings.ToUpper(remoteType)]
 }
 
-// remoteConstraintKinds has upper-case keys: each kind's CYPHER 5 spelling, and the one CYPHER 25 changes.
+// remoteConstraintKinds has upper-case keys.
 var remoteConstraintKinds = map[string]cypher.ConstraintKind{
 	cypher.ConstraintUnique.String():              cypher.ConstraintUnique,
-	"NODE_PROPERTY_UNIQUENESS":                    cypher.ConstraintUnique,
 	cypher.ConstraintNotNull.String():             cypher.ConstraintNotNull,
 	cypher.ConstraintType.String():                cypher.ConstraintType,
 	cypher.ConstraintNodeKey.String():             cypher.ConstraintNodeKey,

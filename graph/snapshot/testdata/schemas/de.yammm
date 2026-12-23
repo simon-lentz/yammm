@@ -10,7 +10,9 @@ type K {
 
 type T {
 	id String primary
-	--> TO_U (_:many) U { w Integer }
-	--> TO_K (_:many) K
+	--> TO_U (_:many) U {
+		w Integer
+	}
+	--> TO_K  (_:many) K
 	--> ONE_U (_:one) U
 }

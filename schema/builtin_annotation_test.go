@@ -1,10 +1,10 @@
 package schema_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -25,7 +25,7 @@ type builtinRow struct {
 }
 
 func rowOf(b schema.BuiltinAnnotation) builtinRow {
-	return builtinRow{b.Placement(), b.Name(), b.Documentation(), b.ArgKind(), slices.Collect(b.Keywords())}
+	return builtinRow{b.Placement(), b.Name(), b.Documentation(), b.ArgKind(), b.Keywords()}
 }
 
 // Hover and completion show every description and argument, in this order.
@@ -53,23 +53,22 @@ func TestBuiltinAnnotations_HoldsEachAnnotationInFull(t *testing.T) {
 
 func TestLookupBuiltinAnnotation_FindsAnAnnotationOnlyAtItsPlacement(t *testing.T) {
 	t.Parallel()
-	_, ok := schema.LookupBuiltinAnnotation(schema.PlacementType, "vector")
+	none, ok := schema.LookupBuiltinAnnotation(schema.PlacementType, "vector")
 	assert.False(t, ok, "@@vector is no annotation")
+	assert.True(t, none.IsZero())
 	_, ok = schema.LookupBuiltinAnnotation(0, "index")
 	assert.False(t, ok, "the zero placement names none")
 }
 
-// Completion ranges over the catalogue on every request.
-func TestBuiltinAnnotations_ARangeAllocatesNothing(t *testing.T) {
-	var n int
-	allocs := testing.AllocsPerRun(100, func() {
-		for b := range schema.BuiltinAnnotations() {
-			n += len(b.Name())
-			for kw := range b.Keywords() {
-				n += len(kw)
-			}
-		}
-	})
-	assert.Zero(t, allocs)
-	assert.Positive(t, n, "the ranges yielded nothing")
+func TestBuiltinAnnotation_KeywordsAreACopy(t *testing.T) {
+	t.Parallel()
+	vector, ok := schema.LookupBuiltinAnnotation(schema.PlacementProperty, "vector")
+	require.True(t, ok)
+	require.False(t, vector.IsZero())
+	vector.Keywords()[0] = "changed"
+	assert.Equal(t, []string{"cosine", "euclidean"}, vector.Keywords())
+	again, _ := schema.LookupBuiltinAnnotation(schema.PlacementProperty, "vector")
+	if vector != again {
+		t.Error("two lookups name two records")
+	}
 }

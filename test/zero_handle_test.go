@@ -59,6 +59,7 @@ func TestZeroHandle_ASchemaRecordsAccessorPanicsAtTheCall(t *testing.T) {
 		schema.Invariant{},
 		schema.Import{},
 		schema.Annotation{},
+		schema.BuiltinAnnotation{},
 	} {
 		// Equal and CanNarrowFrom compare, and a zero handle equals only itself.
 		for _, call := range callZero(t, zero, "Equal", "CanNarrowFrom") {

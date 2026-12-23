@@ -29,7 +29,7 @@ func TestTokenStream_RefusesAnOutputThatDoesNotPreserveTheSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			require.Contains(t, src, tt.old)
-			out, err := tokenStream(src, func([]line) string { return strings.Replace(src, tt.old, tt.put, 1) })
+			out, err := tokenStream(src, func([]line) (string, error) { return strings.Replace(src, tt.old, tt.put, 1), nil })
 			assert.Empty(t, out)
 			require.ErrorIs(t, err, ErrNotPreserved)
 			assert.EqualError(t, err, ErrNotPreserved.Error()+": "+tt.want)
@@ -37,11 +37,11 @@ func TestTokenStream_RefusesAnOutputThatDoesNotPreserveTheSource(t *testing.T) {
 	}
 
 	// The comment's column is compared before its tokens are.
-	_, err := tokenStream("/* a\n b */\nschema \"s\"\n", func([]line) string { return "schema \"s\"\n" })
+	_, err := tokenStream("/* a\n b */\nschema \"s\"\n", func([]line) (string, error) { return "schema \"s\"\n", nil })
 	require.ErrorIs(t, err, ErrNotPreserved)
 
 	const owned = "schema \"s\"\n\n/*\n  a\n\n  b\n*/\ntype T {\n\tid   String primary   // note  \n\tv Enum[\n\t\t\"a\",\n\t\t\"b\",\n\t]\n\t--> R (one) T\n\t! \"m\" $self.id != \"\"&&$self.v != \"a\"\n}\n"
-	out, err := tokenStream(src, func([]line) string { return owned })
+	out, err := tokenStream(src, func([]line) (string, error) { return owned, nil })
 	require.NoError(t, err, "white space and a trailing comma are the formatter's")
 	assert.Equal(t, owned, out)
 }

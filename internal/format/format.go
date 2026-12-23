@@ -72,31 +72,42 @@ type SyntaxError struct {
 
 func (e *SyntaxError) Error() string { return "parse failed: " + e.Issue.Message() }
 
-func rewrite(ls []line) string {
+func rewrite(ls []line) (string, error) {
 	ls = collapseBlankLines(ls)
-	ls = recordsAfterWrap(ls, wrapLongLines(ls))
-	ls = alignColumns(ls)
-	return finalizeFormattedText(joinLines(ls))
+	ls, err := recordsAfterWrap(ls, wrapLongLines(ls))
+	if err != nil {
+		return "", err
+	}
+	return finalizeFormattedText(joinLines(alignColumns(ls))), nil
 }
 
-// recordsAfterWrap returns the lines phase 4 reads. Phase 3 has no record for the lines it builds, so when it
-// changed the text the records are built by parsing that text.
-func recordsAfterWrap(before, after []line) []line {
+// recordsAfterWrap returns the lines phase 4 reads. When phase 3 changed the text, phase 1 runs again over it,
+// since a line can have moved from under a bracket it opens.
+func recordsAfterWrap(before, after []line) ([]line, error) {
 	text := joinLines(after)
 	if text == joinLines(before) {
-		return before
+		return before, nil
 	}
-	return recordLines(text)
+	ls, _, err := lexicalLines(text)
+	if err != nil {
+		// The source parsed, so its caller must find no [*SyntaxError] here.
+		return nil, fmt.Errorf("%w: the wrapped text: %s", ErrNotPreserved, err.Error())
+	}
+	return ls, nil
 }
 
 // tokenStream is [Source] over text, with phases 2 to 5 as a parameter so a test can break the postcondition.
-func tokenStream(text string, phases func([]line) string) (string, error) {
+func tokenStream(text string, phases func([]line) (string, error)) (string, error) {
 	normalized := lineEndingReplacer.Replace(text)
 	ls, tokens, err := lexicalLines(normalized)
 	if err != nil {
 		return "", err
 	}
-	out := reindentDocs(normalized, tokens, phases(ls))
+	rewritten, err := phases(ls)
+	if err != nil {
+		return "", err
+	}
+	out := reindentDocs(normalized, tokens, rewritten)
 	if out != normalized {
 		if err := preservesTokens(normalized, tokens, out); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrNotPreserved, err)
@@ -122,13 +133,11 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 	e := newEmitter(text, memberStarts(file), enumWords, parents, declarationEnds(file))
 	pending := "" // the white space since prev, outside an expression
 	indentLevel := 0
-	// brackets holds the "[" open at this point, true for an Enum's. Its values, and the lines between
-	// "extends" and "{", stand one level deeper, so a formatted file passes phases 1 and 3 unchanged.
-	var brackets []bool
-	listDepth := 0
+	// opened holds, for each bracket open at this point, the depth of the line it stands on.
+	var opened []int
+	depth := 0
 	inParents := false
-	// prevCode is the last token written that is no comment.
-	var prev, prevCode *parse.Token
+	var prev *parse.Token
 	prevInExpr := false
 	prevAtSigil := false
 	prevAnnotationName := false
@@ -162,9 +171,6 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 			e.writeToken(tok)
 			e.inExpr = false
 			prev = tok
-			if !isCommentToken(tok.Kind) {
-				prevCode = tok
-			}
 			prevInExpr = true
 			continue
 		}
@@ -172,14 +178,14 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 		if tok.Kind == kindLBRACE {
 			inParents = false
 		}
-		listIndent := listDepth
-		if inParents {
-			listIndent++
+		lineDepth := indentLevel
+		if len(opened) > 0 {
+			lineDepth = opened[len(opened)-1]
 		}
-		if tok.Kind == kindRBRACK && brackets[len(brackets)-1] {
-			listIndent--
+		if inParents || len(opened) > 0 && !closesBracket(tok.Kind) {
+			lineDepth++
 		}
-		sep := declarationSeparator(prev, tok, pending, indentLevel+listIndent)
+		sep := declarationSeparator(prev, tok, pending, lineDepth)
 		// Two declarations on one line would move on a second pass. A member's doc comment keeps its place,
 		// since the token after it begins a line.
 		if starts[tok.Start] && (indentLevel == 0 || !isCommentToken(tok.Kind)) && !strings.Contains(sep, "\n") {
@@ -198,6 +204,9 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 				sep = " "
 			}
 		}
+		if i := strings.LastIndexByte(sep, '\n'); i >= 0 {
+			depth = len(sep) - i - 1
+		}
 		pending = ""
 		e.write(sep, chunkPlain)
 		e.writeToken(tok)
@@ -205,34 +214,22 @@ func lexicalLines(text string) ([]line, []parse.Token, error) {
 			inParents = true
 		}
 
-		switch tok.Kind {
-		case kindLBRACE:
+		switch {
+		case tok.Kind == kindLBRACE:
 			indentLevel++
-		case kindRBRACE:
+		case tok.Kind == kindRBRACE:
 			indentLevel--
-		case kindLBRACK:
-			enum := prevCode != nil && enumWords[prevCode.Start]
-			brackets = append(brackets, enum)
-			if enum {
-				listDepth++
-			}
-		case kindRBRACK:
-			if brackets[len(brackets)-1] {
-				listDepth--
-			}
-			brackets = brackets[:len(brackets)-1]
+		case opensBracket(tok.Kind):
+			opened = append(opened, depth)
+		case closesBracket(tok.Kind):
+			opened = opened[:len(opened)-1]
 		}
 
 		prevAnnotationName = prevAtSigil
 		prevAtSigil = tok.Kind == kindAT || tok.Kind == kindATAT
 		prev = tok
-		if !isCommentToken(tok.Kind) {
-			prevCode = tok
-		}
 		prevInExpr = false
 	}
-
-	e.write(pending, chunkPlain)
 
 	return e.lines(), allTokens, nil
 }
@@ -453,6 +450,10 @@ func isConstraintBracketLeft(text string) bool {
 func isListAngleBracketLeft(text string) bool {
 	return text == "List"
 }
+
+func opensBracket(kind string) bool { return kind == kindLPAR || kind == kindLBRACK || kind == kindLT }
+
+func closesBracket(kind string) bool { return kind == kindRPAR || kind == kindRBRACK || kind == kindGT }
 
 func isCommentToken(kind string) bool {
 	return kind == kindSLComment || kind == kindDocComment

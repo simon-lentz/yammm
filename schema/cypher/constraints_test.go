@@ -25,7 +25,7 @@ func TestConstraintKind_NamesItsRemoteTypeEntityAndEdition(t *testing.T) {
 		enterprise, onCommunity bool
 	}
 	named := map[cypher.ConstraintKind]row{
-		cypher.ConstraintUnique:              {"UNIQUENESS", false, true, true},
+		cypher.ConstraintUnique:              {"NODE_PROPERTY_UNIQUENESS", false, true, true},
 		cypher.ConstraintNotNull:             {"NODE_PROPERTY_EXISTENCE", false, true, false},
 		cypher.ConstraintType:                {"NODE_PROPERTY_TYPE", false, true, false},
 		cypher.ConstraintNodeKey:             {"NODE_KEY", false, true, false},
@@ -39,6 +39,7 @@ func TestConstraintKind_NamesItsRemoteTypeEntityAndEdition(t *testing.T) {
 			want = row{remoteType: "ConstraintKind(" + strconv.Itoa(i) + ")"}
 		}
 		assert.Equal(t, want, row{k.String(), k.OnRelationship(), cypher.Enterprise.CanHold(k), cypher.Community.CanHold(k)})
+		assert.False(t, cypher.Edition(9).CanHold(k), "a value that names no edition holds %v", k)
 	}
 }
 
@@ -312,31 +313,6 @@ func TestConstraints_TheEntrySchemasTypesComeBeforeAnImports(t *testing.T) {
 	assert.Equal(t, []string{"main__Person", "main__Company", "lib__Place"}, labels)
 }
 
-// Neo4j 5.26 stops the database on a create whose name is 8,150 bytes or more, so a long derived name is cut
-// to a digest-suffixed one that fits, and a name that fits is kept.
-func TestDerivedNames_ALongNameIsCutToFit(t *testing.T) {
-	t.Parallel()
-	const bound = 8000
-	for _, n := range []int{bound - 100, 12000} {
-		prop := "p" + strings.Repeat("a", n)
-		s := loadString(t, "schema \"s\"\n\ntype T {\n\t"+prop+" String primary\n\tq String @index\n\t@@index(q, "+prop+")\n}\n")
-		var names []string
-		for _, idx := range indexesOf(t, cypher.Config{}, s) {
-			names = append(names, idx.Name)
-		}
-		constraints, _ := constraintsOf(t, cypher.Config{}, s)
-		for _, c := range constraints {
-			names = append(names, c.Name)
-		}
-		longest := 0
-		for _, name := range names {
-			longest = max(longest, len(name))
-		}
-		assert.LessOrEqual(t, longest, bound)
-		assert.Greater(t, longest, bound-200, "no name reaches the bound")
-	}
-}
-
 func TestConstraints_WarningsGoToTheCallbackNeverIntoTheError(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{Edition: cypher.Community, NodeKeys: true}
@@ -378,6 +354,6 @@ func TestConstraints_ADigestIgnoresTheKeysOrder(t *testing.T) {
 			names = append(names, c.Name)
 		}
 		_, digest, _ := strings.Cut(names[0], "_unique_")
-		assert.Equal(t, "087c94", digest, "%v", names)
+		assert.Equal(t, "345308", digest, "%v", names)
 	}
 }

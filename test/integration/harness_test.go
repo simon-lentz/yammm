@@ -20,14 +20,13 @@ import (
 
 // defaultImage is pinned, so a suite failure follows a code change and not a registry's. It is Enterprise,
 // since NOT NULL, TYPE and NODE KEY constraints are Enterprise-only.
-const defaultImage = "neo4j:2026.10.2-enterprise"
+const defaultImage = "neo4j:2026.11.0-enterprise"
 
 const adminPassword = "yammm-integration"
 
 // shared is the one container every test in this package uses, since starting Neo4j costs tens of seconds.
 var shared struct {
 	driver  neo4jdriver.Driver
-	uri     string // the container's Bolt URL
 	cleanup func()
 }
 
@@ -97,7 +96,6 @@ func start() error {
 	}
 
 	shared.driver = driver
-	shared.uri = uri
 	return nil
 }
 
@@ -128,16 +126,6 @@ func awaitReachable(ctx context.Context, driver neo4jdriver.Driver) error {
 		}
 		return fmt.Errorf("after %d attempts: %w", attempt, last)
 	}
-}
-
-// isolatedDriver returns a driver with its own connection pool, closed when the test ends. A test that
-// provokes a server error takes one; the package doc says why.
-func isolatedDriver(t *testing.T) neo4jdriver.Driver {
-	t.Helper()
-	d, err := neo4jdriver.NewDriver(shared.uri, neo4jdriver.BasicAuth("neo4j", adminPassword, ""))
-	require.NoError(t, err, shared.uri)
-	t.Cleanup(func() { _ = d.Close(context.Background()) })
-	return d
 }
 
 func driver(t *testing.T) neo4jdriver.Driver {

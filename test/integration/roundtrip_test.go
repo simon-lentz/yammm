@@ -4,7 +4,9 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,6 +141,44 @@ func TestRoundTripDiffIsClean(t *testing.T) {
 	assert.Len(t, plan.Constraints.Match, len(desiredConstraints))
 	assert.Len(t, plan.Indexes.Match, len(desiredIndexes))
 	requireCleanPlan(t, plan)
+}
+
+// A derived name joins a label or a relationship type to its property keys, so it is longer than any of them.
+func TestLongestNames_ExecuteAndReadBackInSync(t *testing.T) {
+	ctx := context.Background()
+	driver(t)
+	dropAll(t, ctx)
+	t.Cleanup(func() { dropAll(t, ctx) })
+
+	const longest = 16383
+	typeName := "T" + strings.Repeat("a", longest-len("s__T"))
+	key, other := "k"+strings.Repeat("a", longest-1), "o"+strings.Repeat("a", longest-1)
+	s, err := schema.LoadString(ctx, fmt.Sprintf("schema \"s\"\n\ntype %[1]s {\n\t%[2]s String primary\n\t%[3]s String @index\n\t--> %[4]s (one) %[1]s {\n\t\t%[2]s String required\n\t}\n\t@@index(%[3]s, %[2]s)\n}\n",
+		typeName, key, other, strings.Repeat("R", longest)), "s.yammm")
+	require.NoError(t, err)
+	a := newConfig(t, ctx, cypher.Config{})
+	applySchemaDDL(t, ctx, a, s)
+
+	indexes, err := a.Indexes(s)
+	require.NoError(t, err)
+	require.True(t, slices.ContainsFunc(indexes, func(i cypher.Index) bool { return len(i.Name) > 3*longest }), "no index name joins three names at the bound")
+	requireCleanPlan(t, liveDiff(t, ctx, a, s))
+}
+
+// Cypher 5 names the uniqueness type otherwise, so a query that took the database's language would read a
+// constraint in place as drift.
+func TestShowConstraints_IgnoresTheDatabasesDefaultLanguage(t *testing.T) {
+	ctx := context.Background()
+	requireEnterprise(t, ctx)
+	dropAll(t, ctx)
+	t.Cleanup(func() { dropAll(t, ctx) })
+
+	a, s := newConfig(t, ctx, cypher.Config{}), loadRoundTripSchema(t)
+	applySchemaDDL(t, ctx, a, s)
+	run(t, ctx, "ALTER DATABASE neo4j SET DEFAULT LANGUAGE CYPHER 5 WAIT")
+	t.Cleanup(func() { run(t, ctx, "ALTER DATABASE neo4j SET DEFAULT LANGUAGE CYPHER 25 WAIT") })
+
+	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
 // A wrong column name or type degrades silently: the field reads as its zero value and the diff stops

@@ -129,7 +129,7 @@ func detailText(value string) string {
 // Build returns the issue, which shares nothing with b, so b can build another. It panics on a builder
 // [NewIssue] and [FromIssue] did not make.
 func (b *IssueBuilder) Build() Issue {
-	if !b.issue.IsValid() {
+	if b.issue.code.IsZero() {
 		panic("diagnostic.IssueBuilder.Build: builder not made by NewIssue or FromIssue")
 	}
 	result := b.issue

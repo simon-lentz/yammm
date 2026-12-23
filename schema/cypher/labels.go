@@ -71,8 +71,8 @@ func (c Config) CheckIdentifiers(s schema.Schema) error {
 	return collector.Err()
 }
 
-// maxIdentifier is the most characters Neo4j 5.26 and 2026.10 Enterprise store in a label, a relationship
-// type or a property key. Community stores more, and the rule holds a schema to the bound both editions keep.
+// maxIdentifier is the most characters Neo4j's block store format holds in a label, a relationship type or a
+// property key. The aligned format holds more, and a schema does not say which format its database has.
 const maxIdentifier = 16383
 
 // checkLengths reports each label, relationship type and property key of s's closure over [maxIdentifier],

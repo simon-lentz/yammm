@@ -327,7 +327,7 @@ func AnnotationArgCompletions(placement schema.AnnotationPlacement, name string)
 		return nil
 	}
 	var items []protocol.CompletionItem
-	for kw := range builtin.Keywords() {
+	for _, kw := range builtin.Keywords() {
 		kind := protocol.CompletionItemKindValue
 		detail := placement.String() + name + " keyword"
 		sortText := "0_" + kw

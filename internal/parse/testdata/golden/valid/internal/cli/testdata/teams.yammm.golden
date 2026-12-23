@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 35,
-              "e": 41
+              "s": 34,
+              "e": 40
             }
           },
           "primary": true,
           "span": {
-            "s": 32,
-            "e": 49
+            "s": 29,
+            "e": 48
           }
         },
         {
@@ -32,27 +32,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 59,
-              "e": 65
+              "s": 55,
+              "e": 61
             }
           },
           "required": true,
           "span": {
-            "s": 54,
-            "e": 74
+            "s": 50,
+            "e": 70
           }
         }
       ],
       "span": {
         "s": 16,
-        "e": 76
+        "e": 72
       }
     },
     {
       "name": "Person",
       "name_span": {
-        "s": 83,
-        "e": 89
+        "s": 79,
+        "e": 85
       },
       "props": [
         {
@@ -60,14 +60,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 99,
-              "e": 105
+              "s": 94,
+              "e": 100
             }
           },
           "primary": true,
           "span": {
-            "s": 96,
-            "e": 113
+            "s": 89,
+            "e": 108
           }
         },
         {
@@ -75,14 +75,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 123,
-              "e": 129
+              "s": 115,
+              "e": 121
             }
           },
           "required": true,
           "span": {
-            "s": 118,
-            "e": 138
+            "s": 110,
+            "e": 130
           }
         }
       ],
@@ -91,25 +91,25 @@
           "kind": "assoc",
           "name": "TEAM",
           "name_span": {
-            "s": 147,
-            "e": 151
+            "s": 136,
+            "e": 140
           },
           "target": {
             "name": "Team",
             "span": {
-              "s": 158,
-              "e": 162
+              "s": 147,
+              "e": 151
             }
           },
           "span": {
-            "s": 143,
-            "e": 162
+            "s": 132,
+            "e": 151
           }
         }
       ],
       "span": {
-        "s": 78,
-        "e": 164
+        "s": 74,
+        "e": 153
       }
     }
   ]

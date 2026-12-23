@@ -453,7 +453,7 @@ func relationOmit(rel schema.Relation) string {
 	switch {
 	case !rel.IsOptional():
 		return ""
-	case rel.IsComposition() || rel.IsMany():
+	case rel.Kind() == schema.RelationComposition || rel.IsMany():
 		return "omitzero"
 	default:
 		return "omitempty"

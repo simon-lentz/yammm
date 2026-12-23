@@ -191,22 +191,16 @@ func indexName(label string, props []string, kind IndexKind) string {
 }
 
 // disambiguateIndexNames adds a digest of its identity to each name two indexes share, as @@index(a, b_c) and
-// @@index(a_b, c) do, and to each name over [maxNameBytes]. IF NOT EXISTS would otherwise make the server skip
-// the second of two.
+// @@index(a_b, c) do. IF NOT EXISTS would otherwise make the server skip the second of two.
 func disambiguateIndexNames(indexes []Index) {
 	counts := make(map[string]int, len(indexes))
 	for _, idx := range indexes {
 		counts[idx.Name]++
 	}
-	// Reserved, so a suffixed name cannot land on a name that keeps its own.
-	taken := make(map[string]bool, len(indexes))
-	for _, idx := range indexes {
-		if keepsName(idx.Name, counts) {
-			taken[idx.Name] = true
-		}
-	}
+	// It holds digest names alone: a readable name ends in its kind, which no digest does.
+	taken := make(map[string]bool)
 	for i, idx := range indexes {
-		if keepsName(idx.Name, counts) {
+		if counts[idx.Name] == 1 {
 			continue
 		}
 		indexes[i].Name = uniqueDigestName(idx.Name, desiredIndexKey(idx), taken)
@@ -214,21 +208,9 @@ func disambiguateIndexNames(indexes []Index) {
 	}
 }
 
-// maxNameBytes bounds a derived constraint or index name.
-const maxNameBytes = 8000
-
-// keepsName reports whether a derived name is used as it is: no other derived name shares it, and it fits.
-func keepsName(name string, counts map[string]int) bool {
-	return counts[name] < 2 && len(name) <= maxNameBytes
-}
-
-// uniqueDigestName appends the shortest prefix of a digest over identity that is not already taken. A base
-// that would take the name past [maxNameBytes] is cut first.
+// uniqueDigestName appends the shortest prefix of a digest over identity that is not already taken.
 func uniqueDigestName(base, identity string, taken map[string]bool) string {
 	sum := sha256.Sum256([]byte(identity))
-	if room := maxNameBytes - 1 - 2*len(sum); len(base) > room {
-		base = base[:room]
-	}
 	digest := hex.EncodeToString(sum[:])
 	n := 6
 	for n < len(digest) && taken[base+"_"+digest[:n]] {

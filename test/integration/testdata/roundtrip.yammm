@@ -1,25 +1,25 @@
 schema "rt"
 
 abstract type Tracked {
-    first_seen Timestamp required @writeOnce
+	first_seen Timestamp required @writeOnce
 
-    @@index(first_seen)
+	@@index(first_seen)
 }
 
 type Document extends Tracked {
-    doc_id       String    primary
-    state        String    @index
-    published_on Date      @index
-    embedding    Vector[4] @vector(cosine)
-    title        String    required @fulltext
+	doc_id       String primary
+	state        String          @index
+	published_on Date            @index
+	embedding    Vector[4]       @vector(cosine)
+	title        String required @fulltext
 
-    @@index(state, published_on)
-    @@fulltext(title, state)
+	@@index(state, published_on)
+	@@fulltext(title, state)
 }
 
 type Note extends Tracked {
-    note_id String primary
-    body    String @index
+	note_id String primary
+	body    String @index
 }
 
 /* Carries one property per Neo4j type expression the adapter can emit that
@@ -33,16 +33,16 @@ type Note extends Tracked {
    annotation round-trips so those keep asserting over the shapes they were
    written for. */
 type Typed {
-    typed_id  UUID    primary
-    t_integer Integer required
-    t_float   Float   required
-    t_boolean Boolean required
-    t_enum    Enum["draft", "final"] required
-    t_pattern Pattern["^[a-z]+$"]    required
+	typed_id  UUID primary
+	t_integer Integer required
+	t_float   Float required
+	t_boolean Boolean required
+	t_enum    Enum["draft", "final"] required
+	t_pattern Pattern["^[a-z]+$"] required
 
-    tl_string    List<String>    required
-    tl_integer   List<Integer>   required
-    tl_boolean   List<Boolean>   required
-    tl_date      List<Date>      required
-    tl_timestamp List<Timestamp> required
+	tl_string    List<String> required
+	tl_integer   List<Integer> required
+	tl_boolean   List<Boolean> required
+	tl_date      List<Date> required
+	tl_timestamp List<Timestamp> required
 }

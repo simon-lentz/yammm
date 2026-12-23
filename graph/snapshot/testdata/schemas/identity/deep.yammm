@@ -2,12 +2,12 @@
 schema "deep"
 
 part type Part {
-	name String primary
+	name    String primary
 	density Float
 }
 
 type Probe {
-	id String primary
+	id      String primary
 	reading Float
 }
 
@@ -16,7 +16,7 @@ type Marker {
 }
 
 type Beacon {
-	id String primary
+	id    String primary
 	power Float
 	--> LINK (_) Beacon
 }

@@ -17,14 +17,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 38,
-              "e": 44
+              "s": 40,
+              "e": 46
             }
           },
           "primary": true,
           "span": {
             "s": 35,
-            "e": 52
+            "e": 54
           }
         },
         {
@@ -32,14 +32,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 59,
-              "e": 65
+              "s": 61,
+              "e": 67
             }
           },
           "required": true,
           "span": {
-            "s": 54,
-            "e": 74
+            "s": 56,
+            "e": 76
           }
         }
       ],
@@ -48,34 +48,34 @@
           "kind": "comp",
           "name": "CHILDREN",
           "name_span": {
-            "s": 80,
-            "e": 88
+            "s": 82,
+            "e": 90
           },
           "target": {
             "name": "Child",
             "span": {
-              "s": 96,
-              "e": 101
+              "s": 98,
+              "e": 103
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 76,
-            "e": 101
+            "s": 78,
+            "e": 103
           }
         }
       ],
       "span": {
         "s": 20,
-        "e": 103
+        "e": 105
       }
     },
     {
       "name": "Child",
       "name_span": {
-        "s": 115,
-        "e": 120
+        "s": 117,
+        "e": 122
       },
       "part": true,
       "props": [
@@ -84,14 +84,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 127,
-              "e": 133
+              "s": 132,
+              "e": 138
             }
           },
           "primary": true,
           "span": {
-            "s": 124,
-            "e": 141
+            "s": 126,
+            "e": 146
           }
         },
         {
@@ -99,20 +99,20 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 149,
-              "e": 155
+              "s": 154,
+              "e": 160
             }
           },
           "required": true,
           "span": {
-            "s": 143,
-            "e": 164
+            "s": 148,
+            "e": 169
           }
         }
       ],
       "span": {
-        "s": 105,
-        "e": 166
+        "s": 107,
+        "e": 171
       }
     }
   ]

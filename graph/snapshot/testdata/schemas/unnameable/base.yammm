@@ -3,6 +3,6 @@ schema "base"
 import "deep.yammm" as deep
 
 type Basin {
-	id String primary
+	id   String primary
 	area Float
 }

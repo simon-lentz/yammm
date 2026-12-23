@@ -34,16 +34,25 @@ func (k TypeKind) String() string {
 }
 
 // CanExtend reports whether a type of kind k may extend a type of kind super: an abstract type, or one of
-// k's own kind.
+// k's own kind. A value that names no kind extends nothing.
 func (k TypeKind) CanExtend(super TypeKind) bool {
-	return super == TypeAbstract || super == k
+	return k.isValid() && (super == TypeAbstract || super == k)
 }
 
 // CanHold reports whether a type of kind k may carry a relation of kind rel. A part type carries no
-// association.
+// association, and a value that names no kind carries nothing.
 func (k TypeKind) CanHold(rel RelationKind) bool {
-	return rel != RelationAssociation || k != TypePart
+	switch rel {
+	case RelationAssociation:
+		return k == TypeConcrete || k == TypeAbstract
+	case RelationComposition:
+		return k.isValid()
+	default:
+		return false
+	}
 }
+
+func (k TypeKind) isValid() bool { return k >= TypeConcrete && k <= TypePart }
 
 // Type is a type definition in a schema. It is immutable.
 type Type struct{ *typeState }

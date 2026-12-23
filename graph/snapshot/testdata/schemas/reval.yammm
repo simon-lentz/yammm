@@ -10,12 +10,14 @@ part type Item {
 }
 
 type Thing {
-	id String primary
+	id    String primary
 	count Integer[1, 10]
 	state Enum["on", "off"]
-	code Pattern["^c-"]
+	code  Pattern["^c-"]
 
-	--> LINKS (_:many) Target { note String }
+	--> LINKS (_:many) Target {
+		note String
+	}
 	--> OWNER (one) Target
 
 	*-> ITEMS (one:many) Item

@@ -60,27 +60,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 73,
-              "e": 79
+              "s": 74,
+              "e": 80
             }
           },
           "primary": true,
           "span": {
             "s": 71,
-            "e": 87
+            "e": 88
           }
         }
       ],
       "span": {
         "s": 44,
-        "e": 89
+        "e": 90
       }
     },
     {
       "name": "T",
       "name_span": {
-        "s": 96,
-        "e": 97
+        "s": 97,
+        "e": 98
       },
       "props": [
         {
@@ -88,14 +88,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 104,
-              "e": 110
+              "s": 105,
+              "e": 111
             }
           },
           "primary": true,
           "span": {
-            "s": 101,
-            "e": 118
+            "s": 102,
+            "e": 119
           }
         }
       ],
@@ -104,46 +104,46 @@
           "kind": "assoc",
           "name": "TO_U",
           "name_span": {
-            "s": 124,
-            "e": 128
+            "s": 125,
+            "e": 129
           },
           "target": {
             "name": "U",
             "span": {
-              "s": 137,
-              "e": 138
+              "s": 138,
+              "e": 139
             }
           },
           "optional": true,
           "span": {
-            "s": 120,
-            "e": 138
+            "s": 121,
+            "e": 139
           }
         },
         {
           "kind": "assoc",
           "name": "TO_R",
           "name_span": {
-            "s": 144,
-            "e": 148
+            "s": 145,
+            "e": 149
           },
           "target": {
             "name": "R",
             "span": {
-              "s": 157,
-              "e": 158
+              "s": 158,
+              "e": 159
             }
           },
           "optional": true,
           "span": {
-            "s": 140,
-            "e": 158
+            "s": 141,
+            "e": 159
           }
         }
       ],
       "span": {
-        "s": 91,
-        "e": 160
+        "s": 92,
+        "e": 161
       }
     }
   ]

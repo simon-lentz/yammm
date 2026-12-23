@@ -150,8 +150,8 @@ func TestSource_LaysOutAnEnum(t *testing.T) {
 		kept("a comment on the opening line", typeHead+"\tk Enum[ // c\n\t\t\"a\",\n\t]\n}\n"),
 		kept("a comment line that holds a bracket", typeHead+"\tk Enum[\n\t\t\"a\",\n\t\t// b is retired, see [1\n\t\t\"c\",\n\t]\n}\n"),
 		kept("a long comment that spells an Enum", typeHead+"\t// state Enum[\""+a+"\", \""+b+"\", \""+c+"\"] was the old form\n\tid String primary\n}\n"),
-		kept("the bounds of a String over lines", typeHead+"\tk String[\n\t1,\n\t100\n\t]\n}\n"),
-		kept("the bounds of a String after a comment", typeHead+"\tk String[ // c\n\t1,\n\t100\n\t]\n}\n"),
+		kept("the bounds of a String over lines", typeHead+"\tk String[\n\t\t1,\n\t\t100\n\t]\n}\n"),
+		kept("the bounds of a String after a comment", typeHead+"\tk String[ // c\n\t\t1,\n\t\t100\n\t]\n}\n"),
 		kept("a long Pattern", typeHead+"\tk Pattern[\""+a+","+b+","+c+"\"] required // why\n}\n"),
 		{
 			"a value that spells Enum[",

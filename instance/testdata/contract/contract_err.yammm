@@ -1,9 +1,9 @@
 schema "contract_err"
 
 type T {
-	id String primary
+	id      String primary
 	empties List<Integer>
-	zero Integer
+	zero    Integer
 
 	// Every invariant must draw a diagnostic: x_* an evaluation error with the
 	// exact message the driving test asserts, f_* E_INVARIANT_FAIL (nil is falsey).

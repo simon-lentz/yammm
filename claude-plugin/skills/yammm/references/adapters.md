@@ -1,6 +1,6 @@
 # Neo4j and Generator Reference
 
-`schema/cypher` derives labels and DDL from a schema. `neo4j` builds the queries that write a snapshot, and diffs a database. `schema/gogen` and `schema/markdown` generate files. None of them opens a connection: run what they return through `neo4j-go-driver/v6`, against Neo4j 5.26 or later.
+`schema/cypher` derives labels and DDL from a schema. `neo4j` builds the queries that write a snapshot, and diffs a database. `schema/gogen` and `schema/markdown` generate files. None of them opens a connection: run what they return through `neo4j-go-driver/v6`, against Neo4j 2026.11 or later with Cypher 25.
 
 ## Write a Graph
 

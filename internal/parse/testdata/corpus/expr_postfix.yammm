@@ -1,13 +1,13 @@
 schema "expr_postfix"
 
 part type Line {
-	id String primary
+	id  String primary
 	sku String
 	qty Integer
 }
 
 type Order {
-	id String primary
+	id   String primary
 	name String
 	tags List<String>
 	*-> LINES (one:many) Line

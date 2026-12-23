@@ -1,12 +1,12 @@
 schema "test"
 
 type Person {
-	id String primary
+	id   String primary
 	name String required
 	--> EMPLOYER (one) Company
 }
 
 type Company {
-	id String primary
+	id    String primary
 	title String required
 }

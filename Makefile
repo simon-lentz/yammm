@@ -17,16 +17,16 @@ test:
 gate:
 	scripts/stagedtree.sh && pre-commit run --all-files --hook-stage manual
 
-# Runs the neo4j package against each server image in Docker. NEO4J_TEST_IMAGES mirrors the matrix in
-# .github/workflows/yammm_test.yml: the servers differ, so a green over one image is not evidence that CI passes.
+# Runs test/integration against each server image in Docker. NEO4J_TEST_IMAGES mirrors the matrix in
+# .github/workflows/yammm_test.yml: the editions differ, so a green over one image is not evidence that CI passes.
 #
 # One image only:
 #
-#   YAMMM_NEO4J_TEST_IMAGE=neo4j:2026.10.2-community make test-integration
+#   YAMMM_NEO4J_TEST_IMAGE=neo4j:2026.11.0-community make test-integration
 ifdef YAMMM_NEO4J_TEST_IMAGE
 NEO4J_TEST_IMAGES := $(YAMMM_NEO4J_TEST_IMAGE)
 else
-NEO4J_TEST_IMAGES ?= neo4j:5.26-enterprise neo4j:2026.10.2-enterprise neo4j:2026.10.2-community
+NEO4J_TEST_IMAGES ?= neo4j:2026.11.0-enterprise neo4j:2026.11.0-community
 endif
 
 # Every image runs even after one fails. The image comes from the environment at run time, so a cached pass could

@@ -5,7 +5,7 @@ type U {
 }
 
 type V {
-	id String[2, 2] primary
+	id  String[2, 2] primary
 	day Date primary
 }
 
@@ -31,11 +31,11 @@ part type Line {
 }
 
 type T {
-	id String primary
-	age Integer[0, 150]
+	id    String primary
+	age   Integer[0, 150]
 	score Integer
 	*-> LINES (_:many) Line
-	--> TO_U (_:many) U {
+	--> TO_U  (_:many) U {
 		w Integer[0, 5]
 	}
 	--> TO_V (_:many) V

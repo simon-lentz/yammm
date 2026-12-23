@@ -442,8 +442,18 @@ type PatternConstraint struct {
 func (PatternConstraint) Kind() ConstraintKind { return ConstraintPattern }
 func (PatternConstraint) constraint()          {}
 
-// Regexp returns the compiled pattern, or nil when the constraint holds none.
-func (c PatternConstraint) Regexp() *regexp.Regexp { return c.compiled }
+// Pattern returns the regular expression's text, or "" when the constraint holds none.
+func (c PatternConstraint) Pattern() string {
+	if c.compiled == nil {
+		return ""
+	}
+	return c.compiled.String()
+}
+
+// MatchString reports whether s holds a match of the pattern. It is false when the constraint holds none.
+func (c PatternConstraint) MatchString(s string) bool {
+	return c.compiled != nil && c.compiled.MatchString(s)
+}
 
 func (c PatternConstraint) String() string {
 	if c.compiled == nil {

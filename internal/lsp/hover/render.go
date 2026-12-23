@@ -152,7 +152,7 @@ func renderRelation(name string, r schema.Relation) string {
 
 	kind := "association"
 	arrow := "-->"
-	if r.IsComposition() {
+	if r.Kind() == schema.RelationComposition {
 		kind = "composition"
 		arrow = "*->"
 	}

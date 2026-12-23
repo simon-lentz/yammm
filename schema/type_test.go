@@ -160,7 +160,7 @@ func TestType_RelationByField(t *testing.T) {
 
 func TestTypeKind_ASupertypeIsAbstractOrOfTheSubtypesKind(t *testing.T) {
 	t.Parallel()
-	kinds := []schema.TypeKind{schema.TypeConcrete, schema.TypeAbstract, schema.TypePart}
+	kinds := []schema.TypeKind{0, schema.TypeConcrete, schema.TypeAbstract, schema.TypePart, 9}
 	allowed := map[[2]schema.TypeKind]bool{
 		{schema.TypeConcrete, schema.TypeConcrete}: true,
 		{schema.TypeConcrete, schema.TypeAbstract}: true,
@@ -186,6 +186,10 @@ func TestTypeKind_APartTypeHoldsNoAssociation(t *testing.T) {
 		{schema.TypePart, schema.RelationComposition, true},
 		{schema.TypeConcrete, schema.RelationAssociation, true},
 		{schema.TypeAbstract, schema.RelationAssociation, true},
+		{schema.TypeKind(0), schema.RelationAssociation, false},
+		{schema.TypeKind(9), schema.RelationComposition, false},
+		{schema.TypePart, schema.RelationKind(0), false},
+		{schema.TypeConcrete, schema.RelationKind(9), false},
 	} {
 		assert.Equal(t, row.want, row.holder.CanHold(row.rel), "%v.CanHold(%v)", row.holder, row.rel)
 	}

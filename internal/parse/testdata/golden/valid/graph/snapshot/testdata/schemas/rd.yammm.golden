@@ -222,81 +222,81 @@
           "target": {
             "name": "Person",
             "span": {
-              "s": 309,
-              "e": 315
+              "s": 313,
+              "e": 319
             }
           },
           "span": {
             "s": 290,
-            "e": 315
+            "e": 319
           }
         },
         {
           "kind": "assoc",
           "name": "KNOWS",
           "name_span": {
-            "s": 321,
-            "e": 326
+            "s": 325,
+            "e": 330
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 336,
-              "e": 342
+              "s": 343,
+              "e": 349
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 317,
-            "e": 342
+            "s": 321,
+            "e": 349
           }
         },
         {
           "kind": "assoc",
           "name": "FRIENDS",
           "name_span": {
-            "s": 348,
-            "e": 355
+            "s": 355,
+            "e": 362
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 367,
-              "e": 373
+              "s": 375,
+              "e": 381
             }
           },
           "many": true,
           "span": {
-            "s": 344,
-            "e": 373
+            "s": 351,
+            "e": 381
           }
         },
         {
           "kind": "comp",
           "name": "TAGS",
           "name_span": {
-            "s": 379,
-            "e": 383
+            "s": 387,
+            "e": 391
           },
           "target": {
             "name": "Tag",
             "span": {
-              "s": 391,
-              "e": 394
+              "s": 403,
+              "e": 406
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 375,
-            "e": 394
+            "s": 383,
+            "e": 406
           }
         }
       ],
       "span": {
         "s": 226,
-        "e": 396
+        "e": 408
       }
     }
   ]

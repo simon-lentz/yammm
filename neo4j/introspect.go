@@ -11,11 +11,7 @@ import (
 type RemoteConstraint struct {
 	Name string
 
-	// Type is verbatim what the server reported. The spelling of a uniqueness kind follows the Cypher
-	// language the query runs under: CYPHER 5 reports "UNIQUENESS" and "RELATIONSHIP_UNIQUENESS", and CYPHER
-	// 25 "NODE_PROPERTY_UNIQUENESS" and "RELATIONSHIP_PROPERTY_UNIQUENESS". [ShowConstraints] names no
-	// language, so the database's default decides, and a consumer that switches on Type must accept both
-	// spellings.
+	// Type is verbatim what the server reported, such as "NODE_PROPERTY_UNIQUENESS".
 	Type string
 
 	EntityType      string // "NODE" or "RELATIONSHIP"
@@ -70,12 +66,13 @@ func (ri RemoteIndex) indexConfig() map[string]any {
 	return cfg
 }
 
-// ShowConstraints is the Cypher query for fetching all constraints. Pass its results to [ParseConstraints].
-const ShowConstraints = "SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement"
+// ShowConstraints is the Cypher query for fetching all constraints. Pass its results to [ParseConstraints]. It
+// names its Cypher version, since another version can spell a constraint's type otherwise.
+const ShowConstraints = "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement"
 
 // ShowIndexes is the Cypher query for fetching every index. Pass its results to [ParseIndexes]. It includes
 // LOOKUP indexes and the indexes backing constraints, since each can block a declaration's create.
-const ShowIndexes = "SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint"
+const ShowIndexes = "CYPHER 25 SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint"
 
 // ParseConstraints parses [ShowConstraints] output, each record from the driver's Record.AsMap(). It refuses
 // a record with no name, and a property type constraint's record with no propertyType, with a plain error

@@ -26,7 +26,7 @@ type Graph struct {
 // the name the re-load registers it under, as verbatim .yammm text. Read
 // it through SerializedSources below.
 var serializedSources = map[string]string{
-	"composite_pk.yammm": "schema \"composite\"\n\ntype Region {\n\tcountry String primary\n\tcode String primary\n\tname String required\n}\n\ntype Sensor {\n\tid String primary\n\t--> LOCATED_IN (one) Region\n}\n",
+	"composite_pk.yammm": "schema \"composite\"\n\ntype Region {\n\tcountry String primary\n\tcode    String primary\n\tname    String required\n}\n\ntype Sensor {\n\tid String primary\n\t--> LOCATED_IN (one) Region\n}\n",
 }
 
 // SerializedEntry is the entry-point key into SerializedSources.

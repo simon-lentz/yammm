@@ -8,18 +8,18 @@ type Station {
 }
 
 part type Reading {
-	name String primary
+	name     String primary
 	taken_at Timestamp
 }
 
 type Sensor {
-	id String primary
+	id         String primary
 	created_at Timestamp
-	logged_at Timestamp
-	aliased EventTime
-	run_id UUID
-	installed Date
-	samples List<Timestamp>
+	logged_at  Timestamp
+	aliased    EventTime
+	run_id     UUID
+	installed  Date
+	samples    List<Timestamp>
 	--> FEED (_) Station {
 		seen_at Timestamp
 	}

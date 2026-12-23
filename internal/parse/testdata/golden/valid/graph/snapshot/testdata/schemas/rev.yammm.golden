@@ -45,14 +45,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 68,
-              "e": 74
+              "s": 72,
+              "e": 78
             }
           },
           "primary": true,
           "span": {
             "s": 65,
-            "e": 82
+            "e": 86
           }
         },
         {
@@ -60,13 +60,13 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 89,
-              "e": 95
+              "s": 95,
+              "e": 101
             }
           },
           "span": {
-            "s": 84,
-            "e": 95
+            "s": 88,
+            "e": 101
           }
         },
         {
@@ -74,26 +74,26 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 104,
-              "e": 110
+              "s": 110,
+              "e": 116
             }
           },
           "span": {
-            "s": 97,
-            "e": 110
+            "s": 103,
+            "e": 116
           }
         }
       ],
       "span": {
         "s": 49,
-        "e": 112
+        "e": 118
       }
     },
     {
       "name": "Badge",
       "name_span": {
-        "s": 124,
-        "e": 129
+        "s": 130,
+        "e": 135
       },
       "part": true,
       "props": [
@@ -102,27 +102,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 138,
-              "e": 144
+              "s": 144,
+              "e": 150
             }
           },
           "primary": true,
           "span": {
-            "s": 133,
-            "e": 152
+            "s": 139,
+            "e": 158
           }
         }
       ],
       "span": {
-        "s": 114,
-        "e": 154
+        "s": 120,
+        "e": 160
       }
     },
     {
       "name": "Note",
       "name_span": {
-        "s": 166,
-        "e": 170
+        "s": 172,
+        "e": 176
       },
       "part": true,
       "props": [
@@ -131,27 +131,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 179,
-              "e": 185
+              "s": 185,
+              "e": 191
             }
           },
           "primary": true,
           "span": {
-            "s": 174,
-            "e": 193
+            "s": 180,
+            "e": 199
           }
         }
       ],
       "span": {
-        "s": 156,
-        "e": 195
+        "s": 162,
+        "e": 201
       }
     },
     {
       "name": "Office",
       "name_span": {
-        "s": 202,
-        "e": 208
+        "s": 208,
+        "e": 214
       },
       "props": [
         {
@@ -159,27 +159,27 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 215,
-              "e": 221
+              "s": 221,
+              "e": 227
             }
           },
           "primary": true,
           "span": {
-            "s": 212,
-            "e": 229
+            "s": 218,
+            "e": 235
           }
         }
       ],
       "span": {
-        "s": 197,
-        "e": 231
+        "s": 203,
+        "e": 237
       }
     },
     {
       "name": "Person",
       "name_span": {
-        "s": 238,
-        "e": 244
+        "s": 244,
+        "e": 250
       },
       "props": [
         {
@@ -187,14 +187,14 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 251,
-              "e": 257
+              "s": 263,
+              "e": 269
             }
           },
           "primary": true,
           "span": {
-            "s": 248,
-            "e": 265
+            "s": 254,
+            "e": 277
           }
         },
         {
@@ -202,13 +202,13 @@
           "constraint": {
             "kind": "String",
             "span": {
-              "s": 276,
-              "e": 282
+              "s": 288,
+              "e": 294
             }
           },
           "span": {
-            "s": 267,
-            "e": 282
+            "s": 279,
+            "e": 294
           }
         }
       ],
@@ -217,14 +217,14 @@
           "kind": "assoc",
           "name": "WORKS_AT",
           "name_span": {
-            "s": 288,
-            "e": 296
+            "s": 300,
+            "e": 308
           },
           "target": {
             "name": "Company",
             "span": {
-              "s": 305,
-              "e": 312
+              "s": 317,
+              "e": 324
             }
           },
           "optional": true,
@@ -234,67 +234,67 @@
               "constraint": {
                 "kind": "Integer",
                 "span": {
-                  "s": 323,
-                  "e": 330
+                  "s": 335,
+                  "e": 342
                 }
               },
               "span": {
-                "s": 317,
-                "e": 330
+                "s": 329,
+                "e": 342
               }
             }
           ],
           "span": {
-            "s": 284,
-            "e": 333
+            "s": 296,
+            "e": 345
           }
         },
         {
           "kind": "assoc",
           "name": "MENTORS",
           "name_span": {
-            "s": 339,
-            "e": 346
+            "s": 351,
+            "e": 358
           },
           "target": {
             "name": "Person",
             "span": {
-              "s": 356,
-              "e": 362
+              "s": 368,
+              "e": 374
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 335,
-            "e": 362
+            "s": 347,
+            "e": 374
           }
         },
         {
           "kind": "comp",
           "name": "BADGES",
           "name_span": {
-            "s": 368,
-            "e": 374
+            "s": 380,
+            "e": 386
           },
           "target": {
             "name": "Badge",
             "span": {
-              "s": 382,
-              "e": 387
+              "s": 395,
+              "e": 400
             }
           },
           "optional": true,
           "many": true,
           "span": {
-            "s": 364,
-            "e": 387
+            "s": 376,
+            "e": 400
           }
         }
       ],
       "span": {
-        "s": 233,
-        "e": 389
+        "s": 239,
+        "e": 402
       }
     }
   ]

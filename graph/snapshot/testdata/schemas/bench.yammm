@@ -1,8 +1,8 @@
 schema "test"
 
 type Person {
-	id String primary
-	name String required
+	id    String primary
+	name  String required
 	email String required
-	role String required
+	role  String required
 }

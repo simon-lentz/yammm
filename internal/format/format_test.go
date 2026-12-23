@@ -1,11 +1,15 @@
 package format_test
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/format"
+	"github.com/simon-lentz/yammm/internal/gittree"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -113,6 +118,45 @@ func TestSource_WritesSourceTextAsItStands(t *testing.T) {
 			}
 		})
 	}
+}
+
+// unformatted holds the reason of each schema outside this package that a test needs as it stands.
+var unformatted = map[string]string{
+	"editors/vscode/tests/snapshot/schema.yammm":     "an invariant has no space after its sign",
+	"editors/vscode/tests/snapshot/variables.yammm":  "it does not parse",
+	"internal/cli/fmtcmd/testdata/unformatted.yammm": "the command formats it",
+	"internal/lsp/definition/testdata/parts.yammm":   "a wide rune stands before a name on its line",
+	"internal/lsp/symbols/testdata/outline.yammm":    "a wide rune stands before a name on its line",
+	"internal/lsp/testdata/unformatted.yammm":        "the language server formats it",
+}
+
+func TestSource_LeavesEachTrackedSchemaAsItIs(t *testing.T) {
+	t.Parallel()
+	const moduleRoot = "../.."
+	files, err := gittree.Files(moduleRoot)
+	require.NoError(t, err)
+	formatted := 0
+	var excepted []string
+	for _, name := range files {
+		if path.Ext(name) != ".yammm" || strings.HasPrefix(name, "internal/format/testdata/") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(moduleRoot, filepath.FromSlash(name)))
+		require.NoError(t, err)
+		got, err := format.Source(src)
+		canonical := bytes.Equal(src, got)
+		if reason, ok := unformatted[name]; ok {
+			excepted = append(excepted, name)
+			assert.False(t, canonical, "%s is formatted, so it is no exception: %s", name, reason)
+			continue
+		}
+		formatted++
+		if assert.NoError(t, err, name) {
+			assert.True(t, canonical, "%s is not formatted: run yammm fmt -w on it", name)
+		}
+	}
+	assert.Greater(t, formatted, 200)
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(unformatted)), excepted, "an exception names no tracked schema")
 }
 
 // fixtures returns the paths under testdata that end in suffix.
@@ -264,6 +308,45 @@ func TestSource_BeginsEachDeclarationOnALine(t *testing.T) {
 			typeHead + "\ta Integer @index\n\t--> R (one) T  /** d */\n\t*-> P (many) T\n\t@@index(a)\n\t! \"m\" a > 0\n\tb String\n}\n",
 		},
 	})
+}
+
+func TestSource_IndentsTheLinesInsideABracket(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 100)
+	checkLayouts(t, []layout{
+		{
+			"a type annotation's arguments",
+			typeHead + "\t@@fulltext(\ntitle, // first\n\t\t\tstate,\n\t\t)\n}\n",
+			typeHead + "\t@@fulltext(\n\t\ttitle, // first\n\t\tstate,\n\t)\n}\n",
+		},
+		kept("a property annotation's argument", typeHead+"\tv Vector[3] @vector(\n\t\tcosine\n\t)\n}\n"),
+		kept("a bound", typeHead+"\tn Integer[\n\t\t1, // low\n\t\t9\n\t] required\n}\n"),
+		kept("a multiplicity", typeHead+"\t--> R (\n\t\tone\n\t) T\n}\n"),
+		kept("an element type", typeHead+"\tx List<\n\t\tList<\n\t\t\tString\n\t\t>\n\t>\n}\n"),
+		kept("two brackets opened on one line", typeHead+"\tx List<Enum[\n\t\t\"a\", // c\n\t\t\"b\"\n\t]>\n}\n"),
+		kept("a bracket on an edge property", typeHead+"\t--> R (one) T {\n\t\tn Integer[\n\t\t\t1, 9\n\t\t]\n\t}\n}\n"),
+		kept("a bracket on a data type", fileHead+"type A = Pattern[\n\t\"a\" // re\n]\n"),
+		kept("a bracket opened on a closer's line", typeHead+"\tv Vector[\n\t\t3\n\t] @vector(\n\t\tcosine\n\t)\n}\n"),
+		{
+			"a bracket opened after an Enum that is joined",
+			typeHead + "\tk Enum[\n\t\t\"a\", \"b\"] @x(\n\t\tcosine\n\t)\n}\n",
+			typeHead + "\tk Enum[\"a\", \"b\"] @x(\n\t\tcosine\n\t)\n}\n",
+		},
+		{
+			"a bracket opened after an Enum that is wrapped",
+			typeHead + "\tk Enum[\n\t\t\"" + long + "\", \"b\"] @x(\n\t\tcosine\n\t)\n}\n",
+			typeHead + "\tk Enum[\n\t\t\"" + long + "\",\n\t\t\"b\",\n\t] @x(\n\t\tcosine\n\t)\n}\n",
+		},
+	})
+}
+
+func TestSource_AlignsPastBlanksThatEndTheFile(t *testing.T) {
+	t.Parallel()
+	checkLayouts(t, []layout{{
+		"blanks after the last declaration",
+		fileHead + "type A = Integer // c\ntype Bb = String \t\n",
+		fileHead + "type A  = Integer // c\ntype Bb = String\n",
+	}})
 }
 
 func TestSource_RewritesTheWhiteSpaceADocumentationLeavesOut(t *testing.T) {
