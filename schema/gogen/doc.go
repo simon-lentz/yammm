@@ -40,9 +40,9 @@
 // A field typed by a DataType keeps the DataType's own Go type, at any List depth.
 //
 // The library stores a Date as "2006-01-02", which time.Time refuses to decode. The generated Date embeds
-// time.Time, so a value is built as Date{Time: t}, and its JSON codec speaks the stored text. MarshalJSON
-// refuses a year outside 0 to 9999. A DataType over a Date or a Timestamp is a struct embedding time.Time
-// too. The validator reads such a value only through JSON or as its .Time: the value itself draws
+// time.Time, so a value is built as Date{Time: t}, and its JSON and text codecs speak the stored text. Each
+// refuses to write a year outside 0 to 9999. A DataType over a Date or a Timestamp is a struct embedding
+// time.Time too. The validator reads such a value only through JSON or as its .Time: the value itself draws
 // E_TYPE_MISMATCH.
 //
 // Each json tag holds the wire name verbatim. An optional field is a pointer with ,omitempty, or a slice with

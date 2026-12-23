@@ -6,14 +6,33 @@ import (
 	"time"
 )
 
-// marshalDate renders t as a JSON string in the form YYYY-MM-DD. It refuses a
-// year outside 0 to 9999, which Format writes in a form unmarshalDate refuses.
-func marshalDate(t time.Time) ([]byte, error) {
+// appendDateText appends t to b in the form YYYY-MM-DD. It refuses a year outside
+// 0 to 9999, which Format writes in another form.
+func appendDateText(b []byte, t time.Time) ([]byte, error) {
 	s := t.Format(time.DateOnly)
 	if _, err := time.Parse(time.DateOnly, s); err != nil {
 		return nil, err
 	}
-	return json.Marshal(s)
+	return append(b, s...), nil
+}
+
+// unmarshalDateText parses text in the form YYYY-MM-DD into *dst.
+func unmarshalDateText(text []byte, dst *time.Time) error {
+	t, err := time.Parse(time.DateOnly, string(text))
+	if err != nil {
+		return err
+	}
+	*dst = t
+	return nil
+}
+
+// marshalDate renders t as a JSON string holding the text of appendDateText.
+func marshalDate(t time.Time) ([]byte, error) {
+	text, err := appendDateText(nil, t)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(string(text))
 }
 
 // unmarshalDate parses a JSON string in the form YYYY-MM-DD into *dst. A JSON
@@ -26,20 +45,21 @@ func unmarshalDate(b []byte, dst *time.Time) error {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return err
 	}
-	t, err := time.Parse(time.DateOnly, s)
-	if err != nil {
-		return err
-	}
-	*dst = t
-	return nil
+	return unmarshalDateText([]byte(s), dst)
 }
 
-// Date is exchanged as a JSON string in the form YYYY-MM-DD.
+// Date reads and writes YYYY-MM-DD in its JSON and text methods.
 type Date struct{ time.Time }
 
 func (v Date) MarshalJSON() ([]byte, error) { return marshalDate(v.Time) }
 
 func (v *Date) UnmarshalJSON(b []byte) error { return unmarshalDate(b, &v.Time) }
+
+func (v Date) AppendText(b []byte) ([]byte, error) { return appendDateText(b, v.Time) }
+
+func (v Date) MarshalText() ([]byte, error) { return appendDateText(nil, v.Time) }
+
+func (v *Date) UnmarshalText(b []byte) error { return unmarshalDateText(b, &v.Time) }
 
 // County is a US county node.
 type County struct {

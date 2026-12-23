@@ -2,6 +2,7 @@ package temporal
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"os"
 	"testing"
@@ -70,6 +71,51 @@ func TestDate_WritesNoDateItCannotRead(t *testing.T) {
 		var back Date
 		if err := json.Unmarshal(out, &back); err != nil || !back.Equal(at) {
 			t.Errorf("year %d encodes as %s, which reads back as %v, %v", year, out, back, err)
+		}
+	}
+}
+
+// time.Time's own text methods write RFC 3339, and a map key and other encoders call them.
+func TestDate_HasOneText(t *testing.T) {
+	at := time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC)
+	const text = "2026-08-21"
+	for name, v := range map[string]interface {
+		encoding.TextMarshaler
+		encoding.TextAppender
+	}{"Date": Date{Time: at}, "a Date datatype": Day{Time: at}} {
+		if out, err := v.MarshalText(); err != nil || string(out) != text {
+			t.Errorf("%s: MarshalText gives %s, %v", name, out, err)
+		}
+		if out, err := v.AppendText([]byte("on ")); err != nil || string(out) != "on "+text {
+			t.Errorf("%s: AppendText gives %s, %v", name, out, err)
+		}
+	}
+	late := Date{Time: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if out, err := late.MarshalText(); err == nil {
+		t.Errorf("year 10000 has the text %s", out)
+	}
+	if out, err := late.AppendText(nil); err == nil {
+		t.Errorf("year 10000 appends the text %s", out)
+	}
+
+	byDate, byDay := map[Date]int{{Time: at}: 1}, map[Day]int{{Time: at}: 1}
+	for name, m := range map[string]any{"Date": &byDate, "a Date datatype": &byDay} {
+		out, err := json.Marshal(m)
+		if err != nil || string(out) != `{"`+text+`":1}` {
+			t.Errorf("%s: a map key encodes as %s, %v", name, out, err)
+		}
+		if err := json.Unmarshal([]byte(`{"2026-08-22":2}`), m); err != nil {
+			t.Errorf("%s: a map key: %v", name, err)
+		}
+	}
+	if next := at.AddDate(0, 0, 1); byDate[Date{Time: next}] != 2 || byDay[Day{Time: next}] != 2 {
+		t.Errorf("the keys decoded as %v and %v", byDate, byDay)
+	}
+
+	day := Day{Time: at}
+	for _, text := range []string{"2026-08-22T00:00:00Z", "null", ""} {
+		if err := day.UnmarshalText([]byte(text)); err == nil || !day.Equal(at) {
+			t.Errorf("the text %q gives %v, %v", text, day, err)
 		}
 	}
 }

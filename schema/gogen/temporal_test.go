@@ -27,8 +27,8 @@ func TestMarshal_DeclaresWhatATemporalPositionNeeds(t *testing.T) {
 	const (
 		importBoth = "import \"encoding/json\"\nimport \"time\"\n"
 		importTime = "import \"time\"\n"
-		date       = "type Date struct{ time.Time }\nfunc (Date) MarshalJSON\nfunc (*Date) UnmarshalJSON\n"
-		day        = "type Day struct{ time.Time }\nfunc (Day) MarshalJSON\nfunc (*Day) UnmarshalJSON\n"
+		date       = "type Date struct{ time.Time }\nfunc (Date) MarshalJSON\nfunc (*Date) UnmarshalJSON\nfunc (Date) AppendText\nfunc (Date) MarshalText\nfunc (*Date) UnmarshalText\n"
+		day        = "type Day struct{ time.Time }\nfunc (Day) MarshalJSON\nfunc (*Day) UnmarshalJSON\nfunc (Day) AppendText\nfunc (Day) MarshalText\nfunc (*Day) UnmarshalText\n"
 		at         = "type At struct{ time.Time }\n"
 	)
 	doc := func(field string) string { return `type Doc struct{ ID string "id"` + field + " }" }
