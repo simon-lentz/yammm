@@ -54,6 +54,10 @@
 // type constraints below, and UNIQUE on its primary key. A part type is keyed on
 // its composed path instead: UNIQUE and NOT NULL on that path's property.
 //
+// No constraint holds a bound, an Enum's members, a Pattern, a UUID's form, a
+// Vector's dimension, an invariant, or a relation's multiplicity or endpoint
+// types. The validator and the graph judge these, and the database does not.
+//
 // Every constraint is named {label}_{props}_{kind}, or {type}_{prop}_rel_not_null
 // and _rel_type for a relationship kind. Two constraints whose readable names
 // collide are told apart with a short deterministic digest, since under IF NOT

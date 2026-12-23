@@ -390,13 +390,23 @@ Each release states its changes in a GitHub release note, written once at the ta
 
 ### Scope
 
-One semver tag covers five surfaces. Each has its own rules for a version bump:
+One semver tag covers seven surfaces. Each has its own rules for a version bump:
 
-1. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`.
-2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `graph/snapshot` reads. The header states the format's own version, currently `4`.
-3. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
-4. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
-5. **Command line**: the `yammm` command's commands, operands, flags and exit codes, and the documents it writes.
+1. **Schema language**: which schemas load, and which data is valid under each, as [SPEC.md](SPEC.md) states them.
+2. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`. A diagnostic code, a detail key and the failure that SPEC.md gives a code are part of it.
+3. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `graph/snapshot` reads. The header states the format's own version, currently `4`.
+4. **Neo4j graph**: the labels, keys, stored types, constraints and indexes that `schema/cypher` and `neo4j` give a schema under a `cypher.Config`.
+5. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
+6. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
+7. **Command line**: the `yammm` command's commands, operands, flags, environment variables and exit codes, the codes that it alone reports, and the documents it writes.
+
+A change is Breaking when it needs a major release after `v1.0.0`. Each release note names its Breaking changes, before `v1.0.0` too.
+
+### Supported versions
+
+`go.mod` states the oldest Go version, and the package doc of `schema/cypher` states the oldest Neo4j server. A minor release can raise either, before and after `v1.0.0`. A patch release can raise only the patch number of the Go version.
+
+The effects of such a raise are not Breaking. The release note names the raise and each effect, such as newer Unicode tables behind a `Pattern`.
 
 ### Pre-1.0 policy (current)
 
@@ -412,10 +422,9 @@ A minor release may make these changes:
   - implements an interface that gains the method
   - depends on how a type prints or encodes, when the type gains a `String` or a `MarshalJSON` method
 - **Subtractive and breaking API changes**: the removal of an exported name, or a break of its signature, name or type. All of these conditions hold:
-  - No known consumer refers to the name. Or each one that does pins an older release, and its migration is tracked as that consumer's backlog item.
-  - The release note documents the change.
+  - No known consumer depends on what changes. Or each one that does pins an older release, and its migration is tracked as that consumer's backlog item.
   - The release note lists every removed, renamed and re-signed name.
-- **Behavior tightenings**: a correctness-preserving narrowing, such as a call that returned an error and now does nothing for input equivalent to the stored state. The release note states the contract change.
+- **Behavior changes**: an unchanged name that no longer does what its doc stated, such as a call that refuses more input or a `String` method that writes another text. The release note states the old behavior and the new one.
 - **Wire-format additions**: a new optional header or instance field, written under `omitempty`, whose absence in an older reader loses no data silently. An older reader skips the field, `snapshot.UpdateMetadata` keeps a header field it does not know, and a newer reader reads a missing one as its zero value. A new `features` entry or a new top-level key is not an addition, since older readers refuse it.
 - **Wire-format narrowings**: a refusal of a record that an earlier release wrote at the same version, where a read would lose the record silently. The release note names the record.
 - **Wire-format version bumps**, under the next section's rules.
@@ -439,6 +448,46 @@ A patch release may make these changes:
   - The library alone constructs the type, as its doc states, or no literal without field names exists in this module or a known consumer.
 
 A patch release never removes or renames an exported name, changes a signature, tightens documented behavior or changes the wire format. Each of those needs at least a minor release.
+
+### Schema-language surface
+
+#### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
+
+- A refusal of a schema that loaded, unless SPEC.md at the last tag refused it. A new reserved word is such a refusal, and so is a new data type, whose name is reserved.
+- A change to which data is valid under an unchanged schema, or to the value that validation stores. A correction (below) is not one.
+- A change to the structural hash of an unchanged schema. It raises `schema.StructuralHashVersion`, and each call that reads a `.ys` document's body refuses one of another hash version.
+
+#### Additive / behavioral (minor or patch, release-noted)
+
+- A schema that was refused now loads, through new syntax, a new built-in function, a new annotation or a raised limit. Each is a minor release.
+- A correction that makes yammm do what SPEC.md at the last tag states. The release note names the schemas or the data that it affects. A correction that refuses what was accepted is a minor release.
+
+#### Explicitly uncommitted
+
+- How many issues one refused schema or value draws, beyond at least one failure.
+
+### Neo4j-graph surface (`schema/cypher`, `neo4j`)
+
+These rules hold for an unchanged schema and `cypher.Config`, since a database outlives the release that wrote it. For a Breaking change, the release note states how to move a database that holds the old form.
+
+#### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
+
+- A change to a label, a relationship type or a property key.
+- A change to the Neo4j type or the value that a write stores.
+- A change to the form of a part node's `_composed_key`.
+- A change to what a write removes, replaces or keeps.
+- A refusal of a schema or a value that the last release wrote.
+- A constraint or an index that is added, removed or given another type. `yammm neo4j diff` then exits 1 for a database that was in sync.
+
+#### Additive / behavioral (minor or patch, release-noted)
+
+- A constraint or an index that is renamed. `neo4j.Diff` pairs by definition, so its plan for a database that holds the old name is empty.
+- A new kind of constraint or index that a schema can declare. It is a minor release. `neo4j.Diff` can then list an undeclared object of that kind as a `Drop`, where it counted the object in `Excluded`.
+
+#### Explicitly uncommitted
+
+- The text of a statement, beyond its parameters, the columns it returns and its effect on the database.
+- How a write divides its rows among queries, beyond the order that the package doc of `neo4j` states and the chunk options.
 
 ### Generated-output surface (`schema/gogen`)
 
@@ -495,24 +544,27 @@ The golden files under `schema/markdown/testdata/` are this contract in executab
 
 ### Command-line surface (`cmd/yammm`)
 
-A payload another surface produces, such as `gen`'s output or a saved `.ys` file, follows that surface's rules. `fmt`'s output follows the formatter.
+A payload another surface produces, such as `gen`'s output or a saved `.ys` file, follows that surface's rules.
 
 #### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
 
-- The removal or rename of a command, a flag or a flag's value, a change to a command's operands, or a changed flag default.
-- A change to the exit code of an unchanged invocation.
-- A change to the shape of the `--json` document or of `snapshot info --json`.
+- The removal or rename of a command, a flag, a flag's value or an environment variable, a change to a command's operands, or a changed flag default.
+- A change to the exit code of an unchanged invocation, unless this policy allows the cause in a minor or a patch release.
+- A change to the shape of the `--json` document, of `snapshot info --json` or of the list that `fmt -l` writes.
 
 #### Additive / behavioral (minor or patch, release-noted)
 
 - New commands, flags and flag values.
+- A JSON report on stdout under `--json`, from a command that wrote none.
+- A change to the layout that `fmt` writes. It is a minor release, unless it corrects a departure from [Formatting](#formatting).
 - A refusal, with exit 2, of an invocation that did something it should not. The release note names it.
 - A new warning on a schema or a data file that drew none. A clean run is silent, so the release note states it.
 
 #### Explicitly uncommitted
 
-- The text of a message, of help and of rendered diagnostics.
+- The text of a message, of help, of rendered diagnostics and of the report that `neo4j diff` writes.
 - The order of issues, beyond deterministic for one yammm version.
+- What `yammm lsp` offers an editor beyond diagnostics and formatting, such as completions and hovers.
 
 The golden file `internal/cli/root/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
 
@@ -524,14 +576,16 @@ After `v1.0.0`, yammm commits to a stricter contract.
 
 Each of these changes needs a major release:
 
+- A change that a surface's section above calls Breaking.
 - The removal of an exported name.
 - A change to an exported name's signature: parameter types, return types or method set.
-- A tightened contract that changes observable behavior. Examples are an error that becomes silent, a nil return that becomes non-nil, and a success with other side effects.
+- A change to documented behavior that a caller can rely on. Examples are an error that becomes silent, a nil return that becomes non-nil, and a success with other side effects.
 - A bump of the `.ys` wire-format version.
 - A new required field or option, or any other change that makes consumers update call sites.
 
 #### Minor releases (`vN.X.Y → vN.X+1.0`)
 
+- A change that a surface's section above calls additive.
 - New exported names.
 - New options whose default is the existing behavior.
 - New wire-format fields under `omitempty` that cause no silent data loss in an older reader.

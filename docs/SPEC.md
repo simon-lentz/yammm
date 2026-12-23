@@ -1258,7 +1258,7 @@ An annotation that begins a line belongs to the property **above** it, because w
 | `@vector(similarity)` | property | exactly one keyword: `cosine` or `euclidean` | a `Vector[N]` property of at most 4,096 dimensions | vector (approximate-nearest-neighbour) index |
 | `@fulltext` | property | none | a text property (String, Pattern, Enum), primary keys included | single-property fulltext index |
 | `@@fulltext(p1, p2, …)` | type | one or more property references, ordered, no duplicates | each reference a text property of the type (own or inherited); primary-key members allowed | fulltext index over the referenced properties (order significant) |
-| `@writeOnce` | property | none | any non-primary-key property of a non-`part` type | marks the property immutable after node creation |
+| `@writeOnce` | property | none | any non-primary-key property of a non-`part` type | yammm's Neo4j writes set the property only when they create the node |
 
 **Redundant indexes.** The uniqueness constraint on a primary key already backs an index over the key's properties in key order. So `@index` on a key of one property, and an `@@index` whose references are the key's properties in key order, are refused as redundant (`E_INVALID_ANNOTATION_TARGET`). An index on some of a composite key's properties, or on all of them in another order, is not redundant.
 

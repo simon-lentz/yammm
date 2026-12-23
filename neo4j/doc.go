@@ -6,8 +6,9 @@
 //
 // # Write Surface
 //
-// [NodeQueries] and [EdgeQueries] write a complete [graph.Snapshot] in batches.
-// The package has no single-item write: hand-built Cypher uses
+// [NodeQueries] and [EdgeQueries] write a [graph.Snapshot]'s instances and edges
+// in batches. An association in [graph.Snapshot.Unresolved] is not written and
+// draws no error. The package has no single-item write: hand-built Cypher uses
 // [BuildBatchRelationshipMergeQuery] and [CoerceParams].
 //
 // Each call derives every type's label, primary keys and @writeOnce keys from the
@@ -18,8 +19,9 @@
 // MERGE.
 //
 // A merge adds and updates, and removes nothing: a root, an edge or a property
-// that the snapshot leaves out stays in the database. Only a composed subtree is
-// replaced (Composition Ownership, below).
+// that the snapshot leaves out stays in the database. So two valid snapshots can
+// together leave two edges under a (one) association, or a node that breaks an
+// invariant. Only a composed subtree is replaced (Composition Ownership, below).
 //
 // Every statement but a node merge returns [MatchedRowsColumn], the count of rows
 // whose endpoint, parent or root node was found. A row whose node is missing writes
