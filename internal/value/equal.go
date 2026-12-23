@@ -1,6 +1,8 @@
 package value
 
 import (
+	"hash/maphash"
+	"math"
 	"reflect"
 
 	"github.com/simon-lentz/yammm/immutable"
@@ -48,6 +50,67 @@ func Equal(a, b any) bool {
 		return true
 	})
 	return equal
+}
+
+// Hash writes v to h so that two values [Equal] finds equal give one hash.
+func Hash(h *maphash.Hash, v any) {
+	strata := TypeStrata(v)
+	maphash.WriteComparable(h, strata)
+	switch strata {
+	case BoolStrata:
+		b, _ := GetBool(v)
+		maphash.WriteComparable(h, b)
+	case NumericStrata:
+		hashNumber(h, v)
+	case StringStrata:
+		s, _ := GetString(v)
+		maphash.WriteComparable(h, s)
+	case SliceStrata:
+		n, at := sliceAccessor(v)
+		maphash.WriteComparable(h, n)
+		for i := range n {
+			Hash(h, at(i))
+		}
+	case InvalidStrata:
+		if isMap(v) {
+			hashMap(h, v)
+		}
+	}
+}
+
+// hashNumber writes one number for every form of it: an int64 where one holds it, and otherwise the nearest
+// float64. NaN is written as a bool, since maphash gives each NaN a hash of its own.
+func hashNumber(h *maphash.Hash, v any) {
+	if i, ok := GetInt64(v); ok {
+		maphash.WriteComparable(h, i)
+		return
+	}
+	f, ok := nearestFloat(v)
+	switch {
+	case !ok || math.IsNaN(f):
+		maphash.WriteComparable(h, ok)
+	case f == math.Trunc(f) && f >= -1<<63 && f < 1<<63:
+		maphash.WriteComparable(h, int64(f))
+	default:
+		maphash.WriteComparable(h, f)
+	}
+}
+
+// hashMap sums its members' hashes, since a map has no order.
+func hashMap(h *maphash.Hash, v any) {
+	var (
+		sum uint64
+		m   maphash.Hash
+	)
+	m.SetSeed(h.Seed())
+	rangeMap(v, func(k string, member any) bool {
+		m.Reset()
+		maphash.WriteComparable(&m, k)
+		Hash(&m, member)
+		sum += m.Sum64()
+		return true
+	})
+	maphash.WriteComparable(h, sum)
 }
 
 // isMap reports whether v is a map shape [Equal] reads: an [immutable.Properties] or a string-keyed Go map.

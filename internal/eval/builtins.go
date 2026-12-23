@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"regexp"
 	"slices"
@@ -328,29 +329,28 @@ func builtinCompact(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []strin
 	return result, nil
 }
 
-func builtinUnique(_ context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
+func builtinUnique(ctx context.Context, _ *Evaluator, lhs any, _ []any, _ []string, _ expr.Expression, _ *Scope) (any, error) {
 	slice, err := asSlice("Unique", lhs)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(slice) == 0 {
-		return []any{}, nil
-	}
-
 	// A Go map keyed on the element would follow IEEE 754, and could not hold an instance.
+	var h maphash.Hash
+	kept := make(map[uint64][]any, len(slice))
 	result := make([]any, 0, len(slice))
 	for _, elem := range slice {
-		found := false
-		for _, r := range result {
-			if value.Equal(elem, r) {
-				found = true
-				break
-			}
+		if err := ctx.Err(); err != nil {
+			return nil, err //nolint:wrapcheck // the caller reports the context's own error
 		}
-		if !found {
-			result = append(result, elem)
+		h.Reset()
+		value.Hash(&h, elem)
+		sum := h.Sum64()
+		if slices.ContainsFunc(kept[sum], func(r any) bool { return value.Equal(elem, r) }) {
+			continue
 		}
+		kept[sum] = append(kept[sum], elem)
+		result = append(result, elem)
 	}
 	return result, nil
 }

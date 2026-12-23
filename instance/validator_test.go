@@ -635,6 +635,7 @@ func TestValidator_ACancellationStopsARunningInvariant(t *testing.T) {
 	for expression, elements := range map[string]int64{
 		"counts -> All |$a| { counts -> All |$b| { $a + $b >= 0 } }": n * n,
 		"counts -> Sort -> Len == 20":                                n,
+		"counts -> Unique -> Len == 20":                              n,
 	} {
 		t.Run(expression, func(t *testing.T) {
 			t.Parallel()
