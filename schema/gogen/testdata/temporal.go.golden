@@ -61,6 +61,18 @@ func (v Date) MarshalText() ([]byte, error) { return appendDateText(nil, v.Time)
 
 func (v *Date) UnmarshalText(b []byte) error { return unmarshalDateText(b, &v.Time) }
 
+// rawList returns raw of each element of list, and nil for a nil list.
+func rawList[T, R any](list []T, raw func(T) R) []any {
+	if list == nil {
+		return nil
+	}
+	out := make([]any, len(list))
+	for i, e := range list {
+		out[i] = raw(e)
+	}
+	return out
+}
+
 // Day reads and writes YYYY-MM-DD in its JSON and text methods.
 type Day struct{ time.Time }
 
@@ -81,8 +93,31 @@ type Reading struct {
 	On *Date     `json:"on,omitempty"`
 }
 
+func (v *Reading) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"at": v.At,
+	}
+	if v.On != nil {
+		m["on"] = v.On.Time
+	}
+	return m
+}
+
 type Casing struct {
 	Serial string `json:"serial"`
+}
+
+func (v *Casing) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"serial": v.Serial,
+	}
+	return m
 }
 
 type Sensor struct {
@@ -102,13 +137,83 @@ type Sensor struct {
 	Neighbours     []*EDGE_Sensor_neighbours_Sensor `json:"neighbours,omitzero"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Sensor) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id":         v.ID,
+		"installed":  v.Installed.Time,
+		"created_at": v.CreatedAt,
+	}
+	if v.Decommissioned != nil {
+		m["decommissioned"] = v.Decommissioned.Time
+	}
+	if v.SeenAt != nil {
+		m["seen_at"] = *v.SeenAt
+	}
+	if v.Day != nil {
+		m["day"] = v.Day.Time
+	}
+	if v.Stamp != nil {
+		m["stamp"] = v.Stamp.Time
+	}
+	if v.Days != nil {
+		m["days"] = rawList(v.Days, func(e Date) any { return e.Time })
+	}
+	if v.Stamps != nil {
+		m["stamps"] = v.Stamps
+	}
+	if v.Labels != nil {
+		m["labels"] = v.Labels
+	}
+	if v.HasReading != nil {
+		m["has_reading"] = rawList(v.HasReading, (*Reading).raw)
+	}
+	if v.InCasing != nil {
+		m["in_casing"] = rawList(v.InCasing, (*Casing).raw)
+	}
+	if v.Feeds != nil {
+		m["feeds"] = v.Feeds.raw()
+	}
+	if v.Neighbours != nil {
+		m["neighbours"] = rawList(v.Neighbours, (*EDGE_Sensor_neighbours_Sensor).raw)
+	}
+	return m
+}
+
 type EDGE_Sensor_feeds_Sensor struct {
 	TargetID string     `json:"_target_id"`
 	Since    *time.Time `json:"since,omitempty"`
 }
 
+func (v *EDGE_Sensor_feeds_Sensor) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	if v.Since != nil {
+		m["since"] = *v.Since
+	}
+	return m
+}
+
 type EDGE_Sensor_neighbours_Sensor struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Sensor_neighbours_Sensor) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {

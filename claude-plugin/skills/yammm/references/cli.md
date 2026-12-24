@@ -132,6 +132,7 @@ yammm gen --to cypher schema.yammm > schema.cypher
 | ------ | ---- | ------- |
 | `go` | `--package` | Package name. Default: from the schema name |
 | `go` | `--initialisms JWT,OIDC` | More acronyms to write in upper case |
+| `go` | `--labels` | A constant for each Neo4j label and relationship type. Takes `--separator` and `--prefix` below |
 | `md` | `--no-class-diagram` | No Mermaid diagram |
 | `md` | `--no-class-members` | A diagram without member lines |
 | `cypher` | The three flags below | |

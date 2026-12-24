@@ -1,0 +1,10 @@
+schema "place"
+
+type Town {
+	name String primary
+	--> TWINNED_WITH (many) Town
+}
+
+type Book {
+	town String primary
+}

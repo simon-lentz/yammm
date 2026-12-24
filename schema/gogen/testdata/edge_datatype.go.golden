@@ -8,16 +8,61 @@ type State struct {
 	Name string    `json:"name"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *State) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"code": v.Code,
+		"name": v.Name,
+	}
+	return m
+}
+
 type County struct {
 	Fips    string                      `json:"fips"`
 	Zips    []StateCode                 `json:"zips,omitzero"`
 	InState *EDGE_County_in_state_State `json:"in_state"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *County) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"fips": v.Fips,
+	}
+	if v.Zips != nil {
+		m["zips"] = v.Zips
+	}
+	if v.InState != nil {
+		m["in_state"] = v.InState.raw()
+	}
+	return m
+}
+
 type EDGE_County_in_state_State struct {
 	TargetCode StateCode  `json:"_target_code"`
 	Since      int64      `json:"since"`
 	CodeTag    *StateCode `json:"code_tag,omitempty"`
+}
+
+func (v *EDGE_County_in_state_State) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_code": v.TargetCode,
+		"since":        v.Since,
+	}
+	if v.CodeTag != nil {
+		m["code_tag"] = *v.CodeTag
+	}
+	return m
 }
 
 type Graph struct {

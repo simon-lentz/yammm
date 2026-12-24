@@ -61,15 +61,56 @@ func (v Date) MarshalText() ([]byte, error) { return appendDateText(nil, v.Time)
 
 func (v *Date) UnmarshalText(b []byte) error { return unmarshalDateText(b, &v.Time) }
 
+// rawList returns raw of each element of list, and nil for a nil list.
+func rawList[T, R any](list []T, raw func(T) R) []any {
+	if list == nil {
+		return nil
+	}
+	out := make([]any, len(list))
+	for i, e := range list {
+		out[i] = raw(e)
+	}
+	return out
+}
+
 type Days []Date
+
+func (v Days) raw() []any { return rawList(v, func(e Date) any { return e.Time }) }
 
 type Log struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Log) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type Event struct {
 	ID string        `json:"id"`
 	On [][]time.Time `json:"on,omitzero"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Event) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.On != nil {
+		m["on"] = v.On
+	}
+	return m
 }
 
 type Graph struct {

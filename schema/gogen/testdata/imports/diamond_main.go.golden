@@ -7,9 +7,42 @@ type Top struct {
 	ToRight *EDGE_Top_to_right_Right `json:"to_right"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Top) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToLeft != nil {
+		m["to_left"] = v.ToLeft.raw()
+	}
+	if v.ToRight != nil {
+		m["to_right"] = v.ToRight.raw()
+	}
+	return m
+}
+
 type Left struct {
 	ID       string                      `json:"id"`
 	ToShared *EDGE_Left_to_shared_Shared `json:"to_shared"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Left) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToShared != nil {
+		m["to_shared"] = v.ToShared.raw()
+	}
+	return m
 }
 
 type Right struct {
@@ -17,24 +50,91 @@ type Right struct {
 	ToShared *EDGE_Right_to_shared_Shared `json:"to_shared"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Right) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToShared != nil {
+		m["to_shared"] = v.ToShared.raw()
+	}
+	return m
+}
+
 type Shared struct {
 	ID string `json:"id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Shared) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
 }
 
 type EDGE_Top_to_left_Left struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Top_to_left_Left) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Top_to_right_Right struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Top_to_right_Right) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type EDGE_Left_to_shared_Shared struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Left_to_shared_Shared) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Right_to_shared_Shared struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Right_to_shared_Shared) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {

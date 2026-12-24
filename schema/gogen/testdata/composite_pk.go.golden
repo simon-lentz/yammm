@@ -7,14 +7,54 @@ type Region struct {
 	Name    string `json:"name"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Region) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"country": v.Country,
+		"code":    v.Code,
+		"name":    v.Name,
+	}
+	return m
+}
+
 type Sensor struct {
 	ID        string                         `json:"id"`
 	LocatedIn *EDGE_Sensor_located_in_Region `json:"located_in"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Sensor) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.LocatedIn != nil {
+		m["located_in"] = v.LocatedIn.raw()
+	}
+	return m
+}
+
 type EDGE_Sensor_located_in_Region struct {
 	TargetCountry string `json:"_target_country"`
 	TargetCode    string `json:"_target_code"`
+}
+
+func (v *EDGE_Sensor_located_in_Region) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_country": v.TargetCountry,
+		"_target_code":    v.TargetCode,
+	}
+	return m
 }
 
 type Graph struct {

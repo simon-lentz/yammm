@@ -5,8 +5,32 @@ type ABCDef struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *ABCDef) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type AbcDef struct {
 	ID string `json:"id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *AbcDef) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
 }
 
 type Graph struct {

@@ -3,6 +3,18 @@ package full
 
 import "time"
 
+// rawList returns raw of each element of list, and nil for a nil list.
+func rawList[T, R any](list []T, raw func(T) R) []any {
+	if list == nil {
+		return nil
+	}
+	out := make([]any, len(list))
+	for i, e := range list {
+		out[i] = raw(e)
+	}
+	return out
+}
+
 type FipsCode string
 
 type Tier string
@@ -28,9 +40,33 @@ type Detail struct {
 	Note *string `json:"note,omitempty"`
 }
 
+func (v *Detail) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{}
+	if v.Note != nil {
+		m["note"] = *v.Note
+	}
+	return m
+}
+
 type State struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *State) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"code": v.Code,
+		"name": v.Name,
+	}
+	return m
 }
 
 type County struct {
@@ -46,9 +82,51 @@ type County struct {
 	InState    *EDGE_County_in_state_State `json:"in_state"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *County) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"fips":       v.Fips,
+		"tier":       v.Tier,
+		"status":     v.Status,
+		"population": v.Population,
+		"created_at": v.CreatedAt,
+	}
+	if v.Centroid != nil {
+		m["centroid"] = v.Centroid
+	}
+	if v.Aliases != nil {
+		m["aliases"] = v.Aliases
+	}
+	if v.UpdatedAt != nil {
+		m["updated_at"] = *v.UpdatedAt
+	}
+	if v.HasDetail != nil {
+		m["has_detail"] = rawList(v.HasDetail, (*Detail).raw)
+	}
+	if v.InState != nil {
+		m["in_state"] = v.InState.raw()
+	}
+	return m
+}
+
 type EDGE_County_in_state_State struct {
 	TargetCode string `json:"_target_code"`
 	Since      int64  `json:"since"`
+}
+
+func (v *EDGE_County_in_state_State) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_code": v.TargetCode,
+		"since":        v.Since,
+	}
+	return m
 }
 
 type Graph struct {

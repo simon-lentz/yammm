@@ -6,13 +6,51 @@ type Contract struct {
 	SuppliedBy *EDGE_Contract_supplied_by_Vendor `json:"supplied_by"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Contract) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"contract_id": v.ContractID,
+	}
+	if v.SuppliedBy != nil {
+		m["supplied_by"] = v.SuppliedBy.raw()
+	}
+	return m
+}
+
 type Vendor struct {
 	VendorID string `json:"vendor_id"`
 	Name     string `json:"name"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Vendor) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"vendor_id": v.VendorID,
+		"name":      v.Name,
+	}
+	return m
+}
+
 type EDGE_Contract_supplied_by_Vendor struct {
 	TargetVendorID string `json:"_target_vendor_id"`
+}
+
+func (v *EDGE_Contract_supplied_by_Vendor) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_vendor_id": v.TargetVendorID,
+	}
+	return m
 }
 
 type Graph struct {

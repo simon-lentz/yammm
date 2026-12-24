@@ -65,14 +65,52 @@ type Day struct {
 	On Date `json:"on"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Day) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"on": v.On.Time,
+	}
+	return m
+}
+
 type Log struct {
 	ID string           `json:"id"`
 	On *EDGE_Log_on_Day `json:"on"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Log) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.On != nil {
+		m["on"] = v.On.raw()
+	}
+	return m
+}
+
 type EDGE_Log_on_Day struct {
 	TargetOn Date      `json:"_target_on"`
 	At       time.Time `json:"at"`
+}
+
+func (v *EDGE_Log_on_Day) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_on": v.TargetOn.Time,
+		"at":         v.At,
+	}
+	return m
 }
 
 type Graph struct {

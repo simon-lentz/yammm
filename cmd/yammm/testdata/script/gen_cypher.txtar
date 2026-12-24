@@ -26,13 +26,15 @@ stderr 'W_NEO4J_EDITION_CONSTRAINT_OMITTED'
 ! exec yammm gen --to cypher --edition bogus valid.yammm
 stderr 'invalid --edition "bogus"'
 
-# Each cypher flag is refused for another target.
+# A flag is refused where it has no effect.
 ! exec yammm gen --to go --edition community valid.yammm
 stderr 'flag --edition applies only to --to cypher'
 ! exec yammm gen --to md --separator _ valid.yammm
-stderr 'flag --separator applies only to --to cypher'
+stderr 'flag --separator applies only to --to cypher, and to --to go with --labels'
 ! exec yammm gen --to go --prefix x valid.yammm
-stderr 'flag --prefix applies only to --to cypher'
+stderr 'flag --prefix applies only to --to cypher, and to --to go with --labels'
+! exec yammm gen --to go --labels=false --prefix x valid.yammm
+stderr 'flag --prefix applies only to --to cypher, and to --to go with --labels'
 
 -- valid.yammm --
 schema "test"

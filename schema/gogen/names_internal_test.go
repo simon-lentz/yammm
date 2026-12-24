@@ -2,6 +2,7 @@ package gogen
 
 import (
 	"go/token"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -15,8 +16,8 @@ import (
 func TestExactSpelling_IsOneIdentitysAndNeverABareSpelling(t *testing.T) {
 	t.Parallel()
 	enums := []string{wordEnum, wordAssociationEnum, wordElement, wordDataType}
-	arity := map[string]int{wordType: 2, wordDataType: 2, wordAssociation: 3, wordEnum: 3, wordAssociationEnum: 4, wordElement: 2}
-	words := []string{wordType, wordDataType, wordAssociation, wordEnum, wordAssociationEnum, wordElement}
+	arity := map[string]int{wordType: 2, wordDataType: 2, wordAssociation: 3, wordEnum: 3, wordAssociationEnum: 4, wordElement: 2, wordLabel: 2, wordRel: 1}
+	words := slices.Sorted(maps.Keys(arity))
 
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed makes the draws repeatable
 	draw := func() string {
@@ -47,7 +48,7 @@ func TestExactSpelling_IsOneIdentitysAndNeverABareSpelling(t *testing.T) {
 		}
 
 		a, b := goExportedIdent(draw(), defaultInitialisms), goExportedIdent(draw(), defaultInitialisms)
-		for _, bare := range append([]string{a, a + b, a + "Element", "EDGE_" + a + "_x_" + b}, reservedNames...) {
+		for _, bare := range append([]string{a, a + b, a + "Element", "EDGE_" + a + "_x_" + b, wordLabel + a, wordRel + a}, reservedNames...) {
 			head, _, _ := strings.Cut(bare, "_")
 			require.False(t, head != bare && slices.Contains(append(words, wordConst, wordField), head), bare)
 		}

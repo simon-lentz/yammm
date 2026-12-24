@@ -6,6 +6,19 @@ type Session struct {
 	JWTToken string `json:"jwt_token"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Session) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id":        v.ID,
+		"jwt_token": v.JWTToken,
+	}
+	return m
+}
+
 type Graph struct {
 	Session []*Session `json:"Session,omitempty"`
 }

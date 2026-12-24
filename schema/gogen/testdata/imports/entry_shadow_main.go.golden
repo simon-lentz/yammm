@@ -6,21 +6,83 @@ type Type_emain__Node struct {
 	ToMid *EDGE_Node_to_mid_Mid `json:"to_mid"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_emain__Node) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToMid != nil {
+		m["to_mid"] = v.ToMid.raw()
+	}
+	return m
+}
+
 type Mid struct {
 	ID     string                 `json:"id"`
 	ToNode *EDGE_Mid_to_node_Node `json:"to_node"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Mid) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToNode != nil {
+		m["to_node"] = v.ToNode.raw()
+	}
+	return m
 }
 
 type Type_eleaf__Node struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_eleaf__Node) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type EDGE_Node_to_mid_Mid struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Node_to_mid_Mid) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Mid_to_node_Node struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Mid_to_node_Node) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {

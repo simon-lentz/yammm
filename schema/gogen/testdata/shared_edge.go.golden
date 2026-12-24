@@ -5,9 +5,36 @@ type User struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *User) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type Post struct {
 	ID        string                     `json:"id"`
 	CreatedBy *EDGE_Post_created_by_User `json:"created_by"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Post) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.CreatedBy != nil {
+		m["created_by"] = v.CreatedBy.raw()
+	}
+	return m
 }
 
 type Comment struct {
@@ -15,12 +42,47 @@ type Comment struct {
 	CreatedBy *EDGE_Comment_created_by_User `json:"created_by"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Comment) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.CreatedBy != nil {
+		m["created_by"] = v.CreatedBy.raw()
+	}
+	return m
+}
+
 type EDGE_Post_created_by_User struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Post_created_by_User) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Comment_created_by_User struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Comment_created_by_User) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {

@@ -12,6 +12,20 @@ type County struct {
 	Name string `json:"name"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *County) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"fips": v.Fips,
+		"id":   v.ID,
+		"name": v.Name,
+	}
+	return m
+}
+
 type Graph struct {
 	County []*County `json:"County,omitempty"`
 }

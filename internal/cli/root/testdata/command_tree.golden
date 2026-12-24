@@ -28,6 +28,7 @@ yammm gen <schema.yammm>
   --edition string default="enterprise" values=enterprise|community
   --help -h bool default="false"
   --initialisms strings default=""
+  --labels bool default="false"
   --module-root string default=""
   --no-class-diagram bool default="false"
   --no-class-members bool default="false"

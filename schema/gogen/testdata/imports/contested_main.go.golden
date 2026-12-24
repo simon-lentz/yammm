@@ -42,8 +42,38 @@ type Type_geo__Region struct {
 	R        *DataType_geo__Uri      `json:"r,omitempty"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__Region) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"region_id": v.RegionID,
+	}
+	if v.Kind != nil {
+		m["kind"] = *v.Kind
+	}
+	if v.R != nil {
+		m["r"] = *v.R
+	}
+	return m
+}
+
 type Type_geo__URI struct {
 	WholeURIID string `json:"whole_uri_id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__URI) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"whole_uri_id": v.WholeURIID,
+	}
+	return m
 }
 
 type Type_geo__Url struct {
@@ -51,9 +81,39 @@ type Type_geo__Url struct {
 	Link  *Association_geo__Url__LINK `json:"link"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__Url) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"url_id": v.URLID,
+	}
+	if v.Link != nil {
+		m["link"] = v.Link.raw()
+	}
+	return m
+}
+
 type Type_geo__URL struct {
 	URIID string                      `json:"uri_id"`
 	Link  *Association_geo__URL__LINK `json:"link"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__URL) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"uri_id": v.URIID,
+	}
+	if v.Link != nil {
+		m["link"] = v.Link.raw()
+	}
+	return m
 }
 
 type Type_geo__TagsElement struct {
@@ -61,12 +121,51 @@ type Type_geo__TagsElement struct {
 	Tags Tags   `json:"tags,omitzero"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__TagsElement) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"te_id": v.TeID,
+	}
+	if v.Tags != nil {
+		m["tags"] = v.Tags
+	}
+	return m
+}
+
 type Type_geo__RegionKind struct {
 	RkID string `json:"rk_id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__RegionKind) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"rk_id": v.RkID,
+	}
+	return m
+}
+
 type Type_geo__Graph struct {
 	GraphID string `json:"graph_id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__Graph) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"graph_id": v.GraphID,
+	}
+	return m
 }
 
 type Stamp struct {
@@ -75,8 +174,38 @@ type Stamp struct {
 	To      *EDGE_Stamp_to_Region `json:"to"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Stamp) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"stamp_id": v.StampID,
+	}
+	if v.At != nil {
+		m["at"] = *v.At
+	}
+	if v.To != nil {
+		m["to"] = v.To.raw()
+	}
+	return m
+}
+
 type Type_other__Region struct {
 	OtherRegionID string `json:"other_region_id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_other__Region) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"other_region_id": v.OtherRegionID,
+	}
+	return m
 }
 
 type Association_geo__Url__LINK struct {
@@ -85,14 +214,56 @@ type Association_geo__Url__LINK struct {
 	Kind           *AssociationEnum_geo__Url__LINK__kind `json:"kind,omitempty"`
 }
 
+func (v *Association_geo__Url__LINK) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_region_id": v.TargetRegionID,
+	}
+	if v.URLNote != nil {
+		m["url_note"] = *v.URLNote
+	}
+	if v.Kind != nil {
+		m["kind"] = *v.Kind
+	}
+	return m
+}
+
 type Association_geo__URL__LINK struct {
 	TargetRegionID string                                `json:"_target_region_id"`
 	URINote        *string                               `json:"uri_note,omitempty"`
 	Kind           *AssociationEnum_geo__URL__LINK__kind `json:"kind,omitempty"`
 }
 
+func (v *Association_geo__URL__LINK) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_region_id": v.TargetRegionID,
+	}
+	if v.URINote != nil {
+		m["uri_note"] = *v.URINote
+	}
+	if v.Kind != nil {
+		m["kind"] = *v.Kind
+	}
+	return m
+}
+
 type EDGE_Stamp_to_Region struct {
 	TargetOtherRegionID string `json:"_target_other_region_id"`
+}
+
+func (v *EDGE_Stamp_to_Region) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_other_region_id": v.TargetOtherRegionID,
+	}
+	return m
 }
 
 type Graph struct {

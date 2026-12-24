@@ -48,6 +48,8 @@ const (
 	wordElement         = "Element"
 	wordConst           = "Const"
 	wordField           = "Field"
+	wordLabel           = "Label"
+	wordRel             = "Rel"
 )
 
 // exactSpelling is word, "_", and each identity part written by [exactPart], joined by "__". The package
@@ -114,6 +116,8 @@ type nameTable struct {
 	elements    map[schema.DataType]string
 	elementKeys map[schema.DataType]string // exact spellings
 	consts      map[constKey]string
+	labels      map[schema.TypeID]string // empty without [WithLabels]
+	rels        map[string]string        // by relation name, and empty without [WithLabels]
 }
 
 // claim is one entity's two spellings and where its assigned name is kept.
@@ -124,7 +128,7 @@ type claim struct {
 
 // buildNameTable names every declaration by the package doc's Names rule. It counts every bare spelling
 // before it assigns any name, so no name depends on the order of the claims.
-func buildNameTable(s schema.Schema, inits map[string]bool, edges []edgeRec) *nameTable {
+func buildNameTable(s schema.Schema, inits map[string]bool, edges []edgeRec, written graphNames) *nameTable {
 	nt := &nameTable{
 		inits:       inits,
 		types:       map[schema.TypeID]string{},
@@ -136,6 +140,8 @@ func buildNameTable(s schema.Schema, inits map[string]bool, edges []edgeRec) *na
 		elements:    map[schema.DataType]string{},
 		elementKeys: map[schema.DataType]string{},
 		consts:      map[constKey]string{},
+		labels:      map[schema.TypeID]string{},
+		rels:        map[string]string{},
 	}
 	var claims []claim
 	enumValues := func(bare, exact string, values []string) {
@@ -204,6 +210,22 @@ func buildNameTable(s schema.Schema, inits map[string]bool, edges []edgeRec) *na
 		claims = append(claims, claim{bare: bare, exact: edgeKey(e), assign: func(name string) { nt.edges[rel] = name }})
 		inlineEnums(bare, wordAssociation, parts, slices.Collect(rel.Properties()))
 	}
+	for _, t := range written.types {
+		id := t.ID()
+		claims = append(claims, claim{
+			bare:   wordLabel + nt.ident(t.Name()),
+			exact:  exactSpelling(wordLabel, t.SchemaName(), t.Name()),
+			assign: func(name string) { nt.labels[id] = name },
+		})
+	}
+	for _, rel := range written.rels {
+		relName := rel.Name()
+		claims = append(claims, claim{
+			bare:   wordRel + nt.ident(rel.FieldName()),
+			exact:  exactSpelling(wordRel, relName),
+			assign: func(name string) { nt.rels[relName] = name },
+		})
+	}
 
 	claimants := map[string]int{}
 	for _, r := range reservedNames {
@@ -242,10 +264,13 @@ type fieldWire struct {
 	wire, bare string
 }
 
-// fieldNames names every field of one struct, by wire key: the bare spelling when no other field claims it,
-// or else "Field_" and the key.
-func fieldNames(fields []fieldWire) map[string]string {
+// fieldNames names every field of one struct, by wire key: the bare spelling when no other field claims it and
+// none of the struct's methods has it, or else "Field_" and the key.
+func fieldNames(fields []fieldWire, methods ...string) map[string]string {
 	claimants := map[string]int{}
+	for _, m := range methods {
+		claimants[m]++
+	}
 	for _, f := range fields {
 		claimants[f.bare]++
 	}

@@ -1,0 +1,88 @@
+{
+  "name": "\"place\"",
+  "span": {
+    "s": 0,
+    "e": 14
+  },
+  "types": [
+    {
+      "name": "Town",
+      "name_span": {
+        "s": 21,
+        "e": 25
+      },
+      "props": [
+        {
+          "name": "name",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 34,
+              "e": 40
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 29,
+            "e": 48
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "TWINNED_WITH",
+          "name_span": {
+            "s": 54,
+            "e": 66
+          },
+          "target": {
+            "name": "Town",
+            "span": {
+              "s": 74,
+              "e": 78
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 50,
+            "e": 78
+          }
+        }
+      ],
+      "span": {
+        "s": 16,
+        "e": 80
+      }
+    },
+    {
+      "name": "Book",
+      "name_span": {
+        "s": 87,
+        "e": 91
+      },
+      "props": [
+        {
+          "name": "town",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 100,
+              "e": 106
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 95,
+            "e": 114
+          }
+        }
+      ],
+      "span": {
+        "s": 82,
+        "e": 116
+      }
+    }
+  ]
+}

@@ -5,6 +5,18 @@ type Type_main__Bar struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_main__Bar) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type Holder struct {
 	ID          string                            `json:"id"`
 	HasAFoo     *EDGE_Holder_has_a_foo_Foo        `json:"has_a_foo"`
@@ -13,40 +25,164 @@ type Holder struct {
 	HasMainBar  *EDGE_Holder_has_main_bar_MainBar `json:"has_main_bar"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Holder) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.HasAFoo != nil {
+		m["has_a_foo"] = v.HasAFoo.raw()
+	}
+	if v.HasBFoo != nil {
+		m["has_b_foo"] = v.HasBFoo.raw()
+	}
+	if v.HasAFooType != nil {
+		m["has_a_foo_type"] = v.HasAFooType.raw()
+	}
+	if v.HasMainBar != nil {
+		m["has_main_bar"] = v.HasMainBar.raw()
+	}
+	return m
+}
+
 type Type_a__Foo struct {
 	ID string `json:"id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_a__Foo) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
 }
 
 type Type_a__Bar struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_a__Bar) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type Type_b__Foo struct {
 	Code string `json:"code"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_b__Foo) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"code": v.Code,
+	}
+	return m
 }
 
 type AFoo struct {
 	Key string `json:"key"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *AFoo) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"key": v.Key,
+	}
+	return m
+}
+
 type MainBar struct {
 	ID string `json:"id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *MainBar) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
 }
 
 type EDGE_Holder_has_a_foo_Foo struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Holder_has_a_foo_Foo) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Holder_has_b_foo_Foo struct {
 	TargetCode string `json:"_target_code"`
+}
+
+func (v *EDGE_Holder_has_b_foo_Foo) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_code": v.TargetCode,
+	}
+	return m
 }
 
 type EDGE_Holder_has_a_foo_type_AFoo struct {
 	TargetKey string `json:"_target_key"`
 }
 
+func (v *EDGE_Holder_has_a_foo_type_AFoo) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_key": v.TargetKey,
+	}
+	return m
+}
+
 type EDGE_Holder_has_main_bar_MainBar struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Holder_has_main_bar_MainBar) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {

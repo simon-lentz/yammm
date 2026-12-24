@@ -169,10 +169,12 @@ The schema describes the whole database. When several schemas write it, diff one
 `gogen.Marshal(s, gogen.WithPackageName("models"), gogen.WithInitialisms("JWT"))` returns one file that covers the schema and its imports:
 
 - a struct per type, with `json` tags that match a data file
+- a `RawProperties` method on each concrete type's struct: `instance.RawInstance{Properties: person.RawProperties()}` validates the value with no JSON
 - a named string type and constants per `Enum`
 - an `EDGE_` struct per association
 - a `Graph` struct that decodes a whole data file
 - the schema's source and its `SchemaHash`
+- under `gogen.WithLabels(c.Label)`, with `c` the graph's `cypher.Config`, a constant per label and relationship type: `LabelPerson`, `RelWorksAt`
 
 Optional scalar fields are pointers. A `Date` is a generated type: build one as `Date{Time: t}`. Two types of one name in different schemas become `Type_<schema>__<Name>`.
 

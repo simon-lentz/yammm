@@ -61,6 +61,18 @@ func (v Date) MarshalText() ([]byte, error) { return appendDateText(nil, v.Time)
 
 func (v *Date) UnmarshalText(b []byte) error { return unmarshalDateText(b, &v.Time) }
 
+// rawList returns raw of each element of list, and nil for a nil list.
+func rawList[T, R any](list []T, raw func(T) R) []any {
+	if list == nil {
+		return nil
+	}
+	out := make([]any, len(list))
+	for i, e := range list {
+		out[i] = raw(e)
+	}
+	return out
+}
+
 // Day reads and writes YYYY-MM-DD in its JSON and text methods.
 type Day struct{ time.Time }
 
@@ -78,15 +90,42 @@ type Stamp struct{ time.Time }
 
 type Days []Date
 
+func (v Days) raw() []any { return rawList(v, func(e Date) any { return e.Time }) }
+
 type Dates []Day
 
+func (v Dates) raw() []any { return rawList(v, func(e Day) any { return e.Time }) }
+
 type Stamps []Stamp
+
+func (v Stamps) raw() []any { return rawList(v, func(e Stamp) any { return e.Time }) }
 
 type Calendar struct {
 	ID     string    `json:"id"`
 	Days   Days      `json:"days,omitzero"`
 	Grid   [][]Day   `json:"grid,omitzero"`
 	Shifts [][]Stamp `json:"shifts,omitzero"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Calendar) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.Days != nil {
+		m["days"] = v.Days.raw()
+	}
+	if v.Grid != nil {
+		m["grid"] = rawList(v.Grid, func(e []Day) any { return rawList(e, func(e Day) any { return e.Time }) })
+	}
+	if v.Shifts != nil {
+		m["shifts"] = rawList(v.Shifts, func(e []Stamp) any { return rawList(e, func(e Stamp) any { return e.Time }) })
+	}
+	return m
 }
 
 type Graph struct {

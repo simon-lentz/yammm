@@ -53,6 +53,8 @@ var moduleRoot string
 var dir string
 var dtFieldNames map[schema.Property]string
 var p schema.Property
+var validator *instance.Validator
+var person interface{ RawProperties() map[string]any }
 type Person struct{}
 type Region struct{}
 `,

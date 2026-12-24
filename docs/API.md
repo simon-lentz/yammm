@@ -373,7 +373,15 @@ s, err := schema.LoadSourcesWithEntry(ctx,
 
 `model.SchemaHash` is the schema's structural hash, so it does not change with an annotation or a comment. A test that compares hashes cannot see all stale code. Regenerate the file and compare its bytes.
 
-The validator takes a generated struct only as decoded JSON. In a hand-built map, pass a generated `Date` as its `.Time`.
+The struct of a concrete type has a `RawProperties` method, whose map the validator reads. So a program that builds its instances in Go encodes no JSON:
+
+```go
+valid, err := validator.ValidateOne(ctx, "Person", instance.RawInstance{Properties: person.RawProperties()})
+```
+
+The validator refuses the struct itself. In a hand-built map, pass a generated `Date` as its `.Time`.
+
+`gogen.WithLabels(c.Label)` adds a constant for each Neo4j label and relationship type, such as `LabelPerson` and `RelWorksAt`. `c` is the `cypher.Config` that the graph is written with.
 
 ## Markdown Documentation Generation
 
@@ -514,8 +522,8 @@ The module root is an input because the keys of `SerializedSources` and `Seriali
 
 #### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
 
-- A renamed or removed package clause or exported identifier for an unchanged schema. The identifiers are the names of structs, fields, data types, enums and their constants, `EDGE_` structs and `Graph` fields, and `SerializedSources`, `SerializedEntry` and `SchemaHash`.
-- A change to the type mapping, the pointer rules for optional fields, the JSON tags, or the `_target_` fields of `EDGE_` structs.
+- A renamed or removed package clause or exported identifier for an unchanged schema. The identifiers are the names of structs, fields, data types, enums and their constants, `EDGE_` structs and `Graph` fields, the constants of `WithLabels`, the method `RawProperties`, and `SerializedSources`, `SerializedEntry` and `SchemaHash`.
+- A change to the type mapping, the pointer rules for optional fields, the JSON tags, the `_target_` fields of `EDGE_` structs, or the map that `RawProperties` returns.
 - A change to how the embedded sources load again, through `LoadSourcesWithEntry` under `WithSyntheticRoot`, or to the meaning of `SchemaHash`.
 
 #### Additive / behavioral (minor or patch, release-noted)

@@ -1,0 +1,37 @@
+schema "library"
+
+import "./labels_place" as place
+
+abstract type Dated {
+	created_at Timestamp
+	--> KEPT_AT place.Town
+}
+
+abstract type Unused {
+	--> NEVER_WRITTEN place.Town
+}
+
+part type Page {
+	number String primary
+}
+
+type Book extends Dated {
+	isbn String primary
+	*-> HAS_PAGE  (many) Page
+	--> SEQUEL_OF Book
+}
+
+type Magazine extends Dated {
+	issn String primary
+	*-> HAS_PAGE (many) Page
+}
+
+type LabelBook {
+	id String primary
+}
+
+type RelKeptAt {
+	id String primary
+	--> A_1 Book
+	--> A1  Book
+}

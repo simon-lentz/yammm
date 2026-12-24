@@ -54,7 +54,11 @@ func (g *generator) emitNamedTypes() {
 				if ec, ok := inlineEnum(c); ok {
 					g.emitEnum(elem, g.names.elementKeys[dt], ec.Values())
 				}
-				fmt.Fprintf(g.buf, "type %s %s\n\n", name, g.goType(c, g.dataTypeName(sc, c), elem))
+				innermost := g.dataTypeName(sc, c)
+				fmt.Fprintf(g.buf, "type %s %s\n\n", name, g.goType(c, innermost, elem))
+				if holdsTimeStruct(c) {
+					fmt.Fprintf(g.buf, "func (v %s) %s() []any { return %s }\n\n", name, rawMethod, g.rawExpr(c, innermost, "v"))
+				}
 			}
 		}
 	}
@@ -188,13 +192,18 @@ func (g *generator) emitEdgeStructs() {
 		}
 		wires = g.propertyWires(wires, slices.Collect(e.rel.Properties()))
 		fields := fieldNames(wires)
+		var entries []rawEntry
 		for pk := range e.target.PrimaryKeys() {
-			fmt.Fprintf(g.buf, "%s %s %s\n", fields["_target_"+pk.Name()], g.goFieldType(typeKey(e.target), pk), jsonTag("_target_"+pk.Name(), ""))
+			wire := "_target_" + pk.Name()
+			fmt.Fprintf(g.buf, "%s %s %s\n", fields[wire], g.goFieldType(typeKey(e.target), pk), jsonTag(wire, ""))
+			entries = append(entries, g.rawProperty(pk, wire, fields))
 		}
 		for p := range e.rel.Properties() {
 			g.emitField(edgeKey(e), p, fields)
+			entries = append(entries, g.rawProperty(p, p.Name(), fields))
 		}
 		g.buf.WriteString("}\n\n")
+		g.emitRawMethod(g.names.edges[e.rel], rawMethod, entries)
 	}
 }
 
@@ -422,17 +431,31 @@ func (g *generator) emitType(t schema.Type) {
 	for _, rel := range append(slices.Collect(t.AllCompositions()), slices.Collect(t.AllAssociations())...) {
 		wires = append(wires, fieldWire{wire: rel.FieldName(), bare: g.names.ident(rel.FieldName())})
 	}
-	fields := fieldNames(wires)
+	var methods []string
+	if t.Kind() == schema.TypeConcrete {
+		methods = []string{rawPropertiesMethod}
+	}
+	fields := fieldNames(wires, methods...)
+	var entries []rawEntry
 	for p := range t.AllProperties() {
 		g.emitField(typeKey(t), p, fields)
+		entries = append(entries, g.rawProperty(p, p.Name(), fields))
 	}
 	for rel := range t.AllCompositions() {
 		g.emitComposition(rel, fields)
+		entries = append(entries, g.rawRelation(rel, fields))
 	}
 	for rel := range t.AllAssociations() {
 		g.emitAssociation(rel, fields)
+		entries = append(entries, g.rawRelation(rel, fields))
 	}
 	g.buf.WriteString("}\n\n")
+	switch t.Kind() {
+	case schema.TypeConcrete:
+		g.emitRawMethod(g.names.types[t.ID()], rawPropertiesMethod, entries)
+	case schema.TypePart:
+		g.emitRawMethod(g.names.types[t.ID()], rawMethod, entries)
+	}
 }
 
 func (g *generator) propertyWires(wires []fieldWire, props []schema.Property) []fieldWire {

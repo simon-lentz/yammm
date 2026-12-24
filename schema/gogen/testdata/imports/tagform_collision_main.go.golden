@@ -7,9 +7,42 @@ type Main struct {
 	ToRight *EDGE_Main_to_right_Right `json:"to_right"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Main) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToLeft != nil {
+		m["to_left"] = v.ToLeft.raw()
+	}
+	if v.ToRight != nil {
+		m["to_right"] = v.ToRight.raw()
+	}
+	return m
+}
+
 type Left struct {
 	ID     string                  `json:"id"`
 	ToNode *EDGE_Left_to_node_Node `json:"to_node"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Left) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToNode != nil {
+		m["to_node"] = v.ToNode.raw()
+	}
+	return m
 }
 
 type Right struct {
@@ -17,28 +50,107 @@ type Right struct {
 	ToNode *EDGE_Right_to_node_Node `json:"to_node"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Right) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.ToNode != nil {
+		m["to_node"] = v.ToNode.raw()
+	}
+	return m
+}
+
 type Type_leftbase__Node struct {
 	ID string `json:"id"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_leftbase__Node) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
 }
 
 type Type_rightbase__Node struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_rightbase__Node) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type EDGE_Main_to_left_Left struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Main_to_left_Left) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type EDGE_Main_to_right_Right struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Main_to_right_Right) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Left_to_node_Node struct {
 	TargetID string `json:"_target_id"`
 }
 
+func (v *EDGE_Left_to_node_Node) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
+}
+
 type EDGE_Right_to_node_Node struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Right_to_node_Node) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {
