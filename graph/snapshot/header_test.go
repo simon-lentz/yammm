@@ -18,7 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -152,7 +151,7 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 			for surface, res := range everyRead(t, doc, s) {
 				assert.Equal(t, map[diagnostic.Code]int{snapshot.E_SNAPSHOT_MALFORMED: 1}, errorCodes(res), "%s: %s", surface, res)
 			}
-			out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+			out, err := snapshot.UpdateMetadata(t.Context(), doc, replaceMetadata(map[string]string{"k": "v"}))
 			require.Error(t, err)
 			assert.Nil(t, out, "UpdateMetadata returned bytes beside its refusal")
 		})
@@ -181,7 +180,7 @@ func TestReaders_RefuseACreatedAtThatIsNotRFC3339(t *testing.T) {
 	header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(doc))
 	require.NoError(t, err)
 	assert.True(t, header.CreatedAt.IsZero(), "a null created_at reads as %v, want none", header.CreatedAt)
-	out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(nil))
+	out, err := snapshot.UpdateMetadata(t.Context(), doc, replaceMetadata(nil))
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `"created_at":null`, "UpdateMetadata keeps a null created_at as written")
 }
@@ -307,7 +306,7 @@ func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
 	require.NoError(t, err)
 	_, err = snapshot.ReadHeader(ctx, bytes.NewReader(legacy))
 	require.NoError(t, err)
-	out, err := snapshot.UpdateMetadata(ctx, legacy, yammmtest.ReplaceMetadata(nil))
+	out, err := snapshot.UpdateMetadata(ctx, legacy, replaceMetadata(nil))
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `,"schema_source":"string://test.yammm"},"types":`)
 }

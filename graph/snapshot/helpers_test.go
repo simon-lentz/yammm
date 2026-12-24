@@ -826,7 +826,7 @@ var wholeDocumentReaders = []struct {
 	}},
 	{"UpdateMetadata", func(t *testing.T, doc []byte, _ schema.Schema) diagnostic.Result {
 		t.Helper()
-		_, res := updateIssues(t, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+		_, res := updateIssues(t, doc, replaceMetadata(map[string]string{"k": "v"}))
 		return res
 	}},
 }
@@ -1042,4 +1042,13 @@ func mustMarshal(t *testing.T, snap graph.Snapshot, opts ...snapshot.Option) []b
 	data, err := snapshot.Marshal(t.Context(), snap, opts...)
 	require.NoError(t, err)
 	return data
+}
+
+// replaceMetadata returns an edit for [snapshot.UpdateMetadata] that replaces the whole metadata with want.
+func replaceMetadata(want map[string]string) func(meta map[string]string) error {
+	return func(meta map[string]string) error {
+		clear(meta)
+		maps.Copy(meta, want)
+		return nil
+	}
 }

@@ -1,4 +1,4 @@
-package mdsnippet_test
+package doclint_test
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/mdsnippet"
+	"github.com/simon-lentz/yammm/internal/doclint"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -25,7 +25,7 @@ func TestWrap_LeavesASchemaDeclarationUntouched(t *testing.T) {
 		"\ufeffschema \"a\"\ntype A { id UUID primary }\n",
 		"// c\n/* d */ schema \"a\"\ntype A { id UUID primary }\n",
 	} {
-		b := block(mdsnippet.TagSchema, content)
+		b := block(doclint.TagSchema, content)
 		assert.Equal(t, content, b.WrapForParsing())
 		assert.Equal(t, content, b.WrapForLoading())
 	}
@@ -33,13 +33,13 @@ func TestWrap_LeavesASchemaDeclarationUntouched(t *testing.T) {
 
 func TestWrap_GivesOnlyASynthesizedShellAPrimaryKey(t *testing.T) {
 	t.Parallel()
-	member := block(mdsnippet.TagSnippet, "name String required\n")
+	member := block(doclint.TagSnippet, "name String required\n")
 	// An injected key in the parse gate's output would be a line the author never wrote.
 	assert.Equal(t, "schema \"Test\"\ntype W {\nname String required\n}\n", member.WrapForParsing())
 	assert.Equal(t, "schema \"Test\"\ntype W {\nprobe_id UUID primary\nname String required\n}\n", member.WrapForLoading())
 
 	const typeDoc = "type Doc {\n    content String required\n}\n"
-	own := block(mdsnippet.TagInvalid, typeDoc)
+	own := block(doclint.TagInvalid, typeDoc)
 	assert.Equal(t, "schema \"Test\"\n"+typeDoc, own.WrapForParsing())
 	assert.Equal(t, "schema \"Test\"\n"+typeDoc, own.WrapForLoading())
 }
@@ -51,16 +51,16 @@ func TestWrap_JudgesABlockByItsFirstToken(t *testing.T) {
 		"type\nA {\n\tid UUID primary\n}\n",
 		"// only a comment\n",
 	} {
-		wrapped := block(mdsnippet.TagSnippet, content).WrapForLoading()
-		assert.Empty(t, mdsnippet.ParseErrors(wrapped), wrapped)
+		wrapped := block(doclint.TagSnippet, content).WrapForLoading()
+		assert.Empty(t, doclint.ExampleParseErrors(wrapped), wrapped)
 	}
 }
 
 func TestWrap_HoistsImportsAboveTheTypeShell(t *testing.T) {
 	t.Parallel()
 	// The import belongs at schema level and the relation inside a type.
-	wrapped := block(mdsnippet.TagSnippet, "import \"./products\" as products\n--> PRODUCT (one) products.Product\n").WrapForParsing()
-	require.Empty(t, mdsnippet.ParseErrors(wrapped), wrapped)
+	wrapped := block(doclint.TagSnippet, "import \"./products\" as products\n--> PRODUCT (one) products.Product\n").WrapForParsing()
+	require.Empty(t, doclint.ExampleParseErrors(wrapped), wrapped)
 
 	importAt := strings.Index(wrapped, "import ")
 	typeAt := strings.Index(wrapped, "type W {")
@@ -81,8 +81,8 @@ func TestWrap_HoistsEachImportDeclarationWhole(t *testing.T) {
 		"import \"./products\"\nimport String\n" + member,
 		"\ufeffimport \"./products\"\n" + member,
 	} {
-		wrapped := block(mdsnippet.TagSnippet, content).WrapForParsing()
-		assert.Empty(t, mdsnippet.ParseErrors(wrapped), wrapped)
+		wrapped := block(doclint.TagSnippet, content).WrapForParsing()
+		assert.Empty(t, doclint.ExampleParseErrors(wrapped), wrapped)
 	}
 }
 
@@ -93,7 +93,7 @@ func TestWrap_ARefusedImportDrawsTheParsersDiagnostics(t *testing.T) {
 	// The hoist moves the content, so the positions are dropped.
 	messages := func(source string) []string {
 		var out []string
-		for _, e := range mdsnippet.ParseErrors(source) {
+		for _, e := range doclint.ExampleParseErrors(source) {
 			_, rest, _ := strings.Cut(e, " ")
 			_, msg, _ := strings.Cut(rest, " ")
 			out = append(out, msg)
@@ -122,7 +122,7 @@ func TestWrap_ARefusedImportDrawsTheParsersDiagnostics(t *testing.T) {
 		typeA + "import \"./b\"\n",
 		"type A {\n\tid String primary\n}\nimport \"./b\"\ntype B {\n\tid String primary\n}\n",
 	} {
-		wrapped := block(mdsnippet.TagSnippet, content).WrapForParsing()
+		wrapped := block(doclint.TagSnippet, content).WrapForParsing()
 		plain := "schema \"Test\"\n" + content
 		want := messages(plain)
 		assert.NotEmpty(t, want, "%q", content)

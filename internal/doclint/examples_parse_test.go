@@ -1,14 +1,14 @@
-package mdsnippet_test
+package doclint_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/simon-lentz/yammm/internal/mdsnippet"
+	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
-func TestParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
+func TestExampleParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
 	t.Parallel()
 	member := func(decl string) string {
 		return "schema \"s\"\ntype T {\n\tid String primary\n\t" + decl + "\n}\n"
@@ -29,14 +29,14 @@ func TestParseErrors_HoldsEveryErrorTheParserReports(t *testing.T) {
 		{"schema \"Vehicle Management\"\n", 1},
 	}
 	for _, tc := range tests {
-		assert.Len(t, mdsnippet.ParseErrors(tc.source), tc.want, "%q", tc.source)
+		assert.Len(t, doclint.ExampleParseErrors(tc.source), tc.want, "%q", tc.source)
 	}
 }
 
-func TestParseErrors_ReportsInPositionOrder(t *testing.T) {
+func TestExampleParseErrors_ReportsInPositionOrder(t *testing.T) {
 	t.Parallel()
 	// The syntax error at column 1 comes before the Enum's at column 3.
-	got := mdsnippet.ParseErrors("schema \"s\"\ntype T {\n\tid String primary primary\n\te Enum[\"a\"]\n}\n")
+	got := doclint.ExampleParseErrors("schema \"s\"\ntype T {\n\tid String primary primary\n\te Enum[\"a\"]\n}\n")
 	if assert.Len(t, got, 2) {
 		assert.Regexp(t, "^line 4:1 ", got[0])
 		assert.Regexp(t, "^line 4:3 ", got[1])

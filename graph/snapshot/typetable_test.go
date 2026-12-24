@@ -19,7 +19,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -412,7 +411,7 @@ func TestReaders_ARepeatedTypesRowIsShownWholeOnlyWhereASchemaDeclaresIt(t *test
 		_, load := loadIssues(t, doc, s, snapshot.WithIntegrityCheck(false))
 		_, stat := statIssues(t, doc)
 		_, header := headerIssues(t, bytes.NewReader(doc))
-		_, update := updateIssues(t, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+		_, update := updateIssues(t, doc, replaceMetadata(map[string]string{"k": "v"}))
 		cut := name[:32] + "… (43 bytes)"
 		for surface, c := range map[string]struct {
 			res   diagnostic.Result

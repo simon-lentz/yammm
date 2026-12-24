@@ -9,7 +9,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph/snapshot"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 // visibility says which surfaces can see a defect from what they read.
@@ -105,7 +104,7 @@ func TestParity_EverySurfaceAgrees(t *testing.T) {
 			_, stat := statIssues(t, doc)
 			results := map[string]diagnostic.Result{"Load": load, "Verify": verifyIssues(t, doc, s), "Stat": stat}
 			if tc.seen == fromShape {
-				_, results["UpdateMetadata"] = updateIssues(t, edited, yammmtest.ReplaceMetadata(nil))
+				_, results["UpdateMetadata"] = updateIssues(t, edited, replaceMetadata(nil))
 			}
 			for surface, res := range results {
 				assert.NotZero(t, failureCount(res), "%s accepted the document", surface)
@@ -126,7 +125,7 @@ func TestParity_EverySurfaceAcceptsAWellFormedDocument(t *testing.T) {
 	info, err := snapshot.Stat(ctx, rehashDocument(t, clean))
 	require.NoError(t, err)
 	assert.NotEmpty(t, info)
-	out, err := snapshot.UpdateMetadata(ctx, clean, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	out, err := snapshot.UpdateMetadata(ctx, clean, replaceMetadata(map[string]string{"k": "v"}))
 	require.NoError(t, err)
 	assert.NotEmpty(t, out)
 	header, err := snapshot.ReadHeader(ctx, bytes.NewReader(clean))

@@ -12,8 +12,7 @@ import (
 
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/instance"
-	"github.com/simon-lentz/yammm/internal/module"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	n4j "github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -21,7 +20,7 @@ import (
 
 func loadRelationshipSchema(t *testing.T) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	s, res := schema.Load(context.Background(), filepath.Join("testdata", "relationships.yammm"))
 	require.NoError(t, res)
 	return s

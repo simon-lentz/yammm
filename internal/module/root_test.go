@@ -14,6 +14,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/module"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -22,7 +23,7 @@ const notBlankOrComment = "is neither blank nor a comment; a marker holds only b
 
 func TestFindRoot_ReturnsTheNearestMarkerDirectory(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct {
 		name    string
@@ -58,7 +59,7 @@ func TestFindRoot_ReturnsTheNearestMarkerDirectory(t *testing.T) {
 
 func TestFindRoot_AcceptsAWellFormedMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	for name, plant := range map[string]func(t *testing.T, dir string){
 		"empty":                     content(""),
@@ -93,7 +94,7 @@ func TestFindRoot_AcceptsAWellFormedMarker(t *testing.T) {
 
 func TestFindRoot_RefusesAMalformedMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := map[string]struct {
 		plant  func(t *testing.T, dir string)
@@ -149,7 +150,7 @@ func TestFindRoot_FailsOnAMarkerItCannotRead(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a mode of 0 denies a read only to an unprivileged Unix process")
 	}
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	dir := t.TempDir()
 	writeMarker(t, dir, "")
@@ -168,7 +169,7 @@ func TestFindRoot_WalksTheCanonicalChain(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation needs elevation on Windows")
 	}
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	tmp := t.TempDir()
 	real := mkdirs(t, tmp, "real", "pkg")
@@ -187,7 +188,7 @@ func TestFindRoot_WalksTheCanonicalChain(t *testing.T) {
 
 func TestFindRoot_SpellsTheRootAsItsDirectoryListsIt(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	base := t.TempDir()
 	if !yammmtest.CaseFoldingFilesystem(t, base) {
@@ -229,7 +230,7 @@ func TestFindRoot_RefusesAPathTheResolverRefuses(t *testing.T) {
 
 func TestResolveRoot(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct {
 		name         string

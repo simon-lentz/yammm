@@ -13,7 +13,6 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph/snapshot"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
 // assertPlainRefusal holds err to the text want and to carrying no diagnostics.
@@ -51,7 +50,7 @@ func TestCalls_RefuseAnOptionTheyDoNotTake(t *testing.T) {
 	}
 	verify := func(opts ...snapshot.Option) error { return snapshot.Verify(ctx, data, s, opts...) }
 	update := func(opts ...snapshot.Option) error {
-		out, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), opts...)
+		out, err := snapshot.UpdateMetadata(ctx, data, replaceMetadata(map[string]string{"k": "v"}), opts...)
 		if out != nil && err != nil {
 			return errors.New("UpdateMetadata returned bytes beside an error")
 		}
@@ -129,7 +128,7 @@ func TestCalls_RefuseAnOptionBeforeTheyReadTheContext(t *testing.T) {
 		{"Unmarshal", func() error { _, err := snapshot.Unmarshal(ctx, data, s, indent); return err }(), "snapshot.Unmarshal does not take the WithIndent option"},
 		{"Verify", snapshot.Verify(ctx, data, s, indent), "snapshot.Verify does not take the WithIndent option"},
 		{"UpdateMetadata", func() error {
-			_, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(nil), refused)
+			_, err := snapshot.UpdateMetadata(ctx, data, replaceMetadata(nil), refused)
 			return err
 		}(), "snapshot.UpdateMetadata does not take the WithIssueLimit option"},
 	}

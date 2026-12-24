@@ -1,4 +1,4 @@
-package mdsnippet
+package doclint
 
 import (
 	"strings"
@@ -12,13 +12,13 @@ const probeKey = "probe_id UUID primary"
 // WrapForParsing wraps the block's content in the context the parser needs. Content that declares a schema is
 // returned untouched, content that starts with a top-level keyword gets a schema declaration, and any other
 // also gets a type shell.
-func (b Block) WrapForParsing() string { return b.wrap(false) }
+func (b Example) WrapForParsing() string { return b.wrap(false) }
 
-// WrapForLoading wraps as [Block.WrapForParsing] does, and gives a synthesized type shell a primary key. A
+// WrapForLoading wraps as [Example.WrapForParsing] does, and gives a synthesized type shell a primary key. A
 // block that declares its own types keeps the keys it declares.
-func (b Block) WrapForLoading() string { return b.wrap(true) }
+func (b Example) WrapForLoading() string { return b.wrap(true) }
 
-func (b Block) wrap(withKey bool) string {
+func (b Example) wrap(withKey bool) string {
 	content := b.Content
 	if strings.TrimSpace(content) == "" {
 		return content
@@ -116,8 +116,8 @@ func isTopLevelKeyword(token string) bool {
 	return false
 }
 
-// Indent indents every line of s by four spaces.
-func Indent(s string) string {
+// indent indents every line of s by four spaces.
+func indent(s string) string {
 	var b strings.Builder
 	for line := range strings.SplitSeq(strings.TrimRight(s, "\n"), "\n") {
 		b.WriteString("    ")

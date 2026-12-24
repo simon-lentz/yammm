@@ -13,15 +13,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
+	"github.com/simon-lentz/yammm/internal/lsp/lsptest"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
 
 // session is a workspace, what it sent its client, and its analyses.
 type session struct {
 	*workspace.Workspace
-	testutil.NotificationCollector
+	lsptest.NotificationCollector
 	analyses
 }
 

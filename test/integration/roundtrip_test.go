@@ -13,8 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/module"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	n4j "github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -32,7 +31,7 @@ func newConfig(t *testing.T, ctx context.Context, c cypher.Config) cypher.Config
 
 func loadRoundTripSchema(t *testing.T) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	s, res := schema.Load(context.Background(), filepath.Join("testdata", "roundtrip.yammm"))
 	require.NoError(t, res)
 	return s

@@ -1,18 +1,16 @@
-package yammmtest
+package schematest
 
 import (
 	"os"
 	"testing"
-)
 
-// ModuleRootFinder is the shape of the module-root discovery walk. It is a parameter because importing schema
-// here would close an import cycle in the test binary of internal/parse.
-type ModuleRootFinder func(dir string) (root string, found bool, err error)
+	"github.com/simon-lentz/yammm/internal/module"
+)
 
 // RequireNoModuleRoot fails the test when a module-root marker sits above the temp root or the working
 // directory, and names the marker. Such a marker silently widens the sandbox of every disk load under it. A
 // test that plants a marker calls this before planting it, or not at all.
-func RequireNoModuleRoot(tb testing.TB, find ModuleRootFinder) {
+func RequireNoModuleRoot(tb testing.TB) {
 	tb.Helper()
 
 	chains := map[string]string{"temp directory": tb.TempDir()}
@@ -21,7 +19,7 @@ func RequireNoModuleRoot(tb testing.TB, find ModuleRootFinder) {
 	}
 
 	for name, dir := range chains {
-		root, found, err := find(dir)
+		root, found, err := module.FindRoot(dir)
 		switch {
 		case err != nil:
 			tb.Fatalf("a malformed module-root marker sits above this test's %s (%s): %v; "+

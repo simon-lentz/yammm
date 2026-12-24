@@ -19,8 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/module"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
@@ -40,7 +39,7 @@ var fixtures = []string{
 // loadFixture loads testdata/name.yammm. The entry of modroot lies below its module root.
 func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	if name == "modroot/entry" {
 		root := filepath.Join("testdata", "modroot")
 		s, err := schema.Load(t.Context(), filepath.Join(root, "a", "b", "entry.yammm"), schema.WithModuleRoot(root))

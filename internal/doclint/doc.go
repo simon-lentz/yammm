@@ -50,8 +50,8 @@
 // full stop, a question mark or an exclamation mark ends a sentence where white space follows it, so an
 // abbreviation ends one too. Each paragraph, heading and list item also ends one.
 //
-// It does not read package docs, the code blocks of a doc comment, directives, an Example's output, generated
-// files, or a directory the doc link gate skips by its name, such as testdata.
+// It does not read package docs, the code blocks of a doc comment, directives, an Example function's output,
+// generated files, or a directory the doc link gate skips by its name, such as testdata.
 //
 // # Code names
 //
@@ -94,6 +94,33 @@
 // A name that the snippet neither declares nor imports is looked up in the caller's [SnippetRules], then as a
 // public package of the module. An unused variable is no fault, since a snippet can stop before it uses what it
 // makes. Nothing runs, so the gate cannot see a false claim about what a call returns.
+//
+// # Examples
+//
+// [ReadExamples] reads the fenced yammm blocks of Markdown files. The fence tag declares a block's genre, and
+// the genre decides which gate judges it:
+//
+//   - [TagYammm] and [TagSnippet] mark illustrative but real code, most of it fragments. [AssertExamplesParse]
+//     holds it to the parser.
+//   - [TagSchema] marks a complete model. [AssertExamplesLoad] also requires that it loads without an issue at
+//     any severity.
+//   - [TagInvalid] marks a deliberately wrong example. [AssertInvalidExamplesFail] requires that it names in its
+//     own comment the code that refuses it, and fails to load with that code and no other error. A block names a
+//     code and not a cause, so one that names E_SYNTAX cannot say which syntax error it teaches.
+//   - Any other tag, such as text, go or bash, is not read. Grammar metasyntax belongs under text.
+//
+// [AssertExamplesDrawTheirCodes] requires that the loader reports the diagnostic code that a comment names in a
+// [TagYammm], [TagSnippet] or [TagSchema] block. A code that only instance validation reports, such as
+// E_INVARIANT_FAIL, belongs in the prose around the block.
+//
+// A fragment is not a schema, so [Example.WrapForParsing] and [Example.WrapForLoading] supply the context it
+// leaves implicit: a schema declaration, a type shell, a primary key. Leading import declarations are hoisted
+// to schema level.
+//
+// A block loads as the entry of an in-memory module under a synthetic root. A file the block imports is given
+// as an empty schema, so the block draws the errors of its own lines alone, and a reference through the
+// import's alias is E_UNKNOWN_TYPE. An import whose path the loader refuses gets no stand-in and draws the
+// loader's refusal.
 //
 // # Qualified names
 //

@@ -29,6 +29,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/raceskip"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -2780,7 +2781,7 @@ func writeMarker(t *testing.T, dir, content string) {
 // The import reaches outside the entry directory, so without discovery this load fails.
 func TestLoad_DiscoversMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeModuleTree(t)
 	writeMarker(t, root, "# project root\n")
@@ -2793,7 +2794,7 @@ func TestLoad_DiscoversMarker(t *testing.T) {
 // The entry directory is the module root when no marker stands above it.
 func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "solo.yammm")
@@ -2807,7 +2808,7 @@ func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 // The severity is Error, not Fatal: the marker is user content that its author corrects.
 func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeModuleTree(t)
 	writeMarker(t, root, "module example.com/thing\n")
@@ -2838,7 +2839,7 @@ func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 // broken one included.
 func TestLoad_ExplicitRootDoesNotReadTheMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeModuleTree(t)
 	writeMarker(t, root, "definitely not a comment\n")
@@ -2869,7 +2870,7 @@ const backslashRule = "an import path separates its segments with / and holds no
 // A backslash reaches the path only through an escape, so every row writes one.
 func TestImportPath_BackslashIsRefused(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct {
 		name       string
@@ -2914,7 +2915,7 @@ func TestImportPath_BackslashRefusalIsLoadBearing(t *testing.T) {
 		t.Skip("a backslash is a path separator on Windows, so a\\b.yammm is not one file name")
 	}
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, `a\b.yammm`),
@@ -2970,7 +2971,7 @@ func writeImportRows(t *testing.T, root string, names ...string) {
 // The dotfile or the sibling file the extension rule would reach is present.
 func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct{ name, entry, importPath string }{
 		{"empty", "main.yammm", ""},
@@ -3008,7 +3009,7 @@ func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 // The path ends in no file name, so it is refused whatever the disk holds beside it.
 func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	for _, importPath := range []string{"sub/b/", "sub/b//", "sub/b.yammm/", "./sub/b/", "./sub/b//", "./sub/b.yammm/"} {
 		t.Run(importPath, func(t *testing.T) {
@@ -3061,7 +3062,7 @@ func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 // root.
 func TestImportPath_SpellingTheRootEscapes(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct{ name, importPath string }{
 		{"the root", "../z"},
@@ -3109,7 +3110,7 @@ func TestSyntheticImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 // Windows answers the open as a missing path, so the loader judges the first element above it that exists.
 func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	for _, importPath := range []string{"./plain/dep", "plain/dep", "./plain/deeper/dep"} {
 		t.Run(importPath, func(t *testing.T) {
@@ -3229,7 +3230,7 @@ var elementRuleRows = []struct {
 
 func TestImportPath_TheWindowsElementRuleHoldsOnEveryHost(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	for _, row := range elementRuleRows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
@@ -3284,7 +3285,7 @@ const mainImportHead = "schema \"main\"\n\nimport \""
 // No root takes a path refused on its text, so a defaulted root's message offers no wider one.
 func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	for _, pair := range [][2]string{{"./x/nul", "./y/nul"}, {"./a:x/lib", "./b:x/lib"}, {"./x./lib", "./y./lib"}, {"./nul", "./nul"}} {
 		t.Run(pair[0], func(t *testing.T) {
 			t.Parallel()
@@ -3333,7 +3334,7 @@ func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 	t.Parallel()
 	const aExtendsMissing = "type A extends nul.Missing {\n\tid String primary\n}\n"
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	codes := func(res diagnostic.Result) map[diagnostic.Code]int {
 		got := make(map[diagnostic.Code]int)
 		for issue := range res.Issues() {
@@ -3712,7 +3713,7 @@ func sortIssueSites(sites []issueSite) {
 func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 	t.Parallel()
 	const aAHead = "schema \"a\"\n\nimport \"./b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n"
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 
 	type site struct {
 		code diagnostic.Code

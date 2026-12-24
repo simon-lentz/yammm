@@ -16,7 +16,6 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -273,7 +272,10 @@ func TestMessages_RepeatAKeyCutToItsHead(t *testing.T) {
 	})
 	result("Load a long created_at", r)
 	_, r = diagnostictest.Issues(t, func() ([]byte, error) {
-		return snapshot.UpdateMetadata(ctx, stamped, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+		return snapshot.UpdateMetadata(ctx, stamped, func(meta map[string]string) error {
+			meta["k"] = "v"
+			return nil
+		})
 	})
 	result("UpdateMetadata a long created_at", r)
 

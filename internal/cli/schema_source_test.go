@@ -14,6 +14,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 	"github.com/simon-lentz/yammm/internal/module"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
@@ -37,7 +38,7 @@ func TestLoadSchema_AFailedLoadShowsItsExcerpt(t *testing.T) {
 // A location is relative to the directory the module root names, whatever links or case the typed paths hold.
 func TestLoadSchema_LocationsAreRelativeToTheModuleRoot(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	content, err := os.ReadFile("testdata/invalid.yammm")
 	require.NoError(t, err)
 	validate := []string{"validate"}

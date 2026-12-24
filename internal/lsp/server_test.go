@@ -20,7 +20,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/module"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
@@ -549,7 +549,7 @@ func TestNewServer_ServesItsConfiguration(t *testing.T) {
 // With no yammm.mod above it, a document's root is its own directory, as on the command line.
 func TestInitialize_AWorkspaceFolderIsNoModuleRoot(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	synctest.Test(t, func(t *testing.T) {
 		folder := t.TempDir()
 		for path, text := range map[string]string{"lib.yammm": "schema \"lib\"\n", "sub/main.yammm": "schema \"main\"\nimport \"lib\" as lib\n"} {

@@ -21,7 +21,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 	"github.com/simon-lentz/yammm/internal/module"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -178,7 +178,7 @@ func TestOpenDocument_AnUnsavedDocumentLoads(t *testing.T) {
 // found.
 func TestOpenDocument_ReportsWhatTheLoaderReports(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	const valid, malformed = "# a root\n", "module example.com/thing\n"
 	for name, tt := range map[string]struct {
 		marker     *string // the marker file's text in the project's directory
@@ -340,7 +340,7 @@ func TestFileChanged_AnEntryWithNoSchemaIsAnalysedAgainAtAnyChange(t *testing.T)
 // No document imports a marker, so its event alone says that a root moved.
 func TestFileChanged_AMarkerMovesTheRootOfEveryOpenDocument(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
+	schematest.RequireNoModuleRoot(t)
 	synctest.Test(t, func(t *testing.T) {
 		dir := project(t)
 		require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o750))

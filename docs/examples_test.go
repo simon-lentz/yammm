@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/mdsnippet"
+	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
 // TestDocumentedExamples holds the yammm examples of SPEC.md, README.md and the plugin's skills to the four
@@ -39,18 +39,18 @@ func TestDocumentedExamples(t *testing.T) {
 	} {
 		t.Run(corpus.name, func(t *testing.T) {
 			t.Parallel()
-			blocks, err := mdsnippet.ExtractFiles(corpus.files...)
+			blocks, err := doclint.ReadExamples(corpus.files...)
 			require.NoError(t, err)
 			require.NotEmpty(t, blocks)
 			for _, gate := range []struct {
 				name   string
-				assert func(mdsnippet.TB, []mdsnippet.Block) int
+				assert func(doclint.TB, []doclint.Example) int
 			}{
-				{"parses", mdsnippet.AssertParses},
+				{"parses", doclint.AssertExamplesParse},
 				// Loading is opt-in by the yammm-schema fence tag: most examples are fragments that only parse.
-				{"loads", mdsnippet.AssertLoads},
-				{"invalid", mdsnippet.AssertInvalid},
-				{"documented diagnostics", mdsnippet.AssertDocumentedDiagnostics},
+				{"loads", doclint.AssertExamplesLoad},
+				{"invalid", doclint.AssertInvalidExamplesFail},
+				{"documented diagnostics", doclint.AssertExamplesDrawTheirCodes},
 			} {
 				t.Run(gate.name, func(t *testing.T) {
 					t.Parallel()

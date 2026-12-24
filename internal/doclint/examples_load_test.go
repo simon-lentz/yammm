@@ -1,4 +1,4 @@
-package mdsnippet_test
+package doclint_test
 
 import (
 	"strings"
@@ -7,12 +7,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/mdsnippet"
+	"github.com/simon-lentz/yammm/internal/doclint"
 )
 
-// The block names a code no load draws, so [mdsnippet.AssertDocumentedDiagnostics] reports every code the load
+// The block names a code no load draws, so [doclint.AssertExamplesDrawTheirCodes] reports every code the load
 // of its content draws.
-func TestLoad_GivesEachImportAnEmptySchemaOfItsOwn(t *testing.T) {
+func TestAssertExamplesDrawTheirCodes_GivesEachImportAnEmptySchemaOfItsOwn(t *testing.T) {
 	t.Parallel()
 	const (
 		header = "schema \"Test\"\n"
@@ -54,8 +54,8 @@ func TestLoad_GivesEachImportAnEmptySchemaOfItsOwn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var r recorder
-			b := block(mdsnippet.TagSnippet, "// E_NOT_A_CODE\n"+tc.content)
-			require.Equal(t, 1, mdsnippet.AssertDocumentedDiagnostics(&r, []mdsnippet.Block{b}))
+			b := block(doclint.TagSnippet, "// E_NOT_A_CODE\n"+tc.content)
+			require.Equal(t, 1, doclint.AssertExamplesDrawTheirCodes(&r, []doclint.Example{b}))
 			require.Len(t, r.msgs, 1)
 			_, codes, ok := strings.Cut(r.msgs[0], "the loader reported [")
 			require.True(t, ok, r.msgs[0])

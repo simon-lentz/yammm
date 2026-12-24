@@ -1,5 +1,5 @@
-// Package testutil holds what the tests of several language server packages share.
-package testutil
+// Package lsptest holds what the tests of several language server packages share.
+package lsptest
 
 import (
 	"log/slog"

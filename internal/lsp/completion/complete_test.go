@@ -13,8 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/completion"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/lsptest"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -39,7 +39,7 @@ func labels(items []protocol.CompletionItem) []string {
 // A golden holds the whole answer: labels, order, kinds, snippets and documentation.
 func TestComplete_WhereNoDeclarationIsOffered(t *testing.T) {
 	t.Parallel()
-	snapshot, _ := testutil.AnalyzeText(t, "schema \"main\"\n")
+	snapshot, _ := lsptest.AnalyzeText(t, "schema \"main\"\n")
 	for golden, marked := range map[string]string{
 		"top_level":                 "‸",
 		"type_body":                 "type A {\n\t‸",
@@ -64,7 +64,7 @@ func TestComplete_WhereNoDeclarationIsOffered(t *testing.T) {
 
 func TestComplete_OffersTheTypesALoadAccepts(t *testing.T) {
 	t.Parallel()
-	snapshot, doc := testutil.AnalyzeFile(t, filepath.Join("testdata", "people.yammm"))
+	snapshot, doc := lsptest.AnalyzeFile(t, filepath.Join("testdata", "people.yammm"))
 	require.False(t, snapshot.Schema.IsZero())
 	for name, tt := range map[string]struct {
 		edit string
@@ -113,7 +113,7 @@ type A {
 abstract type Base {
 }
 `
-	snapshot, _ := testutil.AnalyzeText(t, text)
+	snapshot, _ := lsptest.AnalyzeText(t, text)
 	require.True(t, snapshot.Schema.IsZero())
 	assert.Equal(t, []string{"A", "Base"}, labels(complete(t, snapshot, text+"type B extends ‸")))
 	assert.Empty(t, complete(t, snapshot, text+"abstract type Base extends ‸"), "the type itself")

@@ -1,4 +1,4 @@
-package mdsnippet_test
+package doclint_test
 
 import (
 	"io/fs"
@@ -10,17 +10,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/mdsnippet"
+	"github.com/simon-lentz/yammm/internal/doclint"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-func TestExtract(t *testing.T) {
+func TestExtractExamples(t *testing.T) {
 	t.Parallel()
 	const typeA = "type A { id UUID primary }\n"
 	tests := []struct {
 		name   string
 		source string
-		want   []mdsnippet.Block
+		want   []doclint.Example
 	}{
 		{
 			name: "collects the yammm tags and ignores others",
@@ -45,50 +45,50 @@ func TestExtract(t *testing.T) {
 				"type A { id UUID primary }",
 				"```",
 			}, "\n"),
-			want: []mdsnippet.Block{
-				{Tag: mdsnippet.TagYammm, Content: typeA, File: "test.md", Line: 2},
-				{Tag: mdsnippet.TagInvalid, Content: "id UUID primary required\n", File: "test.md", Line: 11},
-				{Tag: mdsnippet.TagSnippet, Content: "name String\n", File: "test.md", Line: 14},
-				{Tag: mdsnippet.TagSchema, Content: typeA, File: "test.md", Line: 17},
+			want: []doclint.Example{
+				{Tag: doclint.TagYammm, Content: typeA, File: "test.md", Line: 2},
+				{Tag: doclint.TagInvalid, Content: "id UUID primary required\n", File: "test.md", Line: 11},
+				{Tag: doclint.TagSnippet, Content: "name String\n", File: "test.md", Line: 14},
+				{Tag: doclint.TagSchema, Content: typeA, File: "test.md", Line: 17},
 			},
 		},
 		{
 			// CommonMark ends an unclosed fence with the document.
 			name:   "an unclosed fence runs to the end",
 			source: "```yammm\n" + typeA,
-			want:   []mdsnippet.Block{{Tag: mdsnippet.TagYammm, Content: typeA, File: "test.md", Line: 1}},
+			want:   []doclint.Example{{Tag: doclint.TagYammm, Content: typeA, File: "test.md", Line: 1}},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			yammmtest.Diff(t, tc.want, mdsnippet.Extract("test.md", tc.source))
+			yammmtest.Diff(t, tc.want, doclint.ExtractExamples("test.md", tc.source))
 		})
 	}
 }
 
-func TestExtractFiles_ReadsEveryPathInOrder(t *testing.T) {
+func TestReadExamples_ReadsEveryPathInOrder(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	first, second := filepath.Join(dir, "b.md"), filepath.Join(dir, "a.md")
 	require.NoError(t, os.WriteFile(first, []byte("```yammm\nx String\n```\n```yammm-schema\ny String\n```\n"), 0o600))
 	require.NoError(t, os.WriteFile(second, []byte("prose\n```yammm-snippet\nz String\n```\n"), 0o600))
 
-	got, err := mdsnippet.ExtractFiles(first, second)
+	got, err := doclint.ReadExamples(first, second)
 	require.NoError(t, err)
-	want := []mdsnippet.Block{
-		{Tag: mdsnippet.TagYammm, Content: "x String\n", File: first, Line: 1},
-		{Tag: mdsnippet.TagSchema, Content: "y String\n", File: first, Line: 4},
-		{Tag: mdsnippet.TagSnippet, Content: "z String\n", File: second, Line: 2},
+	want := []doclint.Example{
+		{Tag: doclint.TagYammm, Content: "x String\n", File: first, Line: 1},
+		{Tag: doclint.TagSchema, Content: "y String\n", File: first, Line: 4},
+		{Tag: doclint.TagSnippet, Content: "z String\n", File: second, Line: 2},
 	}
 	yammmtest.Diff(t, want, got)
 
-	got, err = mdsnippet.ExtractFiles(first, filepath.Join(dir, "missing.md"))
+	got, err = doclint.ReadExamples(first, filepath.Join(dir, "missing.md"))
 	require.ErrorIs(t, err, fs.ErrNotExist)
 	assert.Nil(t, got)
 }
 
-func TestBlock_DiagnosticCode(t *testing.T) {
+func TestExample_DiagnosticCode(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
@@ -107,7 +107,7 @@ func TestBlock_DiagnosticCode(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, ok := block(mdsnippet.TagSnippet, tc.content).DiagnosticCode()
+			got, ok := block(doclint.TagSnippet, tc.content).DiagnosticCode()
 			assert.Equal(t, tc.want, got)
 			assert.Equal(t, tc.wantOK, ok)
 		})

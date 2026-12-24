@@ -34,7 +34,7 @@ func TestUpdateMetadata_CostsAThirdOfARemarshalAtMost(t *testing.T) {
 		return yammmtest.CPUTime(t) - start
 	}
 	update := func() {
-		_, err := snapshot.UpdateMetadata(ctx, in.data, yammmtest.ReplaceMetadata(in.newMeta))
+		_, err := snapshot.UpdateMetadata(ctx, in.data, replaceMetadata(in.newMeta))
 		require.NoError(t, err)
 	}
 	reMarshal := func() {

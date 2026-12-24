@@ -1,4 +1,4 @@
-package mdsnippet
+package doclint
 
 import (
 	"fmt"
@@ -9,9 +9,9 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// ParseErrors returns every error the parser reports over source, as positioned message strings in position
-// order. A refusal that needs names or bindings, such as a property named self, comes from a load.
-func ParseErrors(source string) []string {
+// ExampleParseErrors returns every error the parser reports over source, as positioned message strings in
+// position order. A refusal that needs names or bindings, such as a property named self, comes from a load.
+func ExampleParseErrors(source string) []string {
 	_, issues := parse.Parse([]byte(source), location.SourceID{})
 
 	kept := slices.DeleteFunc(issues, func(iss diagnostic.Issue) bool {

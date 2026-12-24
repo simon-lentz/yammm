@@ -1,4 +1,4 @@
-package mdsnippet
+package doclint
 
 import (
 	"context"
@@ -20,13 +20,13 @@ const syntheticRoot = "snippet://docs"
 
 const entryKey = "snippet.yammm"
 
-type loadResult struct {
+type loadedExample struct {
 	failures []diagnostic.Issue
 	all      []diagnostic.Issue
 }
 
-// load loads text as an in-memory entry and collects every issue the load draws.
-func load(text string) loadResult {
+// loadExample loads text as an in-memory entry and collects every issue the load draws.
+func loadExample(text string) loadedExample {
 	sources := siblings(text)
 	sources[entryKey] = []byte(text)
 
@@ -34,7 +34,7 @@ func load(text string) loadResult {
 	_, err := schema.LoadSourcesWithEntry(context.Background(), sources, entryKey,
 		schema.WithSyntheticRoot(syntheticRoot), schema.WithWarnings(issues.Collect))
 
-	var res loadResult
+	var res loadedExample
 	if err != nil {
 		// With a synthetic root alone, every failure is a *diagnostic.ResultError.
 		re, _ := errors.AsType[*diagnostic.ResultError](err)
