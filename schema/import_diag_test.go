@@ -11,7 +11,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -58,7 +58,7 @@ func writeBrokenImportTree(t *testing.T) (root, entry string) {
 
 func TestImportResolveProvenance_Default(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	_, entry := writeBrokenImportTree(t)
 
@@ -69,12 +69,12 @@ func TestImportResolveProvenance_Default(t *testing.T) {
 	assertProvenance(t, issue, details,
 		rootIdentity(t, filepath.Dir(entry)), diagnostic.ModuleRootDefault, "defaulted to the entry schema's directory")
 
-	assert.Contains(t, issue.Message(), moduleroot.Marker, "the remedy names the marker")
+	assert.Contains(t, issue.Message(), module.Marker, "the remedy names the marker")
 }
 
 func TestImportResolveProvenance_Discovered(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	root, entry := writeBrokenImportTree(t)
 	writeMarker(t, root, "")
@@ -85,13 +85,13 @@ func TestImportResolveProvenance_Discovered(t *testing.T) {
 	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	id := rootIdentity(t, root)
 	assertProvenance(t, issue, details, id, diagnostic.ModuleRootDiscovered,
-		"; module root "+id+", discovered from "+id+"/"+moduleroot.Marker)
-	assert.True(t, strings.HasSuffix(issue.Message(), id+"/"+moduleroot.Marker), "message %q does not end with its marker", issue.Message())
+		"; module root "+id+", discovered from "+id+"/"+module.Marker)
+	assert.True(t, strings.HasSuffix(issue.Message(), id+"/"+module.Marker), "message %q does not end with its marker", issue.Message())
 }
 
 func TestImportResolveProvenance_Explicit(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	root, entry := writeBrokenImportTree(t)
 
@@ -132,7 +132,7 @@ func TestImportResolveProvenance_None(t *testing.T) {
 
 func TestPathEscapeProvenance(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
@@ -153,7 +153,7 @@ func TestPathEscapeProvenance(t *testing.T) {
 
 func TestImportCycleProvenance(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	root := t.TempDir()
 	a := filepath.Join(root, "a.yammm")

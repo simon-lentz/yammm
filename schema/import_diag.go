@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -17,7 +17,7 @@ import (
 // no details. For a defaulted root it offers a wider one.
 func moduleRootClause(root, origin string) string {
 	if origin == diagnostic.ModuleRootDefault {
-		return defaultRootClause(root) + fmt.Sprintf("; a %s in an ancestor directory would widen resolution", moduleroot.Marker)
+		return defaultRootClause(root) + fmt.Sprintf("; a %s in an ancestor directory would widen resolution", module.Marker)
 	}
 	return rootClause(root, origin)
 }
@@ -30,7 +30,7 @@ func defaultRootClause(root string) string {
 func rootClause(root, origin string) string {
 	switch origin {
 	case diagnostic.ModuleRootDiscovered:
-		return fmt.Sprintf("module root %s, discovered from %s", root, strings.TrimSuffix(root, "/")+"/"+moduleroot.Marker)
+		return fmt.Sprintf("module root %s, discovered from %s", root, strings.TrimSuffix(root, "/")+"/"+module.Marker)
 	case diagnostic.ModuleRootDefault:
 		return defaultRootClause(root)
 	case diagnostic.ModuleRootExplicit:

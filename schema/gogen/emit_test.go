@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/raceskip"
-	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/gogen"
@@ -397,7 +397,7 @@ func TestMarshal_NamesTheRefusalNoWiderRootRemoves(t *testing.T) {
 	id, err := location.SourceIDFromPath(dir)
 	require.NoError(t, err)
 	_, err = gogen.Marshal(s)
-	_, cause := source.NormalizeSyntheticKey(`b\c.yammm`)
+	_, cause := module.NormalizeSyntheticKey(`b\c.yammm`)
 	assert.EqualError(t, err, fmt.Sprintf("gogen: source %q has no key the re-load can read: %v", id.String()+`/b\c.yammm`, cause))
 }
 
@@ -439,7 +439,7 @@ func TestMarshal_AcceptsAndWritesTheKeysTheLoaderReads(t *testing.T) {
 			onDisk, dir := layout{files: files, entry: tc.entry, root: "."}.load(t)
 			got, err := gogen.Marshal(onDisk)
 			if !tc.accepted {
-				_, cause := source.NormalizeSyntheticKey(strings.TrimPrefix(onDisk.SourceID().String(), dir+"/"))
+				_, cause := module.NormalizeSyntheticKey(strings.TrimPrefix(onDisk.SourceID().String(), dir+"/"))
 				require.EqualError(t, err, fmt.Sprintf("gogen: source %q has no key the re-load can read: %v", onDisk.SourceID(), cause))
 				require.Equal(t, errors.Is(cause, location.ErrAbsolutePathSourceID), errors.Is(err, location.ErrAbsolutePathSourceID))
 				// Alone, since an import the key breaks would be refused too.

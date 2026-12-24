@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/module"
 
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -285,7 +285,7 @@ func embeddedKeys(s schema.Schema, root keyRoot, ids []location.SourceID) (map[l
 		sch := queue[0]
 		for imp := range sch.Imports() {
 			target := imp.ResolvedSourceID()
-			ik, err := source.SyntheticImportKey(keys[sch.SourceID()], imp.Path())
+			ik, err := module.SyntheticImportKey(keys[sch.SourceID()], imp.Path())
 			if err != nil {
 				return nil, fmt.Errorf("gogen: import %q in %q: %w", imp.Path(), sch.SourceID(), err)
 			}
@@ -387,7 +387,7 @@ func holdingDirectory(s schema.Schema) (location.SourceID, error) {
 }
 
 func outsideRoot(err error) bool {
-	return errors.Is(err, source.ErrKeyAboveRoot) || errors.Is(err, errOutsideKeyRoot)
+	return errors.Is(err, module.ErrKeyAboveRoot) || errors.Is(err, errOutsideKeyRoot)
 }
 
 // key returns id's key under the root, or the base name of a synthetic source loaded with no root. A key with
@@ -397,7 +397,7 @@ func (k keyRoot) key(id location.SourceID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	key, err := source.NormalizeSyntheticKey(candidate)
+	key, err := module.NormalizeSyntheticKey(candidate)
 	if err != nil {
 		return "", fmt.Errorf("gogen: source %q has no key the re-load can read: %w", id, err)
 	}

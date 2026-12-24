@@ -21,7 +21,7 @@ func ToUInteger(n int) protocol.UInteger {
 // code units in the text the client holds, which [Texts] defines, and one in the middle of a surrogate pair
 // gives the rune's start. It returns false when the source or the line is unknown.
 func ByteOffsetFromLSP(sources *Texts, id location.SourceID, line, char int) (int, bool) {
-	// An LSP line is 0-based, and a registry line is 1-based.
+	// An LSP line is 0-based, and a [source.Text] line is 1-based.
 	lineStart, ok := sources.characterOrigin(id, line+1)
 	if !ok {
 		return 0, false

@@ -1,4 +1,4 @@
-package source
+package module
 
 import (
 	"errors"
@@ -43,9 +43,6 @@ func NormalizeSyntheticKey(key string) (string, error) {
 	}
 	return normalized, nil
 }
-
-// ErrDirectoryKey is what [DirectoryKeyError] wraps.
-var ErrDirectoryKey = errors.New("names a directory, not a file")
 
 // DirectoryKeyError refuses a source key that is a root or a bare volume, or that ends in a
 // separator or a "." or ".." element.

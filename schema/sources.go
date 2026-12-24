@@ -5,42 +5,62 @@ import (
 	"iter"
 	"maps"
 	"slices"
+	"sync"
 
-	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
 
 // Sources is what one load read: the content of its schema sources, for diagnostic rendering, how it reached
 // each, and its module root. Every schema of a load has the same Sources, and [WithSourcesTo] gives them for a
-// load that fails. The zero Sources holds none.
+// load that fails. They are safe for concurrent use, also while the load runs. The zero Sources holds none.
 type Sources struct{ *sourcesState }
 
 // IsZero reports whether the handle names no record.
 func (s Sources) IsZero() bool { return s.sourcesState == nil }
 
 type sourcesState struct {
-	registry   *source.Registry
+	// mu guards every field: a caller that [WithSourcesTo] served can read them while the load writes them.
+	mu         sync.RWMutex
+	content    map[location.SourceID][]byte
 	moduleRoot string
 	reads      map[location.SourceID]SourceRead
 }
 
 func newSources() Sources {
-	return Sources{&sourcesState{registry: source.NewRegistry(), reads: make(map[location.SourceID]SourceRead)}}
+	return Sources{&sourcesState{content: make(map[location.SourceID][]byte), reads: make(map[location.SourceID]SourceRead)}}
+}
+
+func (s *sourcesState) hold(id location.SourceID, content []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.content[id] = slices.Clone(content)
+}
+
+func (s *sourcesState) setModuleRoot(root string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.moduleRoot = root
+}
+
+func (s *sourcesState) setRead(id location.SourceID, read SourceRead) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads[id] = read
 }
 
 func (s Sources) ContentBySource(id location.SourceID) ([]byte, bool) {
 	if s.IsZero() {
 		return nil, false
 	}
-	return s.registry.ContentBySource(id)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	content, ok := s.content[id]
+	return slices.Clone(content), ok
 }
 
 // Content returns the content of the span's source. It implements diagnostic.SourceProvider.
 func (s Sources) Content(span location.Span) ([]byte, bool) {
-	if s.IsZero() {
-		return nil, false
-	}
-	return s.registry.Content(span)
+	return s.ContentBySource(span.Source)
 }
 
 // SourceIDs returns every source ID, sorted by SourceID.String().
@@ -48,7 +68,9 @@ func (s Sources) SourceIDs() []location.SourceID {
 	if s.IsZero() {
 		return nil
 	}
-	return s.registry.Keys()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.SortedFunc(maps.Keys(s.content), bySourceText)
 }
 
 // ModuleRoot returns the canonical root the load resolved module-style imports against. Under
@@ -58,6 +80,8 @@ func (s Sources) ModuleRoot() string {
 	if s.IsZero() {
 		return ""
 	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.moduleRoot
 }
 
@@ -78,9 +102,11 @@ func (s Sources) Reads() iter.Seq2[location.SourceID, SourceRead] {
 		if s.IsZero() {
 			return
 		}
-		byText := func(a, b location.SourceID) int { return cmp.Compare(a.String(), b.String()) }
-		for _, id := range slices.SortedFunc(maps.Keys(s.reads), byText) {
-			read := s.reads[id]
+		s.mu.RLock()
+		reads := maps.Clone(s.reads)
+		s.mu.RUnlock()
+		for _, id := range slices.SortedFunc(maps.Keys(reads), bySourceText) {
+			read := reads[id]
 			read.ImportHostPaths = slices.Clone(read.ImportHostPaths)
 			if !yield(id, read) {
 				return
@@ -88,3 +114,5 @@ func (s Sources) Reads() iter.Seq2[location.SourceID, SourceRead] {
 		}
 	}
 }
+
+func bySourceText(a, b location.SourceID) int { return cmp.Compare(a.String(), b.String()) }

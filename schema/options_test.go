@@ -6,7 +6,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,7 +16,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -285,6 +287,54 @@ func TestWithSourcesTo_KeepsAFailedLoadsSources(t *testing.T) {
 	assert.Equal(t, content, string(got))
 }
 
+// A warning can reach another goroutine, which renders it with the source's text while the load still runs.
+func TestWithSourcesTo_TheSourcesAreReadWhileTheLoadRuns(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	writeHostPathFile(t, at("warns.yammm"), "schema \"warns\"\nabstract type A {\n\tseen Timestamp required @writeOnce\n}\n"+
+		"type B extends A {\n\tid String primary\n\tseen Timestamp required\n}\n")
+	var entry strings.Builder
+	entry.WriteString("schema \"entry\"\nimport \"./warns\"\n")
+	const later = 50
+	for i := range later {
+		name := "s" + strconv.Itoa(i)
+		writeHostPathFile(t, at(name+".yammm"), "schema \""+name+"\"\n")
+		entry.WriteString("import \"./" + name + "\"\n")
+	}
+	writeHostPathFile(t, at("entry.yammm"), entry.String())
+
+	var captured schema.Sources
+	var readers sync.WaitGroup
+	loaded := make(chan struct{})
+	_, err := schema.Load(t.Context(), at("entry.yammm"), schema.WithModuleRoot(dir), schema.WithSourcesTo(&captured),
+		schema.WithWarnings(func(issue diagnostic.Issue) {
+			reading := make(chan struct{})
+			readers.Go(func() {
+				for first := true; ; first = false {
+					_, ok := captured.Content(issue.Span())
+					assert.True(t, ok)
+					assert.NotEmpty(t, captured.SourceIDs())
+					assert.NotEmpty(t, maps.Collect(captured.Reads()))
+					assert.NotEmpty(t, captured.ModuleRoot())
+					if first {
+						close(reading)
+					}
+					select {
+					case <-loaded:
+						return
+					default:
+					}
+				}
+			})
+			<-reading
+		}))
+	close(loaded)
+	readers.Wait()
+	require.NoError(t, err)
+	assert.Len(t, captured.SourceIDs(), later+2)
+}
+
 func TestWithSourcesTo_AFailedLoadLeavesItsOwnEmptySources(t *testing.T) {
 	t.Parallel()
 	rows := map[string]func(t *testing.T, dir string, captured *schema.Sources, warn func(diagnostic.Issue)) (schema.Schema, error){
@@ -408,7 +458,7 @@ func TestWithOverlay_StandsInForTheFiles(t *testing.T) {
 func TestWithOverlay_LoadFindsTheModuleRoot(t *testing.T) {
 	t.Parallel()
 	root, entry := writeModuleTree(t)
-	writeHostPathFile(t, filepath.Join(root, moduleroot.Marker), "")
+	writeHostPathFile(t, filepath.Join(root, module.Marker), "")
 	var loaded schema.Sources
 	s, err := schema.Load(t.Context(), entry, schema.WithOverlay(map[string][]byte{entry: []byte(moduleEntrySchema)}), schema.WithSourcesTo(&loaded))
 	require.NoError(t, err)

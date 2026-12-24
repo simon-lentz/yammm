@@ -1,4 +1,4 @@
-package moduleroot_test
+package module_test
 
 import (
 	"errors"
@@ -13,16 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
 
 const notBlankOrComment = "is neither blank nor a comment; a marker holds only blank lines and # comment lines"
 
-func TestFind_ReturnsTheNearestMarkerDirectory(t *testing.T) {
+func TestFindRoot_ReturnsTheNearestMarkerDirectory(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	rows := []struct {
 		name    string
@@ -43,7 +43,7 @@ func TestFind_ReturnsTheNearestMarkerDirectory(t *testing.T) {
 				writeMarker(t, filepath.Join(tmp, dir), "# a marker\n")
 			}
 
-			root, found, err := moduleroot.Find(start)
+			root, found, err := module.FindRoot(start)
 			require.NoError(t, err)
 			if row.want == "" {
 				assert.False(t, found)
@@ -56,9 +56,9 @@ func TestFind_ReturnsTheNearestMarkerDirectory(t *testing.T) {
 	}
 }
 
-func TestFind_AcceptsAWellFormedMarker(t *testing.T) {
+func TestFindRoot_AcceptsAWellFormedMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	for name, plant := range map[string]func(t *testing.T, dir string){
 		"empty":                     content(""),
@@ -83,7 +83,7 @@ func TestFind_AcceptsAWellFormedMarker(t *testing.T) {
 			dir := t.TempDir()
 			plant(t, dir)
 
-			root, found, err := moduleroot.Find(dir)
+			root, found, err := module.FindRoot(dir)
 			require.NoError(t, err)
 			assert.True(t, found)
 			assert.Equal(t, canonicalPath(t, dir), root)
@@ -91,9 +91,9 @@ func TestFind_AcceptsAWellFormedMarker(t *testing.T) {
 	}
 }
 
-func TestFind_RefusesAMalformedMarker(t *testing.T) {
+func TestFindRoot_RefusesAMalformedMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	rows := map[string]struct {
 		plant  func(t *testing.T, dir string)
@@ -130,11 +130,11 @@ func TestFind_RefusesAMalformedMarker(t *testing.T) {
 			dir := t.TempDir()
 			row.plant(t, dir)
 
-			root, found, err := moduleroot.Find(dir)
-			malformed, ok := errors.AsType[*moduleroot.MalformedError](err)
-			require.True(t, ok, "error %v is not a *MalformedError", err)
-			yammmtest.Diff(t, &moduleroot.MalformedError{
-				Path:   filepath.Join(canonicalPath(t, dir), moduleroot.Marker),
+			root, found, err := module.FindRoot(dir)
+			malformed, ok := errors.AsType[*module.MalformedMarkerError](err)
+			require.True(t, ok, "error %v is not a *MalformedMarkerError", err)
+			yammmtest.Diff(t, &module.MalformedMarkerError{
+				Path:   filepath.Join(canonicalPath(t, dir), module.Marker),
 				Line:   row.line,
 				Reason: row.reason,
 			}, malformed)
@@ -144,31 +144,31 @@ func TestFind_RefusesAMalformedMarker(t *testing.T) {
 	}
 }
 
-func TestFind_FailsOnAMarkerItCannotRead(t *testing.T) {
+func TestFindRoot_FailsOnAMarkerItCannotRead(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a mode of 0 denies a read only to an unprivileged Unix process")
 	}
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	dir := t.TempDir()
 	writeMarker(t, dir, "")
-	require.NoError(t, os.Chmod(filepath.Join(dir, moduleroot.Marker), 0))
+	require.NoError(t, os.Chmod(filepath.Join(dir, module.Marker), 0))
 
-	root, found, err := moduleroot.Find(dir)
+	root, found, err := module.FindRoot(dir)
 	require.ErrorIs(t, err, fs.ErrPermission)
-	_, malformed := errors.AsType[*moduleroot.MalformedError](err)
+	_, malformed := errors.AsType[*module.MalformedMarkerError](err)
 	assert.False(t, malformed, "an unreadable marker is an I/O failure, not a malformed marker")
 	assert.False(t, found)
 	assert.Empty(t, root)
 }
 
-func TestFind_WalksTheCanonicalChain(t *testing.T) {
+func TestFindRoot_WalksTheCanonicalChain(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation needs elevation on Windows")
 	}
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	tmp := t.TempDir()
 	real := mkdirs(t, tmp, "real", "pkg")
@@ -176,18 +176,18 @@ func TestFind_WalksTheCanonicalChain(t *testing.T) {
 	link := filepath.Join(tmp, "link")
 	require.NoError(t, os.Symlink(filepath.Dir(real), link))
 
-	direct, found, err := moduleroot.Find(real)
+	direct, found, err := module.FindRoot(real)
 	require.NoError(t, err)
 	require.True(t, found)
-	viaLink, found, err := moduleroot.Find(filepath.Join(link, "pkg"))
+	viaLink, found, err := module.FindRoot(filepath.Join(link, "pkg"))
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, direct, viaLink, "the walk from a symlinked path runs on the resolved chain")
 }
 
-func TestFind_SpellsTheRootAsItsDirectoryListsIt(t *testing.T) {
+func TestFindRoot_SpellsTheRootAsItsDirectoryListsIt(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	base := t.TempDir()
 	if !yammmtest.CaseFoldingFilesystem(t, base) {
@@ -198,14 +198,14 @@ func TestFind_SpellsTheRootAsItsDirectoryListsIt(t *testing.T) {
 	writeMarker(t, root, "")
 
 	typed := filepath.Join(base, "proj", "sub")
-	got, found, err := moduleroot.Find(typed)
+	got, found, err := module.FindRoot(typed)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, canonicalPath(t, filepath.Dir(typed)), got)
 }
 
 // An empty path must not start the walk from the working directory.
-func TestFind_RefusesAPathTheResolverRefuses(t *testing.T) {
+func TestFindRoot_RefusesAPathTheResolverRefuses(t *testing.T) {
 	t.Parallel()
 
 	rows := []struct {
@@ -219,7 +219,7 @@ func TestFind_RefusesAPathTheResolverRefuses(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			root, found, err := moduleroot.Find(row.dir)
+			root, found, err := module.FindRoot(row.dir)
 			require.ErrorIs(t, err, row.want)
 			assert.False(t, found)
 			assert.Empty(t, root)
@@ -227,9 +227,9 @@ func TestFind_RefusesAPathTheResolverRefuses(t *testing.T) {
 	}
 }
 
-func TestResolve(t *testing.T) {
+func TestResolveRoot(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 
 	rows := []struct {
 		name         string
@@ -268,7 +268,7 @@ func TestResolve(t *testing.T) {
 				row.parentMarker(t, filepath.Dir(entryDir))
 			}
 
-			root, origin, err := moduleroot.Resolve(row.configured, filepath.Join(entryDir, "main.yammm"))
+			root, origin, err := module.ResolveRoot(row.configured, filepath.Join(entryDir, "main.yammm"))
 			require.NoError(t, err)
 			assert.Equal(t, row.wantRoot(t, entryDir), root)
 			assert.Equal(t, row.wantOrigin, origin)
@@ -280,9 +280,9 @@ func TestResolve(t *testing.T) {
 		dir := t.TempDir()
 		writeMarker(t, dir, "module foo\n")
 
-		root, origin, err := moduleroot.Resolve("", filepath.Join(dir, "main.yammm"))
-		_, ok := errors.AsType[*moduleroot.MalformedError](err)
-		require.True(t, ok, "error %v is not a *MalformedError", err)
+		root, origin, err := module.ResolveRoot("", filepath.Join(dir, "main.yammm"))
+		_, ok := errors.AsType[*module.MalformedMarkerError](err)
+		require.True(t, ok, "error %v is not a *MalformedMarkerError", err)
 		assert.Empty(t, root)
 		assert.Empty(t, origin)
 	})
@@ -290,7 +290,7 @@ func TestResolve(t *testing.T) {
 
 func writeMarker(t *testing.T, dir, text string) {
 	t.Helper()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, moduleroot.Marker), []byte(text), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, module.Marker), []byte(text), 0o600))
 }
 
 func content(text string) func(t *testing.T, dir string) {
@@ -302,7 +302,7 @@ func content(text string) func(t *testing.T, dir string) {
 
 func markerDirectory(t *testing.T, dir string) {
 	t.Helper()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, moduleroot.Marker), 0o750))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, module.Marker), 0o750))
 }
 
 func symlinkTo(target string) func(t *testing.T, dir string) {
@@ -311,7 +311,7 @@ func symlinkTo(target string) func(t *testing.T, dir string) {
 		if runtime.GOOS == "windows" {
 			t.Skip("symlink creation needs elevation on Windows")
 		}
-		require.NoError(t, os.Symlink(target, filepath.Join(dir, moduleroot.Marker)))
+		require.NoError(t, os.Symlink(target, filepath.Join(dir, module.Marker)))
 	}
 }
 

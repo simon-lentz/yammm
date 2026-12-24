@@ -19,7 +19,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -323,7 +323,7 @@ func TestLoad_RefusesANonRegularModuleRootMarker(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	mkfifo(t, filepath.Join(dir, moduleroot.Marker))
+	mkfifo(t, filepath.Join(dir, module.Marker))
 	entry := filepath.Join(dir, "main.yammm")
 	require.NoError(t, os.WriteFile(entry, []byte("schema \"main\"\n\ntype T {\n    id String primary\n}\n"), 0o600))
 

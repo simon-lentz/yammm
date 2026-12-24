@@ -20,7 +20,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -99,7 +99,7 @@ func TestOpenDocument_PublishesUnderTheURITheClientSent(t *testing.T) {
 func refusal(path string) error {
 	_, key, err := location.ResolveSourcePath(path)
 	if err == nil {
-		_, _, err = moduleroot.Resolve("", key)
+		_, _, err = module.ResolveRoot("", key)
 	}
 	return err
 }
@@ -178,7 +178,7 @@ func TestOpenDocument_AnUnsavedDocumentLoads(t *testing.T) {
 // found.
 func TestOpenDocument_ReportsWhatTheLoaderReports(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 	const valid, malformed = "# a root\n", "module example.com/thing\n"
 	for name, tt := range map[string]struct {
 		marker     *string // the marker file's text in the project's directory
@@ -197,7 +197,7 @@ func TestOpenDocument_ReportsWhatTheLoaderReports(t *testing.T) {
 	} {
 		dir := project(t)
 		if tt.marker != nil {
-			writeFile(t, filepath.Join(dir, moduleroot.Marker), *tt.marker)
+			writeFile(t, filepath.Join(dir, module.Marker), *tt.marker)
 		}
 		entry := filepath.Join(dir, "sub", "entry.yammm")
 		require.NoError(t, os.Mkdir(filepath.Dir(entry), 0o750))
@@ -340,7 +340,7 @@ func TestFileChanged_AnEntryWithNoSchemaIsAnalysedAgainAtAnyChange(t *testing.T)
 // No document imports a marker, so its event alone says that a root moved.
 func TestFileChanged_AMarkerMovesTheRootOfEveryOpenDocument(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 	synctest.Test(t, func(t *testing.T) {
 		dir := project(t)
 		require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o750))
@@ -358,7 +358,7 @@ func TestFileChanged_AMarkerMovesTheRootOfEveryOpenDocument(t *testing.T) {
 		s.OpenDocument(loaded, 1, "schema \"c\"\nimport \"near\" as n\n")
 		require.Empty(t, s.DiagnosticsFor(loaded))
 
-		marker := filepath.Join(dir, moduleroot.Marker)
+		marker := filepath.Join(dir, module.Marker)
 		writeFile(t, marker, "")
 		s.changed(marker)
 		assert.True(t, s.current(t, loaded).Schema.IsZero(), "a request before the scheduled analysis")

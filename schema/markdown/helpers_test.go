@@ -19,14 +19,14 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/anchor"
 	"github.com/simon-lentz/yammm/internal/gfm"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
 func loadTestdata(t *testing.T, name string) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 	path, err := filepath.Abs(filepath.Join("testdata", name+".yammm"))
 	require.NoError(t, err)
 	s, err := schema.Load(t.Context(), path)

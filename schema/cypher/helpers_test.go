@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -17,7 +17,7 @@ import (
 // loadFixture loads testdata/name.yammm.
 func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	yammmtest.RequireNoModuleRoot(t, module.FindRoot)
 	s, err := schema.Load(t.Context(), filepath.Join("testdata", name+".yammm"))
 	require.NoError(t, err)
 	return s

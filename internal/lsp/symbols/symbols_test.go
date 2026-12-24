@@ -247,3 +247,17 @@ func TestReferenceAtPosition(t *testing.T) {
 	assert.Equal(t, symbols.RefExtends, ref.Kind)
 	assert.Nil(t, idx.ReferenceAtPosition(at(t, src, "A extends")))
 }
+
+// A lone CR ends a line, as the parser counts lines.
+func TestNewIndex_TheSchemasRangeIsOnItsOwnLines(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]string{"LF": "\n", "CR LF": "\r\n", "CR": "\r"} {
+		head := "// a" + end + "// b" + end
+		src := head + strings.ReplaceAll("schema \"s\"\ntype T {\n\tid String primary\n}\n", "\n", end)
+		assert.Equal(t, location.Span{
+			Source: sourceID,
+			Start:  location.Position{Line: 3, Column: 1, Offset: len(head)},
+			End:    location.Position{Line: 7, Column: 1, Offset: len(src)},
+		}, index(src).Symbols[0].Range, name)
+	}
+}

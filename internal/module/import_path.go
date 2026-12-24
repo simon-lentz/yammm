@@ -1,4 +1,4 @@
-package source
+package module
 
 import (
 	"errors"
@@ -107,10 +107,6 @@ func SyntheticImportKey(importerKey, importPath string) (string, error) {
 	}
 	return key, nil
 }
-
-// ErrKeyAboveRoot is what [SyntheticImportKey] wraps when an import's key leaves the root: a wider root may
-// hold it.
-var ErrKeyAboveRoot = errors.New("above the synthetic root")
 
 // KeyLeavesRoot reports whether key, a slash-separated key relative to a synthetic root, is absolute or
 // climbs above the root once cleaned and in NFC: "./C:/x" cleans to a drive. A source key may climb above the

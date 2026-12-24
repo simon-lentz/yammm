@@ -5,8 +5,8 @@ import (
 	"math"
 
 	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -64,8 +64,8 @@ func (p *schemaParser) importDecl(imp *parse.Import) *importDecl {
 	case declared:
 		decl.Alias = alias
 	case imp.AliasRefused:
-	case source.CheckImportPath(imp.Path) != nil:
-		if !source.NamesNoFile(imp.Path) {
+	case module.CheckImportPath(imp.Path) != nil:
+		if !module.NamesNoFile(imp.Path) {
 			decl.RefusedAlias = parse.DerivedAlias(imp.Path)
 		}
 	default: // the derived alias is reserved

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
@@ -386,7 +386,7 @@ func (w *Workspace) FileChanged(uri string) {
 	if err != nil {
 		return
 	}
-	c := change{kind: changedFile, file: analysis.NewFileChange(path), marker: filepath.Base(path) == moduleroot.Marker}
+	c := change{kind: changedFile, file: analysis.NewFileChange(path), marker: filepath.Base(path) == module.Marker}
 	w.mu.Lock()
 	readers := w.recordLocked(c)
 	w.mu.Unlock()

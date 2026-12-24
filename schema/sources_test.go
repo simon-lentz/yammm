@@ -33,6 +33,24 @@ func TestSources_HoldsEachSourceTheLoadRead(t *testing.T) {
 	}
 }
 
+func TestSources_KeepTheirOwnCopy(t *testing.T) {
+	t.Parallel()
+	const text = "schema \"s\"\n"
+	given := map[string][]byte{"s.yammm": []byte(text)}
+	s, err := schema.LoadSourcesWithEntry(t.Context(), given, "s.yammm", schema.WithSyntheticRoot("test://load"))
+	require.NoError(t, err)
+
+	given["s.yammm"][0] = 'X'
+	content, ok := s.Sources().ContentBySource(s.SourceID())
+	require.True(t, ok)
+	assert.Equal(t, text, string(content))
+
+	content[0] = 'X'
+	content, ok = s.Sources().ContentBySource(s.SourceID())
+	require.True(t, ok)
+	assert.Equal(t, text, string(content))
+}
+
 func TestSources_AMissHoldsNothing(t *testing.T) {
 	t.Parallel()
 	for name, sources := range map[string]schema.Sources{"loaded": loadModel(t).Sources(), "zero": {}} {

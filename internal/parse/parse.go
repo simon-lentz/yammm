@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/alecthomas/participle/v2"
 	"github.com/alecthomas/participle/v2/lexer"
 
 	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -58,8 +58,8 @@ func parsed(text string, sourceID location.SourceID) *builder {
 	b := &builder{
 		ps: ps, src: text, sourceID: sourceID,
 		// Range aliases the PeekingLexer's own storage rather than copying it.
-		toks:       plex.Range(0, lexer.RawCursor(counted.n)),
-		lineStarts: lineStarts(text), file: &File{},
+		toks: plex.Range(0, lexer.RawCursor(counted.n)),
+		text: source.NewText([]byte(text)), file: &File{},
 	}
 	b.parseFile(plex)
 	b.reportStrayDocs()
@@ -116,17 +116,11 @@ type builder struct {
 	ps       *parsers
 	src      string
 	sourceID location.SourceID
+	text     *source.Text
 	toks     []lexer.Token
 
-	// lineStarts lets positionAt search for a line, since counting newlines from zero on every call makes a
-	// parse quadratic in file size.
-	lineStarts []int
-
-	// runeMarks[i] is the number of runes before [builder.runeMark] i, built on first use, since counting
-	// each column from the line's start makes a parse quadratic in a line's length. counted is the bytes read
-	// to place positions, which tests bound.
-	runeMarks []int
-	counted   int
+	// counted is the bytes [builder.startsLine] read, which a test bounds.
+	counted int
 
 	file   *File
 	issues []diagnostic.Issue
@@ -142,26 +136,6 @@ type builder struct {
 	// runEnds maps the index of each "abstract" and "part" to [builder.afterRun]'s answer for it, built on
 	// first use.
 	runEnds map[int]int
-}
-
-// lineStarts returns the byte offset of each line's first byte. It breaks on "\n", "\r\n" and a bare "\r",
-// which is internal/source's rule.
-func lineStarts(src string) []int {
-	starts := []int{0}
-	for i := 0; i < len(src); i++ {
-		switch src[i] {
-		case '\n':
-			starts = append(starts, i+1)
-		case '\r':
-			if i+1 < len(src) && src[i+1] == '\n' {
-				starts = append(starts, i+2)
-				i++
-				continue
-			}
-			starts = append(starts, i+1)
-		}
-	}
-	return starts
 }
 
 func (b *builder) parseFile(plex *lexer.PeekingLexer) {
@@ -1126,12 +1100,7 @@ func (b *builder) spanOf(start, end lexer.Position) location.Span {
 }
 
 func (b *builder) spanFromOffsets(start, end int) location.Span {
-	s, e := b.positionAt(start), b.positionAt(end)
-	return location.Span{
-		Source: b.sourceID,
-		Start:  location.Position{Line: s.Line, Column: s.Column, Offset: s.Offset},
-		End:    location.Position{Line: e.Line, Column: e.Column, Offset: e.Offset},
-	}
+	return location.Span{Source: b.sourceID, Start: b.positionAt(start), End: b.positionAt(end)}
 }
 
 func (b *builder) pointAt(pos lexer.Position) location.Span {
@@ -1142,79 +1111,10 @@ func (b *builder) tokenSpan(t *lexer.Token) location.Span {
 	return b.spanFromOffsets(t.Pos.Offset, t.Pos.Offset+len(t.Value))
 }
 
-// validRuneStartAt returns the first byte of the valid multibyte rune that strictly contains offset, or -1
-// when none does.
-func validRuneStartAt(src string, offset int) int {
-	if offset <= 0 || offset >= len(src) || utf8.RuneStart(src[offset]) {
-		return -1
-	}
-	start := offset
-	for start > 0 && !utf8.RuneStart(src[start]) {
-		start--
-	}
-	// An invalid sequence decodes one byte at a time, so the rune found here can end at or before offset.
-	_, size := utf8.DecodeRuneInString(src[start:])
-	if start+size <= offset {
-		return -1
-	}
-	return start
-}
-
-// positionAt derives a position from a byte offset, counting columns in runes. An offset inside a valid rune
-// moves to that rune's start.
-func (b *builder) positionAt(offset int) lexer.Position {
-	offset = min(max(offset, 0), len(b.src))
-	// An offset inside an invalid sequence stays put: the lexer gives each invalid byte its own token, so
-	// moving one would put a token's end before its start.
-	if start := validRuneStartAt(b.src, offset); start >= 0 {
-		offset = start
-	}
-	line, atStart := slices.BinarySearch(b.lineStarts, offset)
-	if !atStart {
-		line--
-	}
-	return lexer.Position{
-		Offset: offset,
-		Line:   line + 1,
-		Column: 1 + b.runesBefore(offset) - b.runesBefore(b.lineStarts[line]),
-	}
-}
-
-// runeStride is the bytes between two marks, before each moves back to a character's start.
-const runeStride = 8
-
-// runeMark returns mark i: the character boundary at or before byte i*runeStride.
-func (b *builder) runeMark(i int) int {
-	at := i * runeStride
-	if start := validRuneStartAt(b.src, at); start >= 0 {
-		return start
-	}
-	return at
-}
-
-// runesBefore returns the number of runes in the source before offset, a character boundary. A byte that is
-// not valid UTF-8 is one rune, as the lexer's column counter counts it.
-func (b *builder) runesBefore(offset int) int {
-	if b.runeMarks == nil {
-		b.markRunes()
-	}
-	i := offset / runeStride
-	return b.runeMarks[i] + b.runesBetween(b.runeMark(i), offset)
-}
-
-func (b *builder) markRunes() {
-	b.runeMarks = make([]int, len(b.src)/runeStride+1)
-	prev := 0
-	for i := 1; i < len(b.runeMarks); i++ {
-		mark := b.runeMark(i)
-		b.runeMarks[i] = b.runeMarks[i-1] + b.runesBetween(prev, mark)
-		prev = mark
-	}
-}
-
-func (b *builder) runesBetween(start, end int) int {
-	b.counted += end - start
-	return utf8.RuneCountInString(b.src[start:end])
+// positionAt returns the position of offset, or of the start of the character that holds it. An offset inside
+// an invalid sequence stays, since the lexer gives each invalid byte its own token.
+func (b *builder) positionAt(offset int) location.Position {
+	return b.text.Position(b.text.RuneStart(min(max(offset, 0), len(b.src))))
 }
 
 // DocText returns the documentation of the doc comment whose content, the text between "/*" and "*/", is

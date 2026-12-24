@@ -18,7 +18,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
 	"github.com/simon-lentz/yammm/internal/lsp/symbols"
 	"github.com/simon-lentz/yammm/internal/lsp/testutil"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -197,7 +197,7 @@ func TestAnalyze_TheFirstOpenedDocumentOfAnIdentityIsItsText(t *testing.T) {
 func TestAnalyze_ARefusedRootIndexesTheTextTheSnapshotHolds(t *testing.T) {
 	t.Parallel()
 	marked := t.TempDir()
-	writeFile(t, marked, moduleroot.Marker, "no comment\n")
+	writeFile(t, marked, module.Marker, "no comment\n")
 	plain := t.TempDir()
 	for name, at := range map[string]struct{ dir, moduleRoot string }{
 		"a malformed marker":              {dir: marked},
@@ -399,8 +399,8 @@ func TestAnalyze_TheSnapshotsRootIsTheLoadersSpelling(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "lib"), 0o750))
-	writeFile(t, dir, moduleroot.Marker, "")
-	want, found, err := moduleroot.Find(filepath.Join(dir, "lib"))
+	writeFile(t, dir, module.Marker, "")
+	want, found, err := module.FindRoot(filepath.Join(dir, "lib"))
 	require.NoError(t, err)
 	require.True(t, found)
 
@@ -439,7 +439,7 @@ func TestAnalyze_AConfiguredRootThatIsNotOnDiskFailsTheLoad(t *testing.T) {
 func TestAnalyze_AMalformedMarkerIsTheLoadsRefusal(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	writeFile(t, dir, moduleroot.Marker, "module x\n")
+	writeFile(t, dir, module.Marker, "module x\n")
 	doc := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte("schema \"main\"\n\ntype A {\n\tid String primary\n}\n"))
 	snapshot, err := analyzer.Analyze(t.Context(), doc, []analysis.Document{doc}, "")
 	require.NoError(t, err, "a malformed marker is an Error, not a Fatal")

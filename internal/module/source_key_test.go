@@ -1,4 +1,4 @@
-package source_test
+package module_test
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -37,10 +37,10 @@ func TestNormalizeSyntheticKey(t *testing.T) {
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			t.Parallel()
-			got, err := source.NormalizeSyntheticKey(tc.key)
+			got, err := module.NormalizeSyntheticKey(tc.key)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
-			again, err := source.NormalizeSyntheticKey(got)
+			again, err := module.NormalizeSyntheticKey(got)
 			require.NoError(t, err)
 			assert.Equal(t, got, again, "a normalized key is a fixed point")
 		})
@@ -59,17 +59,17 @@ func TestNormalizeSyntheticKey(t *testing.T) {
 		{`C:\main.yammm`, "must be relative to the synthetic root", location.ErrAbsolutePathSourceID},
 		{`\\srv\share\x.yammm`, "must be relative to the synthetic root", location.ErrAbsolutePathSourceID},
 		{"a\xffb.yammm", `source key "a\xffb.yammm": location: path is not valid UTF-8`, location.ErrInvalidUTF8Path},
-		{"", "resolves to the synthetic root itself", source.ErrDirectoryKey},
-		{".", "resolves to the synthetic root itself", source.ErrDirectoryKey},
-		{"a/..", "resolves to the synthetic root itself", source.ErrDirectoryKey},
-		{"..", "names a directory above the synthetic root", source.ErrDirectoryKey},
-		{"sub/main.yammm/", "so it names a directory, not a file", source.ErrDirectoryKey},
-		{"sub/main.yammm/.", "so it names a directory, not a file", source.ErrDirectoryKey},
-		{"main.yammm//", "so it names a directory, not a file", source.ErrDirectoryKey},
-		{"sub/x/..", "so it names a directory, not a file", source.ErrDirectoryKey},
-		{"../..", "names a directory above the synthetic root", source.ErrDirectoryKey},
-		{"a/../..", "names a directory above the synthetic root", source.ErrDirectoryKey},
-		{"../x/..", "names a directory above the synthetic root", source.ErrDirectoryKey},
+		{"", "resolves to the synthetic root itself", module.ErrDirectoryKey},
+		{".", "resolves to the synthetic root itself", module.ErrDirectoryKey},
+		{"a/..", "resolves to the synthetic root itself", module.ErrDirectoryKey},
+		{"..", "names a directory above the synthetic root", module.ErrDirectoryKey},
+		{"sub/main.yammm/", "so it names a directory, not a file", module.ErrDirectoryKey},
+		{"sub/main.yammm/.", "so it names a directory, not a file", module.ErrDirectoryKey},
+		{"main.yammm//", "so it names a directory, not a file", module.ErrDirectoryKey},
+		{"sub/x/..", "so it names a directory, not a file", module.ErrDirectoryKey},
+		{"../..", "names a directory above the synthetic root", module.ErrDirectoryKey},
+		{"a/../..", "names a directory above the synthetic root", module.ErrDirectoryKey},
+		{"../x/..", "names a directory above the synthetic root", module.ErrDirectoryKey},
 		{"./C:/x.yammm", "once normalized", location.ErrAbsolutePathSourceID},
 		{"a/../C:/x.yammm", "once normalized", location.ErrAbsolutePathSourceID},
 		{"./c:/x.yammm", "once normalized", location.ErrAbsolutePathSourceID},
@@ -77,7 +77,7 @@ func TestNormalizeSyntheticKey(t *testing.T) {
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			t.Parallel()
-			_, err := source.NormalizeSyntheticKey(tc.key)
+			_, err := module.NormalizeSyntheticKey(tc.key)
 			require.ErrorContains(t, err, tc.msg)
 			if tc.is != nil {
 				require.ErrorIs(t, err, tc.is)
@@ -97,7 +97,7 @@ func TestNormalizeSyntheticKey_RefusesACharacterThatDoesNotPrint(t *testing.T) {
 	for _, key := range []string{"a\x00b.yammm", "a\nb.yammm", "a\tb.yammm", "a\x7fb.yammm", "a\u202eb.yammm", "a\u2066b.yammm", "a\u200db.yammm", "a\ufeffb.yammm", "a\ue000b.yammm", "a\ufffeb.yammm"} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
-			_, err := source.NormalizeSyntheticKey(key)
+			_, err := module.NormalizeSyntheticKey(key)
 			require.ErrorIs(t, err, location.ErrUnprintableSourceID)
 			assert.Contains(t, err.Error(), "U+")
 			assert.NotContains(t, err.Error(), "must be relative")

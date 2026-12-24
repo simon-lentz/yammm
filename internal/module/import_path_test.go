@@ -1,4 +1,4 @@
-package source_test
+package module_test
 
 import (
 	"testing"
@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -56,7 +56,7 @@ func TestCheckImportPath(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			t.Parallel()
-			err := source.CheckImportPath(tc.path)
+			err := module.CheckImportPath(tc.path)
 			if tc.msg == "" {
 				require.NoError(t, err)
 				return
@@ -80,7 +80,7 @@ func TestSyntheticImportKey(t *testing.T) {
 	} {
 		t.Run(tc.importer+" imports "+tc.path, func(t *testing.T) {
 			t.Parallel()
-			got, err := source.SyntheticImportKey(tc.importer, tc.path)
+			got, err := module.SyntheticImportKey(tc.importer, tc.path)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
@@ -91,9 +91,9 @@ func TestSyntheticImportKey(t *testing.T) {
 		is                  error
 	}
 	refusals := []refusal{
-		{"m.yammm", "../b", `resolves to "../b.yammm"`, source.ErrKeyAboveRoot},
-		{"../m.yammm", "./b", `resolves to "../b.yammm"`, source.ErrKeyAboveRoot},
-		{"sub/m.yammm", "../../b", `resolves to "../b.yammm"`, source.ErrKeyAboveRoot},
+		{"m.yammm", "../b", `resolves to "../b.yammm"`, module.ErrKeyAboveRoot},
+		{"../m.yammm", "./b", `resolves to "../b.yammm"`, module.ErrKeyAboveRoot},
+		{"sub/m.yammm", "../../b", `resolves to "../b.yammm"`, module.ErrKeyAboveRoot},
 		{"/abs.yammm", "b", "importer: ", location.ErrAbsolutePathSourceID},
 		{`sub\m.yammm`, "b", "importer: ", nil},
 		{"m.yammm", "a\u202eb", `import "a\u202eb": `, location.ErrUnprintableSourceID},
@@ -110,7 +110,7 @@ func TestSyntheticImportKey(t *testing.T) {
 	for _, tc := range refusals {
 		t.Run(tc.importer+" refuses "+tc.path, func(t *testing.T) {
 			t.Parallel()
-			_, err := source.SyntheticImportKey(tc.importer, tc.path)
+			_, err := module.SyntheticImportKey(tc.importer, tc.path)
 			require.ErrorContains(t, err, tc.msg)
 			if tc.is != nil {
 				require.ErrorIs(t, err, tc.is)
@@ -142,6 +142,6 @@ func TestKeyLeavesRoot_JudgesTheNormalizedKey(t *testing.T) {
 		"/dep\xff.yammm":    true,
 		"dep\x01.yammm":     false,
 	} {
-		assert.Equal(t, want, source.KeyLeavesRoot(key), "KeyLeavesRoot(%q)", key)
+		assert.Equal(t, want, module.KeyLeavesRoot(key), "KeyLeavesRoot(%q)", key)
 	}
 }

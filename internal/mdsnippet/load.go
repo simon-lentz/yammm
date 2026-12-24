@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diagnostic"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/parse"
-	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -46,7 +46,7 @@ func load(text string) loadResult {
 }
 
 // siblings returns an empty schema for each file text imports, keyed as the loader resolves it
-// ([source.SyntheticImportKey]). Each is named for its file, or imported<N> when that name is taken or is no
+// ([module.SyntheticImportKey]). Each is named for its file, or imported<N> when that name is taken or is no
 // identifier.
 func siblings(text string) map[string][]byte {
 	file, _ := parse.Parse([]byte(text), location.SourceID{})
@@ -56,7 +56,7 @@ func siblings(text string) map[string][]byte {
 		if imp.PathRefused || imp.Path == "" {
 			continue
 		}
-		key, err := source.SyntheticImportKey(entryKey, imp.Path)
+		key, err := module.SyntheticImportKey(entryKey, imp.Path)
 		if err != nil || key == entryKey {
 			continue
 		}

@@ -6,7 +6,7 @@ import (
 )
 
 // ModuleRootFinder is the shape of the module-root discovery walk. It is a parameter because importing schema
-// here would close an import cycle in the test binaries of diagnostic, internal/parse and internal/source.
+// here would close an import cycle in the test binary of internal/parse.
 type ModuleRootFinder func(dir string) (root string, found bool, err error)
 
 // RequireNoModuleRoot fails the test when a module-root marker sits above the temp root or the working

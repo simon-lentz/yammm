@@ -5,9 +5,9 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -70,7 +70,7 @@ type node struct {
 // outline. s is the source's loaded schema, zero when the load failed, and gives each symbol its Data.
 func NewIndex(src []byte, id location.SourceID, s schema.Schema) *SymbolIndex {
 	file, tokens, _ := parse.LexAndParse(string(src), id)
-	b := indexer{src: src, id: id, s: s}
+	b := indexer{src: src, table: source.NewText(src), id: id, s: s}
 	idx := &SymbolIndex{}
 	var parents []int
 	var flatten func(nodes []*node, parent int)
@@ -105,10 +105,11 @@ func NewIndex(src []byte, id location.SourceID, s schema.Schema) *SymbolIndex {
 }
 
 type indexer struct {
-	src  []byte
-	id   location.SourceID
-	s    schema.Schema
-	refs []ReferenceSymbol
+	table *source.Text
+	src   []byte
+	id    location.SourceID
+	s     schema.Schema
+	refs  []ReferenceSymbol
 }
 
 func (b *indexer) file(f *parse.File, tokens []parse.Token) []*node {
@@ -130,7 +131,7 @@ func (b *indexer) file(f *parse.File, tokens []parse.Token) []*node {
 		Name:      f.Name,
 		Kind:      SymbolSchema,
 		SourceID:  b.id,
-		Range:     location.Span{Source: b.id, Start: b.position(docStart(f, tokens)), End: b.position(len(b.src))},
+		Range:     location.Span{Source: b.id, Start: b.table.Position(docStart(f, tokens)), End: b.table.Position(len(b.src))},
 		Selection: f.NameSpan,
 		Detail:    fmt.Sprintf("schema %q", f.Name),
 	}, children: top}}
@@ -147,20 +148,6 @@ func docStart(f *parse.File, tokens []parse.Token) int {
 		}
 	}
 	return start
-}
-
-// position returns the position of a byte offset of the source, counted as the parser counts it.
-func (b *indexer) position(offset int) location.Position {
-	head := b.src[:offset]
-	lineStart := 0
-	line := 1
-	for i, c := range head {
-		if c == '\n' {
-			line++
-			lineStart = i + 1
-		}
-	}
-	return location.Position{Line: line, Column: utf8.RuneCount(head[lineStart:]) + 1, Offset: offset}
 }
 
 // text returns the source the span covers.

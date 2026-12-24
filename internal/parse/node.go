@@ -6,7 +6,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/expr"
-	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -71,7 +71,7 @@ func (i *Import) DeclaredAlias() (string, bool) {
 	switch {
 	case i.HasAlias:
 		return i.Alias, true
-	case i.AliasRefused || source.CheckImportPath(i.Path) != nil:
+	case i.AliasRefused || module.CheckImportPath(i.Path) != nil:
 		return "", false
 	}
 	if alias := DerivedAlias(i.Path); !IsReserved(alias) {

@@ -16,6 +16,7 @@ import (
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/jsonstring"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -40,12 +41,7 @@ type Batch struct {
 // Parse reads data and returns its elements by type name. Every valid type name whose value is an array has
 // an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
 // types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
-func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diagnostic.Result) {
-	return parseWith(ctx, source, data, newPositionTable(data))
-}
-
-// parseWith is [Parse] over the caller's position table, so a test can read what the positions cost.
-func parseWith(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diagnostic.Result) {
+func Parse(ctx context.Context, id location.SourceID, data []byte) (map[string]Batch, diagnostic.Result) {
 	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	result := make(map[string]Batch)
 
@@ -53,9 +49,9 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 	// mark. A column must be counted over data, where a multibyte rune is one column.
 	trimmed := bytes.TrimPrefix(data, byteOrderMark)
 	pc := &parseContext{
-		source:    source,
+		source:    id,
 		src:       trimmed,
-		positions: positions,
+		positions: source.NewText(data),
 		bomLen:    len(data) - len(trimmed),
 	}
 	pc.buf = jsonc.ToJSON(trimmed)
@@ -123,7 +119,7 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 			if earlier, ok := result[typeName]; ok {
 				instances = append(earlier.Elements, instances...)
 			}
-			result[typeName] = Batch{Source: source, Elements: instances}
+			result[typeName] = Batch{Source: id, Elements: instances}
 		}
 		if !readable {
 			return result, collector.Result()
@@ -161,7 +157,7 @@ type parseContext struct {
 	src       []byte // data with its byte order mark trimmed
 	buf       []byte
 	bomLen    int
-	positions *positionTable
+	positions *source.Text
 
 	// scanElement's stack, reused between elements.
 	frames []nameFrame
@@ -169,7 +165,7 @@ type parseContext struct {
 
 // spanAt returns the point span at an offset into the decoder's buffer.
 func (pc *parseContext) spanAt(bufOffset int) location.Span {
-	pos := pc.positions.positionAt(bufOffset + pc.bomLen)
+	pos := pc.positions.Position(bufOffset + pc.bomLen)
 	return location.Span{Source: pc.source, Start: pos, End: pos}
 }
 
