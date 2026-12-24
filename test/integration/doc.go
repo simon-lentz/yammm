@@ -18,10 +18,10 @@
 //
 // # Edition
 //
-// The default image is Enterprise, since NOT NULL, TYPE and NODE KEY constraints
-// are Enterprise-only. YAMMM_NEO4J_TEST_IMAGE overrides the image. On a Community
-// image the Config under test is built with the matching edition, so it emits
-// UNIQUE alone and every statement still executes.
+// The default image is Enterprise, since no other edition has a graph type.
+// YAMMM_NEO4J_TEST_IMAGE overrides the image. On a Community image the Config
+// under test is built with the matching edition, so it declares no graph type and
+// every statement still executes.
 //
 // # Module
 //

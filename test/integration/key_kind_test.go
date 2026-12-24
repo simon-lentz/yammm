@@ -9,9 +9,6 @@ import (
 	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/simon-lentz/yammm/schema"
-	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 // answer runs one statement and returns the server's refusal, or nil.
@@ -30,71 +27,6 @@ func wantAnswer(t *testing.T, ctx context.Context, stmt, code string) {
 	} else {
 		require.ErrorContains(t, err, code, stmt)
 	}
-}
-
-// An option or an older database flips a primary key between UNIQUE and NODE KEY.
-func TestKeyKindFlip_ConvergesInOneApply(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-
-	s, res := schema.LoadString(ctx, "schema \"flip\"\n\ntype Doc {\n\tid String primary\n}\n", "flip.yammm")
-	require.NoError(t, res)
-	for _, tc := range []struct {
-		name     string
-		from, to cypher.Config
-	}{
-		{"UNIQUE and NOT NULL to NODE KEY", cypher.Config{}, cypher.Config{NodeKeys: true}},
-		{"NODE KEY to UNIQUE and NOT NULL", cypher.Config{NodeKeys: true}, cypher.Config{}},
-		{"NODE KEY to a Community configuration's UNIQUE", cypher.Config{NodeKeys: true}, cypher.Config{Edition: cypher.Community}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dropAll(t, ctx)
-			applySchemaDDL(t, ctx, tc.from, s)
-
-			applyPlan(t, ctx, liveDiff(t, ctx, tc.to, s))
-			requireCleanPlan(t, liveDiff(t, ctx, tc.to, s))
-		})
-	}
-}
-
-// A UNIQUE that name pairing gives to another declaration still blocks the NODE KEY over its key.
-func TestKeyKindHolderPairedByName_ConvergesInOneApply(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-	dropAll(t, ctx)
-
-	s, res := schema.LoadString(ctx, "schema \"flip\"\n\ntype Doc {\n\tid String primary\n\tname String required\n}\n", "flip.yammm")
-	require.NoError(t, res)
-	applySchemaDDL(t, ctx, cypher.Config{}, s)
-	run(t, ctx, "DROP CONSTRAINT flip__Doc_id_unique")
-	run(t, ctx, "DROP CONSTRAINT flip__Doc_name_not_null")
-	run(t, ctx, "CREATE CONSTRAINT flip__Doc_name_not_null FOR (n:flip__Doc) REQUIRE n.id IS UNIQUE")
-
-	to := cypher.Config{NodeKeys: true}
-	applyPlan(t, ctx, liveDiff(t, ctx, to, s))
-	requireCleanPlan(t, liveDiff(t, ctx, to, s))
-}
-
-// Every drop runs before any create, so the dropped UNIQUE no longer holds the name.
-func TestDriftThatTakesAnotherDriftsName_ConvergesInOneApply(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-	dropAll(t, ctx)
-
-	s, res := schema.LoadString(ctx, "schema \"flip\"\n\ntype Doc {\n\tid String primary\n\tz Integer\n}\n", "flip.yammm")
-	require.NoError(t, res)
-	run(t, ctx, "CREATE CONSTRAINT a FOR (n:flip__Doc) REQUIRE n.z IS :: STRING")
-	run(t, ctx, "CREATE CONSTRAINT flip__Doc_z_type FOR (n:flip__Doc) REQUIRE n.id IS UNIQUE")
-
-	to := cypher.Config{NodeKeys: true}
-	applyPlan(t, ctx, liveDiff(t, ctx, to, s))
-	requireCleanPlan(t, liveDiff(t, ctx, to, s))
 }
 
 // The server refuses a UNIQUE and a NODE KEY over one label only in the same property order.
@@ -166,22 +98,4 @@ func TestIndexOverAKeyConstraint_ApplyOrder(t *testing.T) {
 			wantAnswer(t, ctx, tc.constraint, "IndexAlreadyExists")
 		})
 	}
-}
-
-// The server refuses a NODE KEY over a node that lacks a key property. A consumer that dropped the other key
-// kind first is then left with no uniqueness constraint.
-func TestNodeKeyOverANodeWithoutTheKey_ServerResponse(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	dropAll(t, ctx)
-	t.Cleanup(func() {
-		run(t, ctx, "MATCH (n:A) DETACH DELETE n")
-		dropAll(t, ctx)
-	})
-
-	run(t, ctx, "CREATE (:A {y: 1})")
-	wantAnswer(t, ctx, "CREATE CONSTRAINT k IF NOT EXISTS FOR (n:A) REQUIRE n.x IS UNIQUE", "")
-	wantAnswer(t, ctx, "DROP CONSTRAINT k", "")
-	wantAnswer(t, ctx, "CREATE CONSTRAINT k IF NOT EXISTS FOR (n:A) REQUIRE n.x IS NODE KEY", "ConstraintCreationFailed")
 }

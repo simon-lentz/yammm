@@ -299,7 +299,7 @@ func TestQueries_TakeTheConfigsLabels(t *testing.T) {
 	for label, c := range map[string]cypher.Config{
 		"app_store__": {LabelPrefix: "app_"},
 		"store_x_":    {LabelSeparator: "_x_"},
-		"store__":     {Edition: cypher.Community, TypeConstraints: cypher.NoProperties},
+		"store__":     {Edition: cypher.Community},
 	} {
 		assert.Equal(t, strings.ReplaceAll(plain, "store__", label), written(c))
 	}
@@ -354,7 +354,7 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 	}
 	none := graph.Snapshot{}
 	node, edge, warnings := neo4j.WithNodeChunkSize, neo4j.WithEdgeChunkSize, neo4j.WithWarnings(func(diagnostic.Issue) {})
-	badEdition, badTypes := cypher.Config{Edition: 9, TypeConstraints: 9}, cypher.Config{TypeConstraints: 3}
+	badEdition := cypher.Config{Edition: 9}
 	for _, tc := range []struct {
 		call   call
 		config cypher.Config
@@ -373,9 +373,6 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 		{nodes(none), badEdition, nil, "neo4j.NodeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
 		{edges(none), badEdition, nil, "neo4j.EdgeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
 		{diff, badEdition, nil, "neo4j.Diff: Config.Edition is Edition(9): want Enterprise or Community"},
-		{nodes(none), badTypes, nil, "neo4j.NodeQueries: Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
-		{edges(none), badTypes, nil, "neo4j.EdgeQueries: Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
-		{diff, badTypes, nil, "neo4j.Diff: Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
 		{nodes(none), cypher.Config{}, []neo4j.Option{node(1)}, "neo4j: zero snapshot"},
 		{edges(none), cypher.Config{}, []neo4j.Option{edge(1)}, "neo4j: zero snapshot"},
 		{nodes(snap), cypher.Config{}, []neo4j.Option{node(-1), node(1)}, ""},

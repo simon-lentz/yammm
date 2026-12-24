@@ -1,22 +1,22 @@
 // Package cypher maps a yammm schema to a Neo4j graph: the label each type is
-// written under, and the constraint and index DDL that holds the graph to the
-// schema. [github.com/simon-lentz/yammm/neo4j] holds the write path and the drift
-// diff, which take the [Config] this package defines.
+// written under, and the graph type, constraint and index DDL that holds the graph
+// to the schema. [github.com/simon-lentz/yammm/neo4j] holds the write path and the
+// drift diff, which take the [Config] this package defines.
 //
-// [Config.Constraints] and [Config.Indexes] refuse a setting that [Config.Check]
-// refuses with a plain error, and a schema with a *[diagnostic.ResultError]. A Config's
-// methods write only to values they allocate, so one Config is safe for concurrent
-// use.
+// [Config.GraphType], [Config.Constraints] and [Config.Indexes] refuse a setting
+// that [Config.Check] refuses with a plain error, and a schema with a
+// *[diagnostic.ResultError]. A Config's methods write only to values they allocate,
+// so one Config is safe for concurrent use.
 //
 // # One Schema Describes the Database
 //
 // The schema a generator, [Config.Ownership] or the neo4j diff receives describes
 // the whole database: its import closure is the set of schemas that write it. A
 // relationship type is not namespaced by schema, so every relation of the closure
-// that writes it shares its constraints. A caller whose database several schemas
+// that writes it shares its element. A caller whose database several schemas
 // write passes one schema that imports each of them. A schema that lacks one
-// writer of a shared relationship type derives that type's constraints without it,
-// and a diff of it can plan to drop a constraint the other writer relies on.
+// writer of a shared relationship type derives that type's element without it, and
+// the server can then refuse the other writer's edges.
 //
 // # Identifiers
 //
@@ -48,68 +48,48 @@
 // deleted or renamed type. A relationship type is owned while any relation of the
 // closure still writes it.
 //
-// # Constraint Generation
+// # Graph Type
 //
-// Each non-abstract type gets NOT NULL on each required property, the property
-// type constraints below, and UNIQUE on its primary key. A part type is keyed on
-// its composed path instead: UNIQUE and NOT NULL on that path's property.
+// [Config.GraphType] returns one [Element] for each label and each relationship
+// type, and an Enterprise server holds every node and edge to it. A node's element
+// holds each property to the Neo4j type that [PropertyType] gives, and a required
+// one to be present.
 //
-// No constraint holds a bound, an Enum's members, a Pattern, a UUID's form, an
-// invariant, or a relation's multiplicity or endpoint types. The validator and the
-// graph judge these, and the database does not.
+// The write path writes a relation's edges under its name as written, so a
+// relationship type is database-wide. Its element is derived from every relation
+// of the closure's non-abstract types that writes it:
 //
-// Every constraint is named {label}_{props}_{kind}, or {type}_{prop}_rel_not_null
-// and _rel_type for a relationship kind. Two constraints whose readable names
-// collide are told apart with a short deterministic digest, since under IF NOT
-// EXISTS the server silently skips a name in use.
+//   - An end holds a label when those relations have one type there. With several
+//     the end is open, since the server takes one label at an end.
+//   - An edge property's type is the union of the types that its declarations map
+//     to, as STRING | INTEGER, in the order the server reports them.
+//   - An edge property is required when every relation declares it required. When
+//     only some do, it is optional, with a [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED].
+//     A composition declares no edge property, so one that shares an association's
+//     name makes each optional.
+//   - A relationship type with two open ends and no edge property is owned and has
+//     no element, since the server refuses one that states no rule.
+//
+// No element holds a bound, an Enum's members, a Pattern, a UUID's form, an
+// invariant or a relation's multiplicity. The validator and the graph judge these,
+// and the database does not.
 //
 // Generation is all-or-nothing: one property that cannot be emitted withholds every
 // statement, since a partial script looks complete and silently drops the
 // guarantees it omits.
 //
 // Two types are valid yammm that Neo4j cannot store: a list whose element resolves to
-// a List or a Vector, and a Vector past 4,096 numbers. A property of one is refused
-// with [E_NEO4J_UNSUPPORTED_TYPE] whatever [Config.TypeConstraints] is. It is refused
-// on every type that gets constraints, the types that inherit it included, and never
-// on an abstract type. A model that must export to Neo4j represents the inner
-// collection as a part type reached by a composition.
+// a List or a Vector, and a Vector past 4,096 numbers. GraphType refuses a property
+// of one with [E_NEO4J_UNSUPPORTED_TYPE] on either edition, on every type that has a
+// label. A model that must export to Neo4j represents the inner collection as a part
+// type reached by a composition.
 //
-// # Property Type Constraints
+// # Constraint Generation
 //
-// A property type constraint, REQUIRE n.`prop` IS :: T on a node and
-// REQUIRE r.`p` IS :: T on a relationship, holds a property's stored values to the
-// Neo4j type its yammm constraint maps to, as [PropertyType] gives it.
-// [Config.TypeConstraints] selects the properties that get one.
-//
-// # Relationship Constraints
-//
-// The write path writes a relation's edges under its name as written, so a
-// relationship type is database-wide. For each relationship type T,
-// [Config.Constraints] reads every relation of the closure's non-abstract types
-// that writes it, and derives:
-//
-//   - FOR ()-[r:`T`]-() REQUIRE r.`p` IS NOT NULL, when every relation that writes
-//     T declares p required. When only some do, an edge of another can be written
-//     without p, so the NOT NULL is omitted with a
-//     [W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED].
-//   - FOR ()-[r:`T`]-() REQUIRE r.`p` IS :: <type>, for each edge property
-//     [Config.TypeConstraints] selects, where "required" means required by every
-//     relation that writes T.
-//
-// When p's declarations map to two or more Neo4j types, <type> is their union, as
-// STRING | INTEGER, so the constraint admits the edges of every relation that
-// writes T. A union's members follow the order SHOW CONSTRAINTS reports them in.
-//
-// A composition writes its relationship type with no edge property. A type only
-// compositions write is owned and derives nothing, and a composition that shares an
-// association's name keeps every NOT NULL off the type.
-//
-// # Edition Gating
-//
-// [Community] holds UNIQUE constraints only. The other kinds are omitted, and
-// [W_NEO4J_EDITION_CONSTRAINT_OMITTED] counts them. Under [Config.NodeKeys] a
-// Community primary key gets UNIQUE, the half of NODE KEY that Community supports,
-// and [W_NEO4J_NODE_KEY_UNSUPPORTED] reports it.
+// Each label gets one uniqueness constraint over its key, named
+// {label}_{props}_unique. Two constraints whose readable names collide are told
+// apart with a short deterministic digest, since under IF NOT EXISTS the server
+// silently skips a name in use.
 //
 // # Index Generation
 //
@@ -126,7 +106,7 @@
 //
 // Apply every constraint statement before every index statement. For a type
 // that is not a part, a range index over the primary key's properties in their
-// order is the index its UNIQUE or NODE KEY constraint creates. Applied after the
+// order is the index its constraint creates. Applied after the
 // constraint, its statement creates nothing and the constraint's backing index
 // serves it. Applied first, the index makes the server refuse the constraint with
 // IndexAlreadyExists.
@@ -141,6 +121,6 @@
 //
 // The supported floor is Neo4j 2026.11 with Cypher 25, the oldest that the
 // integration suite runs. Every statement a Config emits runs on it in the edition
-// the Config names. A Community server refuses the NOT NULL, type and NODE KEY
-// constraints an [Enterprise] Config emits.
+// the Config names. A Community server refuses the elements that an [Enterprise]
+// Config emits.
 package cypher

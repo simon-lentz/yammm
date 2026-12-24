@@ -206,12 +206,12 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 			},
 		},
 		{
-			note:        "by the constraint of another declaration",
-			without:     []string{"app__Doc_title_not_null"},
+			note:        "by a constraint that also blocks an element",
+			without:     []string{"e:app__Doc", "app__Doc_body_idx"},
 			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_body_idx", "NODE_PROPERTY_EXISTENCE", doc, "title")},
 			want: []string{
-				`drift c:app__Doc_title_not_null drops c:app__Doc_body_idx: a NODE_PROPERTY_EXISTENCE constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again under its own name`,
-				`drift i:app__Doc_body_idx drops c:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a NODE_PROPERTY_EXISTENCE constraint on app__Doc` + oneNamespace + anotherDeclarations,
+				`drift e:app__Doc drops c:app__Doc_body_idx: a NODE_PROPERTY_EXISTENCE constraint "app__Doc_body_idx" is on app__Doc` + besideASingle,
+				`drift i:app__Doc_body_idx drops c:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a NODE_PROPERTY_EXISTENCE constraint on app__Doc` + oneNamespace + `; drop it before this index can be created`,
 			},
 		},
 		{

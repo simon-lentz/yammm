@@ -19,9 +19,18 @@ import (
 type run func(statement string, params map[string]any) error
 
 func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(diagnostic.Issue), run run) error {
-	c := cypher.Config{Edition: cypher.Community} // the zero Config is Enterprise
+	c := cypher.Config{} // Enterprise; set Edition: cypher.Community for a Community server
 
-	constraints, err := c.Constraints(s, cypher.WithWarnings(warn))
+	elements, err := c.GraphType(s, cypher.WithWarnings(warn)) // none on Community
+	if err != nil {
+		return err
+	}
+	for _, e := range elements { // in order
+		if err := run(e.Statement, nil); err != nil {
+			return err
+		}
+	}
+	constraints, err := c.Constraints(s)
 	if err != nil {
 		return err
 	}
@@ -62,15 +71,21 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 }
 ```
 
+The DDL provisions a new database. For one that holds a graph type or constraints, run the plan of `neo4j.Diff`.
+
 Give one `cypher.Config` to the DDL, the writes and the diff.
 
 | Field | Default | Meaning |
 | ----- | ------- | ------- |
-| `Edition` | `cypher.Enterprise` | `cypher.Community` gets UNIQUE constraints only |
-| `NodeKeys` | `false` | NODE KEY in place of UNIQUE and NOT NULL |
-| `TypeConstraints` | `cypher.AllProperties` | Or `cypher.RequiredProperties`, `cypher.NoProperties` |
+| `Edition` | `cypher.Enterprise` | `cypher.Community` has no graph type: UNIQUE constraints and indexes only |
 | `LabelSeparator` | `__` | Between schema and type |
 | `LabelPrefix` | none | Before every label |
+
+What an Enterprise database then enforces:
+
+- Each property's type, each required property and each key.
+- The label at each end of a relationship, when every relation of that name has one type there.
+- Not a bound, an enum's members, a pattern, an invariant or a relation's multiplicity. The validator and the graph check those.
 
 How the graph is stored:
 
@@ -119,8 +134,9 @@ plan, err := neo4j.Diff(c, s, remoteConstraints, remoteIndexes, neo4j.WithWarnin
 if err != nil {
 	return err
 }
-k, x := plan.Constraints, plan.Indexes
-inSync := len(k.Drift)+len(k.Create)+len(k.Drop)+
+g, k, x := plan.GraphType, plan.Constraints, plan.Indexes
+inSync := len(g.Drift)+len(g.Create)+len(g.Drop)+
+	len(k.Drift)+len(k.Create)+len(k.Drop)+
 	len(x.Drift)+len(x.Create)+len(x.Drop)+len(x.Unverified) == 0
 ```
 
@@ -128,19 +144,23 @@ inSync := len(k.Drift)+len(k.Create)+len(k.Drop)+
 | --- | ------- |
 | `Match` | In the schema and the database |
 | `Create` | Missing from the database |
-| `Drop` | On a label or relationship type of the schema, of a kind it can declare, but not declared |
-| `Drift` | Blocked by other objects, named in `Blockers` |
+| `Drop` | Undeclared, on a label or relationship type of the schema: an element, a node key, a constraint of one rule, or an index of a kind it can declare |
+| `Drift` | Blocked by other objects, named in `Blockers`. An element with no blockers is altered in place |
 | `Unverified` | Indexes only: still populating, or a vector setting not reported. Not in sync |
-| `Served` | Indexes only: realised by a declared UNIQUE or NODE KEY constraint over the same properties in the same order. Never created |
-| `Excluded` | A count of the other objects, which the plan leaves alone |
+| `Served` | Indexes only: realised by a declared constraint over the same properties in the same order. Never created |
+| `Excluded` | The other objects, which the plan leaves alone |
 
-Apply a plan in this order:
+Apply a plan whole, each slice in one transaction:
 
-1. Drop every drift's `Blockers` and each `Drop` you accept, each object once. Use `cypher.DropConstraintStatement` and `cypher.DropIndexStatement`. Drop an index that has an `OwningConstraint` by dropping that constraint.
-2. Create `Constraints.Create` and the `Desired` of each constraint drift.
-3. Create `Indexes.Create` and the `Desired` of each index drift.
+```go
+for _, statements := range plan.Transactions() {
+	if err := runInOneTransaction(statements); err != nil {
+		return err
+	}
+}
+```
 
-Check the data before step 1: a constraint's create fails when existing data breaks it.
+The first slice holds every change to the graph type. When stored data breaks a rule, roll it back and the database keeps the rules it had. To change a property's type, first alter the element to hold both types, as `INTEGER | FLOAT`, and convert the values. Then plan again. Before a plan that creates a constraint again, look for nodes that share a key: the create fails on them.
 
 The schema describes the whole database. When several schemas write it, diff one schema that imports them all, or the plan drops what the others need.
 

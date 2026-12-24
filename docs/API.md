@@ -8,7 +8,7 @@ A call that can fail returns `(T, error)`, or an `error` alone when it has no va
 
 **A failure is a `*diagnostic.ResultError`.** A call that judges its input returns every Fatal and Error issue it drew as one `*diagnostic.ResultError`. Any other failure is a plain error with no diagnostic code, such as:
 
-- an option the call does not take, or an option, a `cypher.Edition` or a `cypher.TypeConstraints` outside its domain
+- an option the call does not take, or an option or a `cypher.Edition` outside its domain
 - a value or a snapshot that `neo4j` refuses, such as `neo4j.ErrUnrepresentable`
 - a failure of a call that draws no issues, such as `neo4j.CoerceParams`
 
@@ -262,17 +262,24 @@ Package `location` defines the source identities, positions and spans that issue
 
 ## Neo4j DDL and Mapping
 
-Package `schema/cypher` maps a schema to Neo4j: the label of each type, and the constraint and index statements. It returns Cypher text and imports no driver.
+Package `schema/cypher` maps a schema to Neo4j: the label of each type, and the statements for the graph type, the constraints and the indexes. It returns Cypher text and imports no driver.
 
 ```go
-c := cypher.Config{Edition: cypher.Community, LabelPrefix: "app_"}
-constraints, err := c.Constraints(s, cypher.WithWarnings(onWarning))
+c := cypher.Config{LabelPrefix: "app_"}
+elements, err := c.GraphType(s, cypher.WithWarnings(onWarning)) // none on cypher.Community
+if err != nil {
+    return fmt.Errorf("graph type: %w", err)
+}
+constraints, err := c.Constraints(s)
 if err != nil {
     return fmt.Errorf("constraints: %w", err)
 }
 indexes, err := c.Indexes(s)
 if err != nil {
     return fmt.Errorf("indexes: %w", err)
+}
+for _, e := range elements { // in this order
+    run(e.Statement)
 }
 for _, k := range constraints { // every constraint before any index
     run(k.Statement)
@@ -282,13 +289,15 @@ for _, ix := range indexes {
 }
 ```
 
+These statements provision a new database. For one that holds a graph type or constraints, run the plan of `neo4j.Diff`.
+
 Pass one `cypher.Config` to the DDL, the write path and the diff. Under another label setting, the diff does not recognise the database's objects and a write creates new nodes.
 
-Pass one schema that describes the whole database. A relationship type carries no schema name, so two schemas that declare one relation name share its constraints. When several schemas write a database, pass a schema that imports all of them.
+Pass one schema that describes the whole database. A relationship type carries no schema name, so two schemas that declare one relation name share its element. When several schemas write a database, pass a schema that imports all of them.
 
 ## Neo4j Write Path and Diff
 
-Package `neo4j` builds the queries that write a snapshot, and plans the changes that bring a database's constraints and indexes to a schema. It opens no connection. The caller runs each statement with its own driver.
+Package `neo4j` builds the queries that write a snapshot, and plans the changes that bring a database's graph type, constraints and indexes to a schema. It opens no connection. The caller runs each statement with its own driver.
 
 ```go
 nodes, err := neo4j.NodeQueries(ctx, c, snap)
@@ -326,19 +335,25 @@ if err != nil {
 }
 ```
 
-### Constraint and Index Diffing
+### Diffing and Applying a Plan
 
 ```go
 plan, err := neo4j.Diff(c, s, constraints, indexes, neo4j.WithWarnings(onWarning))
 if err != nil {
     return fmt.Errorf("diff: %w", err)
 }
-cs, ix := plan.Constraints, plan.Indexes
-inSync := len(cs.Drift)+len(cs.Create)+len(cs.Drop) == 0 &&
+gt, cs, ix := plan.GraphType, plan.Constraints, plan.Indexes
+inSync := len(gt.Drift)+len(gt.Create)+len(gt.Drop) == 0 &&
+    len(cs.Drift)+len(cs.Create)+len(cs.Drop) == 0 &&
     len(ix.Drift)+len(ix.Create)+len(ix.Drop)+len(ix.Unverified) == 0
+for _, statements := range plan.Transactions() {
+    if err := runInOneTransaction(statements); err != nil {
+        return fmt.Errorf("apply: %w", err)
+    }
+}
 ```
 
-Apply a plan whole, in the order of the package doc's Applying a Plan section: every drop, then every constraint, then every index. Each side can need a drop on the other side, so half a plan may not converge.
+Apply a plan whole, since each part can need a drop in another. The package doc's Applying a Plan section states what the data must hold first, and how to change a property's type.
 
 ## Go Source Generation
 
@@ -479,12 +494,12 @@ These rules hold for an unchanged schema and `cypher.Config`, since a database o
 - A change to the form of a part node's `_composed_key`.
 - A change to what a write removes, replaces or keeps.
 - A refusal of a schema or a value that the last release wrote.
-- A constraint or an index that is added, removed or given another type. `yammm neo4j diff` then exits 1 for a database that was in sync.
+- An element of the graph type, a constraint or an index that is added, removed or given another rule. `yammm neo4j diff` then exits 1 for a database that was in sync.
 
 #### Additive / behavioral (minor or patch, release-noted)
 
 - A constraint or an index that is renamed. `neo4j.Diff` pairs by definition, so its plan for a database that holds the old name is empty.
-- A new kind of constraint or index that a schema can declare. It is a minor release. `neo4j.Diff` can then list an undeclared object of that kind as a `Drop`, where it counted the object in `Excluded`.
+- A new kind of constraint or index that a schema can declare. It is a minor release. `neo4j.Diff` can then list an undeclared object of that kind as a `Drop`, where it listed the object in `Excluded`.
 
 #### Explicitly uncommitted
 

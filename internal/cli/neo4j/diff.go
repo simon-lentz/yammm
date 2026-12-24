@@ -19,11 +19,12 @@ import (
 func newDiffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff <schema.yammm>",
-		Short: "Compare schema constraints and indexes against a live Neo4j database",
-		Long: "Compares the constraints and indexes `yammm gen --to cypher` emits for the schema with a live database's:\n" +
+		Short: "Compare a schema's graph type, constraints and indexes against a live Neo4j database",
+		Long: "Compares the graph type, constraints and indexes `yammm gen --to cypher` emits for the schema with a live database's:\n" +
 			"matched, drifted, to-create and to-drop, and for an index also unverified (present, but still populating or not reporting its vector configuration).\n\n" +
-			"A plan with any drift, create or drop, in either half, exits 1, and outranks an unverifiable definition, " +
+			"A plan with any drift, create or drop exits 1, and outranks an unverifiable definition, " +
 			"which exits 3; a database whose constraints or indexes cannot be read exits 3; nothing is applied. " +
+			"With --script, the output is the plan as a script for cypher-shell, which applies every change to the graph type in one transaction. " +
 			"An undeclared index on a schema-owned label can be planned for a drop — declare it with @index/@@index/@vector/@fulltext/@@fulltext to keep it.",
 		Args: cobra.ExactArgs(1),
 		RunE: cli.WithDiagnostics(runDiff),
@@ -32,7 +33,8 @@ func newDiffCmd() *cobra.Command {
 	// The desired side is the script `yammm gen --to cypher` emits, so this command takes its whole flag set.
 	registerConnectionFlags(cmd)
 	cli.RegisterLabelFlags(cmd, "")
-	cli.RegisterConstraintFlags(cmd, "")
+	cli.RegisterEditionFlag(cmd, "")
+	cmd.Flags().Bool("script", false, "write the plan as a cypher-shell script instead of the report")
 
 	cli.RegisterModuleRootFlag(cmd)
 	return cmd
@@ -72,16 +74,20 @@ func runDiff(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 		}
 		return driverQueries(driver), nil
 	}
-	return diffSchema(cmd.Context(), cmd.OutOrStdout(), sink, connect, database, c, s)
+	write := reportPlan
+	if script, _ := cmd.Flags().GetBool("script"); script {
+		write = writeScript
+	}
+	return diffSchema(cmd.Context(), cmd.OutOrStdout(), sink, connect, database, c, s, write)
 }
 
 // diffSchema generates the desired side of s under c and adds its issues to sink, then connects, reads the
-// remote state and reports the plan to w. A schema the generators refuse is reported without a connection.
+// remote state and writes the plan to w. A schema the generators refuse is reported without a connection.
 func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 	connect func(context.Context) (queryRunner, error), database string,
-	c cypher.Config, s schema.Schema,
+	c cypher.Config, s schema.Schema, write func(io.Writer, neo4j.Plan) error,
 ) error {
-	_, _, generated := cli.GenerateCypher(c, s)
+	_, generated := cli.GenerateCypher(c, s)
 	sink.Add(generated)
 	if cli.Failed(generated) {
 		return cli.Exit(cli.ExitForResult(generated))
@@ -106,19 +112,25 @@ func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 		return cli.Exit(cli.ExitForResult(result))
 	}
 
-	reportPlan(w, plan)
+	if err := write(w, plan); err != nil {
+		return err
+	}
 	return cli.ExitBecause(diffExit(plan), diffReason(plan))
 }
 
 // diffReason states what [diffExit] reads in plan: the changes, or the indexes it could not verify.
 func diffReason(plan neo4j.Plan) string {
-	cs, is := plan.Constraints, plan.Indexes
-	constraints := len(cs.Drift) + len(cs.Create) + len(cs.Drop)
-	indexes := len(is.Drift) + len(is.Create) + len(is.Drop)
-	if constraints+indexes > 0 {
-		return fmt.Sprintf("the database differs from the schema: %d constraint and %d index change(s) in the plan", constraints, indexes)
+	elements, constraints, indexes := changes(plan)
+	if elements+constraints+indexes > 0 {
+		return fmt.Sprintf("the database differs from the schema: %d graph type, %d constraint and %d index change(s) in the plan", elements, constraints, indexes)
 	}
-	return fmt.Sprintf("%d index(es) could not be verified", len(is.Unverified))
+	return fmt.Sprintf("%d index(es) could not be verified", len(plan.Indexes.Unverified))
+}
+
+// changes counts the changes of each part of plan.
+func changes(plan neo4j.Plan) (elements, constraints, indexes int) {
+	gt, cs, is := plan.GraphType, plan.Constraints, plan.Indexes
+	return len(gt.Drift) + len(gt.Create) + len(gt.Drop), len(cs.Drift) + len(cs.Create) + len(cs.Drop), len(is.Drift) + len(is.Create) + len(is.Drop)
 }
 
 // remoteRowIssues keeps the issues of result that judge a remote row.
@@ -132,9 +144,34 @@ func remoteRowIssues(result diagnostic.Result) diagnostic.Result {
 	return collector.Result()
 }
 
-func reportPlan(w io.Writer, plan neo4j.Plan) {
+func reportPlan(w io.Writer, plan neo4j.Plan) error {
+	printGraphTypeDiff(w, &plan.GraphType)
 	printConstraintDiff(w, &plan.Constraints)
 	printIndexDiff(w, &plan.Indexes)
+	return nil
+}
+
+// writeScript writes the plan for cypher-shell, which runs a statement outside :begin and :commit in a
+// transaction of its own. It refuses a remote name that could act on the terminal, since an escaped one names
+// no object.
+func writeScript(w io.Writer, plan neo4j.Plan) error {
+	var b strings.Builder
+	for _, statements := range plan.Transactions() {
+		if len(statements) > 1 {
+			b.WriteString(":begin\n")
+		}
+		for _, statement := range statements {
+			if safe := termtext.String(statement); safe != statement {
+				return cli.Runtimef("no script can hold a name that could act on the terminal: %s", safe)
+			}
+			b.WriteString(statement + ";\n")
+		}
+		if len(statements) > 1 {
+			b.WriteString(":commit\n")
+		}
+	}
+	fmt.Fprint(w, b.String())
+	return nil
 }
 
 // remoteState is the constraints and the indexes the database reported.
@@ -198,11 +235,10 @@ func unreadableProjection(untyped, total int, object, query string) error {
 // diffExit maps the plan onto an exit code. Drift wins, and an unverified index must not exit 0, or a
 // drift gate would read "no drift" from a comparison that never ran.
 func diffExit(plan neo4j.Plan) int {
-	cs, is := plan.Constraints, plan.Indexes
-	if len(cs.Drift)+len(cs.Create)+len(cs.Drop)+len(is.Drift)+len(is.Create)+len(is.Drop) > 0 {
+	if elements, constraints, indexes := changes(plan); elements+constraints+indexes > 0 {
 		return cli.ExitValidation
 	}
-	if len(is.Unverified) > 0 {
+	if len(plan.Indexes.Unverified) > 0 {
 		return cli.ExitRuntime
 	}
 	return cli.ExitOK
@@ -252,6 +288,28 @@ func labelList(entityType string, labelsOrTypes []string) string {
 	return strings.Join(labelsOrTypes, "|")
 }
 
+func printGraphTypeDiff(w io.Writer, diff *neo4j.GraphTypeDiff) {
+	printMatchedLine(w, "elements", len(diff.Match))
+
+	for _, d := range diff.Drift {
+		reportLine(w, "graph type drift: %s (%s)", labelList(d.Desired.EntityType, []string{d.Desired.LabelOrType}), d.Reason)
+		printBlockers(w, "  graph type blocker: ", d.Blockers)
+	}
+
+	for _, e := range diff.Create {
+		reportLine(w, "graph type create: %s", e.Statement)
+	}
+
+	for _, e := range diff.Drop {
+		reportLine(w, "graph type drop: %s", labelList(e.EntityType, []string{e.LabelOrType}))
+	}
+
+	printDiffSummary(w, "graph type ", "element(s)", len(diff.Excluded),
+		"on a label or relationship type this schema does not declare, or under --edition community",
+		tally{len(diff.Match), "matched"}, tally{len(diff.Drift), "drifted"},
+		tally{len(diff.Create), "to create"}, tally{len(diff.Drop), "to drop"})
+}
+
 func printConstraintDiff(w io.Writer, diff *neo4j.ConstraintDiff) {
 	printMatchedLine(w, "constraints", len(diff.Match))
 
@@ -268,7 +326,7 @@ func printConstraintDiff(w io.Writer, diff *neo4j.ConstraintDiff) {
 		reportLine(w, "drop: %s (name: %s)", d.CreateStatement, d.Name)
 	}
 
-	printDiffSummary(w, "", "constraint(s)", diff.Excluded,
+	printDiffSummary(w, "", "constraint(s)", len(diff.Excluded),
 		"on a label or relationship type this schema does not declare, or of a kind it cannot express",
 		tally{len(diff.Match), "matched"}, tally{len(diff.Drift), "drifted"},
 		tally{len(diff.Create), "to create"}, tally{len(diff.Drop), "to drop"})
@@ -299,7 +357,7 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 		reportLine(w, "index served: %s (by constraint %s)", s.Desired.Name, s.Constraint.Name)
 	}
 
-	printDiffSummary(w, "index ", "index(es)", diff.Excluded,
+	printDiffSummary(w, "index ", "index(es)", len(diff.Excluded),
 		"on a label this schema does not declare, of a kind it cannot express, or backing a constraint",
 		tally{len(diff.Match), "matched"}, tally{len(diff.Drift), "drifted"},
 		tally{len(diff.Create), "to create"}, tally{len(diff.Drop), "to drop"},
@@ -324,6 +382,9 @@ func printBlockers(w io.Writer, prefix string, b neo4j.Blockers) {
 			line += fmt.Sprintf(", which backs constraint %q: drop the constraint", i.OwningConstraint)
 		}
 		reportLine(w, "%s", line)
+	}
+	for _, e := range b.Elements {
+		reportLine(w, "%selement on %s", prefix, labelList(e.EntityType, []string{e.LabelOrType}))
 	}
 }
 

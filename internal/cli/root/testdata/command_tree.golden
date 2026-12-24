@@ -31,13 +31,11 @@ yammm gen <schema.yammm>
   --module-root string default=""
   --no-class-diagram bool default="false"
   --no-class-members bool default="false"
-  --node-keys bool default="false"
   --output -o string default=""
   --package string default=""
   --prefix string default=""
   --separator string default="__"
   --to string default="" values=go|cypher|md
-  --type-constraints string default="all" values=all|required|none
 yammm help [command]
   --help -h bool default="false"
 yammm lsp
@@ -55,11 +53,10 @@ yammm neo4j diff <schema.yammm>
   --edition string default="enterprise" values=enterprise|community
   --help -h bool default="false"
   --module-root string default=""
-  --node-keys bool default="false"
   --password string default=""
   --prefix string default=""
+  --script bool default="false"
   --separator string default="__"
-  --type-constraints string default="all" values=all|required|none
   --uri string default=""
   --username string default="neo4j"
 yammm snapshot

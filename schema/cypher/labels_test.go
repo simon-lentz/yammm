@@ -179,9 +179,12 @@ func TestConfig_ARefusedIdentifierStopsEveryGenerator(t *testing.T) {
 		}
 		assert.ElementsMatch(t, details, issues[0].Details())
 
-		constraints, err := tc.c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) {
-			t.Errorf("Constraints judged on past the refusal: %v", is)
+		elements, err := tc.c.GraphType(s, cypher.WithWarnings(func(is diagnostic.Issue) {
+			t.Errorf("GraphType judged on past the refusal: %v", is)
 		}))
+		assert.Nil(t, elements)
+		assert.Equal(t, want, err)
+		constraints, err := tc.c.Constraints(s)
 		assert.Nil(t, constraints)
 		assert.Equal(t, want, err)
 		indexes, err := tc.c.Indexes(s)

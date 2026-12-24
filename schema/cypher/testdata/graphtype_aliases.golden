@@ -1,0 +1,36 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "alias_test__Product",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "email",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "price",
+        "TypeExpr": "FLOAT",
+        "Required": true
+      },
+      {
+        "Name": "code",
+        "TypeExpr": "STRING",
+        "Required": false
+      },
+      {
+        "Name": "priority",
+        "TypeExpr": "STRING",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`alias_test__Product` =\u003e {`id` :: STRING NOT NULL, `email` :: STRING NOT NULL, `price` :: FLOAT NOT NULL, `code` :: STRING, `priority` :: STRING}) }"
+  }
+]

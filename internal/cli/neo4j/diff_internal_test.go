@@ -46,17 +46,43 @@ func (s *server) run(_ context.Context, database, query string) ([]map[string]an
 // the command does.
 func diffAgainst(t *testing.T, s *server, c cypher.Config, format cli.OutputFormat, stdout, stderr io.Writer) error {
 	t.Helper()
+	return writeAgainst(t, s, c, format, stdout, stderr, reportPlan)
+}
+
+func writeAgainst(t *testing.T, s *server, c cypher.Config, format cli.OutputFormat, stdout, stderr io.Writer,
+	write func(io.Writer, neo4j.Plan) error,
+) error {
+	t.Helper()
 	schemaOf, err := schema.Load(t.Context(), "../testdata/valid.yammm")
 	require.NoError(t, err)
 	connect := func(context.Context) (queryRunner, error) { return s.run, nil }
 	sink := cli.NewDiagnosticSink(stderr, format, true, false)
-	return sink.Close(diffSchema(t.Context(), stdout, sink, connect, "analytics", c, schemaOf))
+	return sink.Close(diffSchema(t.Context(), stdout, sink, connect, "analytics", c, schemaOf, write))
 }
 
 func nodeRow(name, typ, label, property string) map[string]any {
 	return map[string]any{
 		"name": name, "type": typ, "entityType": "NODE",
-		"labelsOrTypes": []any{label}, "properties": []any{property}, "state": "ONLINE",
+		"labelsOrTypes": []any{label}, "properties": []any{property}, "state": "ONLINE", "classification": "undesignated",
+	}
+}
+
+// inSync is the constraint rows of a database that holds the shared schema, and one row of another.
+func inSync() []map[string]any {
+	rule := func(typ, property, propertyType string) map[string]any {
+		row := nodeRow("constraint_"+typ+property, typ, "test__Person", property)
+		row["classification"], row["propertyType"] = "dependent", propertyType
+		return row
+	}
+	return []map[string]any{
+		nodeRow("test__Person_id_unique", "NODE_PROPERTY_UNIQUENESS", "test__Person", "id"),
+		rule("NODE_PROPERTY_EXISTENCE", "id", ""), rule("NODE_PROPERTY_TYPE", "id", "STRING"),
+		rule("NODE_PROPERTY_EXISTENCE", "name", ""), rule("NODE_PROPERTY_TYPE", "name", "STRING"),
+		rule("NODE_PROPERTY_TYPE", "age", "INTEGER"),
+		{
+			"name": "WRITTEN_BY_since", "type": "RELATIONSHIP_PROPERTY_EXISTENCE", "entityType": "RELATIONSHIP",
+			"labelsOrTypes": []any{"WRITTEN_BY"}, "properties": []any{"since"}, "classification": "independent",
+		},
 	}
 }
 
@@ -64,7 +90,12 @@ const (
 	noConstraints = "\nsummary: 0 matched, 0 drifted, 0 to create, 0 to drop (total: 0)\n"
 	noIndexes     = "\nindex summary: 0 matched, 0 drifted, 0 to create, 0 to drop, 0 unverified, 0 served by a constraint (total: 0)\n"
 
-	omitted = "warning[W_NEO4J_EDITION_CONSTRAINT_OMITTED]: the target Neo4j edition cannot hold 5 of 6 constraints; omitting 2 NOT NULL, 3 PROPERTY_TYPE\n"
+	noElements = "\ngraph type summary: 0 matched, 0 drifted, 0 to create, 0 to drop (total: 0)\n"
+
+	omitted = "warning[W_NEO4J_EDITION_CONSTRAINT_OMITTED]: the target Neo4j edition has no graph type; omitting 1 element(s)\n"
+
+	addPerson = "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`test__Person` => {`id` :: STRING NOT NULL, `name` :: STRING NOT NULL, `age` :: INTEGER}) }"
+	personKey = "CREATE CONSTRAINT `test__Person_id_unique` IF NOT EXISTS FOR (n:`test__Person`) REQUIRE n.`id` IS UNIQUE"
 )
 
 func TestDiffSchema_ADatabaseInSync(t *testing.T) {
@@ -72,15 +103,7 @@ func TestDiffSchema_ADatabaseInSync(t *testing.T) {
 	backing := nodeRow("test__Person_id_unique", "RANGE", "test__Person", "id")
 	backing["owningConstraint"] = "test__Person_id_unique"
 	s := &server{
-		constraints: reply{rows: []map[string]any{
-			nodeRow("test__Person_id_unique", "NODE_PROPERTY_UNIQUENESS", "test__Person", "id"),
-			nodeRow("test__Person_id_not_null", "NODE_PROPERTY_EXISTENCE", "test__Person", "id"),
-			nodeRow("test__Person_name_not_null", "NODE_PROPERTY_EXISTENCE", "test__Person", "name"),
-			{
-				"name": "WRITTEN_BY_since", "type": "RELATIONSHIP_PROPERTY_EXISTENCE", "entityType": "RELATIONSHIP",
-				"labelsOrTypes": []any{"WRITTEN_BY"}, "properties": []any{"since"},
-			},
-		}},
+		constraints: reply{rows: inSync()},
 		indexes: reply{rows: []map[string]any{
 			backing,
 			nodeRow("a", "RANGE", "other__U", "q"),
@@ -92,10 +115,13 @@ func TestDiffSchema_ADatabaseInSync(t *testing.T) {
 		}},
 	}
 	var stdout, stderr bytes.Buffer
-	require.NoError(t, diffAgainst(t, s, cypher.Config{TypeConstraints: cypher.NoProperties}, cli.FormatText, &stdout, &stderr))
-	assert.Equal(t, `matched: 3 constraints
+	require.NoError(t, diffAgainst(t, s, cypher.Config{}, cli.FormatText, &stdout, &stderr))
+	assert.Equal(t, `matched: 1 elements
 
-summary: 3 matched, 0 drifted, 0 to create, 0 to drop (total: 3)
+graph type summary: 1 matched, 0 drifted, 0 to create, 0 to drop (total: 1)
+matched: 1 constraints
+
+summary: 1 matched, 0 drifted, 0 to create, 0 to drop (total: 1)
 note: 1 database constraint(s) were not compared — on a label or relationship type this schema does not declare, or of a kind it cannot express
 `+noIndexes+`index note: 7 database index(es) were not compared — on a label this schema does not declare, of a kind it cannot express, or backing a constraint
 `, stdout.String())
@@ -108,8 +134,50 @@ func TestDiffSchema_WritesEachWarningOnceBeforeThePlan(t *testing.T) {
 	var out bytes.Buffer
 	err := diffAgainst(t, &server{}, cypher.Config{Edition: cypher.Community}, cli.FormatText, &out, &out)
 	assert.Equal(t, cli.ExitValidation, cli.ExitForError(err))
-	assert.Equal(t, omitted+"create: CREATE CONSTRAINT `test__Person_id_unique` IF NOT EXISTS FOR (n:`test__Person`) REQUIRE n.`id` IS UNIQUE\n"+
+	assert.Equal(t, omitted+noElements+"create: "+personKey+"\n"+
 		"\nsummary: 0 matched, 0 drifted, 1 to create, 0 to drop (total: 1)\n"+noIndexes, out.String())
+}
+
+// cypher-shell runs a statement outside :begin and :commit in a transaction of its own.
+func TestDiffSchema_WritesThePlanAsAScript(t *testing.T) {
+	t.Parallel()
+	typed := nodeRow("age", "NODE_PROPERTY_TYPE", "test__Person", "age")
+	typed["classification"], typed["propertyType"] = "independent", "INTEGER"
+	hostile := nodeRow("x\x1b[2J", "NODE_PROPERTY_EXISTENCE", "test__Person", "age")
+	hostile["classification"] = "independent"
+	for _, tt := range []struct {
+		name           string
+		constraints    []map[string]any
+		code           int
+		stdout, stderr string
+	}{
+		{"nothing to change", inSync(), cli.ExitOK, "", ""},
+		{"a new database", nil, cli.ExitValidation, addPerson + ";\n" + personKey + ";\n", ""},
+		{
+			"several changes in one transaction",
+			[]map[string]any{typed},
+			cli.ExitValidation,
+			":begin\nDROP CONSTRAINT `age` IF EXISTS;\n" + addPerson + ";\n:commit\n" + personKey + ";\n", "",
+		},
+		{
+			"a name that could act on the terminal",
+			[]map[string]any{hostile},
+			cli.ExitRuntime,
+			"", "error: no script can hold a name that could act on the terminal: DROP CONSTRAINT `x␛[2J` IF EXISTS\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			err := writeAgainst(t, &server{constraints: reply{rows: tt.constraints}}, cypher.Config{}, cli.FormatText, &stdout, &stderr, writeScript)
+			assert.Equal(t, tt.code, cli.ExitForError(err))
+			if err != nil {
+				cli.ReportError(&stderr, err)
+			}
+			assert.Equal(t, tt.stdout, stdout.String())
+			assert.Equal(t, tt.stderr, stderr.String())
+		})
+	}
 }
 
 // No diagnostic states the drift, so the document must.
@@ -121,7 +189,7 @@ func TestDiffSchema_TheJSONDocumentStatesTheDrift(t *testing.T) {
 	assert.JSONEq(t, `{"issues": [{
 		"severity": "error",
 		"code": "E_COMMAND_FAILED",
-		"message": "the database differs from the schema: 6 constraint and 0 index change(s) in the plan",
+		"message": "the database differs from the schema: 1 graph type, 1 constraint and 0 index change(s) in the plan",
 		"details": [{"key": "exit_code", "value": "1"}]
 	}]}`, stderr.String())
 }
@@ -191,8 +259,8 @@ func TestDiffSchema_AFailedReadExitsRuntime(t *testing.T) {
 
 func TestDiffExit_AndItsReason(t *testing.T) {
 	t.Parallel()
-	changes := func(constraints, indexes int) string {
-		return fmt.Sprintf("the database differs from the schema: %d constraint and %d index change(s) in the plan", constraints, indexes)
+	changes := func(elements, constraints, indexes int) string {
+		return fmt.Sprintf("the database differs from the schema: %d graph type, %d constraint and %d index change(s) in the plan", elements, constraints, indexes)
 	}
 	for _, tt := range []struct {
 		name   string
@@ -203,15 +271,18 @@ func TestDiffExit_AndItsReason(t *testing.T) {
 		{"an empty plan", neo4j.Plan{}, cli.ExitOK, ""},
 		{
 			"excluded objects alone",
-			neo4j.Plan{Constraints: neo4j.ConstraintDiff{Excluded: 2}, Indexes: neo4j.IndexDiff{Excluded: 3}},
+			neo4j.Plan{GraphType: neo4j.GraphTypeDiff{Excluded: make([]neo4j.RemoteElement, 1)}, Constraints: neo4j.ConstraintDiff{Excluded: make([]neo4j.RemoteConstraint, 2)}, Indexes: neo4j.IndexDiff{Excluded: make([]neo4j.RemoteIndex, 3)}},
 			cli.ExitOK, "",
 		},
-		{"a constraint drift", neo4j.Plan{Constraints: neo4j.ConstraintDiff{Drift: []neo4j.ConstraintDrift{{}}}}, cli.ExitValidation, changes(1, 0)},
-		{"a constraint create", neo4j.Plan{Constraints: neo4j.ConstraintDiff{Create: []cypher.Constraint{{}}}}, cli.ExitValidation, changes(1, 0)},
-		{"a constraint drop", neo4j.Plan{Constraints: neo4j.ConstraintDiff{Drop: []neo4j.RemoteConstraint{{}}}}, cli.ExitValidation, changes(1, 0)},
-		{"an index drift", neo4j.Plan{Indexes: neo4j.IndexDiff{Drift: []neo4j.IndexDrift{{}}}}, cli.ExitValidation, changes(0, 1)},
-		{"an index create", neo4j.Plan{Indexes: neo4j.IndexDiff{Create: []cypher.Index{{}}}}, cli.ExitValidation, changes(0, 1)},
-		{"an index drop", neo4j.Plan{Indexes: neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{}}}}, cli.ExitValidation, changes(0, 1)},
+		{"an element drift", neo4j.Plan{GraphType: neo4j.GraphTypeDiff{Drift: []neo4j.ElementDrift{{}}}}, cli.ExitValidation, changes(1, 0, 0)},
+		{"an element create", neo4j.Plan{GraphType: neo4j.GraphTypeDiff{Create: []cypher.Element{{}}}}, cli.ExitValidation, changes(1, 0, 0)},
+		{"an element drop", neo4j.Plan{GraphType: neo4j.GraphTypeDiff{Drop: []neo4j.RemoteElement{{}}}}, cli.ExitValidation, changes(1, 0, 0)},
+		{"a constraint drift", neo4j.Plan{Constraints: neo4j.ConstraintDiff{Drift: []neo4j.ConstraintDrift{{}}}}, cli.ExitValidation, changes(0, 1, 0)},
+		{"a constraint create", neo4j.Plan{Constraints: neo4j.ConstraintDiff{Create: []cypher.Constraint{{}}}}, cli.ExitValidation, changes(0, 1, 0)},
+		{"a constraint drop", neo4j.Plan{Constraints: neo4j.ConstraintDiff{Drop: []neo4j.RemoteConstraint{{}}}}, cli.ExitValidation, changes(0, 1, 0)},
+		{"an index drift", neo4j.Plan{Indexes: neo4j.IndexDiff{Drift: []neo4j.IndexDrift{{}}}}, cli.ExitValidation, changes(0, 0, 1)},
+		{"an index create", neo4j.Plan{Indexes: neo4j.IndexDiff{Create: []cypher.Index{{}}}}, cli.ExitValidation, changes(0, 0, 1)},
+		{"an index drop", neo4j.Plan{Indexes: neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{}}}}, cli.ExitValidation, changes(0, 0, 1)},
 		{
 			"unverified indexes",
 			neo4j.Plan{Indexes: neo4j.IndexDiff{Unverified: []neo4j.IndexUnverified{{}, {}}}},
@@ -223,7 +294,7 @@ func TestDiffExit_AndItsReason(t *testing.T) {
 				Constraints: neo4j.ConstraintDiff{Create: []cypher.Constraint{{}, {}}, Drop: []neo4j.RemoteConstraint{{}}},
 				Indexes:     neo4j.IndexDiff{Drift: []neo4j.IndexDrift{{}}, Unverified: []neo4j.IndexUnverified{{}}},
 			},
-			cli.ExitValidation, changes(3, 1),
+			cli.ExitValidation, changes(0, 3, 1),
 		},
 		{
 			"a constraint drift outranks an unverified index",
@@ -231,12 +302,12 @@ func TestDiffExit_AndItsReason(t *testing.T) {
 				Constraints: neo4j.ConstraintDiff{Drift: []neo4j.ConstraintDrift{{}}},
 				Indexes:     neo4j.IndexDiff{Unverified: []neo4j.IndexUnverified{{}}},
 			},
-			cli.ExitValidation, changes(1, 0),
+			cli.ExitValidation, changes(0, 1, 0),
 		},
 		{
 			"an index drop outranks an unverified index",
 			neo4j.Plan{Indexes: neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{}}, Unverified: []neo4j.IndexUnverified{{}}}},
-			cli.ExitValidation, changes(0, 1),
+			cli.ExitValidation, changes(0, 0, 1),
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -267,16 +338,29 @@ func TestReportPlan(t *testing.T) {
 		plan neo4j.Plan
 		want string
 	}{
-		{"an empty plan", neo4j.Plan{}, noConstraints + noIndexes},
+		{"an empty plan", neo4j.Plan{}, noElements + noConstraints + noIndexes},
 		{
 			"every bucket",
 			neo4j.Plan{
+				GraphType: neo4j.GraphTypeDiff{
+					Match: []cypher.Element{{}},
+					Drift: []neo4j.ElementDrift{
+						{Desired: cypher.Element{EntityType: "NODE", LabelOrType: "app__T"}, Reason: "the type of x is STRING"},
+						{Desired: cypher.Element{EntityType: "RELATIONSHIP", LabelOrType: "R"}, Reason: "blocked", Blockers: neo4j.Blockers{
+							Constraints: []neo4j.RemoteConstraint{{Name: "r", Type: "RELATIONSHIP_PROPERTY_TYPE", EntityType: "RELATIONSHIP", LabelsOrTypes: []string{"R"}, Properties: []string{"x"}}},
+							Elements:    []neo4j.RemoteElement{{EntityType: "NODE", LabelOrType: "other"}, {EntityType: "RELATIONSHIP", LabelOrType: "S"}},
+						}},
+					},
+					Create:   []cypher.Element{{Statement: "ADD e"}},
+					Drop:     []neo4j.RemoteElement{{EntityType: "RELATIONSHIP", LabelOrType: "Q"}},
+					Excluded: make([]neo4j.RemoteElement, 3),
+				},
 				Constraints: neo4j.ConstraintDiff{
 					Match:    []neo4j.ConstraintMatch{{Desired: cypher.Constraint{Name: "c1"}}},
 					Drift:    []neo4j.ConstraintDrift{{Desired: cypher.Constraint{Name: "c2"}, Reason: "type mismatch", Blockers: neo4j.Blockers{Constraints: []neo4j.RemoteConstraint{node("c2", "NODE_PROPERTY_TYPE", "x")}}}},
 					Create:   []cypher.Constraint{{Statement: "CREATE CONSTRAINT c3"}, {Statement: "CREATE CONSTRAINT c4"}},
 					Drop:     []neo4j.RemoteConstraint{{Name: "c5", CreateStatement: "CREATE CONSTRAINT c5"}},
-					Excluded: 1,
+					Excluded: make([]neo4j.RemoteConstraint, 1),
 				},
 				Indexes: neo4j.IndexDiff{
 					Match:  []neo4j.IndexMatch{{Desired: cypher.Index{Name: "i1"}}},
@@ -288,10 +372,21 @@ func TestReportPlan(t *testing.T) {
 						{Desired: cypher.Index{Name: "i6"}, Reason: "still populating"},
 					},
 					Served:   []neo4j.IndexServed{{Desired: cypher.Index{Name: "i7"}, Constraint: cypher.Constraint{Name: "c1"}}},
-					Excluded: 2,
+					Excluded: make([]neo4j.RemoteIndex, 2),
 				},
 			},
-			`matched: 1 constraints
+			`matched: 1 elements
+graph type drift: app__T (the type of x is STRING)
+graph type drift: relationship type R (blocked)
+  graph type blocker: RELATIONSHIP_PROPERTY_TYPE constraint "r" on relationship type R(x)
+  graph type blocker: element on other
+  graph type blocker: element on relationship type S
+graph type create: ADD e
+graph type drop: relationship type Q
+
+graph type summary: 1 matched, 2 drifted, 1 to create, 1 to drop (total: 5)
+graph type note: 3 database element(s) were not compared — on a label or relationship type this schema does not declare, or under --edition community
+matched: 1 constraints
 drift: c2 (type mismatch)
   blocker: NODE_PROPERTY_TYPE constraint "c2" on app__T(x)
 create: CREATE CONSTRAINT c3
@@ -336,7 +431,7 @@ index note: 2 index(es) could not be fully verified
 					}},
 				}},
 			},
-			`drift: c1 (r1)
+			noElements + `drift: c1 (r1)
   blocker: NODE_KEY constraint "c1" on app__T(a, b)
   blocker: FULLTEXT index "multi" on app__T|app__U(a)
   blocker: RANGE index "k" on app__T(a, b), which backs constraint "k": drop the constraint
@@ -371,7 +466,7 @@ index summary: 0 matched, 2 drifted, 0 to create, 0 to drop, 0 unverified, 0 ser
 					},
 				},
 			}}}},
-			`drift: c1 (r)
+			noElements + `drift: c1 (r)
   blocker: NODE_KEY constraint "key" on no label(a)
   blocker: RELATIONSHIP_PROPERTY_TYPE constraint "rel" on relationship type OTHER(title)
   blocker: LOOKUP index "lookup" on no label()
@@ -397,7 +492,7 @@ summary: 0 matched, 1 drifted, 0 to create, 0 to drop (total: 1)
 					Unverified: []neo4j.IndexUnverified{{Desired: cypher.Index{Name: "i2"}, Reason: hostile}},
 				},
 			},
-			`drift: c1 (x␛[2J␊forged: line)
+			noElements + `drift: c1 (x␛[2J␊forged: line)
   blocker: NODE_PROPERTY_UNIQUENESS constraint "x\x1b[2J\nforged: line" on x␛[2J␊forged: line(id)
 drop: x␛[2J␊forged: line (name: x␛[2J␊forged: line)
 
@@ -415,7 +510,7 @@ index note: 1 index(es) could not be fully verified
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			reportPlan(&out, tt.plan)
+			require.NoError(t, reportPlan(&out, tt.plan))
 			assert.Equal(t, tt.want, out.String())
 		})
 	}

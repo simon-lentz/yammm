@@ -1,0 +1,91 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "rel_test__Person",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`rel_test__Person` =\u003e {`id` :: STRING NOT NULL}) }"
+  },
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "rel_test__Company",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`rel_test__Company` =\u003e {`id` :: STRING NOT NULL}) }"
+  },
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "rel_test__Agency",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`rel_test__Agency` =\u003e {`id` :: STRING NOT NULL}) }"
+  },
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "rel_test__Org",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`rel_test__Org` =\u003e {`id` :: STRING NOT NULL}) }"
+  },
+  {
+    "EntityType": "RELATIONSHIP",
+    "LabelOrType": "EMPLOYS",
+    "Source": "",
+    "Target": "rel_test__Person",
+    "Properties": [
+      {
+        "Name": "since",
+        "TypeExpr": "DATE",
+        "Required": true
+      },
+      {
+        "Name": "title",
+        "TypeExpr": "STRING",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { ()-[:`EMPLOYS` =\u003e {`since` :: DATE NOT NULL, `title` :: STRING}]-\u003e(:`rel_test__Person` =\u003e) }"
+  },
+  {
+    "EntityType": "RELATIONSHIP",
+    "LabelOrType": "FUNDS",
+    "Source": "rel_test__Org",
+    "Target": "rel_test__Company",
+    "Properties": [
+      {
+        "Name": "amount",
+        "TypeExpr": "INTEGER",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`rel_test__Org` =\u003e)-[:`FUNDS` =\u003e {`amount` :: INTEGER NOT NULL}]-\u003e(:`rel_test__Company` =\u003e) }"
+  }
+]

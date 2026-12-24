@@ -13,35 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// A NOT NULL follows only where every relation that writes the type requires the property. title is required
-// in one declaration and optional in the other, so neither its NOT NULL nor its type counts as required.
-func TestConstraints_RelationshipConstraintsReadEveryDeclaration(t *testing.T) {
-	t.Parallel()
-	const (
-		since      = "CREATE CONSTRAINT `EMPLOYS_since_rel_not_null` IF NOT EXISTS FOR ()-[r:`EMPLOYS`]-() REQUIRE r.`since` IS NOT NULL"
-		sinceType  = "CREATE CONSTRAINT `EMPLOYS_since_rel_type` IF NOT EXISTS FOR ()-[r:`EMPLOYS`]-() REQUIRE r.`since` IS :: DATE"
-		titleType  = "CREATE CONSTRAINT `EMPLOYS_title_rel_type` IF NOT EXISTS FOR ()-[r:`EMPLOYS`]-() REQUIRE r.`title` IS :: STRING"
-		amount     = "CREATE CONSTRAINT `FUNDS_amount_rel_not_null` IF NOT EXISTS FOR ()-[r:`FUNDS`]-() REQUIRE r.`amount` IS NOT NULL"
-		amountType = "CREATE CONSTRAINT `FUNDS_amount_rel_type` IF NOT EXISTS FOR ()-[r:`FUNDS`]-() REQUIRE r.`amount` IS :: INTEGER"
-	)
-	s := loadFixture(t, "relationships")
-	for name, tc := range map[string]struct {
-		c    cypher.Config
-		want []string
-	}{
-		"all properties":      {cypher.Config{}, []string{since, sinceType, titleType, amount, amountType}},
-		"required properties": {cypher.Config{TypeConstraints: cypher.RequiredProperties}, []string{since, sinceType, amount, amountType}},
-		"no properties":       {cypher.Config{TypeConstraints: cypher.NoProperties}, []string{since, amount}},
-		"community":           {cypher.Config{Edition: cypher.Community}, nil},
-	} {
-		constraints, _ := constraintsOf(t, tc.c, s)
-		assert.Equal(t, tc.want, relationshipStatements(constraints), name)
-		if n := len(tc.want); n > 0 {
-			assert.Len(t, relationshipStatements(constraints[len(constraints)-n:]), n, "%s: the relationship constraints come last", name)
-		}
-	}
-}
-
 // writers is a schema whose types A, B and so on each write KNOWS as one of relations gives it.
 func writers(relations ...string) string {
 	var src strings.Builder
@@ -52,28 +23,19 @@ func writers(relations ...string) string {
 	return src.String()
 }
 
-func TestConstraints_ASharedRelationshipTypeFitsEveryWriter(t *testing.T) {
+func TestGraphType_ASharedRelationshipTypeFitsEveryWriter(t *testing.T) {
 	t.Parallel()
 	const to = "--> KNOWS (_:many) P"
 	for _, tc := range []struct {
 		name      string
 		relations []string
-		c         cypher.Config
-		want      []string
+		want      string // the rule of since, or "" for none
 		omitted   string // what the omission warning says of the first relation that does not require since
 	}{
 		{
 			"two types take their union",
 			[]string{to + " { since Integer required }", to + " { since Float required }"},
-			cypher.Config{TypeConstraints: cypher.RequiredProperties},
-			[]string{"IS NOT NULL", "IS :: INTEGER | FLOAT"},
-			"",
-		},
-		{
-			"a union without type constraints",
-			[]string{to + " { since Integer required }", to + " { since Float required }"},
-			cypher.Config{TypeConstraints: cypher.NoProperties},
-			[]string{"IS NOT NULL"},
+			"INTEGER NOT NULL | FLOAT NOT NULL",
 			"",
 		},
 		{
@@ -81,57 +43,34 @@ func TestConstraints_ASharedRelationshipTypeFitsEveryWriter(t *testing.T) {
 			[]string{
 				to + " { since Timestamp required }", to + " { since Date required }", to + " { since Float required }",
 				to + " { since Integer required }", to + " { since Pattern[\"^a\"] required }", to + " { since Enum[\"x\", \"y\"] required }",
-				to + " { since UUID required }", to + " { since String required }", to + " { since Boolean required }",
+				to + " { since UUID required }", to + " { since String }", to + " { since Boolean required }",
 			},
-			cypher.Config{},
-			[]string{"IS NOT NULL", "IS :: BOOLEAN | STRING | INTEGER | FLOAT | DATE | ZONED DATETIME"},
-			"",
+			"BOOLEAN | STRING | INTEGER | FLOAT | DATE | ZONED DATETIME",
+			`declared on type "H" holds it optional`,
 		},
 		{
 			"a property no relation requires",
 			[]string{to + " { since Date }", to + " { since String }"},
-			cypher.Config{},
-			[]string{"IS :: STRING | DATE"},
+			"STRING | DATE",
 			"",
 		},
 		{
 			"a relation without the property",
 			[]string{to + " { since Date required }", to},
-			cypher.Config{},
-			[]string{"IS :: DATE"},
+			"DATE",
 			`declared on type "B" does not declare it`,
-		},
-		{
-			"a composition under an association's name",
-			[]string{to + " { since Date required }", "*-> KNOWS (_:many) Q"},
-			cypher.Config{},
-			[]string{"IS :: DATE"},
-			`declared on type "B" does not declare it`,
-		},
-		{
-			"no type either where the type does not require the property",
-			[]string{to + " { since Date required }", to + " { since Date }", to + " { since Date required }"},
-			cypher.Config{TypeConstraints: cypher.RequiredProperties},
-			nil, `declared on type "B" holds it optional`,
 		},
 		{
 			"a union keeps the warning",
 			[]string{to + " { since Date required }", to + " { since String }", to + " { since Integer required }"},
-			cypher.Config{},
-			[]string{"IS :: STRING | INTEGER | DATE"},
+			"STRING | INTEGER | DATE",
 			`declared on type "B" holds it optional`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			constraints, warnings := constraintsOf(t, tc.c, loadString(t, writers(tc.relations...)))
-			var got []string
-			for _, statement := range relationshipStatements(constraints) {
-				_, required, ok := strings.Cut(statement, " FOR ()-[r:`KNOWS`]-() REQUIRE r.`since` ")
-				assert.True(t, ok, statement)
-				got = append(got, required)
-			}
-			assert.Equal(t, tc.want, got)
+			elements, warnings := graphTypeOf(t, cypher.Config{}, loadString(t, writers(tc.relations...)))
+			assert.Equal(t, []string{"()-[:`KNOWS` => {`since` :: " + tc.want + "}]->(:`s__P` =>)"}, patterns(t, elements, "RELATIONSHIP"))
 			if tc.omitted == "" {
 				assert.Empty(t, warnings)
 				return
@@ -144,14 +83,60 @@ func TestConstraints_ASharedRelationshipTypeFitsEveryWriter(t *testing.T) {
 	}
 }
 
-func TestConstraints_TheOmissionWarningPointsAtBothDeclarations(t *testing.T) {
+// The server takes one label at an end, and refuses an element that states no rule.
+func TestGraphType_AnEndWithSeveralTypesStaysOpen(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, src string
+		want      []string
+	}{
+		{
+			"one type at each end",
+			"type A {\n id String primary\n --> R (_) A\n}\n",
+			[]string{"(:`s__A` =>)-[:`R` =>]->(:`s__A` =>)"},
+		},
+		{
+			"two sources",
+			"type A {\n id String primary\n --> R (_) A\n}\ntype B {\n id String primary\n --> R (_) A\n}\n",
+			[]string{"()-[:`R` =>]->(:`s__A` =>)"},
+		},
+		{
+			"two sources that inherit one relation",
+			"abstract type Q {\n id String primary\n --> R (_) A\n}\ntype A extends Q { }\ntype B extends Q { }\n",
+			[]string{"()-[:`R` =>]->(:`s__A` =>)"},
+		},
+		{
+			"two targets",
+			"type A {\n id String primary\n *-> R (_:many) P\n --> S (_) A { x String }\n}\npart type P {\n k String primary\n *-> R (_:many) P\n}\n",
+			[]string{"(:`s__A` =>)-[:`S` => {`x` :: STRING}]->(:`s__A` =>)", "()-[:`R` =>]->(:`s__P` =>)"},
+		},
+		{
+			"several at both",
+			"type A {\n id String primary\n --> R (_) A\n}\ntype B {\n id String primary\n --> R (_) B\n}\n",
+			nil,
+		},
+		{
+			"several at both, and a property",
+			"type A {\n id String primary\n --> R (_) A { x String required }\n}\ntype B {\n id String primary\n --> R (_) B { x String required }\n}\n",
+			[]string{"()-[:`R` => {`x` :: STRING NOT NULL}]->()"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			elements, _ := graphTypeOf(t, cypher.Config{}, loadString(t, "schema \"s\"\n"+tc.src))
+			assert.Equal(t, tc.want, patterns(t, elements, "RELATIONSHIP"))
+		})
+	}
+}
+
+func TestGraphType_TheOmissionWarningPointsAtBothDeclarations(t *testing.T) {
 	t.Parallel()
 	s := loadString(t, writers(
 		"--> KNOWS (_:many) P { since Date required }",
 		"--> KNOWS (_:many) P { since Date }",
 		"--> KNOWS (_:many) P { since Date required }",
 	))
-	_, warnings := constraintsOf(t, cypher.Config{}, s)
+	_, warnings := graphTypeOf(t, cypher.Config{}, s)
 	require.Len(t, warnings, 1)
 	w := warnings[0]
 	assert.Equal(t, diagnostic.Warning, w.Severity())
@@ -169,9 +154,9 @@ func TestConstraints_TheOmissionWarningPointsAtBothDeclarations(t *testing.T) {
 }
 
 // Person inherits KNOWS from the imported type lib.Contact, which declares it.
-func TestConstraints_TheOmissionWarningNamesAnImportedOwnerAsTheSchemaReadsIt(t *testing.T) {
+func TestGraphType_TheOmissionWarningNamesAnImportedOwnerAsTheSchemaReadsIt(t *testing.T) {
 	t.Parallel()
-	_, warnings := constraintsOf(t, cypher.Config{}, loadFixture(t, "imports/main"))
+	_, warnings := graphTypeOf(t, cypher.Config{}, loadFixture(t, "imports/main"))
 	require.Len(t, warnings, 1)
 	assert.Equal(t, cypher.W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED, warnings[0].Code())
 	assert.Contains(t, warnings[0].Message(), `declared on type "lib.Contact" does not declare it`)

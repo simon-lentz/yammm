@@ -120,6 +120,7 @@ func TestKeywordNames_RoundTripThroughTheServer(t *testing.T) {
 		for i, word := range []string{"MATCH", "NULL"} {
 			kc := newKeywordCase(i, word, spelled)
 			t.Run(fmt.Sprintf("spelled=%t/%s", spelled, word), func(t *testing.T) {
+				wipe()
 				roundTripKeywordCase(t, ctx, kc, spelled)
 			})
 		}
@@ -141,16 +142,7 @@ func roundTripKeywordCase(t *testing.T, ctx context.Context, kc keywordCase, spe
 		require.Equal(t, kc.relName, label(kc.typeName))
 	}
 
-	constraints, err := c.Constraints(s)
-	require.NoError(t, err)
-	indexes, err := c.Indexes(s)
-	require.NoError(t, err)
-	for _, con := range constraints {
-		run(t, ctx, con.Statement)
-	}
-	for _, idx := range indexes {
-		run(t, ctx, idx.Statement)
-	}
+	applySchemaDDL(t, ctx, c, s)
 
 	rel := strings.ToLower(kc.relName)
 	data := map[string][]map[string]any{
@@ -224,19 +216,24 @@ func roundTripKeywordCase(t *testing.T, ctx context.Context, kc keywordCase, spe
 		out := map[string]object{}
 		for _, rec := range query(t, ctx, show) {
 			name, _ := rec["name"].(string)
-			if rec["labelsOrTypes"] == nil {
+			if rec["labelsOrTypes"] == nil || rec["properties"] == nil {
 				continue
 			}
 			out[name] = object{stringList(t, rec["labelsOrTypes"]), stringList(t, rec["properties"])}
 		}
 		return out
 	}
+	constraints, err := c.Constraints(s)
+	require.NoError(t, err)
 	remoteConstraints := held("SHOW CONSTRAINTS YIELD name, labelsOrTypes, properties")
 	for _, con := range constraints {
-		assert.Equal(t, object{[]string{con.LabelOrType}, con.Properties}, remoteConstraints[con.Name], con.Statement)
+		assert.Equal(t, object{[]string{con.Label}, con.Properties}, remoteConstraints[con.Name], con.Statement)
 	}
+	indexes, err := c.Indexes(s)
+	require.NoError(t, err)
 	remoteIndexes := held("SHOW INDEXES YIELD name, labelsOrTypes, properties")
 	for _, idx := range indexes {
 		assert.Equal(t, object{[]string{idx.Label}, idx.Properties}, remoteIndexes[idx.Name], idx.Statement)
 	}
+	requireCleanPlan(t, liveDiff(t, ctx, c, s))
 }

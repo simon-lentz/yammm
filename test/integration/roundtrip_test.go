@@ -38,10 +38,15 @@ func loadRoundTripSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-// applySchemaDDL executes every constraint and index the schema declares, then waits for population to
-// finish.
+// applySchemaDDL executes every element, constraint and index the schema declares, then waits for population
+// to finish.
 func applySchemaDDL(t *testing.T, ctx context.Context, a cypher.Config, s schema.Schema) {
 	t.Helper()
+	elements, err := a.GraphType(s)
+	require.NoError(t, err)
+	for _, e := range elements {
+		run(t, ctx, e.Statement)
+	}
 	constraints, cRes := a.Constraints(s)
 	require.NoError(t, cRes)
 	indexes, iRes := a.Indexes(s)
@@ -78,8 +83,8 @@ func TestEmittedDDLExecutes(t *testing.T) {
 	assert.True(t, sawFulltext, "no FULLTEXT index exists after applying the schema's DDL")
 }
 
-// everyTypeExpression is every Neo4j type expression the library emits for a TYPE constraint. It is written
-// by hand, since a list derived from the library's own mapping would prove nothing about the server.
+// everyTypeExpression is every Neo4j type expression the library emits for one property of an element. It is
+// written by hand, since a list derived from the library's own mapping would prove nothing about the server.
 var everyTypeExpression = []string{
 	"BOOLEAN",
 	"DATE",
@@ -97,17 +102,17 @@ var everyTypeExpression = []string{
 }
 
 // assertEveryTypeExpressionExercised fails when the fixture and [everyTypeExpression] differ in either
-// direction. Community holds no TYPE constraint, so it checks nothing there.
-func assertEveryTypeExpressionExercised(t *testing.T, ctx context.Context, desired []cypher.Constraint) {
+// direction. Community has no graph type, so it checks nothing there.
+func assertEveryTypeExpressionExercised(t *testing.T, ctx context.Context, elements []cypher.Element) {
 	t.Helper()
 	if !isEnterprise(t, ctx) {
 		return
 	}
 
-	emitted := make(map[string]bool, len(desired))
-	for _, c := range desired {
-		if c.TypeExpr != "" {
-			emitted[c.TypeExpr] = true
+	emitted := make(map[string]bool)
+	for _, e := range elements {
+		for _, p := range e.Properties {
+			emitted[p.TypeExpr] = true
 		}
 	}
 	for _, want := range everyTypeExpression {
@@ -129,16 +134,13 @@ func TestRoundTripDiffIsClean(t *testing.T) {
 	s := loadRoundTripSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
+	elements, _ := a.GraphType(s)
+	assertEveryTypeExpressionExercised(t, ctx, elements)
 	desiredConstraints, _ := a.Constraints(s)
-	assertEveryTypeExpressionExercised(t, ctx, desiredConstraints)
-
-	actualConstraints, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
-	require.NoError(t, err)
 	desiredIndexes, _ := a.Indexes(s)
-	actualIndexes, err := n4j.ParseIndexes(query(t, ctx, n4j.ShowIndexes))
-	require.NoError(t, err)
-	plan := planAgainst(t, a, s, actualConstraints, actualIndexes)
+	plan := liveDiff(t, ctx, a, s)
 
+	assert.Len(t, plan.GraphType.Match, len(elements))
 	assert.Len(t, plan.Constraints.Match, len(desiredConstraints))
 	assert.Len(t, plan.Indexes.Match, len(desiredIndexes))
 	requireCleanPlan(t, plan)
@@ -166,19 +168,19 @@ func TestLongestNames_ExecuteAndReadBackInSync(t *testing.T) {
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
-// Cypher 5 names the uniqueness type otherwise, so a query that took the database's language would read a
-// constraint in place as drift.
-func TestShowConstraints_IgnoresTheDatabasesDefaultLanguage(t *testing.T) {
+// Cypher 5 has no graph type and no VECTOR type, and names the uniqueness type otherwise. So a statement or a
+// query that took the database's language would be refused, or would read a constraint in place as drift.
+func TestSchemaDDL_IgnoresTheDatabasesDefaultLanguage(t *testing.T) {
 	ctx := context.Background()
 	requireEnterprise(t, ctx)
 	dropAll(t, ctx)
 	t.Cleanup(func() { dropAll(t, ctx) })
 
 	a, s := newConfig(t, ctx, cypher.Config{}), loadRoundTripSchema(t)
-	applySchemaDDL(t, ctx, a, s)
 	run(t, ctx, "ALTER DATABASE neo4j SET DEFAULT LANGUAGE CYPHER 5 WAIT")
 	t.Cleanup(func() { run(t, ctx, "ALTER DATABASE neo4j SET DEFAULT LANGUAGE CYPHER 25 WAIT") })
 
+	applyPlan(t, ctx, liveDiff(t, ctx, a, s))
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
 }
 
@@ -322,13 +324,14 @@ func TestShowConstraints_ShapeIsAsParsed(t *testing.T) {
 	t.Cleanup(func() { dropAll(t, ctx) })
 
 	a := newConfig(t, ctx, cypher.Config{})
-	s := loadRoundTripSchema(t)
-	applySchemaDDL(t, ctx, a, s)
+	applySchemaDDL(t, ctx, a, loadRoundTripSchema(t))
+	applySchemaDDL(t, ctx, a, loadRelationshipSchema(t))
 
 	records := query(t, ctx, n4j.ShowConstraints)
 	require.NotEmpty(t, records, "no constraints were introspected")
+	labelRules := 0
 	for _, rec := range records {
-		for _, col := range []string{"name", "type", "entityType", "labelsOrTypes", "properties", "propertyType", "createStatement"} {
+		for _, col := range []string{"name", "type", "entityType", "labelsOrTypes", "properties", "propertyType", "createStatement", "enforcedLabel", "classification"} {
 			_, present := rec[col]
 			assert.True(t, present, "column %q absent from ShowConstraints' record; ParseConstraints reads it", col)
 		}
@@ -336,14 +339,28 @@ func TestShowConstraints_ShapeIsAsParsed(t *testing.T) {
 		assertType[string](t, rec, "name")
 		assertType[string](t, rec, "type")
 		assertType[string](t, rec, "entityType")
-		assertType[string](t, rec, "createStatement")
+		assertType[string](t, rec, "classification")
 		assertSliceOfString(t, rec, "labelsOrTypes")
-		assertSliceOfString(t, rec, "properties")
-		// Null for every constraint that is no TYPE constraint.
+		// A rule of an element has no statement of its own.
+		if rec["classification"] == "dependent" {
+			assert.Nil(t, rec["createStatement"], "%v", rec["name"])
+		} else {
+			assertType[string](t, rec, "createStatement")
+		}
+		// A rule on a label names that label and no property.
+		if rec["enforcedLabel"] == nil {
+			assertSliceOfString(t, rec, "properties")
+		} else {
+			labelRules++
+			assertType[string](t, rec, "enforcedLabel")
+			assert.Nil(t, rec["properties"], "%v", rec["name"])
+		}
+		// Null for every rule that states no type.
 		if v := rec["propertyType"]; v != nil {
 			assertType[string](t, rec, "propertyType")
 		}
 	}
+	assert.Equal(t, isEnterprise(t, ctx), labelRules > 0, "%d rules on a label", labelRules)
 
 	parsed, err := n4j.ParseConstraints(records)
 	require.NoError(t, err)
@@ -352,7 +369,7 @@ func TestShowConstraints_ShapeIsAsParsed(t *testing.T) {
 		assert.NotEmpty(t, rc.Name)
 		assert.NotEmpty(t, rc.Type)
 		assert.NotEmpty(t, rc.LabelsOrTypes)
-		assert.NotEmpty(t, rc.CreateStatement, rc.Name)
+		assert.Equal(t, rc.Classification == "dependent", rc.CreateStatement == "", rc.Name)
 	}
 }
 

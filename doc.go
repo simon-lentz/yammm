@@ -21,13 +21,13 @@
 //
 // Generators — an artifact from a schema:
 //
-//   - [github.com/simon-lentz/yammm/schema/cypher]: Neo4j constraint and index DDL, and the storage mapping it shares with neo4j
+//   - [github.com/simon-lentz/yammm/schema/cypher]: Neo4j graph type, constraint and index DDL, and the storage mapping it shares with neo4j
 //   - [github.com/simon-lentz/yammm/schema/gogen]: Go source generation from a schema
 //   - [github.com/simon-lentz/yammm/schema/markdown]: Markdown + Mermaid documentation generation from a schema
 //
 // The Neo4j write path — a graph's data in Neo4j's form, and the drift diff:
 //
-//   - [github.com/simon-lentz/yammm/neo4j]: Cypher write queries, parameter coercion, introspection and the constraint and index diff
+//   - [github.com/simon-lentz/yammm/neo4j]: Cypher write queries, parameter coercion, introspection, and the diff of the graph type, constraints and indexes
 //
 // The formatter and the language server are internal packages. Their surfaces
 // are the yammm CLI's fmt and lsp commands.

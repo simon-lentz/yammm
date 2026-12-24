@@ -16,7 +16,7 @@ type pair[D, A any] struct {
 	byName  bool
 }
 
-// identityFuncs supplies [pairObjects]' projections. Nil exact projections skip the exact phase.
+// identityFuncs supplies [pairObjects]' projections. The exact ones are nil where a key is a definition whole.
 type identityFuncs[D, A any] struct {
 	desiredName  func(D) string
 	actualName   func(A) string
@@ -62,13 +62,14 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 		}
 	}
 
-	sameIdentity := func(di, ai int) bool { return f.desiredKey(desired[di]) == f.actualKey(actual[ai]) }
+	if f.desiredExact == nil {
+		f.desiredExact, f.actualExact = f.desiredKey, f.actualKey
+	}
+	sameDefinition := func(di, ai int) bool { return f.desiredExact(desired[di]) == f.actualExact(actual[ai]) }
 	always := func(int, int) bool { return true }
 
-	claim(index(f.actualName), f.desiredName, sameIdentity, false)
-	if f.desiredExact != nil && f.actualExact != nil {
-		claim(index(f.actualExact), f.desiredExact, always, false)
-	}
+	claim(index(f.actualName), f.desiredName, sameDefinition, false)
+	claim(index(f.actualExact), f.desiredExact, always, false)
 	claim(index(f.actualKey), f.desiredKey, always, false)
 	claim(index(f.actualName), f.desiredName, always, true)
 

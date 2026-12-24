@@ -32,12 +32,14 @@ Targets:
                    the default golint acronym set, and each is one or more
                    letters.
 
-  --to cypher      One Cypher script that provisions the schema in Neo4j:
-                   every constraint, then every index, one statement per line,
-                   each ended by ";", for cypher-shell or a driver session.
-                   --edition, --node-keys and --type-constraints shape the
-                   constraints; --prefix and --separator compose the labels,
-                   and must match the graph's for neo4j diff to compare it.
+  --to cypher      One Cypher script that provisions a new Neo4j database for
+                   the schema: the graph type, every constraint, then every
+                   index, one statement per line, each ended by ";", for
+                   cypher-shell or a driver session. A database that exists
+                   takes the script of neo4j diff --script. --edition
+                   community leaves out the graph type; --prefix and
+                   --separator compose the labels, and must match the graph's
+                   for neo4j diff to compare it.
 
   --to md          A self-contained Markdown reference document: a Mermaid
                    class diagram of every type in the import closure, per-type
@@ -61,7 +63,7 @@ source keys are relative to that root.`,
 	cmd.Flags().Bool("no-class-diagram", false, "md target: omit the Mermaid class-diagram section")
 	cmd.Flags().Bool("no-class-members", false, "md target: omit the member lines inside each diagram class")
 	cli.RegisterLabelFlags(cmd, "cypher target: ")
-	cli.RegisterConstraintFlags(cmd, "cypher target: ")
+	cli.RegisterEditionFlag(cmd, "cypher target: ")
 	_ = cmd.MarkFlagRequired("to")
 	return cmd
 }
@@ -77,8 +79,6 @@ func rejectInapplicableFlags(cmd *cobra.Command, target string) error {
 		{"separator", "cypher"},
 		{"prefix", "cypher"},
 		{"edition", "cypher"},
-		{"node-keys", "cypher"},
-		{"type-constraints", "cypher"},
 	}
 	for _, pf := range perTarget {
 		if pf.target != target && cmd.Flags().Changed(pf.flag) {
@@ -212,19 +212,12 @@ func run(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error {
 	return nil
 }
 
-// cypherScript renders every constraint, then every index, each statement on its own line and ended by ";".
-// The script is nil on an error.
+// cypherScript renders each statement on its own line, ended by ";". The script is empty on an error.
 func cypherScript(c cypher.Config, s schema.Schema) ([]byte, diagnostic.Result) {
-	constraints, indexes, result := cli.GenerateCypher(c, s)
-	if cli.Failed(result) {
-		return nil, result
-	}
+	statements, result := cli.GenerateCypher(c, s)
 	var b strings.Builder
-	for _, con := range constraints {
-		b.WriteString(con.Statement + ";\n")
-	}
-	for _, idx := range indexes {
-		b.WriteString(idx.Statement + ";\n")
+	for _, statement := range statements {
+		b.WriteString(statement + ";\n")
 	}
 	return []byte(b.String()), result
 }

@@ -8,7 +8,7 @@ import (
 
 // E_NEO4J_INVALID_REMOTE_OBJECT indicates a remote row [Diff] cannot plan from: a row with no name or no type,
 // one whose entity type is not NODE or RELATIONSHIP in any case, two rows of one kind under one name, or a
-// property type constraint that reports no property type.
+// constraint that lacks a value the server reports for each of its kind.
 var E_NEO4J_INVALID_REMOTE_OBJECT = diagnostic.NewCode("E_NEO4J_INVALID_REMOTE_OBJECT")
 
 var (

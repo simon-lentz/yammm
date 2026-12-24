@@ -1,0 +1,50 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "multi_test__Widget",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "code",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "description",
+        "TypeExpr": "STRING",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`multi_test__Widget` =\u003e {`id` :: STRING NOT NULL, `code` :: STRING NOT NULL, `description` :: STRING}) }"
+  },
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "multi_test__Gadget",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "uid",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "sku",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "optional_note",
+        "TypeExpr": "STRING",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`multi_test__Gadget` =\u003e {`uid` :: STRING NOT NULL, `sku` :: STRING NOT NULL, `optional_note` :: STRING}) }"
+  }
+]

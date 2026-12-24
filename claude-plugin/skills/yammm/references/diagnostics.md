@@ -126,8 +126,7 @@ When a document is refused, save the snapshot again from its source data, unless
 | `E_NEO4J_INVALID_IDENTIFIER` | A name breaks the identifier rule of `adapters.md` |
 | `E_NEO4J_UNSUPPORTED_TYPE` | A list of lists or of vectors: model the inner list as a part type. Or a `Vector` past 4,096 numbers |
 | `E_NEO4J_INVALID_REMOTE_OBJECT` | A `SHOW` row the diff cannot read. Pass every row of `neo4j.ShowConstraints` and `neo4j.ShowIndexes` |
-| `W_NEO4J_EDITION_CONSTRAINT_OMITTED` | Community holds only UNIQUE, so the other constraints were left out |
-| `W_NEO4J_NODE_KEY_UNSUPPORTED` | Node keys need Enterprise, so UNIQUE was written |
+| `W_NEO4J_EDITION_CONSTRAINT_OMITTED` | Community has no graph type, so the database checks no type, no required property and no relationship end |
 | `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` | Two relations share a name and only one requires the property |
 
 ## General

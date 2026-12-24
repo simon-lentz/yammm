@@ -134,23 +134,21 @@ yammm gen --to cypher schema.yammm > schema.cypher
 | `go` | `--initialisms JWT,OIDC` | More acronyms to write in upper case |
 | `md` | `--no-class-diagram` | No Mermaid diagram |
 | `md` | `--no-class-members` | A diagram without member lines |
-| `cypher` | The five flags below | |
+| `cypher` | The three flags below | |
 
 A flag of another target exits 2.
 
 ## Neo4j
 
-`gen --to cypher` writes every constraint, then every index, one `;`-ended statement a line. It connects to nothing. These flags shape the DDL. Give `neo4j diff` the same values that built the database, or it reports false drift.
+`gen --to cypher` writes the script for a new database: the graph type, every constraint, then every index, one `;`-ended statement a line. It connects to nothing. These flags shape the DDL. Give `neo4j diff` the same values that built the database, or it reports false drift.
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
-| `--edition` | `enterprise` | `community` holds UNIQUE constraints only |
-| `--node-keys` | off | NODE KEY in place of UNIQUE and NOT NULL. Enterprise only |
-| `--type-constraints` | `all` | Properties that get a type constraint: `all`, `required` or `none` |
+| `--edition` | `enterprise` | `community` has no graph type: UNIQUE constraints and indexes only |
 | `--separator` | `__` | Between schema and type in a label |
 | `--prefix` | none | Before every label |
 
-A value of `--edition`, `--type-constraints`, `--to` or `lsp --log-level` is matched as written, in lower case.
+A value of `--edition`, `--to` or `lsp --log-level` is matched as written, in lower case.
 
 `neo4j diff` also takes the connection:
 
@@ -169,4 +167,13 @@ cypher-shell -f schema.cypher
 yammm neo4j diff --uri bolt://localhost:7687 schema.yammm
 ```
 
-`diff` applies nothing. It plans a drop for each undeclared constraint or index on the schema's labels, of a kind the schema can declare. When several schemas write one database, diff one schema that imports them all.
+`diff` applies nothing. With `--script` it writes the plan as a `cypher-shell` script, and still exits 1 when there is a change. Run that script to bring a database that exists to the schema:
+
+```bash
+yammm neo4j diff --script --uri bolt://localhost:7687 schema.yammm > plan.cypher
+cypher-shell --fail-fast -f plan.cypher
+```
+
+Read the script first. On the schema's labels and relationship types, it drops each undeclared element, node key, constraint of one rule, and index of a kind the schema can declare. It also drops an object on another label that blocks a declared one. When several schemas write one database, diff one schema that imports them all.
+
+When a property's type changes, the server refuses the script's `ALTER` while values of the old type are stored. First run that statement with both types, as `n :: INTEGER | FLOAT`, and convert the values. Then write the script again. A required property is `n :: INTEGER NOT NULL | FLOAT NOT NULL`.

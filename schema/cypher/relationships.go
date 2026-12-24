@@ -33,24 +33,34 @@ func edgeProperties(rel relationship) []edgeProperty {
 	return out
 }
 
-// relationshipConstraints derives the constraints of one relationship type from every relation of the closure
-// that writes it.
-func (c Config) relationshipConstraints(s schema.Schema, rel relationship, collector *diagnostic.Collector) []Constraint {
-	var notNull, typed []Constraint
-	for _, p := range edgeProperties(rel) {
-		required := requiredOnType(s, rel, p, collector)
-		if required {
-			notNull = append(notNull, relationshipConstraint(rel.name, p.name, ConstraintRelationshipNotNull, ""))
-		}
-		if c.typeConstraintsFor(required) {
-			typed = append(typed, relationshipConstraint(rel.name, p.name, ConstraintRelationshipType, edgeTypeUnion(p)))
-		}
+// relationshipElement derives the element of one relationship type from every relation of the closure that writes
+// it. An end takes one label, so an end with several stays open.
+func (c Config) relationshipElement(s schema.Schema, rel relationship, collector *diagnostic.Collector) Element {
+	e := Element{
+		EntityType: entityRelationship, LabelOrType: rel.name,
+		Source: c.soleLabel(s, rel.sources), Target: c.soleLabel(s, rel.targets),
 	}
-	return append(notNull, typed...)
+	for _, p := range edgeProperties(rel) {
+		e.Properties = append(e.Properties, ElementProperty{
+			Name: p.name, TypeExpr: edgeTypeUnion(p), Required: requiredOnType(s, rel, p, collector),
+		})
+	}
+	return e
 }
 
-// serverTypeOrder is the order SHOW CONSTRAINTS reports a union's members in, so the generated statement is the
-// one the server reports.
+func (c Config) soleLabel(s schema.Schema, ids []schema.TypeID) string {
+	if len(ids) != 1 {
+		return ""
+	}
+	t, _ := s.TypeByID(ids[0])
+	return c.Label(t)
+}
+
+// unionSeparator joins a union's members as the server writes them.
+const unionSeparator = " | "
+
+// serverTypeOrder is the order SHOW CONSTRAINTS reports a union's members in, so a generated type is the one the
+// server reports.
 var serverTypeOrder = []string{"BOOLEAN", "STRING", "INTEGER", "FLOAT", "DATE", "ZONED DATETIME"}
 
 // edgeTypeUnion returns the Neo4j types p's declarations map to, as one type or a union in [serverTypeOrder].
@@ -66,7 +76,7 @@ func edgeTypeUnion(p edgeProperty) string {
 	slices.SortFunc(members, func(a, b string) int {
 		return cmp.Compare(slices.Index(serverTypeOrder, a), slices.Index(serverTypeOrder, b))
 	})
-	return strings.Join(members, " | ")
+	return strings.Join(members, unionSeparator)
 }
 
 // requiredOnType reports whether every relation of rel declares p required. A relation that does not, beside
@@ -104,23 +114,4 @@ func requiredOnType(s schema.Schema, rel relationship, p edgeProperty, collector
 		return false
 	}
 	return true
-}
-
-func relationshipConstraint(relType, prop string, kind ConstraintKind, typeExpr string) Constraint {
-	props := []string{prop}
-	require := "IS NOT NULL"
-	if kind == ConstraintRelationshipType {
-		require = "IS :: " + typeExpr
-	}
-	name := constraintName(relType, props, kind)
-	return Constraint{
-		Name:        name,
-		Kind:        kind,
-		LabelOrType: relType,
-		Properties:  props,
-		TypeExpr:    typeExpr,
-		Statement: "CREATE CONSTRAINT " + QuoteIdentifier(name) +
-			" IF NOT EXISTS FOR ()-[r:" + QuoteIdentifier(relType) + "]-() REQUIRE r." +
-			QuoteIdentifier(prop) + " " + require,
-	}
 }

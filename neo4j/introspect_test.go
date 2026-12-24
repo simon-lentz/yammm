@@ -2,6 +2,7 @@ package neo4j_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,7 +16,7 @@ import (
 // query filters its rows.
 func TestShowQueries(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement", neo4j.ShowConstraints)
+	assert.Equal(t, "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, enforcedLabel, classification, createStatement", neo4j.ShowConstraints)
 	assert.Equal(t, "CYPHER 25 SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint", neo4j.ShowIndexes)
 }
 
@@ -24,19 +25,21 @@ func TestParseConstraints(t *testing.T) {
 	got, err := neo4j.ParseConstraints([]object{
 		{
 			"name": "c1", "type": "NODE_PROPERTY_TYPE", "entityType": "NODE", "labelsOrTypes": []any{"app__T"},
-			"properties": []any{"a", "b"}, "propertyType": "STRING", "createStatement": "CREATE CONSTRAINT c1",
+			"properties": []any{"a", "b"}, "propertyType": "STRING", "classification": "independent", "createStatement": "CREATE CONSTRAINT c1",
 		},
-		{"name": "c2", "type": "NODE_PROPERTY_UNIQUENESS", "propertyType": nil},
-		{"name": "c3", "type": 7, "labelsOrTypes": []any{"A", 3}, "properties": "a"},
+		{"name": "c2", "type": "NODE_PROPERTY_UNIQUENESS", "propertyType": nil, "classification": "undesignated"},
+		{"name": "c3", "type": 7, "labelsOrTypes": []any{"A", 3}, "properties": "a", "classification": "undesignated"},
+		{"name": "c4", "type": "RELATIONSHIP_SOURCE_LABEL", "enforcedLabel": "A", "classification": "dependent", "createStatement": nil},
 	})
 	require.NoError(t, err)
 	yammmtest.Diff(t, []neo4j.RemoteConstraint{
 		{
 			Name: "c1", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"},
-			Properties: []string{"a", "b"}, PropertyType: "STRING", CreateStatement: "CREATE CONSTRAINT c1",
+			Properties: []string{"a", "b"}, PropertyType: "STRING", Classification: "independent", CreateStatement: "CREATE CONSTRAINT c1",
 		},
-		{Name: "c2", Type: "NODE_PROPERTY_UNIQUENESS"},
-		{Name: "c3", LabelsOrTypes: []string{"A"}},
+		{Name: "c2", Type: "NODE_PROPERTY_UNIQUENESS", Classification: "undesignated"},
+		{Name: "c3", LabelsOrTypes: []string{"A"}, Classification: "undesignated"},
+		{Name: "c4", Type: "RELATIONSHIP_SOURCE_LABEL", EnforcedLabel: "A", Classification: "dependent"},
 	}, got)
 
 	none, err := neo4j.ParseConstraints(nil)
@@ -46,14 +49,41 @@ func TestParseConstraints(t *testing.T) {
 
 func TestParseConstraints_RefusesARecordItCannotRead(t *testing.T) {
 	t.Parallel()
-	_, err := neo4j.ParseConstraints([]object{{"name": "c"}, {"type": "NODE_PROPERTY_UNIQUENESS"}})
+	_, err := neo4j.ParseConstraints([]object{{"name": "c", "classification": "undesignated"}, {"type": "NODE_PROPERTY_UNIQUENESS"}})
 	require.EqualError(t, err, "record 1: missing constraint name")
-	for _, typ := range []string{"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"} {
-		for _, propertyType := range []any{nil, "", 5} {
-			_, err := neo4j.ParseConstraints([]object{{"name": "c", "type": typ, "propertyType": propertyType}})
-			require.EqualError(t, err, `record 0: property type constraint "c" reports no propertyType`)
+	for column, types := range map[string][]string{
+		"propertyType":  {"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"},
+		"enforcedLabel": {"NODE_LABEL_EXISTENCE", "RELATIONSHIP_SOURCE_LABEL", "relationship_target_label"},
+	} {
+		for _, typ := range types {
+			for _, held := range []any{nil, "", 5} {
+				_, err := neo4j.ParseConstraints([]object{{"name": "c", "type": typ, "classification": "dependent", column: held}})
+				require.EqualError(t, err, `record 0: constraint "c" reports no `+column)
+			}
 		}
 	}
+	_, err = neo4j.ParseConstraints([]object{{"name": "c", "type": "NODE_KEY"}})
+	require.EqualError(t, err, `record 0: constraint "c" reports no classification`)
+}
+
+func TestRemoteElements(t *testing.T) {
+	t.Parallel()
+	held := []neo4j.RemoteElement{
+		element("A", "b! ANY", "c STRING | INTEGER", "d! DATE", "&X", "&Y"),
+		element("B", "&Z"),
+		element(":A", "<-B"),
+		element(":R", "<-A", "->A", "x! STRING"),
+	}
+	rows := []neo4j.RemoteConstraint{
+		constraint("k", "NODE_KEY", "A", "e"),
+		constraint("n", "NODE_PROPERTY_EXISTENCE", "C", "a"),
+	}
+	for _, e := range held {
+		rows = append(rows, rules(e)...)
+	}
+	slices.Reverse(rows)
+	yammmtest.Diff(t, held, neo4j.RemoteElements(rows))
+	assert.Empty(t, neo4j.RemoteElements(rows[len(rows)-2:]))
 }
 
 // The result shares nothing with the records. A POINT index reports its bounds as lists.

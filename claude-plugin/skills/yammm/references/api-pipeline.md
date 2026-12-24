@@ -79,7 +79,7 @@ if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 }
 ```
 
-Warnings are never in the error, and are lost without a callback. Pass `WithWarnings(func(diagnostic.Issue))` from the call's package to the `schema` loads, `snapshot.Unmarshal`, `snapshot.Verify`, `cypher.Config.Constraints` and `neo4j.Diff`.
+Warnings are never in the error, and are lost without a callback. Pass `WithWarnings(func(diagnostic.Issue))` from the call's package to the `schema` loads, `snapshot.Unmarshal`, `snapshot.Verify`, `cypher.Config.GraphType` and `neo4j.Diff`.
 
 ## Load
 

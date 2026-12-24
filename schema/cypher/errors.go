@@ -13,12 +13,8 @@ var (
 )
 
 var (
-	// W_NEO4J_NODE_KEY_UNSUPPORTED indicates [Config.NodeKeys] was combined with [Community], which cannot
-	// hold a NODE KEY constraint. Each primary key gets UNIQUE instead.
-	W_NEO4J_NODE_KEY_UNSUPPORTED = diagnostic.NewCode("W_NEO4J_NODE_KEY_UNSUPPORTED")
-
-	// W_NEO4J_EDITION_CONSTRAINT_OMITTED indicates [Community] dropped constraints of a kind the edition
-	// cannot hold. It is reported once per call with a count per omitted kind.
+	// W_NEO4J_EDITION_CONSTRAINT_OMITTED indicates [Community] has no graph type, so [Config.GraphType] omitted
+	// every element. It is reported once per call with their count.
 	W_NEO4J_EDITION_CONSTRAINT_OMITTED = diagnostic.NewCode("W_NEO4J_EDITION_CONSTRAINT_OMITTED")
 
 	// W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED indicates one relation requires an edge property and another

@@ -1,8 +1,8 @@
 // Package neo4j builds the writes of a yammm graph to Neo4j and plans a
-// database's constraints and indexes against a schema. It produces Cypher and
-// driver-compatible parameters, and opens no connection: the caller supplies the
-// driver and executes the output. Every function reads its arguments and writes
-// only to values it allocates, so concurrent calls are safe.
+// database's graph type, constraints and indexes against a schema. It produces
+// Cypher and driver-compatible parameters, and opens no connection: the caller
+// supplies the driver and executes the output. Every function reads its arguments
+// and writes only to values it allocates, so concurrent calls are safe.
 //
 // # Write Surface
 //
@@ -106,36 +106,35 @@
 // # Diff Scope
 //
 // [Diff] compares what a schema declares under a [cypher.Config] with a database's
-// constraints and indexes, and returns one [Plan] over both. The schema describes
-// the whole database, as the cypher package doc's One Schema Describes the
-// Database section states:
+// graph type, constraints and indexes, and returns one [Plan] over the three. The
+// schema describes the whole database, as the cypher package doc's One Schema
+// Describes the Database section states:
 //
 //	plan, err := neo4j.Diff(c, s, constraints, indexes, neo4j.WithWarnings(warn))
 //
-// An option Diff does not take, or a [cypher.Edition] or [cypher.TypeConstraints]
-// that is none of its constants, is refused with an error that names it. Any other
-// refusal is one *[diagnostic.ResultError]. It holds one
-// [E_NEO4J_INVALID_REMOTE_OBJECT] for each break in the remote rows, and the
-// constraint generation's failures.
+// An option Diff does not take, or a [cypher.Edition] that is none of its constants,
+// is refused with an error that names it. Any other refusal is one
+// *[diagnostic.ResultError]. It holds one [E_NEO4J_INVALID_REMOTE_OBJECT] for each
+// break in the remote rows, and the generators' failures.
 //
 // Only a remote object that [cypher.Config.Ownership] covers is paired with a
 // declaration or is a Drop. Any remote object, owned or not, can block a
 // declaration's create, and the plan then drops it.
 //
-// # One Plan Over Both Sides
+// # One Plan
 //
-// Index and constraint names share one Neo4j namespace, and every create carries
-// IF NOT EXISTS:
+// Index and constraint names share one Neo4j namespace, and every create of either
+// carries IF NOT EXISTS:
 //
 //   - A create over a name that an object of its own kind holds does nothing.
-//     Neither does an index create over the name of a UNIQUE or NODE KEY
-//     constraint, whose backing index holds that name.
+//     Neither does an index create over the name of a constraint with a backing
+//     index, which holds that name.
 //   - The server refuses a constraint create over an index's name, and an index
-//     create over a NOT NULL or TYPE constraint's name.
+//     create over the name of a constraint with no backing index.
 //   - A constraint's drop also removes its backing index.
 //
-// A drop that one side needs can therefore remove an object that the other side
-// matched, so [Diff] settles both sides together and its plan converges in one
+// A drop that one part needs can therefore remove an object that another part
+// matched, so [Diff] settles the parts together and its plan converges in one
 // apply.
 //
 // Each remote row has a drop target, the object that one DROP removes. A backing
@@ -147,35 +146,47 @@
 // caller leaves such a Drop unapplied, the server takes the create as a no-op.
 //
 // Each row is in one place: the Actual of a Match or an Unverified, a Drop, a row
-// whose drop target a drift names or a Drop removes, or the count in Excluded.
+// whose drop target a drift names or a Drop removes, or Excluded.
 //
 // An object that a deleted or renamed type or relation left behind is on a name
-// nothing current declares. It is Excluded, unless it holds a declared name and so
-// is a blocker. While another relation still writes the relationship type, the type
-// is owned, and a relationship NOT NULL or TYPE constraint no relation declares
-// there is a Drop under Enterprise.
+// nothing current declares. It is Excluded, unless it blocks a declaration. While
+// another relation still writes the relationship type, the type is owned. When the
+// schema declares no element for an owned type, an element there and a constraint
+// that states one rule of its own are each a Drop under Enterprise.
 //
 // The plan does not depend on the order of the rows passed in: among equal
 // candidates the first by name wins. Match, Unverified, Create and Drift keep the
 // declarations' order.
 //
+// # Graph Type Diffing
+//
+// The server reports each rule of a graph type as a row of [ShowConstraints], and
+// [RemoteElements] rebuilds the elements from those rows. A declared element drifts
+// in one of two ways:
+//
+//   - The database has the element with other rules. The server alters it in place,
+//     so its Blockers are empty.
+//   - An object keeps the server from adding it: a constraint that states one rule
+//     of its own on its label or relationship type, or the element of an undeclared
+//     label that implies this one. Each relationship element that names the
+//     implying label comes with it, since the server drops no element that another
+//     names.
+//
 // # Constraint Diffing
+//
+// A NODE KEY over a declared key realises that declaration, since the label's
+// element requires the key's properties.
 //
 // A declaration drifts when a CREATE alone cannot realise it.
 // [ConstraintDrift.Blockers] names every object its create needs dropped:
 //
-//   - a TYPE constraint that pairs with the declaration and enforces other types,
-//     a union's members compared as a set;
 //   - a constraint or an index, on any label, that holds the declaration's name. A
 //     declaration that another object realises stays a Match beside it;
-//   - for a UNIQUE or NODE KEY declaration, a plain RANGE index over its label and
-//     properties in its order, under any name;
-//   - for a UNIQUE or NODE KEY declaration, a constraint of the other of those two
-//     kinds over its label and properties in its order. The server refuses the two
-//     side by side;
+//   - a plain RANGE index over its label and properties in its order, under any
+//     name;
 //   - the object that realises the declaration, when its backing index is FAILED,
-//     since only the constraint's drop removes that index, or when a drift on
-//     either side needs it dropped.
+//     since only the constraint's drop removes that index, or when another drift
+//     needs it dropped.
 //
 // Pairing goes in phases: name and identity together, then the definition with its
 // properties in the declared order, then identity alone, then name alone.
@@ -197,8 +208,7 @@
 //   - a plain index over the same label, kind and properties in the same order,
 //     under another name;
 //   - a constraint with no backing index that holds the declaration's name;
-//   - the index that realises the declaration, when a drift on either side needs
-//     it dropped.
+//   - the index that realises the declaration, when another drift needs it dropped.
 //
 // A remote index over the same properties in another order is a distinct index. An
 // owned remote index that [RemoteIndex.Declarable] accepts, that no declaration
@@ -207,10 +217,10 @@
 // A schema declares no fulltext analyzer, so a create takes the server's default and
 // the diff does not compare a remote index's analyzer.
 //
-// A RANGE declaration over the label and properties, in order, of a declared UNIQUE
-// or NODE KEY constraint is Served, never paired, when pairing leaves the constraint
-// to be created, or pairs it with a database constraint in that order whose backing
-// index is online or unlisted. Its create would be a no-op beside the constraint, and
+// A RANGE declaration over the label and properties, in order, of a declared
+// constraint is Served, never paired, when pairing leaves the constraint to be
+// created, or pairs it with a database constraint in that order whose backing index
+// is online or unlisted. Its create would be a no-op beside the constraint, and
 // would make the server refuse a constraint created after it.
 //
 // A constraint's backing index is never a Drop, and can serve a declaration that
@@ -220,42 +230,43 @@
 //
 // # Applying a Plan
 //
-// A [Plan] converges in one apply, in this order:
+// Run each slice of [Plan.Transactions] in one transaction, in order. One apply
+// converges.
 //
-//  1. Drop every object that a constraint drift or an index drift names among its
-//     Blockers, and each Drop that the caller applies. Drop each drop target once:
-//     an index with a non-empty OwningConstraint is dropped by dropping that
-//     constraint.
-//  2. Create every constraint in Constraints.Create and every constraint drift's
-//     Desired.
-//  3. Create every index in Indexes.Create and every index drift's Desired.
+// The first transaction holds every change to the graph type. When stored data
+// breaks a rule the server refuses its statement and names the node or the
+// relationship. Roll the transaction back, and the database keeps every rule it had.
 //
-// A constraint's create succeeds only when the data meets it. A refused create
-// after step 1 leaves the label or relationship type without the dropped object's
-// guarantee. Before step 1, compare each create's precondition with the data:
+// Each later transaction holds one statement. A constraint's create is refused when
+// two nodes of the label hold one tuple of its properties. Look for such nodes
+// before a plan that drops a constraint to create it again, since a refused create
+// leaves the label without one.
 //
-//   - UNIQUE: no two nodes on the label hold one tuple of the properties;
-//   - NOT NULL: every node on the label holds the property;
-//   - TYPE: every value of the property on the label is of the declared type;
-//   - relationship NOT NULL and TYPE: the same, over every relationship of the
-//     type;
-//   - NODE KEY: both the UNIQUE and the NOT NULL preconditions, for every key
-//     property.
+// The role that runs a plan needs ACCESS, CONSTRAINT MANAGEMENT and INDEX
+// MANAGEMENT, and NAME MANAGEMENT to write a name that is new to the database.
 //
-// A list of floats is not of a Vector's type. After step 1, convert such values, here
-// at a Vector[768]:
+// When a property takes another type, the server refuses the plan while a value of the
+// old type is stored, and refuses a value of the new type until the plan is applied. So
+// change it through both types:
+//
+//  1. Run [cypher.Element.AlterStatement] of the drift's Desired, with both types as the
+//     property's TypeExpr, such as "INTEGER | FLOAT". If the drift names a constraint
+//     that states the old type by itself, drop that constraint instead.
+//  2. Convert the values.
+//  3. Make the plan again, and apply it.
+//
+// This converts lists of floats to a Vector[768]:
 //
 //	CYPHER 25 MATCH (n:`shop__Item`) WHERE valueType(n.embedding) STARTS WITH 'LIST'
 //	SET n.embedding = vector(n.embedding, 768, FLOAT64)
 //
-// A plan reports these lists only where the Config declares the property's TYPE
-// constraint.
+// A Community server holds no property type, so a plan there reports no change of one.
 //
 // # Neo4j Version
 //
 // The supported floor is Neo4j 2026.11 with Cypher 25, the oldest that the
 // integration suite runs. A Vector's value needs a database in the block store
-// format, the default for a new one. In the aligned format the server accepts the
-// Vector's TYPE constraint and refuses each write of a value. SHOW DATABASES YIELD
-// name, store reports the format, and neo4j-admin database migrate changes it.
+// format, the default for a new one. In the aligned format the server refuses each
+// write of a value. SHOW DATABASES YIELD name, store reports the format, and
+// neo4j-admin database migrate changes it.
 package neo4j

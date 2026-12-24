@@ -151,8 +151,8 @@ func WithEdgeChunkSize(size int) Option {
 	}
 }
 
-// WithWarnings sets fn to receive every issue below failure severity that [Diff] draws: the constraint
-// generation's warnings. fn is called as each is found, on the goroutine that made the call and before it
+// WithWarnings sets fn to receive every issue below failure severity that [Diff] draws: the warnings of
+// [cypher.Config.GraphType]. fn is called as each is found, on the goroutine that made the call and before it
 // returns, and no such issue is ever in the call's error. Without the option, and with a nil fn, such issues
 // are discarded. Only [Diff] takes it.
 func WithWarnings(fn func(diagnostic.Issue)) Option {

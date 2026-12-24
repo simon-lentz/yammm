@@ -1009,7 +1009,7 @@ A `List` nests at most 1,000 levels. A deeper one written in one type is `E_SYNT
 
 **Neo4j portability.** Neo4j has no nested collection type. A list whose *element* is itself a collection (`List<List<T>>`, `List<Vector[N]>`, or a list of a list-typed alias) is valid yammm, with these limits:
 
-- `yammm gen --to cypher` refuses the property with `E_NEO4J_UNSUPPORTED_TYPE`, under `--type-constraints none` too, and emits **nothing for the whole schema**.
+- `yammm gen --to cypher` refuses the property with `E_NEO4J_UNSUPPORTED_TYPE` on either edition, and emits **nothing for the whole schema**.
 - It judges the property on each concrete type and part type that declares or inherits it. One declared on an abstract type that no such type extends draws nothing.
 - When a name breaks the identifier rule of `cypher.Config.CheckIdentifiers`, it reports `E_NEO4J_INVALID_IDENTIFIER` instead.
 - The `neo4j` write path refuses a value of such a property, an empty list included.
@@ -1107,10 +1107,11 @@ type Car {
 
 The target must be a concrete type, not an abstract type or a `part` type. A `part` type cannot declare or inherit an association. Both draw `E_INVALID_ASSOCIATION_TARGET`. An inherited association draws it once, on the first part type in the chain that inherits an association of its field.
 
-**Neo4j portability.** In a Neo4j database, every association and composition of one name is one relationship type, whatever type declares it. `yammm gen --to cypher` derives that type's constraints from every relation of the name on the non-abstract types of the import closure:
+**Neo4j portability.** In a Neo4j database, every association and composition of one name is one relationship type, whatever type declares it. `yammm gen --to cypher` derives that type's rules from every relation of the name on the non-abstract types of the import closure:
 
-- An edge property draws an existence constraint only when every one of those relations declares it `required`. A composition holds no edge property. When one relation requires the property and another does not, `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` says so.
-- An edge property draws a type constraint as a node property does. It admits the union of the Neo4j types that the declarations map to, as `STRING | INTEGER`. An `Enum` and a `String` are both `STRING`.
+- Each edge must leave a node of the source type, and reach one of the target type. When those relations have several types at an end, the database accepts any node there.
+- An edge property is required only when every one of those relations declares it `required`. A composition holds no edge property. When one relation requires the property and another does not, `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` says so.
+- An edge property has the union of the Neo4j types that the declarations map to, as `STRING | INTEGER`. An `Enum` and a `String` are both `STRING`.
 
 ### Compositions
 
@@ -2008,10 +2009,9 @@ Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnost
 
 - `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name composes no label, or a label, relationship type or property key holds more than 16,383 characters
 - `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector, or a vector past 4,096 numbers
-- `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
-- `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
-- `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted
-- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name or no type, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a property type constraint that reports no property type
+- `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — the graph type was omitted, since the edition has none
+- `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so the relationship type does not require it
+- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name or no type, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a constraint that lacks a value the server reports for each of its kind, such as its label or its classification
 
 ## File Extension and Conventions
 

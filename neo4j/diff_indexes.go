@@ -30,15 +30,15 @@ type IndexDiff struct {
 	Unverified []IndexUnverified
 
 	// Served contains the desired RANGE indexes over the same label and properties, in the same order, as a
-	// desired UNIQUE or NODE KEY constraint that pairing leaves to be created, or pairs with a database
-	// constraint in that order whose backing index is online or unlisted. The plan creates no such index,
-	// since the server takes its create as a no-op once the constraint exists and refuses the constraint once
-	// the index exists.
+	// desired constraint that pairing leaves to be created, or pairs with a database constraint in that order
+	// whose backing index is online or unlisted. The plan creates no such index, since the server takes its
+	// create as a no-op once the constraint exists and refuses the constraint once the index exists.
 	Served []IndexServed
 
-	// Excluded counts the remote indexes the plan leaves alone: each is on a label the schema does not own,
-	// or [RemoteIndex.Declarable] refuses it. [ConstraintDiff.Excluded] says how to report the count.
-	Excluded int
+	// Excluded contains the remote indexes the plan leaves alone, in name order: each is on a label the schema
+	// does not own, or [RemoteIndex.Declarable] refuses it, as it refuses the backing index of a constraint.
+	// [ConstraintDiff.Excluded] says what to report of them.
+	Excluded []RemoteIndex
 }
 
 // IndexServed pairs a desired index with the desired constraint whose backing index realises it.
@@ -153,7 +153,7 @@ func (side indexSide) serveFromBackingIndexes(f indexBlockerFinder) {
 	}
 }
 
-// result files every settled plan and counts each remote row that no bucket and no removed target holds. An
+// result files every settled plan, and excludes each remote row that no bucket and no removed target holds. An
 // orphan a drift names is no Drop.
 func (side indexSide) result(blocking, removed map[string]struct{}) IndexDiff {
 	var r IndexDiff
@@ -187,7 +187,7 @@ func (side indexSide) result(blocking, removed map[string]struct{}) IndexDiff {
 	}
 	for at, ri := range side.actual {
 		if _, gone := removed[indexTarget(ri)]; !accounted[at] && !gone {
-			r.Excluded++
+			r.Excluded = append(r.Excluded, ri)
 		}
 	}
 	return r

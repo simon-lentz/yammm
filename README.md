@@ -193,7 +193,7 @@ Internal                 : internal/* (no compatibility guarantees), the formatt
 | `location` | Source identities, positions and spans |
 | `instance/path` | Paths into instance data, as issues hold them |
 | `immutable` | Immutable data structures for validated output |
-| `schema/cypher` | The Neo4j mapping of a schema: labels, constraint and index DDL |
+| `schema/cypher` | The Neo4j mapping of a schema: labels, and the graph type, constraint and index DDL |
 | `neo4j` | Neo4j write queries, parameter coercion, introspection and the drift diff |
 | `schema/gogen` | Go source generation from a schema; its package doc lists what it emits |
 | `schema/markdown` | Markdown + Mermaid documentation generation from a schema |
@@ -299,7 +299,7 @@ type Document {
 | `@@fulltext(a, b, …)` | type | Fulltext index scored across the referenced text properties |
 | `@writeOnce` | property | Set on node creation, never rewritten |
 
-`yammm gen --to cypher <schema>` emits the constraint and index DDL; `yammm neo4j diff` compares it against a live database. See [SPEC.md](docs/SPEC.md#annotations) for eligibility rules and diagnostics.
+`yammm gen --to cypher <schema>` emits the graph type, constraint and index DDL; `yammm neo4j diff` compares it against a live database. See [SPEC.md](docs/SPEC.md#annotations) for eligibility rules and diagnostics.
 
 ### Data Types
 
@@ -356,13 +356,13 @@ yammm fmt [-l] [-w] <schema>...                          # canonical formatting 
 yammm check <schema> <data...>                           # validate JSON data files, read as one document
 yammm gen --to go <schema>                               # generate Go source from a schema
 yammm gen --to md <schema>                               # generate Markdown docs with a Mermaid class diagram
-yammm gen --to cypher <schema>                           # generate one Neo4j script: constraints, then indexes
+yammm gen --to cypher <schema>                           # generate one Neo4j script: graph type, constraints, indexes
 yammm snapshot save <schema> <data...> -o <file.ys>      # build graph, persist
 yammm snapshot save <schema> <data...> --into <file.ys>  # merge into an existing snapshot
 yammm snapshot info <file.ys>                            # metadata + stats
 yammm snapshot verify <schema> <file.ys>                 # schema-compatibility check
 yammm snapshot update-metadata --set k=v <file.ys>       # rewrite metadata keys in place (--set/--unset)
-yammm neo4j diff <schema>                                # compare schema constraints and indexes against a live database
+yammm neo4j diff <schema>                                # compare a live database with the schema (--script writes the plan)
 ```
 
 Diagnostics go to **stderr**, at every severity, and stdout holds a command's own output. `yammm snapshot info --dir` reports each file's errors in that output. `yammm validate` exits `0` for a schema that draws only warnings.

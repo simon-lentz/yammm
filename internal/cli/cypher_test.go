@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
 )
 
-// cypherCommands are the commands that take the label and constraint flags. Nothing listens on port 1, so a
+// cypherCommands are the commands that take the label and edition flags. Nothing listens on port 1, so a
 // diff that connects exits 3.
 var cypherCommands = map[string][]string{
 	"gen --to cypher": {"gen", "--to", "cypher"},
@@ -22,19 +22,12 @@ var cypherCommands = map[string][]string{
 func TestCypherConfig_RefusesAValueNotSpelledExactly(t *testing.T) {
 	t.Parallel()
 	for command, args := range cypherCommands {
-		for _, tt := range []struct{ flag, value, choices string }{
-			{"edition", "bogus", "enterprise or community"},
-			{"edition", "Community", "enterprise or community"},
-			{"edition", "COMMUNITY", "enterprise or community"},
-			{"edition", "Enterprise", "enterprise or community"},
-			{"type-constraints", "NONE", "all, required or none"},
-			{"type-constraints", "None", "all, required or none"},
-		} {
-			t.Run(command+", --"+tt.flag+" "+tt.value, func(t *testing.T) {
+		for _, value := range []string{"bogus", "Community", "COMMUNITY", "Enterprise"} {
+			t.Run(command+", --edition "+value, func(t *testing.T) {
 				t.Parallel()
-				r := clitest.Run(t, slices.Concat(args, []string{"--" + tt.flag, tt.value, "testdata/missing.yammm"})...)
+				r := clitest.Run(t, slices.Concat(args, []string{"--edition", value, "testdata/missing.yammm"})...)
 				assert.Equal(t, cli.ExitUsage, r.Code)
-				assert.Equal(t, "error: invalid --"+tt.flag+" \""+tt.value+"\": must be "+tt.choices+"\n", r.Stderr)
+				assert.Equal(t, "error: invalid --edition \""+value+"\": must be enterprise or community\n", r.Stderr)
 				assert.Empty(t, r.Stdout)
 			})
 		}
@@ -48,15 +41,24 @@ func TestCypherConfig_AnEmptySeparatorIsTheDefault(t *testing.T) {
 	assert.Contains(t, r.Stdout, "FOR (n:`test__Person`)")
 }
 
-func TestCypherConfig_NoTypeConstraints(t *testing.T) {
+// The graph type of a new database comes before the constraints, and those before the indexes.
+func TestGenerateCypher_OrdersTheStatements(t *testing.T) {
 	t.Parallel()
-	r := clitest.Run(t, "gen", "--to", "cypher", "--type-constraints", "none", "testdata/valid.yammm")
+	path := clitest.WriteFile(t, "a.yammm", "schema \"a\"\n\ntype T {\n\tid String primary\n\ts String @index\n\t--> R (_) T\n}\n")
+	r := clitest.Run(t, "gen", "--to", "cypher", path)
 	assert.Equal(t, cli.ExitOK, r.Code, r.Stderr)
-	assert.Contains(t, r.Stdout, "CREATE CONSTRAINT")
-	assert.NotContains(t, r.Stdout, "IS ::")
+	var kinds []string
+	for line := range strings.Lines(r.Stdout) {
+		kind, _, _ := strings.Cut(line, "`")
+		kinds = append(kinds, kind)
+	}
+	assert.Equal(t, []string{
+		"CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:", "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:",
+		"CREATE CONSTRAINT ", "CREATE INDEX ",
+	}, kinds)
 }
 
-// Both generators judge the labels, and the setting is reported once.
+// Every generator judges the labels, and the setting is reported once.
 func TestGenerateCypher_JudgesTheLabelFlagsOnce(t *testing.T) {
 	t.Parallel()
 	for command, args := range cypherCommands {
@@ -77,7 +79,7 @@ func TestGenerateCypher_JudgesTheLabelFlagsOnce(t *testing.T) {
 
 // Neo4j has no nested collection type. A type with no label carries its properties to no node, so it is not
 // judged.
-func TestGenerateCypher_RefusesANestedCollectionUnderEveryFlag(t *testing.T) {
+func TestGenerateCypher_RefusesANestedCollectionOnEachEdition(t *testing.T) {
 	t.Parallel()
 	nested := clitest.WriteFile(t, "nested.yammm", `schema "g"
 
@@ -104,10 +106,7 @@ type R {
 `)
 	for _, flags := range [][]string{
 		nil,
-		{"--type-constraints", "none"},
-		{"--type-constraints", "required"},
-		{"--type-constraints", "none", "--edition", "community"},
-		{"--type-constraints", "none", "--node-keys"},
+		{"--edition", "community"},
 	} {
 		for command, args := range cypherCommands {
 			t.Run(strings.Join(append([]string{command}, flags...), " "), func(t *testing.T) {
@@ -130,7 +129,7 @@ type R {
 	}
 }
 
-// Each warning of the constraints is kept beside the error of the same schema.
+// A warning is kept beside the error of the same schema.
 func TestGenerateCypher_ReportsAWarningBesideAnError(t *testing.T) {
 	t.Parallel()
 	for command, args := range cypherCommands {

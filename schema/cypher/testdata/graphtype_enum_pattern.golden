@@ -1,0 +1,26 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "enum_pattern_test__Record",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "status",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "email",
+        "TypeExpr": "STRING",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`enum_pattern_test__Record` =\u003e {`id` :: STRING NOT NULL, `status` :: STRING NOT NULL, `email` :: STRING}) }"
+  }
+]

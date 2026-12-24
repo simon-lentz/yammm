@@ -1,0 +1,58 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "part_test__LineItem",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "_composed_key",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "line_id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "description",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "quantity",
+        "TypeExpr": "INTEGER",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`part_test__LineItem` =\u003e {`_composed_key` :: STRING NOT NULL, `line_id` :: STRING NOT NULL, `description` :: STRING NOT NULL, `quantity` :: INTEGER NOT NULL}) }"
+  },
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "part_test__Order",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "order_id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "customer",
+        "TypeExpr": "STRING",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`part_test__Order` =\u003e {`order_id` :: STRING NOT NULL, `customer` :: STRING NOT NULL}) }"
+  },
+  {
+    "EntityType": "RELATIONSHIP",
+    "LabelOrType": "ITEMS",
+    "Source": "part_test__Order",
+    "Target": "part_test__LineItem",
+    "Properties": null,
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`part_test__Order` =\u003e)-[:`ITEMS` =\u003e]-\u003e(:`part_test__LineItem` =\u003e) }"
+  }
+]

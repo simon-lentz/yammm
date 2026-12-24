@@ -10,8 +10,8 @@ import (
 // maxVectorDimension is the server's limit on a VECTOR, below a schema's own.
 const maxVectorDimension = 4096
 
-// PropertyType returns the Neo4j property type that holds a value of c, as a [Constraint]'s TypeExpr spells
-// it: "STRING", "LIST<STRING NOT NULL>" for a List, or "VECTOR<FLOAT NOT NULL>(768)" for a Vector[768]. A type
+// PropertyType returns the Neo4j property type that holds a value of c, as an [ElementProperty]'s TypeExpr
+// spells it: "STRING", "LIST<STRING NOT NULL>" for a List, or "VECTOR<FLOAT NOT NULL>(768)" for a Vector[768]. A type
 // that Neo4j cannot store, a List of Lists or of Vectors or a Vector past 4,096 numbers, is a plain error. It
 // panics on a nil c.
 func PropertyType(c schema.Constraint) (string, error) {

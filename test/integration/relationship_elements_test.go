@@ -5,10 +5,8 @@ package integration
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"testing"
 
-	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,12 +27,8 @@ func loadRelationshipSchema(t *testing.T) schema.Schema {
 	return s
 }
 
-func isRelationshipKind(k cypher.ConstraintKind) bool {
-	return k == cypher.ConstraintRelationshipNotNull || k == cypher.ConstraintRelationshipType
-}
-
-// Only a server can check the statement and the propertyType spelling, a union's member order included.
-func TestRelationshipConstraints_ExecuteAndReadBackInSync(t *testing.T) {
+// Only a server can check the statement and the spelling of a type, a union's member order included.
+func TestRelationshipElements_ExecuteAndReadBackInSync(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 	dropAll(t, ctx)
@@ -44,45 +38,23 @@ func TestRelationshipConstraints_ExecuteAndReadBackInSync(t *testing.T) {
 	s := loadRelationshipSchema(t)
 	applySchemaDDL(t, ctx, a, s)
 
-	desired, err := a.Constraints(s)
-	require.NoError(t, err)
-	var rel []cypher.Constraint
-	for _, c := range desired {
-		if isRelationshipKind(c.Kind) {
-			rel = append(rel, c)
-		}
-	}
+	plan := liveDiff(t, ctx, a, s)
+	requireCleanPlan(t, plan)
 	if !isEnterprise(t, ctx) {
-		assert.Empty(t, rel)
-		requireCleanPlan(t, liveDiff(t, ctx, a, s))
+		assert.Empty(t, plan.GraphType.Match)
 		return
 	}
-	require.Len(t, rel, 18)
-	i := slices.IndexFunc(rel, func(c cypher.Constraint) bool { return c.Name == "FUNDS_amount_rel_type" })
-	require.GreaterOrEqual(t, i, 0, "the schema emitted no FUNDS_amount_rel_type")
-	assert.Equal(t, "BOOLEAN | STRING | INTEGER | FLOAT | DATE | ZONED DATETIME", rel[i].TypeExpr)
-
-	rows := readConstraints(t, ctx)
-	for _, c := range rel {
-		i := slices.IndexFunc(rows, func(rc n4j.RemoteConstraint) bool { return rc.Name == c.Name })
-		if !assert.GreaterOrEqual(t, i, 0, "SHOW CONSTRAINTS reports no row named %s", c.Name) {
-			continue
-		}
-		rc := rows[i]
-		assert.Equal(t, "RELATIONSHIP", rc.EntityType, c.Name)
-		assert.Equal(t, []string{c.LabelOrType}, rc.LabelsOrTypes, c.Name)
-		assert.Equal(t, c.Properties, rc.Properties, c.Name)
-		assert.Equal(t, c.Kind.String(), rc.Type, c.Name)
-		if c.Kind == cypher.ConstraintRelationshipType {
-			assert.Equal(t, c.TypeExpr, rc.PropertyType, c.Name)
-		}
-	}
-	requireCleanPlan(t, liveDiff(t, ctx, a, s))
+	assert.Len(t, plan.GraphType.Match, 9)
+	funds := named(t, n4j.RemoteElements(readConstraints(t, ctx)), func(e n4j.RemoteElement) bool { return e.LabelOrType == "FUNDS" })
+	assert.Equal(t, []cypher.ElementProperty{
+		{Name: "amount", TypeExpr: "BOOLEAN | STRING | INTEGER | FLOAT | DATE | ZONED DATETIME", Required: true},
+	}, funds.Properties)
+	assert.Equal(t, [2]string{"", "rc__Person"}, [2]string{funds.Source, funds.Target}, "six types write FUNDS")
 }
 
-// The FUNDS edges of Company and Bank fit one union of types. A NOT NULL whose property an edge lacks is
-// refused.
-func TestRelationshipConstraints_HoldTheWritePathsEdges(t *testing.T) {
+// The FUNDS edges of Company and Bank fit one union of types. An edge that breaks one rule is refused, and
+// its copy between the declared types is not.
+func TestRelationshipElements_HoldTheWritePathsEdges(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 	requireEnterprise(t, ctx)
@@ -132,12 +104,17 @@ func TestRelationshipConstraints_HoldTheWritePathsEdges(t *testing.T) {
 	require.Equal(t, int64(1), countRels(t, ctx, "EMPLOYS"))
 	require.Equal(t, int64(2), countRels(t, ctx, "FUNDS"))
 
-	desired, err := a.Constraints(s)
-	require.NoError(t, err)
-	i := slices.IndexFunc(desired, func(c cypher.Constraint) bool { return c.Name == "EMPLOYS_role_rel_not_null" })
-	require.GreaterOrEqual(t, i, 0, "the schema emitted no EMPLOYS_role_rel_not_null")
-	run(t, ctx, cypher.DropConstraintStatement(desired[i].Name))
-	run(t, ctx, "MATCH ()-[r:EMPLOYS]->() REMOVE r.role")
-	_, err = neo4jdriver.ExecuteQuery(ctx, driver(t), desired[i].Statement, nil, neo4jdriver.EagerResultTransformer)
-	require.Error(t, err, desired[i].Name)
+	const (
+		edge   = "MATCH (from:rc__Company)-[r:EMPLOYS]->(to:rc__Person) "
+		copied = " SET e = properties(r)"
+	)
+	run(t, ctx, edge+"CREATE (from)-[e:EMPLOYS]->(to)"+copied)
+	for _, broken := range []string{
+		edge + "CREATE (to)-[e:EMPLOYS]->(to)" + copied,
+		edge + "CREATE (from)-[e:EMPLOYS]->(from)" + copied,
+		edge + "REMOVE r.role",
+		edge + "SET r.grade = 'three'",
+	} {
+		require.ErrorContains(t, answer(t, ctx, broken), "ConstraintValidationFailed", broken)
+	}
 }

@@ -91,7 +91,7 @@ func TestGen_HelpStatesEachFlagsTargetAndDefault(t *testing.T) {
 	assert.Regexp(t, `^--to string +target: go, cypher or md \(required\)$`, rows["--to"])
 	assert.Regexp(t, `^--initialisms strings `, rows["--initialisms"])
 	assert.NotContains(t, rows["--initialisms"], "default")
-	for _, flag := range []string{"--edition", "--node-keys", "--prefix", "--separator", "--type-constraints"} {
+	for _, flag := range []string{"--edition", "--prefix", "--separator"} {
 		assert.Contains(t, rows[flag], "cypher target: ", flag)
 	}
 	assert.Regexp(t, ` \(default "__"\)$`, rows["--separator"])

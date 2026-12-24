@@ -18,54 +18,53 @@ func RegisterLabelFlags(cmd *cobra.Command, usage string) {
 	cmd.Flags().String("prefix", "", usage+"global label prefix, if the target graph was generated with one")
 }
 
-// RegisterConstraintFlags adds the flags that decide which constraints the generator produces, with usage
-// prefixing each flag's help.
-func RegisterConstraintFlags(cmd *cobra.Command, usage string) {
-	cmd.Flags().String("edition", "enterprise", usage+"target Neo4j edition: enterprise or community")
-	cmd.Flags().Bool("node-keys", false, usage+"emit NODE KEY instead of UNIQUE + NOT NULL for primary keys (Enterprise; UNIQUE alone on --edition community)")
-	cmd.Flags().String("type-constraints", "all", usage+"properties that get an IS :: <TYPE> constraint: all, required or none")
+// RegisterEditionFlag adds the flag that decides what the generators produce, with usage prefixing its help.
+func RegisterEditionFlag(cmd *cobra.Command, usage string) {
+	cmd.Flags().String("edition", "enterprise", usage+"target Neo4j edition: enterprise, or community, which has no graph type")
 	RegisterChoices(cmd, "edition", editions)
-	RegisterChoices(cmd, "type-constraints", typeConstraints)
 }
 
 var editions = []Choice[cypher.Edition]{{Name: "enterprise", Value: cypher.Enterprise}, {Name: "community", Value: cypher.Community}}
 
-var typeConstraints = []Choice[cypher.TypeConstraints]{
-	{Name: "all", Value: cypher.AllProperties},
-	{Name: "required", Value: cypher.RequiredProperties},
-	{Name: "none", Value: cypher.NoProperties},
-}
-
-// CypherConfig reads the label and constraint flags. It refuses an unrecognised edition or
-// type-constraints value and leaves the labels to [cypher.Config.CheckIdentifiers].
+// CypherConfig reads the label and edition flags. It refuses an unrecognised edition and leaves the labels to
+// [cypher.Config.CheckIdentifiers].
 func CypherConfig(cmd *cobra.Command) (cypher.Config, error) {
 	separator, _ := cmd.Flags().GetString("separator")
 	prefix, _ := cmd.Flags().GetString("prefix")
-	edition, _ := cmd.Flags().GetString("edition")
-	nodeKeys, _ := cmd.Flags().GetBool("node-keys")
-	constrained, _ := cmd.Flags().GetString("type-constraints")
-
-	c := cypher.Config{LabelPrefix: prefix, LabelSeparator: separator, NodeKeys: nodeKeys}
-	var err error
-	if c.Edition, err = Choose("edition", edition, editions); err != nil {
+	name, _ := cmd.Flags().GetString("edition")
+	edition, err := Choose("edition", name, editions)
+	if err != nil {
 		return cypher.Config{}, err
 	}
-	if c.TypeConstraints, err = Choose("type-constraints", constrained, typeConstraints); err != nil {
-		return cypher.Config{}, err
-	}
-	return c, nil
+	return cypher.Config{LabelPrefix: prefix, LabelSeparator: separator, Edition: edition}, nil
 }
 
-// GenerateCypher runs both generators for s under c and returns their issues as one result. A constraint
-// failure stops it before the indexes, so a break both generators judge is reported once.
-func GenerateCypher(c cypher.Config, s schema.Schema) ([]cypher.Constraint, []cypher.Index, diagnostic.Result) {
+// GenerateCypher returns the statements that provision a new database for s under c, the graph type's first, and
+// the issues of every generator. A refusal stops it, so a break that several generators judge is reported once.
+func GenerateCypher(c cypher.Config, s schema.Schema) ([]string, diagnostic.Result) {
 	collector := diagnostic.NewCollector(diagnostic.NoLimit)
-	constraints, err := c.Constraints(s, cypher.WithWarnings(collector.Collect))
+	elements, err := c.GraphType(s, cypher.WithWarnings(collector.Collect))
+	var constraints []cypher.Constraint
+	if err == nil {
+		constraints, err = c.Constraints(s)
+	}
+	var indexes []cypher.Index
+	if err == nil {
+		indexes, err = c.Indexes(s)
+	}
 	if err != nil {
 		collector.Merge(FailureIssues(err))
-		return nil, nil, collector.Result()
+		return nil, collector.Result()
 	}
-	indexes, err := c.Indexes(s)
-	collector.Merge(FailureIssues(err))
-	return constraints, indexes, collector.Result()
+	var statements []string
+	for _, e := range elements {
+		statements = append(statements, e.Statement)
+	}
+	for _, con := range constraints {
+		statements = append(statements, con.Statement)
+	}
+	for _, idx := range indexes {
+		statements = append(statements, idx.Statement)
+	}
+	return statements, collector.Result()
 }

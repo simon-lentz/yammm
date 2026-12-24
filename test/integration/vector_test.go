@@ -64,20 +64,20 @@ type Item {
 	require.NoError(t, err)
 	a := newConfig(t, ctx, cypher.Config{})
 	run(t, ctx, "CREATE (:vl__Item {id: 'a', embedding: [1.0, 2.0, 0.1]}), (:vl__Item {id: 'b'})")
-	var reasons []string
+	var held []string
 	if a.Edition == cypher.Enterprise {
+		held = []string{"vl__Item_embedding_type"}
 		run(t, ctx, "CREATE CONSTRAINT vl__Item_embedding_type FOR (n:vl__Item) REQUIRE n.embedding IS :: LIST<FLOAT NOT NULL>")
-		reasons = []string{"property type mismatch: schema VECTOR<FLOAT NOT NULL>(3), database LIST<FLOAT NOT NULL>"}
 	}
 
-	var got []string
-	for _, drift := range liveDiff(t, ctx, a, s).Constraints.Drift {
-		got = append(got, drift.Reason)
+	var blockers []string
+	for _, drift := range liveDiff(t, ctx, a, s).GraphType.Drift {
 		for _, blocker := range drift.Blockers.Constraints {
+			blockers = append(blockers, blocker.Name)
 			run(t, ctx, cypher.DropConstraintStatement(blocker.Name))
 		}
 	}
-	assert.Equal(t, reasons, got)
+	assert.Equal(t, held, blockers)
 	for range 2 {
 		run(t, ctx, "CYPHER 25 MATCH (n:`vl__Item`) WHERE valueType(n.embedding) STARTS WITH 'LIST' "+
 			"SET n.embedding = vector(n.embedding, 3, FLOAT64)")

@@ -1,10 +1,15 @@
 package neo4j
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"math/bits"
+	"slices"
 	"strings"
+
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 // RemoteConstraint is a constraint as [ShowConstraints] reports it, parsed by [ParseConstraints].
@@ -14,11 +19,121 @@ type RemoteConstraint struct {
 	// Type is verbatim what the server reported, such as "NODE_PROPERTY_UNIQUENESS".
 	Type string
 
-	EntityType      string // "NODE" or "RELATIONSHIP"
-	LabelsOrTypes   []string
-	Properties      []string
-	PropertyType    string // Enforced type of a property type constraint; empty for every other kind
-	CreateStatement string
+	EntityType    string // "NODE" or "RELATIONSHIP"
+	LabelsOrTypes []string
+	Properties    []string
+	PropertyType  string // Enforced type of a property type constraint; empty for every other kind
+	EnforcedLabel string // The label that a rule of a graph type requires; empty for every other kind
+
+	// Classification is "dependent" for a rule that an element of the graph type states, "independent" for a
+	// constraint that states one rule of its own, and "undesignated" for a key or a uniqueness constraint. A
+	// dependent rule has a generated name, and the server drops it with its element alone.
+	Classification string
+
+	CreateStatement string // Empty for a dependent rule
+}
+
+func (rc RemoteConstraint) isDependent() bool {
+	return strings.EqualFold(rc.Classification, "dependent")
+}
+
+func (rc RemoteConstraint) isSingleRule() bool {
+	return strings.EqualFold(rc.Classification, "independent")
+}
+
+// isNodeKey reports whether rc makes a node key unique, as a schema's declared constraint does.
+func (rc RemoteConstraint) isNodeKey() bool {
+	return strings.EqualFold(rc.EntityType, entityNode) &&
+		(strings.EqualFold(rc.Type, nodePropertyUniqueness) || strings.EqualFold(rc.Type, "NODE_KEY"))
+}
+
+// missingColumn names the [ShowConstraints] column that a server always reports for rc's kind and rc does not
+// hold, or returns "".
+func (rc RemoteConstraint) missingColumn() string {
+	kind := strings.ToUpper(rc.Type)
+	switch {
+	case rc.Classification == "":
+		return "classification"
+	case strings.HasSuffix(kind, "_PROPERTY_TYPE") && rc.PropertyType == "":
+		return "propertyType"
+	case rc.EnforcedLabel == "" && (kind == nodeLabelExistence || kind == relationshipSourceLabel || kind == relationshipTargetLabel):
+		return "enforcedLabel"
+	default:
+		return ""
+	}
+}
+
+const (
+	entityNode         = "NODE"
+	entityRelationship = "RELATIONSHIP"
+
+	nodePropertyUniqueness = "NODE_PROPERTY_UNIQUENESS"
+
+	// Only a graph type holds a rule of these types.
+	nodeLabelExistence      = "NODE_LABEL_EXISTENCE"
+	relationshipSourceLabel = "RELATIONSHIP_SOURCE_LABEL"
+	relationshipTargetLabel = "RELATIONSHIP_TARGET_LABEL"
+)
+
+// RemoteElement is one element type of a database's graph type, as [RemoteElements] rebuilds it. Drop it with
+// [cypher.DropElementStatement].
+type RemoteElement struct {
+	EntityType     string // "NODE" or "RELATIONSHIP"
+	LabelOrType    string
+	Source, Target string                   // The label at each end of a relationship; empty for an open end
+	ImpliedLabels  []string                 // The other labels that each node of the label must have, sorted
+	Properties     []cypher.ElementProperty // Sorted by name; TypeExpr is "ANY" where no type is stated
+}
+
+// RemoteElements returns the elements that the dependent rows of constraints state, the nodes' first, then by
+// label or relationship type.
+func RemoteElements(constraints []RemoteConstraint) []RemoteElement {
+	elements := make(map[elementKey]*RemoteElement)
+	properties := make(map[elementKey]map[string]cypher.ElementProperty)
+	for _, rc := range constraints {
+		if !rc.isDependent() || len(rc.LabelsOrTypes) != 1 {
+			continue
+		}
+		key := elementKey{strings.ToUpper(rc.EntityType), rc.LabelsOrTypes[0]}
+		e, known := elements[key]
+		if !known {
+			e = &RemoteElement{EntityType: key.entityType, LabelOrType: key.name}
+			elements[key], properties[key] = e, make(map[string]cypher.ElementProperty)
+		}
+		kind := strings.ToUpper(rc.Type)
+		switch kind {
+		case nodeLabelExistence:
+			e.ImpliedLabels = append(e.ImpliedLabels, rc.EnforcedLabel)
+		case relationshipSourceLabel:
+			e.Source = rc.EnforcedLabel
+		case relationshipTargetLabel:
+			e.Target = rc.EnforcedLabel
+		}
+		for _, name := range rc.Properties {
+			p, stated := properties[key][name]
+			if !stated {
+				p = cypher.ElementProperty{Name: name, TypeExpr: "ANY"}
+			}
+			if rc.PropertyType != "" {
+				p.TypeExpr = rc.PropertyType
+			}
+			p.Required = p.Required || strings.HasSuffix(kind, "_PROPERTY_EXISTENCE")
+			properties[key][name] = p
+		}
+	}
+	keys := slices.SortedFunc(maps.Keys(elements), func(a, b elementKey) int {
+		return cmp.Or(cmp.Compare(a.entityType, b.entityType), cmp.Compare(a.name, b.name))
+	})
+	var out []RemoteElement
+	for _, key := range keys {
+		e := elements[key]
+		slices.Sort(e.ImpliedLabels)
+		for _, name := range slices.Sorted(maps.Keys(properties[key])) {
+			e.Properties = append(e.Properties, properties[key][name])
+		}
+		out = append(out, *e)
+	}
+	return out
 }
 
 // RemoteIndex is an index as [ShowIndexes] reports it, parsed by [ParseIndexes]. The index backing a
@@ -68,15 +183,14 @@ func (ri RemoteIndex) indexConfig() map[string]any {
 
 // ShowConstraints is the Cypher query for fetching all constraints. Pass its results to [ParseConstraints]. It
 // names its Cypher version, since another version can spell a constraint's type otherwise.
-const ShowConstraints = "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, createStatement"
+const ShowConstraints = "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, propertyType, enforcedLabel, classification, createStatement"
 
 // ShowIndexes is the Cypher query for fetching every index. Pass its results to [ParseIndexes]. It includes
 // LOOKUP indexes and the indexes backing constraints, since each can block a declaration's create.
 const ShowIndexes = "CYPHER 25 SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint"
 
-// ParseConstraints parses [ShowConstraints] output, each record from the driver's Record.AsMap(). It refuses
-// a record with no name, and a property type constraint's record with no propertyType, with a plain error
-// naming the record.
+// ParseConstraints parses [ShowConstraints] output, each record from the driver's Record.AsMap(). It refuses a
+// record that lacks a value the server always reports for its kind with a plain error naming the record.
 func ParseConstraints(records []map[string]any) ([]RemoteConstraint, error) {
 	result := make([]RemoteConstraint, 0, len(records))
 	for i, rec := range records {
@@ -91,10 +205,12 @@ func ParseConstraints(records []map[string]any) ([]RemoteConstraint, error) {
 			LabelsOrTypes:   parseStringSliceField(rec, "labelsOrTypes"),
 			Properties:      parseStringSliceField(rec, "properties"),
 			PropertyType:    parseStringField(rec, "propertyType"),
+			EnforcedLabel:   parseStringField(rec, "enforcedLabel"),
+			Classification:  parseStringField(rec, "classification"),
 			CreateStatement: parseStringField(rec, "createStatement"),
 		}
-		if reportsNoPropertyType(rc) {
-			return nil, fmt.Errorf("record %d: property type constraint %q reports no propertyType", i, name)
+		if column := rc.missingColumn(); column != "" {
+			return nil, fmt.Errorf("record %d: constraint %q reports no %s", i, name, column)
 		}
 		result = append(result, rc)
 	}
