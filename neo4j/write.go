@@ -1,11 +1,9 @@
 package neo4j
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"time"
@@ -49,13 +47,6 @@ type NodeQuery struct {
 	Statement string
 	Params    map[string]any // "rows" holds a []map[string]any
 	Kind      NodeQueryKind
-}
-
-// EdgeQuery is an UNWIND-based batch relationship merge that [EdgeQueries] returns.
-type EdgeQuery struct {
-	Statement    string
-	Params       map[string]any // "rows" holds a []map[string]any
-	RelationType string
 }
 
 // Option configures a call of this package. A call refuses an option its doc does not name, with an error
@@ -143,7 +134,7 @@ func WithNodeChunkSize(size int) Option {
 }
 
 // WithEdgeChunkSize sets how many edges one UNWIND batch holds, 1 or more; the default is 5000. Only
-// [EdgeQueries] takes it.
+// [EdgeQueries] and [UnresolvedEdgeQueries] take it.
 func WithEdgeChunkSize(size int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optEdgeChunkSize)
@@ -238,110 +229,6 @@ func NodeQueries(
 		return nil, err
 	}
 	queries = append(queries, composed...)
-
-	return queries, nil
-}
-
-// EdgeQueries returns the batched MERGE queries for snap's edges, one for each chunk of each source type
-// and relation. It takes [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot]
-// and a value Neo4j cannot store with [ErrUnrepresentable].
-func EdgeQueries(
-	ctx context.Context,
-	c cypher.Config,
-	snap graph.Snapshot,
-	opts ...Option,
-) ([]EdgeQuery, error) {
-	if ctx == nil {
-		panic("neo4j.EdgeQueries: nil context")
-	}
-	cfg := newConfig(opts)
-	if err := cfg.refuse("EdgeQueries", optEdgeChunkSize); err != nil {
-		return nil, err
-	}
-	if err := checkConfig("EdgeQueries", c); err != nil {
-		return nil, err
-	}
-
-	shapes, err := writeShape(c, snap)
-	if err != nil {
-		return nil, err
-	}
-
-	groups := groupEdgesBySignature(snap.Edges())
-	sigs := slices.SortedFunc(maps.Keys(groups), func(a, b edgeSignature) int {
-		return cmp.Or(a.sourceType.Compare(b.sourceType), cmp.Compare(a.relType, b.relType))
-	})
-
-	var queries []EdgeQuery
-
-	for _, sig := range sigs {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("batch edge queries: %w", err)
-		}
-		sigEdges := groups[sig]
-
-		// By identity, since an imported type's name is in no table of the entry schema.
-		srcType, _ := snap.Schema().TypeByID(sig.sourceType)
-		rel, _ := srcType.Relation(sig.relType)
-
-		srcShape := shapes.types[sig.sourceType]
-		tgtShape := shapes.types[rel.TargetID()]
-
-		hasProps := slices.ContainsFunc(sigEdges, graph.Edge.HasProperties)
-
-		// One coercion per distinct endpoint, since a hub node ends many edges.
-		sources, targets := make(map[string]map[string]any), make(map[string]map[string]any)
-		endpointKeys := func(cache map[string]map[string]any, inst graph.Instance, shape *nodeShape, prefix, where string) (map[string]any, error) {
-			id := inst.PrimaryKey().String()
-			if cached, ok := cache[id]; ok {
-				return cached, nil
-			}
-			keys, err := keyRow(inst.Properties(), shape, prefix, where)
-			if err != nil {
-				return nil, err
-			}
-			cache[id] = keys
-			return keys, nil
-		}
-		srcWhere := fmt.Sprintf("source type %q", schema.TagForm(snap.Schema(), sig.sourceType))
-		tgtWhere := fmt.Sprintf("target type %q", schema.TagForm(snap.Schema(), rel.TargetID()))
-
-		var rows []map[string]any
-		for _, edge := range sigEdges {
-			srcKeys, err := endpointKeys(sources, edge.Source(), &srcShape, RelFromRowPrefix, srcWhere)
-			if err != nil {
-				return nil, err
-			}
-			tgtKeys, err := endpointKeys(targets, edge.Target(), &tgtShape, RelToRowPrefix, tgtWhere)
-			if err != nil {
-				return nil, err
-			}
-
-			row := make(map[string]any, len(srcKeys)+len(tgtKeys)+1)
-			maps.Copy(row, srcKeys)
-			maps.Copy(row, tgtKeys)
-			if hasProps {
-				if row["rel_props"], err = driverProps(edge.Properties(), rel.Property); err != nil {
-					return nil, fmt.Errorf("relation %q: %w", sig.relType, err)
-				}
-			}
-			rows = append(rows, row)
-		}
-
-		stmt := BuildBatchRelationshipMergeQuery(
-			srcShape.label, srcShape.primaryKeys,
-			sig.relType,
-			tgtShape.label, tgtShape.primaryKeys,
-			hasProps,
-		)
-		for _, chunk := range chunkSlice(rows, cfg.edgeChunkSize) {
-			queries = append(queries, EdgeQuery{
-				Statement:    stmt,
-				Params:       map[string]any{"rows": chunk},
-				RelationType: sig.relType,
-			})
-		}
-	}
 
 	return queries, nil
 }
@@ -475,20 +362,4 @@ func chunkSlice[T any](items []T, size int) [][]T {
 		chunks = append(chunks, slices.Clip(chunk))
 	}
 	return chunks
-}
-
-// edgeSignature identifies the edges one statement merges. The source is an identity, since two schemas can
-// share a type name, and the relation fixes the target.
-type edgeSignature struct {
-	sourceType schema.TypeID
-	relType    string
-}
-
-func groupEdgesBySignature(edges iter.Seq[graph.Edge]) map[edgeSignature][]graph.Edge {
-	groups := make(map[edgeSignature][]graph.Edge)
-	for edge := range edges {
-		sig := edgeSignature{sourceType: edge.Source().TypeID(), relType: edge.Relation()}
-		groups[sig] = append(groups[sig], edge)
-	}
-	return groups
 }

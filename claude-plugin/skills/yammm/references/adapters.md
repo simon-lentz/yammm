@@ -7,6 +7,7 @@
 ```go
 import (
 	"context"
+	"fmt"
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
@@ -15,8 +16,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// run executes one statement through the driver.
-type run func(statement string, params map[string]any) error
+// run executes one statement through the driver, and returns the Record.AsMap() of each record.
+type run func(statement string, params map[string]any) ([]map[string]any, error)
 
 func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(diagnostic.Issue), run run) error {
 	c := cypher.Config{} // Enterprise; set Edition: cypher.Community for a Community server
@@ -26,7 +27,7 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, e := range elements { // in order
-		if err := run(e.Statement, nil); err != nil {
+		if _, err := run(e.Statement, nil); err != nil {
 			return err
 		}
 	}
@@ -35,7 +36,7 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, k := range constraints { // before the indexes
-		if err := run(k.Statement, nil); err != nil {
+		if _, err := run(k.Statement, nil); err != nil {
 			return err
 		}
 	}
@@ -44,7 +45,7 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, x := range indexes {
-		if err := run(x.Statement, nil); err != nil {
+		if _, err := run(x.Statement, nil); err != nil {
 			return err
 		}
 	}
@@ -54,7 +55,7 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, q := range nodes { // in order, before the edges
-		if err := run(q.Statement, q.Params); err != nil {
+		if _, err := run(q.Statement, q.Params); err != nil {
 			return err
 		}
 	}
@@ -63,8 +64,16 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, q := range edges {
-		if err := run(q.Statement, q.Params); err != nil {
+		records, err := run(q.Statement, q.Params)
+		if err != nil {
 			return err
+		}
+		result, err := q.ParseResult(records)
+		if err != nil {
+			return err
+		}
+		if result.Missing > 0 || len(result.Refused) > 0 {
+			return fmt.Errorf("%s: %d edges with an end that is not stored, %d refused", q.RelationType, result.Missing, len(result.Refused))
 		}
 	}
 	return nil
@@ -86,6 +95,13 @@ What an Enterprise database then enforces:
 - Each property's type, each required property and each key.
 - The label at each end of a relationship, when every relation of that name has one type there.
 - Not a bound, an enum's members, a pattern, an invariant or a relation's multiplicity. The validator and the graph check those.
+
+What an edge query does, which `ParseResult` returns:
+
+- It writes no edge with an end that is not stored. `Missing` counts these.
+- It refuses a second target of a `(one)` association, and the source keeps its edge. `Refused` holds the keys. To move the source, delete the held edge and run the query again, in one transaction.
+- `neo4j.UnresolvedEdgeQueries` takes the same arguments. It writes the edges whose target is in another snapshot, so run it after that snapshot's nodes.
+- `neo4j.CardinalityQuery(c, s)` returns the statement that counts the sources with more than one edge of a `(one)` association. Its rows are `label`, `type` and `sources`, zeros included.
 
 How the graph is stored:
 

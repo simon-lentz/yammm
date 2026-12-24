@@ -322,11 +322,23 @@ for _, q := range nodes { // in this order, in one transaction
     tx.Run(ctx, q.Statement, q.Params)
 }
 for _, q := range edges {
-    tx.Run(ctx, q.Statement, q.Params)
+    records, err := collect(tx.Run(ctx, q.Statement, q.Params)) // each from Record.AsMap()
+    if err != nil {
+        return fmt.Errorf("%s edges: %w", q.RelationType, err)
+    }
+    result, err := q.ParseResult(records)
+    if err != nil {
+        return fmt.Errorf("%s edges: %w", q.RelationType, err)
+    }
+    fmt.Println(q.RelationType, result.Written, result.Missing, result.Refused)
 }
 ```
 
 A write adds and updates. It deletes nothing except the composed children of the roots it writes, which it replaces. The package doc's Write Surface section states how to detect a row that matched nothing.
+
+An edge query draws no error for an edge that it does not write, so read each result. `Missing` counts the edges with an end that is not stored. `Refused` holds the edges that would give their source a second target of a `(one)` association. The package doc's Edge Results section states how to move such a source.
+
+`neo4j.UnresolvedEdgeQueries` writes the edges whose target is in another snapshot. Run its queries after the nodes of that snapshot. `neo4j.CardinalityQuery` returns the statement that counts the sources with more than one edge of a `(one)` association, for a database that other programs write too.
 
 When you write your own Cypher, pass its parameters through `neo4j.CoerceParams`, keys included. A `Date` key sent as a string matches no stored `DATE`, so a `MERGE` creates a second node.
 

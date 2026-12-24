@@ -96,8 +96,9 @@ func TestEdgeQueries_MergesEachSignaturesEdges(t *testing.T) {
 		maps.Copy(props, edges)
 		return node{"Order", props}
 	}
+	s := loadFixture(t, "store")
 	snap := snapshotOf(
-		t, loadFixture(t, "store"),
+		t, s,
 		reading(first), reading(second),
 		order("o2", object{
 			"after": []any{object{"_target_placed": first, "_target_number": "o1"}},
@@ -107,6 +108,7 @@ func TestEdgeQueries_MergesEachSignaturesEdges(t *testing.T) {
 	)
 	yammmtest.Diff(t, []neo4j.EdgeQuery{
 		{
+			SourceType:   typeID(t, s, "Order"),
 			RelationType: "AFTER",
 			Statement: "UNWIND $rows AS row\n" +
 				"MATCH (from:`store__Order` {`placed`: row.`from_placed`, `number`: row.`from_number`})\n" +
@@ -116,6 +118,7 @@ func TestEdgeQueries_MergesEachSignaturesEdges(t *testing.T) {
 			Params: rows(object{"from_placed": instant(first), "from_number": "o2", "to_placed": instant(first), "to_number": "o1"}),
 		},
 		{
+			SourceType:   typeID(t, s, "Order"),
 			RelationType: "CITES",
 			Statement: "UNWIND $rows AS row\n" +
 				"MATCH (from:`store__Order` {`placed`: row.`from_placed`, `number`: row.`from_number`})\n" +
@@ -319,9 +322,12 @@ func TestQueries_RefuseALabelTheConfigCannotCompose(t *testing.T) {
 		require.ErrorIs(t, want, cypher.E_NEO4J_INVALID_IDENTIFIER)
 		nodes, nodeErr := neo4j.NodeQueries(t.Context(), c, snap)
 		edges, edgeErr := neo4j.EdgeQueries(t.Context(), c, snap)
+		unresolved, unresolvedErr := neo4j.UnresolvedEdgeQueries(t.Context(), c, snap)
+		_, countErr := neo4j.CardinalityQuery(c, s)
 		assert.Nil(t, nodes)
 		assert.Nil(t, edges)
-		for _, err := range []error{nodeErr, edgeErr} {
+		assert.Nil(t, unresolved)
+		for _, err := range []error{nodeErr, edgeErr, unresolvedErr, countErr} {
 			require.EqualError(t, err, "label the schema's types: "+want.Error())
 			require.ErrorIs(t, err, cypher.E_NEO4J_INVALID_IDENTIFIER)
 			require.NotErrorIs(t, err, neo4j.ErrUnrepresentable)
@@ -348,6 +354,12 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 			return err
 		}
 	}
+	unresolved := func(snap graph.Snapshot) call {
+		return func(c cypher.Config, opts ...neo4j.Option) error {
+			_, err := neo4j.UnresolvedEdgeQueries(t.Context(), c, snap, opts...)
+			return err
+		}
+	}
 	diff := func(c cypher.Config, opts ...neo4j.Option) error {
 		_, err := neo4j.Diff(c, s, nil, nil, opts...)
 		return err
@@ -365,13 +377,16 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 		{nodes(none), badEdition, []neo4j.Option{warnings}, "neo4j.NodeQueries does not take the WithWarnings option"},
 		{edges(none), badEdition, []neo4j.Option{node(1)}, "neo4j.EdgeQueries does not take the WithNodeChunkSize option"},
 		{edges(none), badEdition, []neo4j.Option{warnings}, "neo4j.EdgeQueries does not take the WithWarnings option"},
+		{unresolved(none), badEdition, []neo4j.Option{node(1)}, "neo4j.UnresolvedEdgeQueries does not take the WithNodeChunkSize option"},
 		{diff, badEdition, []neo4j.Option{node(1)}, "neo4j.Diff does not take the WithNodeChunkSize option"},
 		{diff, badEdition, []neo4j.Option{warnings, edge(1), node(1)}, "neo4j.Diff does not take the WithEdgeChunkSize option"},
 		{nodes(none), badEdition, []neo4j.Option{node(0)}, "neo4j.NodeQueries: WithNodeChunkSize(0): want 1 or more"},
 		{nodes(snap), cypher.Config{}, []neo4j.Option{node(1), node(-5)}, "neo4j.NodeQueries: WithNodeChunkSize(-5): want 1 or more"},
 		{edges(none), badEdition, []neo4j.Option{edge(0)}, "neo4j.EdgeQueries: WithEdgeChunkSize(0): want 1 or more"},
+		{unresolved(none), badEdition, []neo4j.Option{edge(0)}, "neo4j.UnresolvedEdgeQueries: WithEdgeChunkSize(0): want 1 or more"},
 		{nodes(none), badEdition, nil, "neo4j.NodeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
 		{edges(none), badEdition, nil, "neo4j.EdgeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
+		{unresolved(none), badEdition, nil, "neo4j.UnresolvedEdgeQueries: Config.Edition is Edition(9): want Enterprise or Community"},
 		{diff, badEdition, nil, "neo4j.Diff: Config.Edition is Edition(9): want Enterprise or Community"},
 		{nodes(none), cypher.Config{}, []neo4j.Option{node(1)}, "neo4j: zero snapshot"},
 		{edges(none), cypher.Config{}, []neo4j.Option{edge(1)}, "neo4j: zero snapshot"},
@@ -393,6 +408,8 @@ func TestCalls_RefuseASettingOutsideItsDomain(t *testing.T) {
 	require.ErrorIs(t, nodeErr, neo4j.ErrZeroSnapshot)
 	_, edgeErr := neo4j.EdgeQueries(t.Context(), cypher.Config{}, none)
 	require.ErrorIs(t, edgeErr, neo4j.ErrZeroSnapshot)
+	_, unresolvedErr := neo4j.UnresolvedEdgeQueries(t.Context(), cypher.Config{}, none)
+	require.ErrorIs(t, unresolvedErr, neo4j.ErrZeroSnapshot)
 }
 
 func TestCalls_ShareTheirArgumentsAcrossGoroutines(t *testing.T) {
@@ -401,6 +418,9 @@ func TestCalls_ShareTheirArgumentsAcrossGoroutines(t *testing.T) {
 	const day = "2024-01-02T00:00:00Z"
 	snap := snapshotOf(t, s, node{"Order", object{
 		"placed": day, "number": "o1", "after": []any{object{"_target_placed": day, "_target_number": "o1"}},
+	}})
+	pending := snapshotOf(t, s, node{"Order", object{
+		"placed": day, "number": "o1", "after": []any{object{"_target_placed": day, "_target_number": "o2"}},
 	}})
 	db := inSync(t, cypher.Config{}, s)
 	var (
@@ -411,8 +431,10 @@ func TestCalls_ShareTheirArgumentsAcrossGoroutines(t *testing.T) {
 		wg.Go(func() {
 			_, nodeErr := neo4j.NodeQueries(t.Context(), cypher.Config{}, snap)
 			_, edgeErr := neo4j.EdgeQueries(t.Context(), cypher.Config{}, snap)
+			_, unresolvedErr := neo4j.UnresolvedEdgeQueries(t.Context(), cypher.Config{}, pending)
+			_, countErr := neo4j.CardinalityQuery(cypher.Config{}, s)
 			_, diffErr := neo4j.Diff(cypher.Config{}, s, db.constraints, db.indexes)
-			errs[i] = errors.Join(nodeErr, edgeErr, diffErr)
+			errs[i] = errors.Join(nodeErr, edgeErr, unresolvedErr, countErr, diffErr)
 		})
 	}
 	wg.Wait()
@@ -428,6 +450,9 @@ func TestQueries_PanicOnANilContext(t *testing.T) {
 	})
 	assert.PanicsWithValue(t, "neo4j.EdgeQueries: nil context", func() {
 		_, _ = neo4j.EdgeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}, neo4j.WithWarnings(nil))
+	})
+	assert.PanicsWithValue(t, "neo4j.UnresolvedEdgeQueries: nil context", func() {
+		_, _ = neo4j.UnresolvedEdgeQueries(nilCtx, cypher.Config{}, graph.Snapshot{}, neo4j.WithWarnings(nil))
 	})
 }
 

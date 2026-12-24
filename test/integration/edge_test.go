@@ -4,26 +4,22 @@ package integration
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
+	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/simon-lentz/yammm/graph"
+	"github.com/simon-lentz/yammm/instance"
 	n4j "github.com/simon-lentz/yammm/neo4j"
+	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/cypher"
 )
-
-// mergeRows runs a relationship-merge template over $rows and returns its matched_rows.
-func mergeRows(t *testing.T, ctx context.Context, stmt string, rows []map[string]any) int64 {
-	t.Helper()
-	result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt,
-		map[string]any{"rows": rows}, neo4jdriver.EagerResultTransformer)
-	require.NoError(t, err)
-	require.Len(t, result.Records, 1)
-	matched, ok := result.Records[0].AsMap()["matched_rows"].(int64)
-	require.True(t, ok, "matched_rows is %T, want int64", result.Records[0].AsMap()["matched_rows"])
-	return matched
-}
 
 func countRels(t *testing.T, ctx context.Context, relType string) int64 {
 	t.Helper()
@@ -33,86 +29,296 @@ func countRels(t *testing.T, ctx context.Context, relType string) int64 {
 	return n
 }
 
-func seedEndpoints(t *testing.T, ctx context.Context, fromLabel, toLabel string) {
+const parcelSchema = `schema "eg"
+
+type Parcel {
+	id String primary
+	--> HELD_BY (_:one) Clerk {
+		note String
+	}
+	--> SEEN_BY (_:many) Clerk
+	--> SENT_TO (_:one) Depot
+}
+
+// A key of two kinds, one of which the driver sends as its own type.
+type Clerk {
+	name String primary
+	hired Date primary
+}
+
+type Depot {
+	code String primary
+}
+`
+
+const hired = "2024-01-02"
+
+func clerkKey(name string) []any {
+	day, err := time.Parse(time.DateOnly, hired)
+	if err != nil {
+		panic(err)
+	}
+	return []any{name, dbtype.Date(day)}
+}
+
+// parcelStore is a database that holds the parcels p1 to p4 and the clerks ann, bob and cyd, and no edge.
+type parcelStore struct {
+	s schema.Schema
+	c cypher.Config
+}
+
+func newParcelStore(t *testing.T, ctx context.Context) parcelStore {
 	t.Helper()
-	run(t, ctx, "CREATE (:"+fromLabel+" {order_id: 'o1'})")
-	run(t, ctx, "CREATE (:"+toLabel+" {sku: 's1'})")
-}
-
-// Only a server distinguishes "merged" from "matched nothing": a wrong prefix binds nothing and draws no
-// error.
-func TestBatchRelationshipMerge_RowPrefixesMatchTemplate(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-
-	const (
-		fromLabel = "er__Order"
-		toLabel   = "er__Item"
-		relType   = "er__CONTAINS"
-	)
 	clean := func() {
-		run(t, ctx, "MATCH (n:"+fromLabel+") DETACH DELETE n")
-		run(t, ctx, "MATCH (n:"+toLabel+") DETACH DELETE n")
+		run(t, ctx, "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'eg__') DETACH DELETE n")
+		dropAll(t, ctx)
 	}
 	clean()
 	t.Cleanup(clean)
-	seedEndpoints(t, ctx, fromLabel, toLabel)
-
-	stmt := n4j.BuildBatchRelationshipMergeQuery(
-		fromLabel, []string{"order_id"},
-		relType,
-		toLabel, []string{"sku"},
-		true,
-	)
-
-	row := map[string]any{
-		n4j.RelFromRowPrefix + "order_id": "o1",
-		n4j.RelToRowPrefix + "sku":        "s1",
-		"rel_props":                       map[string]any{"quantity": int64(3)},
+	s, err := schema.LoadString(ctx, parcelSchema, "eg.yammm")
+	require.NoError(t, err)
+	st := parcelStore{s: s, c: newConfig(t, ctx, cypher.Config{})}
+	applySchemaDDL(t, ctx, st.c, s)
+	g := graph.New(s)
+	for _, id := range []string{"p1", "p2", "p3", "p4"} {
+		st.add(t, ctx, g, "Parcel", map[string]any{"id": id})
 	}
-
-	assert.Equal(t, int64(1), mergeRows(t, ctx, stmt, []map[string]any{row}))
-	require.Equal(t, int64(1), countRels(t, ctx, relType))
-
-	rec := single(t, ctx, "MATCH ()-[r:"+relType+"]->() RETURN r.quantity AS q")
-	assert.Equal(t, int64(3), rec["q"], "rel_props did not reach the relationship")
-
-	// MERGE, not CREATE: a second write of the same edge updates in place.
-	assert.Equal(t, int64(1), mergeRows(t, ctx, stmt, []map[string]any{row}))
-	assert.Equal(t, int64(1), countRels(t, ctx, relType))
+	for _, name := range []string{"ann", "bob", "cyd"} {
+		st.add(t, ctx, g, "Clerk", map[string]any{"name": name, "hired": hired})
+	}
+	st.storeNodes(t, ctx, g.Snapshot())
+	return st
 }
 
-// matched_rows = 0 is the only signal a consumer can read.
-func TestBatchRelationshipMerge_WrongPrefixIsSilentAndReportsZero(t *testing.T) {
+func (st parcelStore) add(t *testing.T, ctx context.Context, g *graph.Graph, typeName string, props map[string]any) {
+	t.Helper()
+	valid, err := instance.NewValidator(st.s).ValidateOne(ctx, typeName, instance.RawInstance{Properties: props})
+	require.NoError(t, err)
+	require.NoError(t, g.Add(ctx, valid))
+}
+
+func (st parcelStore) storeNodes(t *testing.T, ctx context.Context, snap graph.Snapshot) {
+	t.Helper()
+	nodes, err := n4j.NodeQueries(ctx, st.c, snap)
+	require.NoError(t, err)
+	for _, q := range nodes {
+		execWithParams(t, ctx, q.Statement, q.Params)
+	}
+}
+
+// held returns the one query that writes parcel's edge to clerk, whose snapshot holds the clerk or not.
+func (st parcelStore) held(t *testing.T, ctx context.Context, parcel, clerk, note string, withClerk bool) n4j.EdgeQuery {
+	t.Helper()
+	g, build := graph.New(st.s), n4j.UnresolvedEdgeQueries
+	if withClerk {
+		st.add(t, ctx, g, "Clerk", map[string]any{"name": clerk, "hired": hired})
+		build = n4j.EdgeQueries
+	}
+	st.add(t, ctx, g, "Parcel", map[string]any{
+		"id": parcel, "held_by": map[string]any{"_target_name": clerk, "_target_hired": hired, "note": note},
+	})
+	queries, err := build(ctx, st.c, g.Snapshot())
+	require.NoError(t, err)
+	require.Len(t, queries, 1)
+	return queries[0]
+}
+
+// holders returns each clerk that parcel has an edge to, with the edge's note, sorted.
+func (st parcelStore) holders(t *testing.T, ctx context.Context, parcel string) []string {
+	t.Helper()
+	got := stringList(t, single(t, ctx, "MATCH (:eg__Parcel {id: '"+parcel+"'})-[r:HELD_BY]->(c) "+
+		"RETURN collect(c.name + ' ' + coalesce(r.note, '-')) AS held")["held"])
+	slices.Sort(got)
+	return got
+}
+
+func writeEdges(t *testing.T, ctx context.Context, q n4j.EdgeQuery) n4j.EdgeResult {
+	t.Helper()
+	result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), q.Statement, q.Params, neo4jdriver.EagerResultTransformer)
+	require.NoError(t, err, q.Statement)
+	return parseEdges(t, q, result.Records)
+}
+
+func parseEdges(t *testing.T, q n4j.EdgeQuery, records []*neo4jdriver.Record) n4j.EdgeResult {
+	t.Helper()
+	maps := make([]map[string]any, len(records))
+	for i, rec := range records {
+		maps[i] = rec.AsMap()
+	}
+	got, err := q.ParseResult(maps)
+	require.NoError(t, err)
+	return got
+}
+
+func refusal(parcel, clerk, held string) n4j.EdgeResult {
+	return n4j.EdgeResult{Refused: []n4j.RefusedEdge{{Source: []any{parcel}, Target: clerkKey(clerk), Held: clerkKey(held)}}}
+}
+
+// Each snapshot is valid alone, and each names another target for one source of a (one) association.
+func TestEdgeQueries_TwoSnapshotsGiveASourceOneTarget(t *testing.T) {
 	ctx := context.Background()
-	driver(t)
-
-	const (
-		fromLabel = "er__Src"
-		toLabel   = "er__Dst"
-		relType   = "er__LINKS"
-	)
-	clean := func() {
-		run(t, ctx, "MATCH (n:"+fromLabel+") DETACH DELETE n")
-		run(t, ctx, "MATCH (n:"+toLabel+") DETACH DELETE n")
+	st := newParcelStore(t, ctx)
+	written := n4j.EdgeResult{Written: 1}
+	for i, first := range []bool{true, false} {
+		for j, second := range []bool{true, false} {
+			parcel := []string{"p1", "p2", "p3", "p4"}[2*i+j]
+			assert.Equal(t, written, writeEdges(t, ctx, st.held(t, ctx, parcel, "ann", "first", first)))
+			assert.Equal(t, refusal(parcel, "bob", "ann"), writeEdges(t, ctx, st.held(t, ctx, parcel, "bob", "second", second)))
+			assert.Equal(t, []string{"ann first"}, st.holders(t, ctx, parcel))
+			// The same target again updates the edge.
+			assert.Equal(t, written, writeEdges(t, ctx, st.held(t, ctx, parcel, "ann", "third", second)))
+			assert.Equal(t, []string{"ann third"}, st.holders(t, ctx, parcel))
+		}
 	}
-	clean()
-	t.Cleanup(clean)
-	run(t, ctx, "CREATE (:"+fromLabel+" {order_id: 'o1'})")
-	run(t, ctx, "CREATE (:"+toLabel+" {sku: 's1'})")
+}
 
-	stmt := n4j.BuildBatchRelationshipMergeQuery(
-		fromLabel, []string{"order_id"},
-		relType,
-		toLabel, []string{"sku"},
-		false,
-	)
-
-	wrong := map[string]any{
-		"src_order_id": "o1",
-		"dst_sku":      "s1",
+// The rows of one statement read each other's edges.
+func TestEdgeQueries_OneStatementGivesASourceOneTarget(t *testing.T) {
+	ctx := context.Background()
+	st := newParcelStore(t, ctx)
+	q := st.held(t, ctx, "p1", "ann", "first", true)
+	var rows []map[string]any
+	for _, more := range []n4j.EdgeQuery{q, st.held(t, ctx, "p1", "bob", "second", false), st.held(t, ctx, "p1", "ann", "third", false)} {
+		require.Equal(t, q.Statement, more.Statement)
+		chunk, _ := more.Params["rows"].([]map[string]any)
+		rows = append(rows, chunk...)
 	}
+	q.Params = map[string]any{"rows": rows}
+	want := refusal("p1", "bob", "ann")
+	want.Written = 2
+	assert.Equal(t, want, writeEdges(t, ctx, q))
+	assert.Equal(t, []string{"ann third"}, st.holders(t, ctx, "p1"))
+}
 
-	assert.Zero(t, mergeRows(t, ctx, stmt, []map[string]any{wrong}), "matched_rows")
-	assert.Zero(t, countRels(t, ctx, relType), "a non-matching row wrote an edge")
+// The second transaction reads the source's edges after the first commits. The server stores the edges of a
+// node with many of them in another form, whose writes lock the node less.
+func TestEdgeQueries_TwoTransactionsGiveASourceOneTarget(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	st := newParcelStore(t, context.Background())
+	run(t, ctx, "MATCH (p:eg__Parcel {id: 'p2'}) UNWIND range(1, 500) AS i CREATE (p)-[:EG_OTHER]->(:eg__other)")
+	session1, session2 := driver(t).NewSession(ctx, neo4jdriver.SessionConfig{}), driver(t).NewSession(ctx, neo4jdriver.SessionConfig{})
+	defer session1.Close(ctx)
+	defer session2.Close(ctx)
+
+	for _, parcel := range []string{"p1", "p2"} {
+		send := func(tx neo4jdriver.ExplicitTransaction, q n4j.EdgeQuery) ([]*neo4jdriver.Record, error) {
+			result, err := tx.Run(ctx, q.Statement, q.Params)
+			if err != nil {
+				return nil, err
+			}
+			return result.Collect(ctx)
+		}
+		q1, q2 := st.held(t, ctx, parcel, "ann", "first", true), st.held(t, ctx, parcel, "bob", "second", true)
+		tx1, err := session1.BeginTransaction(ctx)
+		require.NoError(t, err)
+		tx2, err := session2.BeginTransaction(ctx)
+		require.NoError(t, err)
+		records, err := send(tx1, q1)
+		require.NoError(t, err)
+		assert.Equal(t, n4j.EdgeResult{Written: 1}, parseEdges(t, q1, records))
+
+		done := make(chan error, 1)
+		go func() {
+			var err error
+			records, err = send(tx2, q2)
+			done <- err
+		}()
+		waits := func() bool {
+			for _, rec := range query(t, ctx, "SHOW TRANSACTIONS YIELD status") {
+				if status, _ := rec["status"].(string); strings.HasPrefix(status, "Blocked") {
+					return true
+				}
+			}
+			return false
+		}
+		for !waits() {
+			require.Empty(t, done, "the second transaction did not wait for the first")
+			time.Sleep(20 * time.Millisecond)
+		}
+		require.NoError(t, tx1.Commit(ctx))
+		require.NoError(t, <-done)
+		require.NoError(t, tx2.Commit(ctx))
+		assert.Equal(t, refusal(parcel, "bob", "ann"), parseEdges(t, q2, records))
+		assert.Equal(t, []string{"ann first"}, st.holders(t, ctx, parcel))
+	}
+}
+
+// A row whose target comes later is counted, and the same query writes it then.
+func TestUnresolvedEdgeQueries_WriteTheEdgeOnceTheTargetIsStored(t *testing.T) {
+	ctx := context.Background()
+	st := newParcelStore(t, ctx)
+	g := graph.New(st.s)
+	key := func(name string) map[string]any { return map[string]any{"_target_name": name, "_target_hired": hired} }
+	st.add(t, ctx, g, "Parcel", map[string]any{
+		"id": "p1", "held_by": key("dee"), "seen_by": []any{key("ann"), key("dee")},
+	})
+	queries, err := n4j.UnresolvedEdgeQueries(ctx, st.c, g.Snapshot())
+	require.NoError(t, err)
+	write := func() map[string]n4j.EdgeResult {
+		got := map[string]n4j.EdgeResult{}
+		for _, q := range queries {
+			got[q.RelationType] = writeEdges(t, ctx, q)
+		}
+		return got
+	}
+	assert.Equal(t, map[string]n4j.EdgeResult{"HELD_BY": {Missing: 1}, "SEEN_BY": {Written: 1, Missing: 1}}, write())
+
+	later := graph.New(st.s)
+	st.add(t, ctx, later, "Clerk", map[string]any{"name": "dee", "hired": hired})
+	st.storeNodes(t, ctx, later.Snapshot())
+	assert.Equal(t, map[string]n4j.EdgeResult{"HELD_BY": {Written: 1}, "SEEN_BY": {Written: 2}}, write())
+	assert.Equal(t, []string{"dee -"}, st.holders(t, ctx, "p1"))
+	assert.Equal(t, int64(2), countRels(t, ctx, "SEEN_BY"))
+}
+
+// The server counts a source with two targets, and a query updates either edge and refuses a third target.
+// The package doc's statement then moves the source.
+func TestCardinalityQuery_CountsASourceWithTwoTargets(t *testing.T) {
+	ctx := context.Background()
+	st := newParcelStore(t, ctx)
+	statement, err := n4j.CardinalityQuery(st.c, st.s)
+	require.NoError(t, err)
+	counts := func(heldBy int64) []map[string]any {
+		return []map[string]any{
+			{"label": "eg__Parcel", "type": "HELD_BY", "sources": heldBy},
+			{"label": "eg__Parcel", "type": "SENT_TO", "sources": int64(0)}, // A type the database never held
+		}
+	}
+	assert.Equal(t, counts(0), query(t, ctx, statement))
+	unheld, err := n4j.CardinalityQuery(cypher.Config{LabelPrefix: "never_held_"}, st.s)
+	require.NoError(t, err)
+	assert.Equal(t, []map[string]any{
+		{"label": "never_held_eg__Parcel", "type": "HELD_BY", "sources": int64(0)},
+		{"label": "never_held_eg__Parcel", "type": "SENT_TO", "sources": int64(0)},
+	}, query(t, ctx, unheld))
+	run(t, ctx, "MATCH (p:eg__Parcel), (c:eg__Clerk) WHERE p.id IN ['p1', 'p2'] AND c.name IN ['ann', 'bob'] CREATE (p)-[:HELD_BY]->(c)")
+	run(t, ctx, "MATCH (p:eg__Parcel {id: 'p3'}), (c:eg__Clerk {name: 'ann'}) CREATE (p)-[:HELD_BY]->(c), (p)-[:SEEN_BY]->(c)")
+	assert.Equal(t, counts(2), query(t, ctx, statement))
+
+	assert.Equal(t, n4j.EdgeResult{Written: 1}, writeEdges(t, ctx, st.held(t, ctx, "p1", "bob", "named", true)))
+	assert.Equal(t, []string{"ann -", "bob named"}, st.holders(t, ctx, "p1"))
+
+	q := st.held(t, ctx, "p1", "cyd", "moved", true)
+	refused := writeEdges(t, ctx, q).Refused
+	require.Len(t, refused, 1)
+	assert.Equal(t, clerkKey("cyd"), refused[0].Target)
+	session := driver(t).NewSession(ctx, neo4jdriver.SessionConfig{})
+	defer session.Close(ctx)
+	records, err := session.ExecuteWrite(ctx, func(tx neo4jdriver.ManagedTransaction) (any, error) {
+		if _, err := tx.Run(ctx, "UNWIND $sources AS key\n"+
+			"MATCH (:`eg__Parcel` {`id`: key[0]})-[held:`HELD_BY`]->()\n"+
+			"DELETE held", map[string]any{"sources": []any{refused[0].Source}}); err != nil {
+			return nil, err
+		}
+		result, err := tx.Run(ctx, q.Statement, q.Params)
+		if err != nil {
+			return nil, err
+		}
+		return result.Collect(ctx)
+	})
+	require.NoError(t, err)
+	assert.Equal(t, n4j.EdgeResult{Written: 1}, parseEdges(t, q, records.([]*neo4jdriver.Record)))
+	assert.Equal(t, []string{"cyd moved"}, st.holders(t, ctx, "p1"))
+	assert.Equal(t, counts(1), query(t, ctx, statement))
 }

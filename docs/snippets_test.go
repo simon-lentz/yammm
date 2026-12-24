@@ -39,6 +39,7 @@ var plan neo4j.Plan
 var run func(string)
 var runInOneTransaction func([]string) error
 var tx interface{ Run(context.Context, string, map[string]any) (any, error) }
+var collect func(any, error) ([]map[string]any, error)
 var model struct {
 	SerializedSources func() map[string][]byte
 	SerializedEntry   string

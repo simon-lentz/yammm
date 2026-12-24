@@ -7,9 +7,9 @@
 // # Write Surface
 //
 // [NodeQueries] and [EdgeQueries] write a [graph.Snapshot]'s instances and edges
-// in batches. An association in [graph.Snapshot.Unresolved] is not written and
-// draws no error. The package has no single-item write: hand-built Cypher uses
-// [BuildBatchRelationshipMergeQuery] and [CoerceParams].
+// in batches. [UnresolvedEdgeQueries] writes the edges whose target is in another
+// snapshot. The package has no single-item write: hand-built Cypher uses
+// [CoerceParams].
 //
 // Each call derives every type's label, primary keys and @writeOnce keys from the
 // snapshot's own schema under the [cypher.Config]'s label settings, and refuses a
@@ -20,12 +20,13 @@
 //
 // A merge adds and updates, and removes nothing: a root, an edge or a property
 // that the snapshot leaves out stays in the database. So two valid snapshots can
-// together leave two edges under a (one) association, or a node that breaks an
-// invariant. Only a composed subtree is replaced (Composition Ownership, below).
+// together leave a node that breaks an invariant. Only a composed subtree is
+// replaced (Composition Ownership, below).
 //
-// Every statement but a node merge returns [MatchedRowsColumn], the count of rows
+// Every write but a node merge returns [MatchedRowsColumn], the count of rows
 // whose endpoint, parent or root node was found. A row whose node is missing writes
 // nothing and draws no error, so compare the count with the rows sent.
+// [EdgeQuery.ParseResult] does this for an edge query.
 //
 // An error marked [ErrUnrepresentable] refuses one of these values, and no other
 // error carries the mark:
@@ -40,6 +41,34 @@
 // nested collection's value, a Vector past 4,096 numbers, and an instant at a UTC
 // offset past 18 hours. Any other is held only by a snapshot whose values no
 // validator refused at Error.
+//
+// # Edge Results
+//
+// Read what each edge query did with [EdgeQuery.ParseResult], since neither of
+// these rows draws an error:
+//
+//   - A missing row names a node that the database does not hold. The same query
+//     writes the edge once the node is stored.
+//   - A refused row would give its source a second target of a (one) association.
+//     The source keeps the edge it has.
+//
+// A row that names a target its source has is written, and updates the edge's
+// properties, even when the source has another target too.
+//
+// The query of a (one) association locks each source, so that it sees the edge of a
+// concurrent write. Two transactions that lock the same sources in different orders
+// can deadlock. So run the queries in a managed transaction, which the driver runs
+// again.
+//
+// To move a source to the refused target, delete its edge and run the query again,
+// in one transaction. $sources holds the Source of each [RefusedEdge] to move:
+//
+//	UNWIND $sources AS key
+//	MATCH (:`shop__Order` {`id`: key[0]})-[held:`PLACED_BY`]->()
+//	DELETE held
+//
+// No constraint holds a (one) association to one edge, so another program can add a
+// second. [CardinalityQuery] counts the sources that have more than one.
 //
 // # Parameter Coercion
 //
