@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,7 +23,7 @@ import (
 
 	// These register their own codes with diagnostic when imported, as the packages the other tests use do.
 	_ "github.com/simon-lentz/yammm/graph/snapshot"
-	_ "github.com/simon-lentz/yammm/internal/clicode"
+	_ "github.com/simon-lentz/yammm/internal/cli/snapshot"
 	_ "github.com/simon-lentz/yammm/neo4j"
 	_ "github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -83,8 +84,8 @@ func TestRegisteredCodesDocumented(t *testing.T) {
 	}
 }
 
-// Each exported E_* or W_* variable of the module holds the code of its own name, declared or re-exported. The
-// codes the source declares are the registered ones, so this package's tests link every package that holds one.
+// A variable that declares or re-exports a code has the code's name and stands in errors.go. The codes the source
+// declares are the registered ones, so this package's tests link every package that holds one.
 func TestCodeVariablesHoldTheirOwnNames(t *testing.T) {
 	t.Parallel()
 	declared, reexported := codeVariables(t, "..")
@@ -92,9 +93,8 @@ func TestCodeVariablesHoldTheirOwnNames(t *testing.T) {
 	var names []string
 	for variable, code := range declared {
 		names = append(names, code)
-		if _, name, _ := strings.Cut(variable, "."); isCodeVariable(name) {
-			assert.Equal(t, name, code, "the code %s holds", variable)
-		}
+		_, name, _ := strings.Cut(variable, ".")
+		assert.Equal(t, name, code, "the code %s holds", variable)
 	}
 	for variable, source := range reexported {
 		_, name, _ := strings.Cut(variable, ".")
@@ -106,7 +106,7 @@ func TestCodeVariablesHoldTheirOwnNames(t *testing.T) {
 }
 
 // codeVariables reads the package-level variables of the module's source under root, named package.Variable:
-// the code each NewCode call declares, and the variable each other E_* or W_* variable takes its code from.
+// the code each NewCode call declares, and the variable each re-export takes its code from.
 func codeVariables(t *testing.T, root string) (declared, reexported map[string]string) {
 	t.Helper()
 	files, err := gittree.Files(root)
@@ -130,11 +130,16 @@ func codeVariables(t *testing.T, root string) (declared, reexported map[string]s
 					continue
 				}
 				variable := f.Name.Name + "." + spec.Names[0].Name
+				source := selectorText(spec.Values[0])
+				_, sourceName, _ := strings.Cut(source, ".")
 				if code, ok := newCodeArgument(spec.Values[0]); ok {
 					declared[variable] = code
-				} else if isCodeVariable(spec.Names[0].Name) {
-					reexported[variable] = selectorText(spec.Values[0])
+				} else if isCodeVariable(spec.Names[0].Name) || isCodeVariable(sourceName) {
+					reexported[variable] = source
+				} else {
+					continue
 				}
+				assert.Equal(t, "errors.go", path.Base(rel), "the file that holds %s", variable)
 			}
 		}
 	}

@@ -1,3 +1,4 @@
+// Package check is the yammm check command.
 package check
 
 import (

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"math/big"
 	"reflect"
@@ -14,16 +13,6 @@ import (
 
 	"github.com/simon-lentz/yammm/immutable"
 )
-
-// UnorderedError reports a pair of values the total order does not rank. Inside a list, Left and Right are
-// the pair of elements.
-type UnorderedError struct {
-	Left, Right any
-}
-
-func (e *UnorderedError) Error() string {
-	return fmt.Sprintf("value: unsupported type comparison between %T and %T", e.Left, e.Right)
-}
 
 // sliceAccessor returns a SliceStrata value's length and an element reader. An [immutable.Slice] is a struct,
 // which reflect cannot index.

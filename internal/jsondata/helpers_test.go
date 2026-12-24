@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -22,7 +21,7 @@ func parseDoc(t *testing.T, doc string) (map[string]jsondata.Batch, diagnostic.R
 // issueAt reports whether result holds an E_DATA_PARSE error at line:column whose message contains text.
 func issueAt(result diagnostic.Result, text string, line, column int) bool {
 	for issue := range result.Issues() {
-		if issue.Severity() == diagnostic.Error && issue.Code() == clicode.DataParse &&
+		if issue.Severity() == diagnostic.Error && issue.Code() == jsondata.E_DATA_PARSE &&
 			strings.Contains(issue.Message(), text) &&
 			issue.Span().Start.Line == line && issue.Span().Start.Column == column {
 			return true
@@ -34,7 +33,7 @@ func issueAt(result diagnostic.Result, text string, line, column int) bool {
 // detailAt returns the parse detail of the E_DATA_PARSE issue whose message contains text, or "".
 func detailAt(result diagnostic.Result, text string) string {
 	for issue := range result.Issues() {
-		if issue.Code() != clicode.DataParse || !strings.Contains(issue.Message(), text) {
+		if issue.Code() != jsondata.E_DATA_PARSE || !strings.Contains(issue.Message(), text) {
 			continue
 		}
 		for _, d := range issue.Details() {

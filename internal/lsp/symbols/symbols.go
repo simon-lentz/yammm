@@ -1,3 +1,4 @@
+// Package symbols indexes the declarations and the references of one source.
 package symbols
 
 import (

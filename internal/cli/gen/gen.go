@@ -1,3 +1,4 @@
+// Package gen is the yammm gen command.
 package gen
 
 import (

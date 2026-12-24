@@ -18,7 +18,6 @@ import (
 	"github.com/simon-lentz/yammm/graph"
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/hostpath"
 )
 
@@ -142,7 +141,7 @@ func runSave(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	// will not find it.
 	if !foundByExtension(outputPath) {
 		c := diagnostic.NewCollector(diagnostic.NoLimit)
-		c.Collect(diagnostic.NewIssue(diagnostic.Warning, clicode.SnapshotPathExtension,
+		c.Collect(diagnostic.NewIssue(diagnostic.Warning, W_SNAPSHOT_PATH_EXTENSION,
 			fmt.Sprintf("output path %q reaches no file a scan for .ys files finds", outputPath)).Build())
 		sink.Add(cli.PlaceIn(outputPath, c.Result()))
 	}

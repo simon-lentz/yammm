@@ -19,34 +19,6 @@ const maxLinkHops = 255
 // errTooManyLinks refuses a walk that followed more than maxLinkHops links.
 var errTooManyLinks = errors.New("too many levels of symbolic links")
 
-// ErrEmptyPath refuses an empty path, for which filepath.Abs would name the working directory. The public
-// name is location.ErrEmptyPath, with the same text.
-var ErrEmptyPath = errors.New("location: path is empty")
-
-// ErrInvalidUTF8Path refuses a path that is not valid UTF-8 once its ".." elements are taken on the text, or
-// that resolves to one. The public name is location.ErrInvalidUTF8Path, with the same text.
-var ErrInvalidUTF8Path = errors.New("location: path is not valid UTF-8")
-
-// UTF8Error is [Resolve]'s refusal of a path that is not valid UTF-8, or that resolves to one that is not. It
-// quotes each path, where an *fs.PathError writes the invalid bytes bare, and it matches
-// [ErrInvalidUTF8Path].
-type UTF8Error struct {
-	Path string // the path Resolve was given
-	Host string // the host path it resolves to, when only that is not UTF-8
-}
-
-func (e *UTF8Error) Error() string { return fmt.Sprintf("resolve %q: %v", e.Path, e.Cause()) }
-
-// Cause is the refusal without the path Resolve was given, for a message that names that path itself.
-func (e *UTF8Error) Cause() error {
-	if e.Host != "" {
-		return fmt.Errorf("%w: it resolves to %q", ErrInvalidUTF8Path, e.Host)
-	}
-	return ErrInvalidUTF8Path
-}
-
-func (e *UTF8Error) Unwrap() error { return ErrInvalidUTF8Path }
-
 // Resolve returns p as the filesystem spells it: absolute, clean, symlink-resolved, each existing component
 // in its on-disk spelling. What does not exist, or lies past a directory the process cannot enter, stays as
 // typed. A descriptor path of a file resolves to its own name, and a path whose links reach one keeps its

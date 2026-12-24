@@ -188,9 +188,6 @@ func nonEmptyTarget(name, dest string) (string, error) {
 	return dest, nil
 }
 
-// ErrNotRegularFile is what [OpenRegular] returns for anything but a regular file.
-var ErrNotRegularFile = errors.New("not a regular file")
-
 // OpenRegular opens a file for reading through open and refuses anything but a regular file. The open is
 // non-blocking so a FIFO cannot stall it, and the kind is read from the descriptor so nothing can change
 // between check and read. stat classifies a failed open, which a socket produces.

@@ -78,7 +78,7 @@ func TestParse_RefusesALiteralThatWillNotUnquote(t *testing.T) {
 			file, issues := parseString(src)
 			assert.Equal(t, []string{want}, lines(src, issues), src)
 			// The grammar matches a literal's text, unless its escapes are malformed.
-			if cause == "invalid syntax" && issues[0].Code() == parse.InvalidSyntax {
+			if cause == "invalid syntax" && issues[0].Code() == parse.E_SYNTAX {
 				assert.Equal(t, issues, file.Unparsed, src)
 			} else {
 				assert.Empty(t, file.Unparsed, src)

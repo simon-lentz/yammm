@@ -14,7 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/jsonstring"
 	"github.com/simon-lentz/yammm/internal/value"
@@ -520,7 +519,7 @@ func (pc *parseContext) textFault(open, closing int) (diagnostic.Issue, bool) {
 
 // parseError creates an E_DATA_PARSE issue at span.
 func (pc *parseContext) parseError(span location.Span, msg, detail string) diagnostic.Issue {
-	return diagnostic.NewIssue(diagnostic.Error, clicode.DataParse, msg).
+	return diagnostic.NewIssue(diagnostic.Error, E_DATA_PARSE, msg).
 		WithSpan(span).
 		WithDetail(diagnostic.DetailKeyFormat, "json").
 		WithDetail(diagnostic.DetailKeyDetail, detail).
@@ -529,7 +528,7 @@ func (pc *parseContext) parseError(span location.Span, msg, detail string) diagn
 
 func typeTagError(span location.Span, typeName, fault string) diagnostic.Issue {
 	msg := fmt.Sprintf("invalid type name %s: %s", diagnostic.QuoteValue(typeName), fault)
-	return diagnostic.NewIssue(diagnostic.Error, clicode.InvalidTypeTag, msg).
+	return diagnostic.NewIssue(diagnostic.Error, E_INVALID_TYPE_TAG, msg).
 		WithSpan(span).
 		WithDetail(diagnostic.DetailKeyGot, typeName).
 		WithDetail(diagnostic.DetailKeyDetail, fault).

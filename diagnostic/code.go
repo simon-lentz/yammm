@@ -45,11 +45,3 @@ func NewCode(value string) Code {
 	registry[value] = c
 	return c
 }
-
-var (
-	// E_INTERNAL indicates a broken invariant, which marks a library or CLI defect.
-	E_INTERNAL = NewCode("E_INTERNAL")
-
-	// E_CONTEXT_CANCELLED indicates the operation was cancelled via context.
-	E_CONTEXT_CANCELLED = NewCode("E_CONTEXT_CANCELLED")
-)

@@ -13,7 +13,6 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -146,7 +145,7 @@ func buildGraph(ctx context.Context, s schema.Schema, base *graph.Graph, doc val
 			dv = documentVerdict(s, g, base != nil, doc, added)
 			check = dv.explain(check)
 		}
-		if read.HasCode(clicode.DataParse) {
+		if read.HasCode(jsondata.E_DATA_PARSE) {
 			check = withoutMissingTargets(check)
 		}
 	}

@@ -81,7 +81,7 @@ func TestDuplicateRoot_StandsAtTheInstanceAndNamesTheHolder(t *testing.T) {
 	t.Parallel()
 	key := `["` + strings.Repeat("k", 500) + `"]`
 	is := diagnosticbuild.DuplicateRoot("Person", key, placed, named)
-	assert.Equal(t, diagnosticbuild.DuplicatePK, is.Code())
+	assert.Equal(t, diagnosticbuild.E_DUPLICATE_PK, is.Code())
 	assert.Equal(t, diagnostic.Error, is.Severity())
 	assert.Equal(t, "$.people[0]", is.Path())
 	assert.Equal(t, span, is.Span())

@@ -1,3 +1,4 @@
+// Package workspace holds the open documents, schedules their analyses, and publishes what each one finds.
 package workspace
 
 import (

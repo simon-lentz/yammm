@@ -89,7 +89,8 @@ linters:
         linters:
           - revive
       # A diagnostic code's variable has the code's own name.
-      - path: "^(diagnostic/code|(schema|schema/cypher|instance|graph|graph/snapshot|neo4j)/errors)\\.go"
+      - path: "(^|/)errors\\.go$"
+        text: "var-naming"
         linters:
           - revive
       # The standard library has text/template/parse, and no caller imports both.

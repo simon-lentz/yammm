@@ -9,17 +9,6 @@ import (
 	"syscall"
 )
 
-// ErrNotDirectory refuses a path whose last element must be a directory and is not. errors.Is matches it to
-// syscall.ENOTDIR and never to fs.ErrNotExist. Windows' own ENOTDIR is ERROR_PATH_NOT_FOUND, which matches
-// fs.ErrNotExist for a file that exists.
-var ErrNotDirectory error = notDirectory{}
-
-type notDirectory struct{}
-
-func (notDirectory) Error() string { return "not a directory" }
-
-func (notDirectory) Is(target error) bool { return target == syscall.ENOTDIR }
-
 // RefusedWrite judges a write to p when p names a directory ([NamesDirectory]), and returns nil for any other
 // p. It returns [ErrNotDirectory] when p's element is a file, lies under one, or would be created as one in
 // an existing directory. It returns syscall.ELOOP for a chain of links the kernel refuses, and otherwise the

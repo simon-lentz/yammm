@@ -1,3 +1,4 @@
+// Package validate is the yammm validate command.
 package validate
 
 import (
