@@ -258,6 +258,16 @@ if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 }
 ```
 
+A `Result` logs as its counts, the count of each code and at most five messages, the most severe first. So a call that draws thousands of warnings logs one short record:
+
+```go
+warnings := diagnostic.NewCollector(100)
+s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(warnings.Collect))
+if r := warnings.Result(); r.HasWarnings() {
+    logger.Warn("load", slog.Any("diagnostic", r))
+}
+```
+
 Package `location` defines the source identities, positions and spans that issues hold. Package `instance/path` builds and formats the paths. Package `immutable` defines the containers that instances and snapshots return.
 
 ## Neo4j DDL and Mapping

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -281,6 +282,88 @@ func TestResultError_UnwrapsToNoCauseOutsideTheFailures(t *testing.T) {
 		assert.Empty(t, re.Unwrap(), name)
 		require.NotErrorIs(t, err, diagnostic.E_CONTEXT_CANCELLED, name)
 	}
+}
+
+func TestResult_LogValue(t *testing.T) {
+	t.Parallel()
+	warning := build(diagnostic.Warning, schema.W_ANNOTATION_SHADOWED, "a warning")
+	failed := build(diagnostic.Error, schema.E_SYNTAX, "a failure")
+	fatal := build(diagnostic.Fatal, diagnostic.E_INTERNAL, "a fault\nin two lines")
+	counts := func(failures, warnings int, more ...any) slog.Attr {
+		return slog.Group("counts", append([]any{slog.Int("errors", failures), slog.Int("warnings", warnings)}, more...)...)
+	}
+	sample := func(messages ...string) slog.Attr {
+		return slog.Any("sample", append([]string{}, messages...))
+	}
+	const shadowed = "W_ANNOTATION_SHADOWED: a warning"
+
+	for name, c := range map[string]struct {
+		res  diagnostic.Result
+		want []slog.Attr
+	}{
+		// slog leaves an empty group out, so a Result with no issue has no "codes".
+		"no issue": {diagnostic.Result{}, []slog.Attr{counts(0, 0), sample()}},
+		"the most severe first, each on one line": {
+			collected(diagnostic.NoLimit, warning, failed, fatal),
+			[]slog.Attr{
+				counts(2, 1),
+				slog.Group("codes", slog.Int("E_INTERNAL", 1), slog.Int("E_SYNTAX", 1), slog.Int("W_ANNOTATION_SHADOWED", 1)),
+				sample("E_INTERNAL: a fault␊in two lines", "E_SYNTAX: a failure", shadowed),
+			},
+		},
+		"in stored order within a severity": {
+			collected(
+				diagnostic.NoLimit,
+				warning,
+				diagnostic.NewIssue(diagnostic.Error, schema.E_SYNTAX, "on line nine").WithSpan(spanAt(9, 1)).Build(),
+				diagnostic.NewIssue(diagnostic.Error, schema.E_SYNTAX, "on line two").WithSpan(spanAt(2, 1)).Build(),
+			),
+			[]slog.Attr{
+				counts(2, 1),
+				slog.Group("codes", slog.Int("E_SYNTAX", 2), slog.Int("W_ANNOTATION_SHADOWED", 1)),
+				sample("E_SYNTAX: on line two", "E_SYNTAX: on line nine", shadowed),
+			},
+		},
+		"at most five messages": {
+			collected(diagnostic.NoLimit, slices.Repeat([]diagnostic.Issue{warning}, 9)...),
+			[]slog.Attr{counts(0, 9), slog.Group("codes", slog.Int("W_ANNOTATION_SHADOWED", 9)), sample(shadowed, shadowed, shadowed, shadowed, shadowed)},
+		},
+		"a dropped issue counts": {
+			collected(1, failed, warning, warning),
+			[]slog.Attr{
+				counts(1, 2),
+				slog.Bool("limit_reached", true),
+				slog.Int("dropped", 2),
+				slog.Group("codes", slog.Int("E_SYNTAX", 1), slog.Int("W_ANNOTATION_SHADOWED", 2)),
+				sample("E_SYNTAX: a failure"),
+			},
+		},
+		"one code at two severities, below a warning": {
+			collected(
+				diagnostic.NoLimit,
+				build(diagnostic.Hint, schema.W_ANNOTATION_SHADOWED, "a hint"),
+				build(diagnostic.Info, schema.W_ANNOTATION_SHADOWED, "a remark"),
+			),
+			[]slog.Attr{
+				counts(0, 0, slog.Int("info", 1), slog.Int("hints", 1)),
+				slog.Group("codes", slog.Int("W_ANNOTATION_SHADOWED", 2)),
+				sample("W_ANNOTATION_SHADOWED: a remark", "W_ANNOTATION_SHADOWED: a hint"),
+			},
+		},
+	} {
+		got := c.res.LogValue().Group()
+		// slog compares two values of kind Any with ==, which a slice does not have.
+		last := len(got) - 1
+		assertSameValue(t, slog.GroupValue(c.want[:last]...), slog.GroupValue(got[:last]...), name)
+		assert.Equal(t, c.want[last].Key, got[last].Key, name)
+		assert.Equal(t, c.want[last].Value.Any(), got[last].Value.Any(), name)
+	}
+
+	assert.Equal(t, map[string]any{
+		"counts": map[string]any{"errors": 0.0, "warnings": 1.0},
+		"codes":  map[string]any{"W_ANNOTATION_SHADOWED": 1.0},
+		"sample": []any{shadowed},
+	}, logged(t, collected(diagnostic.NoLimit, warning)))
 }
 
 func TestResultError_LogValue(t *testing.T) {

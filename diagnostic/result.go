@@ -319,12 +319,7 @@ func resultLogAttrs(r Result) []slog.Attr {
 		slog.Int("warnings", counts.Warnings),
 	))
 
-	if r.LimitReached() {
-		attrs = append(attrs,
-			slog.Bool("limit_reached", true),
-			slog.Int("dropped", r.DroppedCount()),
-		)
-	}
+	attrs = append(attrs, truncationAttrs(r)...)
 
 	issues := slices.Collect(r.Issues())
 	issueMaps := make([]map[string]any, len(issues))
@@ -332,6 +327,55 @@ func resultLogAttrs(r Result) []slog.Attr {
 		issueMaps[i] = issueLogMap(iss)
 	}
 	return append(attrs, slog.Any("issues", issueMaps))
+}
+
+// logSample is how many messages [Result.LogValue] holds at most.
+const logSample = 5
+
+// LogValue implements [slog.LogValuer]. The group holds "counts", a group of "errors" (Fatal and Error),
+// "warnings", and "info" and "hints" when there are any, and "sample", the [Issue.String] of at most five
+// stored issues, the most severe first. "codes", a group of the count of each code, joins them when an issue
+// was seen, and "limit_reached" and "dropped" when the Result was truncated.
+func (r Result) LogValue() slog.Value {
+	counts := []any{slog.Int("errors", r.counts.Fatal+r.counts.Errors), slog.Int("warnings", r.counts.Warnings)}
+	if r.counts.Info > 0 {
+		counts = append(counts, slog.Int("info", r.counts.Info))
+	}
+	if r.counts.Hints > 0 {
+		counts = append(counts, slog.Int("hints", r.counts.Hints))
+	}
+
+	byCode := map[string]int{}
+	for _, m := range r.codeCounts {
+		for code, n := range m {
+			byCode[code.String()] += n
+		}
+	}
+	codes := make([]any, 0, len(byCode))
+	for _, code := range slices.Sorted(maps.Keys(byCode)) {
+		codes = append(codes, slog.Int(code, byCode[code]))
+	}
+
+	sample := make([]string, 0, logSample)
+	for sev := Fatal; sev <= Hint; sev++ {
+		for issue := range r.BySeverity(sev) {
+			if len(sample) == logSample {
+				break
+			}
+			sample = append(sample, issue.String())
+		}
+	}
+
+	attrs := append([]slog.Attr{slog.Group("counts", counts...)}, truncationAttrs(r)...)
+	return slog.GroupValue(append(attrs, slog.Group("codes", codes...), slog.Any("sample", sample))...)
+}
+
+// truncationAttrs returns the attributes that a log form adds for a truncated Result, and none for another.
+func truncationAttrs(r Result) []slog.Attr {
+	if !r.limitReached {
+		return nil
+	}
+	return []slog.Attr{slog.Bool("limit_reached", true), slog.Int("dropped", r.droppedCount)}
 }
 
 // String returns "OK" when the result saw no issue. Otherwise it returns a summary line, which opens with
