@@ -273,9 +273,9 @@ func buildOneEdgeMergeQuery(from, to *nodeShape, relType string, hasProps bool) 
 	// A subquery ends for one row before the next starts, so a row reads the edge of the row before it.
 	b.WriteString("CALL (row, from, to) {\n")
 	// This locks the source and writes nothing, so it puts back no label or key that another transaction changed
-	// during the wait. The label is then read again, since that transaction can have removed it or the node.
+	// during the wait. Both labels are then read again, since that transaction can have removed one or its node.
 	b.WriteString("  SET from += {}\n")
-	fmt.Fprintf(&b, "  WITH row, from, to WHERE from:%s\n", cypher.QuoteIdentifier(from.label))
+	fmt.Fprintf(&b, "  WITH row, from, to WHERE from:%s AND to:%s\n", cypher.QuoteIdentifier(from.label), cypher.QuoteIdentifier(to.label))
 	fmt.Fprintf(&b, "  OPTIONAL MATCH (from)-[:%s]->(other)\n", rel)
 	b.WriteString("  WITH row, from, to, collect(other) AS others\n")
 	b.WriteString("  WITH row, from, to, CASE WHEN to IN others THEN null ELSE head(others) END AS held\n")

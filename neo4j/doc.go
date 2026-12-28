@@ -55,8 +55,8 @@
 // A row that names a target its source has is written, and updates the edge's
 // properties, even when the source has another target too.
 //
-// When another transaction deletes a node that a waiting query matched, the server
-// can refuse the whole query, which then writes nothing. Run it again.
+// When another transaction deletes a node that a waiting query matched, or removes its
+// label, the server can refuse the whole query, which then writes nothing. Run it again.
 //
 // The query of a (one) association locks each source, so that it sees the edge of a
 // concurrent write. Two transactions that lock the same sources in different orders
@@ -210,9 +210,9 @@
 // A NODE KEY over a declared key realises that declaration, since the label's
 // element requires the key's properties.
 //
-// When another object holds a declaration's name, the create adds the first free
-// number to it, as in app__Doc_id_unique_2. The next plan pairs that constraint by
-// its definition.
+// When another object still holds a declaration's name at its create, the create adds
+// the first free number to it, as in app__Doc_id_unique_2. The next plan pairs that
+// constraint by its definition.
 //
 // A declaration drifts when a CREATE alone cannot realise it.
 // [ConstraintDrift.Blockers] names every object its create needs dropped:
@@ -276,6 +276,10 @@
 // The constraints come next, each create and each drop in a transaction of its own. A
 // create is refused when two nodes of the label hold one tuple of its properties. So it
 // runs before the drops of undeclared keys, and a refused one leaves them in place.
+//
+// The blockers of a [ConstraintDrift] are dropped before its create, since the server
+// refuses the two in one transaction. A refused create then leaves the label with neither.
+// So before such a plan, look for nodes that hold one tuple of its properties.
 //
 // The role that runs a plan needs ACCESS, CONSTRAINT MANAGEMENT and INDEX
 // MANAGEMENT, and NAME MANAGEMENT to write a name that is new to the database.

@@ -134,7 +134,7 @@ func TestDiff_PairsAnIndexWithItsRealisation(t *testing.T) {
 				index("app__Doc_title_idx", "RANGE", doc, "old"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:aaa i:app__Doc_title_idx i:zzz: index "aaa" is in state FAILED and does not serve queries; drop and recreate it; name "app__Doc_title_idx" is already held by a RANGE index on app__Doc; drop it before this index can be created; this definition is already served by index "zzz"; drop it before this index can be created`,
+				`drift i:app__Doc_title_idx drops i:aaa i:app__Doc_title_idx i:zzz: index "aaa" is in state FAILED and does not serve queries; drop and recreate it; name "app__Doc_title_idx" is already held by a RANGE index on app__Doc(old); drop it before this index can be created; this definition is already served by index "zzz"; drop it before this index can be created`,
 			},
 		},
 	})
@@ -150,8 +150,8 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 				index("app__Doc_text_fulltext_idx", "FULLTEXT", doc, "old"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a RANGE index on app__Doc; drop it before this index can be created`,
-				`drift i:app__Doc_text_fulltext_idx drops i:app__Doc_text_fulltext_idx: name "app__Doc_text_fulltext_idx" is already held by a FULLTEXT index on app__Doc; drop it before this index can be created`,
+				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a RANGE index on app__Doc(old, older); drop it before this index can be created`,
+				`drift i:app__Doc_text_fulltext_idx drops i:app__Doc_text_fulltext_idx: name "app__Doc_text_fulltext_idx" is already held by a FULLTEXT index on app__Doc(old); drop it before this index can be created`,
 			},
 		},
 		{
@@ -161,8 +161,15 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 				index("app__Doc_body_idx", "TEXT", doc, "body"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a FULLTEXT index on app__Doc; drop it before this index can be created`,
-				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a TEXT index on app__Doc; drop it before this index can be created`,
+				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a FULLTEXT index on app__Doc(title); drop it before this index can be created`,
+				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a TEXT index on app__Doc(body); drop it before this index can be created`,
+			},
+		},
+		{
+			note:    "by a LOOKUP index",
+			indexes: []neo4j.RemoteIndex{{Name: "app__Doc_title_idx", Type: "LOOKUP", EntityType: "NODE"}},
+			want: []string{
+				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a LOOKUP index on no label; drop it before this index can be created`,
 			},
 		},
 		{
@@ -172,8 +179,8 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 				index("app__Doc_title_idx", "RANGE", ":OTHER", "x"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a RANGE index on relationship type OTHER; drop it before this index can be created`,
-				`drift i:app__Doc_text_fulltext_idx drops i:app__Doc_text_fulltext_idx: name "app__Doc_text_fulltext_idx" is already held by a FULLTEXT index on other__Doc|app__Doc; drop it before this index can be created`,
+				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a RANGE index on relationship type OTHER(x); drop it before this index can be created`,
+				`drift i:app__Doc_text_fulltext_idx drops i:app__Doc_text_fulltext_idx: name "app__Doc_text_fulltext_idx" is already held by a FULLTEXT index on other__Doc|app__Doc(text); drop it before this index can be created`,
 			},
 		},
 		{
@@ -184,8 +191,8 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 				constraint("app__Doc_body_idx", "RELATIONSHIP_PROPERTY_EXISTENCE", ":OTHER", "x"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops c:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a NODE_PROPERTY_EXISTENCE constraint on other__Doc` + oneNamespace + `; drop it before this index can be created`,
-				`drift i:app__Doc_body_idx drops c:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a RELATIONSHIP_PROPERTY_EXISTENCE constraint on relationship type OTHER` + oneNamespace + `; drop it before this index can be created`,
+				`drift i:app__Doc_title_idx drops c:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a NODE_PROPERTY_EXISTENCE constraint on other__Doc(x)` + oneNamespace + `; drop it before this index can be created`,
+				`drift i:app__Doc_body_idx drops c:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a RELATIONSHIP_PROPERTY_EXISTENCE constraint on relationship type OTHER(x)` + oneNamespace + `; drop it before this index can be created`,
 			},
 		},
 		{
@@ -202,7 +209,7 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 			indexes: []neo4j.RemoteIndex{index("app__Doc_body_idx", "RANGE", doc, "title")},
 			want: []string{
 				`drift i:app__Doc_title_idx drops i:app__Doc_body_idx: index "app__Doc_body_idx" realises this declaration and the plan drops it; this index is created again`,
-				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a RANGE index on app__Doc` + anotherDeclarations,
+				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a RANGE index on app__Doc(title)` + anotherDeclarations,
 			},
 		},
 		{
@@ -211,7 +218,7 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_body_idx", "NODE_PROPERTY_EXISTENCE", doc, "title")},
 			want: []string{
 				`drift e:app__Doc drops c:app__Doc_body_idx: a NODE_PROPERTY_EXISTENCE constraint "app__Doc_body_idx" is on app__Doc` + besideASingle,
-				`drift i:app__Doc_body_idx drops c:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a NODE_PROPERTY_EXISTENCE constraint on app__Doc` + oneNamespace + `; drop it before this index can be created`,
+				`drift i:app__Doc_body_idx drops c:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a NODE_PROPERTY_EXISTENCE constraint on app__Doc(title)` + oneNamespace + `; drop it before this index can be created`,
 			},
 		},
 		{

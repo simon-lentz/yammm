@@ -25,7 +25,7 @@ type ConstraintDiff struct {
 	Drift []ConstraintDrift
 
 	// Create contains the desired constraints that nothing realises and nothing blocks. One whose declared name
-	// another object holds has a free name here, and that object stays unless it is a Drop.
+	// another object still holds at its create has a free name here.
 	Create []cypher.Constraint
 
 	// Drop contains the schema-owned constraints that hold what the schema does not declare: a uniqueness
@@ -48,7 +48,7 @@ type ConstraintMatch struct {
 
 // ConstraintDrift pairs a desired constraint with every database object standing in its way.
 type ConstraintDrift struct {
-	// Desired has a free name where another object holds the declared one.
+	// Desired has a free name where another object still holds the declared one at its create.
 	Desired cypher.Constraint
 
 	// Blockers holds every database object to drop before Desired can be created, at least one. Each is on
@@ -187,13 +187,12 @@ func diff(
 	actualConstraints = slices.SortedFunc(slices.Values(actualConstraints), func(x, y RemoteConstraint) int { return cmp.Compare(x.Name, y.Name) })
 	actualIndexes = slices.SortedFunc(slices.Values(actualIndexes), func(x, y RemoteIndex) int { return cmp.Compare(x.Name, y.Name) })
 
-	// Each name that a remote object holds, with the target whose drop frees it.
-	held := make(map[string]string, len(actualConstraints)+len(actualIndexes))
+	held := make(map[string]struct{}, len(actualConstraints)+len(actualIndexes))
 	for _, rc := range actualConstraints {
-		held[rc.Name] = constraintTarget(rc)
+		held[rc.Name] = struct{}{}
 	}
 	for _, ri := range actualIndexes {
-		held[ri.Name] = indexTarget(ri)
+		held[ri.Name] = struct{}{}
 	}
 
 	graphType := diffElements(c, desiredElements, actualConstraints, owned)
@@ -215,6 +214,8 @@ func diff(
 	for _, d := range graphType.Drift {
 		for _, rc := range d.Blockers.Constraints {
 			st.blocking[constraintTarget(rc)] = struct{}{}
+			// The first transaction drops it, so its name is free for each create.
+			delete(held, rc.Name)
 		}
 	}
 	enqueue(st, cs.plans, settleRules[cypher.Constraint, RemoteConstraint]{
@@ -368,23 +369,30 @@ func constraintDrift(cp constraintPlan) ConstraintDrift {
 	return drift
 }
 
-// takeFreeNames renames each constraint to create whose name a remote object keeps past its own drops. No query
-// names a constraint, so a held name is no reason to drop its holder.
-func (side constraintSide) takeFreeNames(held map[string]string) {
-	for i := range side.plans {
-		cp := &side.plans[i]
-		target, isHeld := held[cp.desired.Name]
-		if cp.state == planMatch || !isHeld || slices.ContainsFunc(cp.blockers, func(b blocker) bool { return b.target == target }) {
-			continue
+// takeFreeNames renames each constraint whose name another object still holds when its create runs. No query names a
+// constraint, so a held name is no reason to drop its holder.
+func (side constraintSide) takeFreeNames(held map[string]struct{}) {
+	// [Plan.Transactions] runs each Create before the first Drift, and a drift's drops before its create.
+	for _, state := range []planState{planCreate, planDrift} {
+		for i := range side.plans {
+			cp := &side.plans[i]
+			if cp.state != state {
+				continue
+			}
+			for _, b := range cp.blockers {
+				delete(held, b.name())
+			}
+			name := cp.desired.Name
+			for n := 2; ; n++ {
+				if _, isHeld := held[name]; !isHeld {
+					break
+				}
+				name = fmt.Sprintf("%s_%d", cp.desired.Name, n)
+			}
+			// The statement's first identifier is the name.
+			cp.desired.Statement = strings.Replace(cp.desired.Statement, cypher.QuoteIdentifier(cp.desired.Name), cypher.QuoteIdentifier(name), 1)
+			cp.desired.Name = name
 		}
-		name := cp.desired.Name
-		for n := 2; isHeld; n++ {
-			name = fmt.Sprintf("%s_%d", cp.desired.Name, n)
-			_, isHeld = held[name]
-		}
-		// The statement's first identifier is the name.
-		cp.desired.Statement = strings.Replace(cp.desired.Statement, cypher.QuoteIdentifier(cp.desired.Name), cypher.QuoteIdentifier(name), 1)
-		cp.desired.Name = name
 	}
 }
 
@@ -456,7 +464,7 @@ func (side constraintSide) realisesInOrder(cp constraintPlan) bool {
 // holder whose drop target realises another declaration is dropped, and that declaration is created again.
 func constraintNameHeld(rc RemoteConstraint, claimed map[string]struct{}) string {
 	_, ours := claimed[rc.Name]
-	return nameHeld(rc.Name, fmt.Sprintf("a %s constraint on %s, and index and constraint names share one namespace", rc.Type, describeLabels(rc.EntityType, rc.LabelsOrTypes)), "drop it", ours)
+	return nameHeld(rc.Name, fmt.Sprintf("a %s constraint on %s, and index and constraint names share one namespace", rc.Type, describeCovered(rc.EntityType, rc.LabelsOrTypes, rc.Properties)), "drop it", ours)
 }
 
 func indexNameHeld(ri RemoteIndex, claimed map[string]struct{}) string {
@@ -465,7 +473,7 @@ func indexNameHeld(ri RemoteIndex, claimed map[string]struct{}) string {
 		return nameHeld(ri.Name, fmt.Sprintf("the index backing constraint %q", ri.OwningConstraint), "drop that constraint", ours)
 	}
 	_, ours := claimed[ri.Name]
-	return nameHeld(ri.Name, fmt.Sprintf("a %s index on %s", ri.Type, describeLabels(ri.EntityType, ri.LabelsOrTypes)), "drop it", ours)
+	return nameHeld(ri.Name, fmt.Sprintf("a %s index on %s", ri.Type, describeCovered(ri.EntityType, ri.LabelsOrTypes, ri.Properties)), "drop it", ours)
 }
 
 func nameHeld(name, holder, drop string, ours bool) string {

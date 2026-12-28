@@ -168,6 +168,51 @@ func TestImportCycleProvenance(t *testing.T) {
 	assertProvenance(t, issue, details, rootIdentity(t, root), diagnostic.ModuleRootExplicit, "given explicitly")
 }
 
+// The message offers a wider module root exactly where one ends the failure.
+func TestLoad_AWiderRootIsOfferedWhereItHelps(t *testing.T) {
+	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
+	for _, tc := range []struct {
+		importPath string
+		code       diagnostic.Code
+		helps      bool
+	}{
+		{"main", schema.E_IMPORT_CYCLE, true},
+		{"./main", schema.E_IMPORT_CYCLE, false},
+		{"dep", schema.E_IMPORT_RESOLVE, true},
+		{"./dep", schema.E_IMPORT_RESOLVE, false},
+		{"../dep", schema.E_PATH_ESCAPE, true},
+		{"sub/../../dep", schema.E_PATH_ESCAPE, false},
+		{"/dep", schema.E_PATH_ESCAPE, false},
+		{"linked", schema.E_PATH_ESCAPE, true},
+		{"./linked", schema.E_PATH_ESCAPE, false},
+	} {
+		t.Run(tc.importPath, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			entry := filepath.Join(root, "sub", "main.yammm")
+			writeHostPathFile(t, filepath.Join(root, "main.yammm"), "schema \"outer\"\n")
+			writeHostPathFile(t, filepath.Join(root, "dep.yammm"), "schema \"dep\"\n")
+			writeHostPathFile(t, filepath.Join(root, "linked.yammm"), "schema \"linked\"\n")
+			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+tc.importPath+"\" as d\n")
+			if strings.Contains(tc.importPath, "linked") {
+				if err := os.Symlink(filepath.Join(root, "linked.yammm"), filepath.Join(root, "sub", "linked.yammm")); err != nil {
+					t.Skip("symlinks not supported: " + err.Error())
+				}
+			}
+			load := func(opts ...schema.Option) diagnostic.Result {
+				_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), entry, append(opts, schema.WithWarnings(warn))...)
+				})
+				return res
+			}
+			issue, _ := resolutionIssue(t, load(), tc.code)
+			assert.Equal(t, tc.helps, strings.Contains(issue.Message(), "would widen resolution"), issue.Message())
+			assert.Equal(t, tc.helps, diagnostictest.Err(load(schema.WithModuleRoot(root))) == nil)
+		})
+	}
+}
+
 func TestDuplicateImport_DetailsNameBothDeclarations(t *testing.T) {
 	t.Parallel()
 	sources := map[string][]byte{

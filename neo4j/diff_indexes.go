@@ -299,6 +299,16 @@ func describeLabels(entityType string, labelsOrTypes []string) string {
 	return strings.Join(labelsOrTypes, "|")
 }
 
+// describeCovered renders a remote object's labels and its properties, as in app__Doc(title, body). A LOOKUP index
+// has none.
+func describeCovered(entityType string, labelsOrTypes, properties []string) string {
+	covered := describeLabels(entityType, labelsOrTypes)
+	if len(properties) > 0 {
+		covered += "(" + strings.Join(properties, ", ") + ")"
+	}
+	return covered
+}
+
 // indexBlockerFinder indexes every remote object that can block a desired index's create. An object blocks by
 // its name, which is global across labels and kinds, or as a plain index that serves the same definition.
 type indexBlockerFinder struct {

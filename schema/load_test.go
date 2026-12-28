@@ -1068,7 +1068,7 @@ func TestLoad_ALinkIsJudgedOnTheWalkTheRootTakes(t *testing.T) {
 	link(filepath.Join("..", "elsewhere"), filepath.Join(cleaned, "l"))
 	link(dep, filepath.Join(cleaned, "x.yammm"))
 	t.Run("a path the root opens cleaned", func(t *testing.T) {
-		requireOneEscape(t, load(t, cleaned, "l/../x"), "l/../x", linkRefusal, false)
+		requireOneEscape(t, load(t, cleaned, "l/../x"), "l/../x", linkRefusal, true)
 	})
 	// A chain of n links whose first leads out of its root: l.yammm to ../cN/h1.yammm, each hK.yammm to the
 	// next, the last to a file.

@@ -78,7 +78,7 @@ func TestEdgeQueries_RefuseASecondTargetOfAOneAssociation(t *testing.T) {
 				"MATCH (to:`post__Clerk` {`name`: row.`to_name`})\n" +
 				"CALL (row, from, to) {\n" +
 				"  SET from += {}\n" +
-				"  WITH row, from, to WHERE from:`post__Parcel`\n" +
+				"  WITH row, from, to WHERE from:`post__Parcel` AND to:`post__Clerk`\n" +
 				"  OPTIONAL MATCH (from)-[:`HELD_BY`]->(other)\n" +
 				"  WITH row, from, to, collect(other) AS others\n" +
 				"  WITH row, from, to, CASE WHEN to IN others THEN null ELSE head(others) END AS held\n" +
@@ -98,7 +98,7 @@ func TestEdgeQueries_RefuseASecondTargetOfAOneAssociation(t *testing.T) {
 				"MATCH (to:`post__Depot` {`code`: row.`to_code`, `open`: row.`to_open`})\n" +
 				"CALL (row, from, to) {\n" +
 				"  SET from += {}\n" +
-				"  WITH row, from, to WHERE from:`post__Parcel`\n" +
+				"  WITH row, from, to WHERE from:`post__Parcel` AND to:`post__Depot`\n" +
 				"  OPTIONAL MATCH (from)-[:`LAST_AT`]->(other)\n" +
 				"  WITH row, from, to, collect(other) AS others\n" +
 				"  WITH row, from, to, CASE WHEN to IN others THEN null ELSE head(others) END AS held\n" +

@@ -122,6 +122,13 @@ func (b blocker) addTo(bs *Blockers) {
 	bs.Indexes = append(bs.Indexes, *b.index)
 }
 
+func (b blocker) name() string {
+	if b.constraint != nil {
+		return b.constraint.Name
+	}
+	return b.index.Name
+}
+
 // constraintTarget and indexTarget give a remote row its drop target, the object one DROP removes. A backing
 // index's target is its constraint's.
 func constraintTarget(rc RemoteConstraint) string {

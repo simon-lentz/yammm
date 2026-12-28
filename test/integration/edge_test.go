@@ -294,8 +294,13 @@ func TestEdgeQueries_AWaitingQueryKeepsTheOtherChange(t *testing.T) {
 		assert.ElementsMatch(t, tc.left, query(t, ctx, "MATCH (p) WHERE p.id STARTS WITH '"+tc.parcel+"' RETURN p.id AS id, labels(p) AS labels"), tc.change)
 	}
 
-	q := st.held(t, ctx, "p4", "bob", "first", false)
-	_, err := runBeside("MATCH (c:eg__Clerk {name: 'bob'}) DETACH DELETE c", q)
+	q := st.held(t, ctx, "p4", "cyd", "first", false)
+	records, err := runBeside("MATCH (p:eg__Parcel {id: 'p4'}), (c:eg__Clerk {name: 'cyd'}) SET p.id = p.id REMOVE c:eg__Clerk SET c:eg__Moved", q)
+	require.NoError(t, err)
+	assert.Equal(t, n4j.EdgeResult{Missing: 1}, parseEdges(t, q, records))
+
+	q = st.held(t, ctx, "p4", "bob", "first", false)
+	_, err = runBeside("MATCH (c:eg__Clerk {name: 'bob'}) DETACH DELETE c", q)
 	require.Error(t, err)
 	assert.Equal(t, n4j.EdgeResult{Missing: 1}, writeEdges(t, ctx, q))
 }

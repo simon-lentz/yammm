@@ -812,6 +812,39 @@ func TestDiff_AConstraintWhoseNameIsHeldTakesAFreeOne(t *testing.T) {
 			want:        []string{"match c:app__Doc_id_unique by c:app__Bank_id_unique", "create c:app__Bank_id_unique_2"},
 		},
 		{
+			note:    "by an index that the plan drops after the create",
+			without: []string{"app__Doc_id_unique"},
+			indexes: []neo4j.RemoteIndex{index("app__Doc_id_unique", "RANGE", doc, "old")},
+			want:    []string{"create c:app__Doc_id_unique_2", "drop i:app__Doc_id_unique"},
+		},
+		{
+			note:    "by an index that a later drift drops",
+			without: []string{"app__Doc_id_unique", "app__Bank_id_unique"},
+			indexes: []neo4j.RemoteIndex{index("app__Doc_id_unique", "RANGE", "app__Bank", "id")},
+			want: []string{
+				`drift c:app__Bank_id_unique drops i:app__Doc_id_unique: a RANGE index "app__Doc_id_unique" already serves app__Bank` + equivalent,
+				"create c:app__Doc_id_unique_2",
+			},
+		},
+		{
+			note:    "not where an earlier drift drops the holder",
+			without: []string{"app__Doc_id_unique", "app__Bank_id_unique"},
+			indexes: []neo4j.RemoteIndex{index("app__Bank_id_unique", "RANGE", doc, "id"), index("r", "RANGE", "app__Bank", "id")},
+			want: []string{
+				`drift c:app__Doc_id_unique drops i:app__Bank_id_unique: a RANGE index "app__Bank_id_unique" already serves app__Doc` + equivalent,
+				`drift c:app__Bank_id_unique drops i:r: a RANGE index "r" already serves app__Bank` + equivalent,
+			},
+		},
+		{
+			note:        "not where an element's drift drops the holder",
+			without:     []string{"e:app__Doc"},
+			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_id_unique", "NODE_PROPERTY_EXISTENCE", doc, "id")},
+			want: []string{
+				`drift e:app__Doc drops c:app__Doc_id_unique: a NODE_PROPERTY_EXISTENCE constraint "app__Doc_id_unique" is on app__Doc` + besideASingle,
+				"create c:app__Doc_id_unique",
+			},
+		},
+		{
 			note:    "not where it drops the holder first",
 			without: []string{"app__Doc_id_unique"},
 			indexes: []neo4j.RemoteIndex{index("app__Doc_id_unique", "RANGE", doc, "id")},
@@ -1145,7 +1178,7 @@ func TestDiff_AConstraintServesTheIndexOverItsKey(t *testing.T) {
 			indexes: []neo4j.RemoteIndex{index("keys__Triple_a_b_idx", "RANGE", "keys__Triple", "b", "a")},
 			want: []string{
 				`drift i:keys__Triple_b_a_idx drops i:keys__Triple_a_b_idx: index "keys__Triple_a_b_idx" realises this declaration and the plan drops it; this index is created again`,
-				`drift i:keys__Triple_a_b_idx drops i:keys__Triple_a_b_idx: name "keys__Triple_a_b_idx" is already held by a RANGE index on keys__Triple` + anotherDeclarations,
+				`drift i:keys__Triple_a_b_idx drops i:keys__Triple_a_b_idx: name "keys__Triple_a_b_idx" is already held by a RANGE index on keys__Triple(b, a)` + anotherDeclarations,
 				"served i:keys__Pair_b_a_idx by c:keys__Pair_b_a_unique",
 			},
 		},

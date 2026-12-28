@@ -21,10 +21,7 @@ func TestDropStatements_QuoteTheNameAsGiven(t *testing.T) {
 		"we`ird":                          "`we``ird`",
 		"x` IF EXISTS; DROP CONSTRAINT y": "`x`` IF EXISTS; DROP CONSTRAINT y`",
 	} {
-		constraint, index := "DROP CONSTRAINT "+quoted+" IF EXISTS", "DROP INDEX "+quoted+" IF EXISTS"
-		assert.Equal(t, constraint, cypher.DropConstraintStatement(name))
-		assert.Equal(t, constraint, cypher.Constraint{Name: name}.DropStatement())
-		assert.Equal(t, index, cypher.DropIndexStatement(name))
-		assert.Equal(t, index, cypher.Index{Name: name}.DropStatement())
+		assert.Equal(t, "DROP CONSTRAINT "+quoted+" IF EXISTS", cypher.DropConstraintStatement(name))
+		assert.Equal(t, "DROP INDEX "+quoted+" IF EXISTS", cypher.DropIndexStatement(name))
 	}
 }

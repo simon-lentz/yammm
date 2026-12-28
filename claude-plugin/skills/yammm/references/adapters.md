@@ -159,7 +159,7 @@ inSync := len(g.Drift)+len(g.Create)+len(g.Drop)+
 | Set | Meaning |
 | --- | ------- |
 | `Match` | In the schema and the database |
-| `Create` | Missing from the database. A constraint whose name another object holds gets a free name, such as `app__Doc_id_unique_2` |
+| `Create` | Missing from the database. A constraint whose name another object still holds at its create gets a free name, such as `app__Doc_id_unique_2` |
 | `Drop` | Undeclared. On a label of the schema: a uniqueness constraint, a node key, a constraint of one rule, or an index of a kind it can declare. On a relationship type of the schema: an element or a constraint of one rule. Under `cypher.Community`: uniqueness constraints and indexes alone |
 | `Drift` | Blocked by other objects, named in `Blockers`. An element with no blockers is altered in place |
 | `Unverified` | Indexes only: still populating, or a vector setting not reported. Not in sync |
@@ -176,7 +176,7 @@ for _, statements := range plan.Transactions() {
 }
 ```
 
-The first slice holds every change to the graph type. A constraint is created before the plan drops the undeclared ones, so a refused create leaves the keys that the database had.
+The first slice holds every change to the graph type. A constraint is created before the plan drops the undeclared ones, so a refused create leaves the keys that the database had. A constraint in `Drift` is created after its blockers are dropped, and a refused create then leaves neither. Look for nodes that share its key before you apply such a plan.
 
 When stored data breaks a rule, the server refuses that slice, and the slices before it stay applied. Repair the data and plan again. Do not run the rest of the old plan.
 

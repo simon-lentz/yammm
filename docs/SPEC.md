@@ -424,13 +424,13 @@ A marker file holds at most 64 KiB, and only blank lines and comment lines. A bl
 
 | Import path | Report |
 | ----------- | ------ |
-| Its text, extension included, climbs above the root, even when it comes back in by the root's name: `../z/dep` or `../z` from the root directory `z` | `E_PATH_ESCAPE`, offering a wider root |
+| Its text, extension included, climbs above the root, even when it comes back in by the root's name: `../z/dep` or `../z` from the root directory `z` | `E_PATH_ESCAPE` |
 | An absolute symlink is among its first 8 links, wherever the link points | `E_PATH_ESCAPE` |
 | A symlink among the walk's first 255 links leads outside the root, and the walk meets a ninth link | `E_PATH_ESCAPE` |
-| Any other relative symlink leads outside the root, even when its target comes back in by the root's name | `E_PATH_ESCAPE`, offering a wider root |
+| Any other relative symlink leads outside the root, even when its target comes back in by the root's name | `E_PATH_ESCAPE` |
 | The walk meets more than 8 links and stays under the root for its first 255 links | Fatal `E_LOAD_IO_FAILURE` |
 
-The message offers a wider root only when the root defaulted to the schema file's own directory.
+When the root defaulted to the schema file's own directory, the message of an import that fails offers a wider root where one can help. A relative path names the same file under every root. So its message offers one only where the path's text climbs above the root, or a relative symlink leads outside it. Any other path names another file under a wider root. So its message offers one, unless the path's own text is what is refused.
 
 A load under `schema.WithSyntheticRoot` reads no disk. An import is looked up only among the sources the caller passed, and a relative import resolves as text against the importing source's key. An import whose key is absolute, such as `/dep`, or climbs above the root is `E_PATH_ESCAPE`. A source key can climb above it.
 
