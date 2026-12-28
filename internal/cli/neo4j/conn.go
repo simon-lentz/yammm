@@ -88,31 +88,16 @@ func runQuery(ctx context.Context, driver neo4j.Driver, database, query string) 
 	session := driver.NewSession(ctx, readSession(database))
 	defer session.Close(ctx)
 
+	// The driver runs the work again after a lost connection only when the work returns the driver's own error.
 	records, err := neo4j.ExecuteRead(ctx, session, func(tx neo4j.ManagedTransaction) ([]map[string]any, error) {
 		result, err := tx.Run(ctx, query, nil)
 		if err != nil {
-			return nil, cli.Runtimef("execute query: %w", err)
+			return nil, err
 		}
-
-		var rows []map[string]any
-		for result.Next(ctx) {
-			record := result.Record()
-			row := make(map[string]any, len(record.Keys))
-			for i, key := range record.Keys {
-				row[key] = record.Values[i]
-			}
-			rows = append(rows, row)
-		}
-
-		if err := result.Err(); err != nil {
-			return nil, cli.Runtimef("read results: %w", err)
-		}
-
-		return rows, nil
+		return neo4j.CollectT(ctx, result, func(r *neo4j.Record) (map[string]any, error) { return r.AsMap(), nil })
 	})
 	if err != nil {
-		return nil, err
+		return nil, cli.Runtimef("execute query: %w", err)
 	}
-
 	return records, nil
 }

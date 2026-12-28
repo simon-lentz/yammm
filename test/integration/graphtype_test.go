@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/stretchr/testify/assert"
@@ -306,15 +308,50 @@ func TestDiffCommand_ItsScriptConvergesTheDatabase(t *testing.T) {
 
 	script := diff("--script")
 	require.Equal(t, cli.ExitValidation, script.Code, script.Stderr)
+	runInShell(t, ctx, script.Stdout)
+	awaitIndexes(t, ctx)
+
+	report := diff()
+	assert.Equal(t, cli.ExitOK, report.Code, report.Stdout+report.Stderr)
+}
+
+// An alias takes any character, so its name holds what the shell and Cypher read apart.
+func TestDiffCommand_ItsScriptSelectsTheDatabaseThatItRead(t *testing.T) {
+	ctx := context.Background()
+	requireEnterprise(t, ctx)
+	dropAll(t, ctx)
+	run(t, ctx, "CREATE DATABASE `plan-target` WAIT")
+	t.Cleanup(func() { run(t, ctx, "DROP DATABASE `plan-target` WAIT") })
+	const alias = "plan`target.v1"
+	run(t, ctx, "CREATE ALIAS "+cypher.QuoteIdentifier(alias)+" FOR DATABASE `plan-target`")
+	t.Cleanup(func() { run(t, ctx, "DROP ALIAS "+cypher.QuoteIdentifier(alias)+" FOR DATABASE") })
+
+	diff := func(database string, flags ...string) clitest.Result {
+		return clitest.Run(t, append([]string{
+			"neo4j", "diff", "--uri", shared.uri, "--username", "neo4j", "--password", adminPassword, "--database", database,
+			filepath.Join("testdata", "relationships.yammm"),
+		}, flags...)...)
+	}
+	script := diff(alias, "--script", "--json")
+	require.Equal(t, cli.ExitValidation, script.Code, script.Stderr)
+	assert.True(t, json.Valid([]byte(script.Stderr)), script.Stderr)
+	runInShell(t, ctx, script.Stdout)
+
+	// Exit 3 is an index that still populates.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		report := diff(alias)
+		assert.Equal(c, cli.ExitOK, report.Code, report.Stdout+report.Stderr)
+	}, time.Minute, time.Second)
+	assert.Equal(t, cli.ExitValidation, diff("neo4j").Code)
+}
+
+func runInShell(t *testing.T, ctx context.Context, script string) {
+	t.Helper()
 	const inContainer = "/tmp/plan.cypher"
-	require.NoError(t, shared.container.CopyToContainer(ctx, []byte(script.Stdout), inContainer, 0o644))
+	require.NoError(t, shared.container.CopyToContainer(ctx, []byte(script), inContainer, 0o644))
 	code, output, err := shared.container.Exec(ctx, []string{"cypher-shell", "-u", "neo4j", "-p", adminPassword, "--fail-fast", "-f", inContainer})
 	require.NoError(t, err)
 	printed, err := io.ReadAll(output)
 	require.NoError(t, err)
 	require.Zero(t, code, "%s", printed)
-	awaitIndexes(t, ctx)
-
-	report := diff()
-	assert.Equal(t, cli.ExitOK, report.Code, report.Stdout+report.Stderr)
 }

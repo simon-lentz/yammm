@@ -22,9 +22,14 @@ func newDiffCmd() *cobra.Command {
 		Long: "Compares the graph type, constraints and indexes `yammm gen --to cypher` emits for the schema with a live database's:\n" +
 			"matched, drifted, to-create and to-drop, and for an index also unverified (present, but still populating or not reporting its vector configuration).\n\n" +
 			"A plan with any drift, create or drop exits 1, and outranks an unverifiable definition, " +
-			"which exits 3; a database whose constraints or indexes cannot be read exits 3; nothing is applied. " +
-			"With --script, the output is the plan as a script for cypher-shell, which applies every change to the graph type in one transaction. " +
-			"An undeclared index on a schema-owned label can be planned for a drop — declare it with @index/@@index/@vector/@fulltext/@@fulltext to keep it.",
+			"which exits 3; a database whose constraints or indexes cannot be read exits 3; nothing is applied.\n\n" +
+			"The plan drops what the schema does not declare: on its labels, each uniqueness constraint, node key, constraint of one rule, and index of a kind that a schema can declare; " +
+			"on its relationship types, each element and constraint of one rule. With --edition community it drops uniqueness constraints and indexes alone. " +
+			"It also drops each object that blocks a declared one, whatever its label or type, and each index that failed or whose vector settings changed, to create it again. " +
+			"To keep an index, declare it with @index/@@index/@vector/@fulltext/@@fulltext.\n\n" +
+			"With --script, the output is the plan as a script for cypher-shell. The script selects the database, and applies every change to the graph type in one transaction. " +
+			"Each unverified index is named on standard error. " +
+			"When a statement of the script fails, repair the data and write the script again.",
 		Args: cobra.ExactArgs(1),
 		RunE: cli.WithDiagnostics(runDiff),
 	}
@@ -75,7 +80,7 @@ func runDiff(cmd *cobra.Command, args []string, sink *cli.DiagnosticSink) error 
 	}
 	write := reportPlan
 	if script, _ := cmd.Flags().GetBool("script"); script {
-		write = writeScript
+		write = scriptWriter(cmd.ErrOrStderr(), sink.Format(), database)
 	}
 	return diffSchema(cmd.Context(), cmd.OutOrStdout(), sink, connect, database, c, s, write)
 }
@@ -116,13 +121,16 @@ func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 	return cli.ExitBecause(diffExit(plan), diffReason(plan))
 }
 
-// diffReason states what [diffExit] reads in plan: the changes, or the indexes it could not verify.
+// diffReason states what [diffExit] reads in plan: the changes, and each index it could not verify.
 func diffReason(plan neo4j.Plan) string {
-	elements, constraints, indexes := changes(plan)
-	if elements+constraints+indexes > 0 {
-		return fmt.Sprintf("the database differs from the schema: %d graph type, %d constraint and %d index change(s) in the plan", elements, constraints, indexes)
+	var parts []string
+	if elements, constraints, indexes := changes(plan); elements+constraints+indexes > 0 {
+		parts = append(parts, fmt.Sprintf("the database differs from the schema: %d graph type, %d constraint and %d index change(s) in the plan", elements, constraints, indexes))
 	}
-	return fmt.Sprintf("%d index(es) could not be verified", len(plan.Indexes.Unverified))
+	for _, u := range plan.Indexes.Unverified {
+		parts = append(parts, fmt.Sprintf("the index %s could not be verified (%s)", u.Actual.Name, u.Reason))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // changes counts the changes of each part of plan.
@@ -138,27 +146,51 @@ func reportPlan(w io.Writer, plan neo4j.Plan) error {
 	return nil
 }
 
-// writeScript writes the plan for cypher-shell, which runs a statement outside :begin and :commit in a
-// transaction of its own. It refuses a remote name that could act on the terminal, since an escaped one names
-// no object.
-func writeScript(w io.Writer, plan neo4j.Plan) error {
-	var b strings.Builder
-	for _, statements := range plan.Transactions() {
+// scriptWriter returns the writer of a plan as the script of [planScript]. No script states an unverified
+// index, so the writer names each on stderr, which under --json holds the document alone.
+func scriptWriter(stderr io.Writer, format cli.OutputFormat, database string) func(io.Writer, neo4j.Plan) error {
+	return func(w io.Writer, plan neo4j.Plan) error {
+		script, err := planScript(database, plan)
+		if err != nil {
+			return err
+		}
+		if format == cli.FormatText {
+			printUnverified(stderr, plan.Indexes.Unverified)
+		}
+		fmt.Fprint(w, script)
+		return nil
+	}
+}
+
+// planScript renders plan for cypher-shell, which runs a statement outside :begin and :commit in a transaction
+// of its own. It refuses a name that could act on the terminal, since an escaped one names no object.
+func planScript(database string, plan neo4j.Plan) (string, error) {
+	transactions := plan.Transactions()
+	if len(transactions) == 0 {
+		return "", nil
+	}
+	// cypher-shell takes the backticks off this name and decodes nothing, and it splits the line at a space first.
+	if strings.ContainsAny(database, " \t") {
+		return "", cli.Runtimef("no script can select the database %q, since cypher-shell reads no name that holds a space", database)
+	}
+	lines := []string{":use `" + database + "`"}
+	for _, statements := range transactions {
 		if len(statements) > 1 {
-			b.WriteString(":begin\n")
+			lines = append(lines, ":begin")
 		}
 		for _, statement := range statements {
-			if safe := termtext.String(statement); safe != statement {
-				return cli.Runtimef("no script can hold a name that could act on the terminal: %s", safe)
-			}
-			b.WriteString(statement + ";\n")
+			lines = append(lines, statement+";")
 		}
 		if len(statements) > 1 {
-			b.WriteString(":commit\n")
+			lines = append(lines, ":commit")
 		}
 	}
-	fmt.Fprint(w, b.String())
-	return nil
+	for _, line := range lines {
+		if safe := termtext.String(line); safe != line {
+			return "", cli.Runtimef("no script can hold a name that could act on the terminal: %s", safe)
+		}
+	}
+	return strings.Join(lines, "\n") + "\n", nil
 }
 
 // remoteState is the constraints and the indexes the database reported.
@@ -309,9 +341,7 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 	}
 
 	// Listed apart from matches, so an unchecked index is never read as in sync.
-	for _, u := range diff.Unverified {
-		reportLine(w, "index unverified: %s (%s)", u.Desired.Name, u.Reason)
-	}
+	printUnverified(w, diff.Unverified)
 
 	for _, s := range diff.Served {
 		reportLine(w, "index served: %s (by constraint %s)", s.Desired.Name, s.Constraint.Name)
@@ -325,6 +355,12 @@ func printIndexDiff(w io.Writer, diff *neo4j.IndexDiff) {
 
 	if n := len(diff.Unverified); n > 0 {
 		reportLine(w, "index note: %d index(es) could not be fully verified", n)
+	}
+}
+
+func printUnverified(w io.Writer, unverified []neo4j.IndexUnverified) {
+	for _, u := range unverified {
+		reportLine(w, "index unverified: %s (%s)", u.Actual.Name, u.Reason)
 	}
 }
 

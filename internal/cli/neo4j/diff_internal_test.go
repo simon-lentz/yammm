@@ -3,6 +3,7 @@ package neo4j
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -46,15 +47,15 @@ func (s *server) run(_ context.Context, database, query string) ([]map[string]an
 // the command does.
 func diffAgainst(t *testing.T, s *server, c cypher.Config, format cli.OutputFormat, stdout, stderr io.Writer) error {
 	t.Helper()
-	return writeAgainst(t, s, c, format, stdout, stderr, reportPlan)
+	schemaOf, err := schema.Load(t.Context(), "../testdata/valid.yammm")
+	require.NoError(t, err)
+	return writeAgainst(t, s, c, schemaOf, format, stdout, stderr, reportPlan)
 }
 
-func writeAgainst(t *testing.T, s *server, c cypher.Config, format cli.OutputFormat, stdout, stderr io.Writer,
+func writeAgainst(t *testing.T, s *server, c cypher.Config, schemaOf schema.Schema, format cli.OutputFormat, stdout, stderr io.Writer,
 	write func(io.Writer, neo4j.Plan) error,
 ) error {
 	t.Helper()
-	schemaOf, err := schema.Load(t.Context(), "../testdata/valid.yammm")
-	require.NoError(t, err)
 	connect := func(context.Context) (queryRunner, error) { return s.run, nil }
 	sink := cli.NewDiagnosticSink(stderr, format, true, false)
 	return sink.Close(diffSchema(t.Context(), stdout, sink, connect, "analytics", c, schemaOf, write))
@@ -143,8 +144,8 @@ func TestDiffSchema_WritesThePlanAsAScript(t *testing.T) {
 	t.Parallel()
 	typed := nodeRow("age", "NODE_PROPERTY_TYPE", "test__Person", "age")
 	typed["classification"], typed["propertyType"] = "independent", "INTEGER"
-	hostile := nodeRow("x\x1b[2J", "NODE_PROPERTY_EXISTENCE", "test__Person", "age")
-	hostile["classification"] = "independent"
+	hostile := nodeRow("x\x1b[2J", "NODE_PROPERTY_UNIQUENESS", "test__Person", "age")
+	const use = ":use `my-db.v1`\n"
 	for _, tt := range []struct {
 		name           string
 		constraints    []map[string]any
@@ -152,24 +153,27 @@ func TestDiffSchema_WritesThePlanAsAScript(t *testing.T) {
 		stdout, stderr string
 	}{
 		{"nothing to change", inSync(), cli.ExitOK, "", ""},
-		{"a new database", nil, cli.ExitValidation, addPerson + ";\n" + personKey + ";\n", ""},
+		{"a new database", nil, cli.ExitValidation, use + addPerson + ";\n" + personKey + ";\n", ""},
 		{
 			"several changes in one transaction",
 			[]map[string]any{typed},
 			cli.ExitValidation,
-			":begin\nDROP CONSTRAINT `age` IF EXISTS;\n" + addPerson + ";\n:commit\n" + personKey + ";\n", "",
+			use + ":begin\nDROP CONSTRAINT `age` IF EXISTS;\n" + addPerson + ";\n:commit\n" + personKey + ";\n", "",
 		},
 		{
-			"a name that could act on the terminal",
+			"a name that could act on the terminal, after a transaction that holds none",
 			[]map[string]any{hostile},
 			cli.ExitRuntime,
-			"", "error: no script can hold a name that could act on the terminal: DROP CONSTRAINT `x␛[2J` IF EXISTS\n",
+			"", "error: no script can hold a name that could act on the terminal: DROP CONSTRAINT `x␛[2J` IF EXISTS;\n",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			err := writeAgainst(t, &server{constraints: reply{rows: tt.constraints}}, cypher.Config{}, cli.FormatText, &stdout, &stderr, writeScript)
+			s, err := schema.Load(t.Context(), "../testdata/valid.yammm")
+			require.NoError(t, err)
+			err = writeAgainst(t, &server{constraints: reply{rows: tt.constraints}}, cypher.Config{}, s, cli.FormatText, &stdout, &stderr,
+				scriptWriter(&stderr, cli.FormatText, "my-db.v1"))
 			assert.Equal(t, tt.code, cli.ExitForError(err))
 			if err != nil {
 				cli.ReportError(&stderr, err)
@@ -178,6 +182,53 @@ func TestDiffSchema_WritesThePlanAsAScript(t *testing.T) {
 			assert.Equal(t, tt.stderr, stderr.String())
 		})
 	}
+}
+
+// cypher-shell takes the backticks off the name after :use, and does not read it as Cypher.
+func TestPlanScript_NamesTheDatabaseForTheShell(t *testing.T) {
+	t.Parallel()
+	plan := neo4j.Plan{Constraints: neo4j.ConstraintDiff{Create: []cypher.Constraint{{Statement: "CREATE K"}}}}
+	for _, name := range []string{"neo4j", "my-db.v1", "a`b", `a\b`} {
+		script, err := planScript(name, plan)
+		require.NoError(t, err)
+		assert.Equal(t, ":use `"+name+"`\nCREATE K;\n", script)
+	}
+	for _, name := range []string{"a b", "a\tb", "a\x1b[2Jb"} {
+		script, err := planScript(name, plan)
+		require.Error(t, err, "%q", name)
+		assert.Empty(t, script)
+	}
+}
+
+// A script states no unverified index, and exit 3 alone does not say what failed.
+func TestDiffSchema_AScriptNamesEachUnverifiedIndexOnStandardError(t *testing.T) {
+	t.Parallel()
+	s, err := schema.LoadString(t.Context(), "schema \"v\"\n\ntype D {\n\tid String primary\n\tembedding Vector[3] @vector(cosine)\n}\n", "v.yammm")
+	require.NoError(t, err)
+	populating := nodeRow("v__D_embedding_vector", "VECTOR", "v__D", "embedding")
+	populating["state"] = "POPULATING"
+	key := nodeRow("v__D_id_unique", "NODE_PROPERTY_UNIQUENESS", "v__D", "id")
+	run := func(format cli.OutputFormat, constraints ...map[string]any) (code int, stdout, stderr string) {
+		var out, errs bytes.Buffer
+		db := &server{constraints: reply{rows: constraints}, indexes: reply{rows: []map[string]any{populating}}}
+		err := writeAgainst(t, db, cypher.Config{Edition: cypher.Community}, s, format, &out, &errs, scriptWriter(&errs, format, "neo4j"))
+		return cli.ExitForError(err), out.String(), errs.String()
+	}
+	const line = "index unverified: v__D_embedding_vector ("
+
+	code, stdout, stderr := run(cli.FormatText, key)
+	assert.Equal(t, cli.ExitRuntime, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, line)
+
+	code, stdout, stderr = run(cli.FormatText)
+	assert.Equal(t, cli.ExitValidation, code)
+	assert.Contains(t, stdout, "CREATE CONSTRAINT `v__D_id_unique`")
+	assert.Contains(t, stderr, line)
+
+	_, _, stderr = run(cli.FormatJSON)
+	assert.True(t, json.Valid([]byte(stderr)), stderr)
+	assert.Contains(t, stderr, "the index v__D_embedding_vector could not be verified")
 }
 
 // No diagnostic states the drift, so the document must.
@@ -254,6 +305,7 @@ func TestDiffSchema_AFailedReadExitsRuntime(t *testing.T) {
 
 func TestDiffExit_AndItsReason(t *testing.T) {
 	t.Parallel()
+	unverified := []neo4j.IndexUnverified{{Actual: neo4j.RemoteIndex{Name: "i1"}, Reason: "r1"}, {Actual: neo4j.RemoteIndex{Name: "i2"}, Reason: "r2"}}
 	changes := func(elements, constraints, indexes int) string {
 		return fmt.Sprintf("the database differs from the schema: %d graph type, %d constraint and %d index change(s) in the plan", elements, constraints, indexes)
 	}
@@ -280,29 +332,29 @@ func TestDiffExit_AndItsReason(t *testing.T) {
 		{"an index drop", neo4j.Plan{Indexes: neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{}}}}, cli.ExitValidation, changes(0, 0, 1)},
 		{
 			"unverified indexes",
-			neo4j.Plan{Indexes: neo4j.IndexDiff{Unverified: []neo4j.IndexUnverified{{}, {}}}},
-			cli.ExitRuntime, "2 index(es) could not be verified",
+			neo4j.Plan{Indexes: neo4j.IndexDiff{Unverified: unverified}},
+			cli.ExitRuntime, "the index i1 could not be verified (r1); the index i2 could not be verified (r2)",
 		},
 		{
 			"changes in both halves outrank an unverified index",
 			neo4j.Plan{
 				Constraints: neo4j.ConstraintDiff{Create: []cypher.Constraint{{}, {}}, Drop: []neo4j.RemoteConstraint{{}}},
-				Indexes:     neo4j.IndexDiff{Drift: []neo4j.IndexDrift{{}}, Unverified: []neo4j.IndexUnverified{{}}},
+				Indexes:     neo4j.IndexDiff{Drift: []neo4j.IndexDrift{{}}, Unverified: unverified[:1]},
 			},
-			cli.ExitValidation, changes(0, 3, 1),
+			cli.ExitValidation, changes(0, 3, 1) + "; the index i1 could not be verified (r1)",
 		},
 		{
 			"a constraint drift outranks an unverified index",
 			neo4j.Plan{
 				Constraints: neo4j.ConstraintDiff{Drift: []neo4j.ConstraintDrift{{}}},
-				Indexes:     neo4j.IndexDiff{Unverified: []neo4j.IndexUnverified{{}}},
+				Indexes:     neo4j.IndexDiff{Unverified: unverified[:1]},
 			},
-			cli.ExitValidation, changes(0, 1, 0),
+			cli.ExitValidation, changes(0, 1, 0) + "; the index i1 could not be verified (r1)",
 		},
 		{
 			"an index drop outranks an unverified index",
-			neo4j.Plan{Indexes: neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{}}, Unverified: []neo4j.IndexUnverified{{}}}},
-			cli.ExitValidation, changes(0, 0, 1),
+			neo4j.Plan{Indexes: neo4j.IndexDiff{Drop: []neo4j.RemoteIndex{{}}, Unverified: unverified[:1]}},
+			cli.ExitValidation, changes(0, 0, 1) + "; the index i1 could not be verified (r1)",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -363,8 +415,8 @@ func TestReportPlan(t *testing.T) {
 					Create: []cypher.Index{{Statement: "CREATE INDEX i3"}},
 					Drop:   []neo4j.RemoteIndex{index("i4", "RANGE", one)},
 					Unverified: []neo4j.IndexUnverified{
-						{Desired: cypher.Index{Name: "i5"}, Reason: "no vector configuration"},
-						{Desired: cypher.Index{Name: "i6"}, Reason: "still populating"},
+						{Actual: index("i5", "VECTOR", one, "v"), Reason: "no vector configuration"},
+						{Actual: index("i6", "RANGE", one, "v"), Reason: "still populating"},
 					},
 					Served:   []neo4j.IndexServed{{Desired: cypher.Index{Name: "i7"}, Constraint: cypher.Constraint{Name: "c1"}}},
 					Excluded: make([]neo4j.RemoteIndex, 2),
@@ -484,7 +536,7 @@ summary: 0 matched, 1 drifted, 0 to create, 0 to drop (total: 1)
 						Indexes: []neo4j.RemoteIndex{index("b", hostile, []string{hostile}, hostile)},
 					}}},
 					Drop:       []neo4j.RemoteIndex{index(hostile, "RANGE", one)},
-					Unverified: []neo4j.IndexUnverified{{Desired: cypher.Index{Name: "i2"}, Reason: hostile}},
+					Unverified: []neo4j.IndexUnverified{{Actual: index(hostile, "RANGE", one), Reason: hostile}},
 				},
 			},
 			noElements + `drift: c1 (x␛[2J␊forged: line)
@@ -495,7 +547,7 @@ summary: 0 matched, 1 drifted, 0 to create, 1 to drop (total: 2)
 index drift: i1 (x␛[2J␊forged: line)
   index blocker: x␛[2J␊forged: line index "b" on x␛[2J␊forged: line(x␛[2J␊forged: line)
 index drop: x␛[2J␊forged: line (RANGE on app__T)
-index unverified: i2 (x␛[2J␊forged: line)
+index unverified: x␛[2J␊forged: line (x␛[2J␊forged: line)
 
 index summary: 0 matched, 1 drifted, 0 to create, 1 to drop, 1 unverified, 0 served by a constraint (total: 3)
 index note: 1 index(es) could not be fully verified

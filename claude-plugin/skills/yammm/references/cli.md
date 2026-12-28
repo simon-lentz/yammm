@@ -175,6 +175,10 @@ yammm neo4j diff --script --uri bolt://localhost:7687 schema.yammm > plan.cypher
 cypher-shell --fail-fast -f plan.cypher
 ```
 
-Read the script first. On the schema's labels and relationship types, it drops each undeclared element, node key, constraint of one rule, and index of a kind the schema can declare. It also drops an object on another label that blocks a declared one. When several schemas write one database, diff one schema that imports them all.
+Read the script first. It drops what the schema does not declare: on the schema's labels, each uniqueness constraint, node key, constraint of one rule, and index of a kind a schema can declare; on its relationship types, each element and constraint of one rule. With `--edition community` it drops uniqueness constraints and indexes alone. It also drops each object that blocks a declared one, whatever its label or type, and each index that failed or whose vector settings changed, to create it again. When another object holds a constraint's name, the script creates that constraint under a free name. When several schemas write one database, diff one schema that imports them all.
 
-When a property's type changes, the server refuses the script's `ALTER` while values of the old type are stored. First run that statement with both types, as `n :: INTEGER | FLOAT`, and convert the values. Then write the script again. A required property is `n :: INTEGER NOT NULL | FLOAT NOT NULL`.
+The script starts with `:use` and the database that `diff` read, which `cypher-shell -d` does not change. `cypher-shell` selects no database whose name holds a space, so `--script` refuses one. When a statement fails, repair the data and write the script again. Do not run the rest of the old script.
+
+A script cannot state an index that `diff` could not verify, so stderr names it. When it is still populating, wait and run `diff` again. When it does not report a vector setting, drop it and run `diff` again.
+
+When a property's type changes, the server refuses the script's `ALTER` while values of the old type are stored. First run that statement with both types, as `n :: INTEGER | FLOAT`, and convert the values. Then write the script again. A required property is `n :: INTEGER NOT NULL | FLOAT NOT NULL`. When the script drops a constraint that states the old type alone, as in a database from `yammm` 0.23 or earlier, run that `DROP` first in place of the statement.
