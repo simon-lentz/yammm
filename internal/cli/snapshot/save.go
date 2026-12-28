@@ -31,8 +31,9 @@ persisted snapshot. Accepts multiple data files accumulated into a single graph.
 --into adds the new records to a saved snapshot, and refuses a record whose key
 that snapshot holds.
 
-The same files at the same paths give the same bytes by default. A created_at is
-written only by --timestamp, which stamps the current time, and by --into, which
+The same files at the same paths from the module root give the same bytes by
+default. A new record names its data file by that path. A created_at is written
+only by --timestamp, which stamps the current time, and by --into, which
 keeps the one its file holds.`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: cli.WithDiagnostics(runSave),

@@ -23,6 +23,12 @@ import (
 
 var byteOrderMark = []byte("\uFEFF")
 
+// Source is a document: ID places its diagnostics, and Name is the source name its elements' provenance records.
+type Source struct {
+	ID   location.SourceID
+	Name string
+}
+
 // Element is one object of a type's instance array. Refused reports that it holds a string the package doc's
 // Text section refuses, and a caller does not validate it. Its Properties are edited as that section states,
 // so a key component that holds such a string reads as no key.
@@ -34,14 +40,14 @@ type Element struct {
 // Batch is the elements stated under one type name. Source is the first document that holds the name's array,
 // where a caller anchors a diagnostic that names no element.
 type Batch struct {
-	Source   location.SourceID
+	Source   Source
 	Elements []Element
 }
 
 // Parse reads data and returns its elements by type name. Every valid type name whose value is an array has
 // an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
 // types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
-func Parse(ctx context.Context, id location.SourceID, data []byte) (map[string]Batch, diagnostic.Result) {
+func Parse(ctx context.Context, from Source, data []byte) (map[string]Batch, diagnostic.Result) {
 	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	result := make(map[string]Batch)
 
@@ -49,7 +55,7 @@ func Parse(ctx context.Context, id location.SourceID, data []byte) (map[string]B
 	// mark. A column must be counted over data, where a multibyte rune is one column.
 	trimmed := bytes.TrimPrefix(data, byteOrderMark)
 	pc := &parseContext{
-		source:    id,
+		source:    from,
 		src:       trimmed,
 		positions: source.NewText(data),
 		bomLen:    len(data) - len(trimmed),
@@ -119,7 +125,7 @@ func Parse(ctx context.Context, id location.SourceID, data []byte) (map[string]B
 			if earlier, ok := result[typeName]; ok {
 				instances = append(earlier.Elements, instances...)
 			}
-			result[typeName] = Batch{Source: id, Elements: instances}
+			result[typeName] = Batch{Source: from, Elements: instances}
 		}
 		if !readable {
 			return result, collector.Result()
@@ -153,7 +159,7 @@ func (pc *parseContext) skipMember(dec *json.Decoder, collector *diagnostic.Coll
 
 // parseContext holds what a span needs.
 type parseContext struct {
-	source    location.SourceID
+	source    Source
 	src       []byte // data with its byte order mark trimmed
 	buf       []byte
 	bomLen    int
@@ -166,7 +172,7 @@ type parseContext struct {
 // spanAt returns the point span at an offset into the decoder's buffer.
 func (pc *parseContext) spanAt(bufOffset int) location.Span {
 	pos := pc.positions.Position(bufOffset + pc.bomLen)
-	return location.Span{Source: pc.source, Start: pos, End: pos}
+	return location.Span{Source: pc.source.ID, Start: pos, End: pos}
 }
 
 // readStart returns the offset of the first byte a successful read from bufOffset takes, past white space and
@@ -304,7 +310,7 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 		result = append(result, Element{
 			Properties: obj,
 			Provenance: instance.NewProvenance(
-				pc.source.String(),
+				pc.source.Name,
 				path.Root.Key(typeName).Index(index),
 				elemSpan,
 			),

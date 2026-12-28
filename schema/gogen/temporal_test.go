@@ -131,4 +131,4 @@ func compositionsOf(t *testing.T, s schema.Schema, doc []byte) [][]string {
 	return out
 }
 
-var documentSource = yammmtest.Must(location.NewSourceID("test://document.json"))
+var documentSource = jsondata.Source{ID: yammmtest.Must(location.NewSourceID("test://document.json")), Name: "document.json"}

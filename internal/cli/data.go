@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"github.com/simon-lentz/yammm/diagnostic"
@@ -13,14 +14,15 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
+	"github.com/simon-lentz/yammm/internal/hostpath"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
 )
 
-// loadAndParseJSON parses the file at path into its elements. The error is the filesystem's refusal, and the
-// result carries its diagnostics.
-func loadAndParseJSON(ctx context.Context, path string) (map[string]jsondata.Batch, diagnostic.Result, error) {
+// loadAndParseJSON parses the file at path, named from moduleRoot, into its elements. The error is the
+// filesystem's refusal, and the result carries its diagnostics.
+func loadAndParseJSON(ctx context.Context, path, moduleRoot string) (map[string]jsondata.Batch, diagnostic.Result, error) {
 	data, err := ReadFile(ctx, path)
 	if stopped, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 		return nil, stopped.Result, nil
@@ -28,12 +30,36 @@ func loadAndParseJSON(ctx context.Context, path string) (map[string]jsondata.Bat
 	if err != nil {
 		return nil, diagnostic.Result{}, fmt.Errorf("read data file: %w", err)
 	}
-	sourceID, err := location.SourceIDFromPath(path)
+	source, err := dataSource(path, moduleRoot)
 	if err != nil {
-		return nil, diagnostic.Result{}, fmt.Errorf("resolve data file: %w", err)
+		return nil, diagnostic.Result{}, err
 	}
-	parsed, result := jsondata.Parse(ctx, sourceID, data)
+	parsed, result := jsondata.Parse(ctx, source, data)
 	return parsed, result, nil
+}
+
+func dataSource(path, moduleRoot string) (jsondata.Source, error) {
+	id, err := location.SourceIDFromPath(path)
+	if err != nil {
+		return jsondata.Source{}, fmt.Errorf("resolve data file: %w", err)
+	}
+	root, err := location.SourceIDFromPath(moduleRoot)
+	if err != nil {
+		return jsondata.Source{}, fmt.Errorf("resolve module root: %w", err)
+	}
+	return jsondata.Source{ID: id, Name: sourceName(id, root)}, nil
+}
+
+// sourceName returns the name a snapshot records for the data file id: its path from root, or its base name
+// where it has none, as on another volume. A stream such as /dev/stdin stands in no tree and keeps its path.
+func sourceName(id, root location.SourceID) string {
+	if hostpath.Descriptor(id.String()) {
+		return id.String()
+	}
+	if name, ok := id.Rel(root); ok {
+		return name
+	}
+	return filepath.Base(id.String())
 }
 
 // validatedDocument is a document's instances after validation: type names sorted, and each type's instances in
@@ -98,9 +124,10 @@ func validateBatch(ctx context.Context, v *instance.Validator, typeName string, 
 }
 
 // atSourceRoot returns the transform that places an issue at the root of source.
-func atSourceRoot(source location.SourceID) func(diagnostic.Issue) diagnostic.Issue {
+func atSourceRoot(source jsondata.Source) func(diagnostic.Issue) diagnostic.Issue {
 	return func(issue diagnostic.Issue) diagnostic.Issue {
-		return diagnostic.FromIssue(issue).WithPath(source.String(), path.Root.String()).Build()
+		return diagnostic.FromIssue(issue).WithSpan(location.Span{Source: source.ID}).
+			WithPath(source.Name, path.Root.String()).Build()
 	}
 }
 

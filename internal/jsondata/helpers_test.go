@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-var testSource = yammmtest.Must(location.NewSourceID("test://data.json"))
+var testSource = jsondata.Source{ID: yammmtest.Must(location.NewSourceID("test://data.json")), Name: "data.json"}
 
 func parseDoc(t *testing.T, doc string) (map[string]jsondata.Batch, diagnostic.Result) {
 	t.Helper()

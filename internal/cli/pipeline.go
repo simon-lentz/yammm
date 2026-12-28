@@ -27,7 +27,7 @@ func AssembleGraph(cmd *cobra.Command, sink *DiagnosticSink, s schema.Schema, pa
 	parsed := make(map[string]jsondata.Batch)
 	var read []diagnostic.Result
 	for _, path := range paths {
-		fileParsed, parseResult, err := loadAndParseJSON(cmd.Context(), path)
+		fileParsed, parseResult, err := loadAndParseJSON(cmd.Context(), path, s.ModuleRoot())
 		if err != nil {
 			return nil, err
 		}

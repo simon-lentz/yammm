@@ -609,9 +609,9 @@ func TestParse_RecordsWhereEachElementStarts(t *testing.T) {
 			for _, batch := range parsed {
 				for _, e := range batch.Elements {
 					prov := e.Provenance
-					assert.Equal(t, testSource.String(), prov.SourceName())
+					assert.Equal(t, testSource.Name, prov.SourceName())
 					span := prov.Span()
-					assert.Equal(t, testSource, span.Source)
+					assert.Equal(t, testSource.ID, span.Source)
 					assert.Equal(t, span.Start, span.End, "the span is not a point")
 					got = append(got, fmt.Sprintf("%s %d:%d", prov.Path(), span.Start.Line, span.Start.Column))
 				}
@@ -655,7 +655,7 @@ func TestParse_DiagnosticSpansPinTheColumn(t *testing.T) {
 			require.NotEmpty(t, issues)
 			first := issues[0]
 			require.True(t, first.HasSpan(), first.Message())
-			assert.Equal(t, testSource, first.Span().Source)
+			assert.Equal(t, testSource.ID, first.Span().Source)
 			got := first.Span().Start
 			assert.Equal(t, [2]int{c.line, c.column}, [2]int{got.Line, got.Column}, first.Message())
 		})

@@ -15,6 +15,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -209,6 +210,81 @@ func TestSave_TheHelpStatesWhatIntoDoes(t *testing.T) {
 	assert.NotRegexp(t, `--output .*\(required\)`, r.Stdout)
 	assert.Contains(t, r.Stdout, "refuses a record whose key\nthat snapshot holds.")
 	assert.Contains(t, r.Stdout, "by --into, which\nkeeps the one its file holds.")
+}
+
+var sourceNameMember = regexp.MustCompile(`"source_name":"([^"]*)"`)
+
+// Each case saves the same files in two directories, so a name that holds either directory fails it.
+func TestSave_NamesADataFileByItsPathFromTheModuleRoot(t *testing.T) {
+	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
+	for _, c := range []struct {
+		name         string
+		schema, data string
+		files        []string // empty files beside them
+		link         string   // the name of a link to data that the command is given
+		want         string
+	}{
+		{name: "beside the schema", schema: "s.yammm", data: "d.json", want: "d.json"},
+		{name: "in a directory under the root", schema: "s.yammm", data: "in/d.json", want: "in/d.json"},
+		{name: "outside the root", schema: "schemas/s.yammm", data: "in/d.json", want: "../in/d.json"},
+		{name: "under a root above the schema", schema: "schemas/s.yammm", data: "in/d.json", files: []string{"yammm.mod"}, want: "in/d.json"},
+		{name: "through a link", schema: "s.yammm", data: "in/d.json", link: "l.json", want: "in/d.json"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var saved []string
+			for range 2 {
+				dir := t.TempDir()
+				write := func(name, content string) string {
+					path := filepath.Join(dir, filepath.FromSlash(name))
+					require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+					require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+					return path
+				}
+				schema := write(c.schema, readFile(t, validSchema))
+				data := write(c.data, readFile(t, peopleData))
+				for _, name := range c.files {
+					write(name, "")
+				}
+				if c.link != "" {
+					link := filepath.Join(dir, c.link)
+					symlinkOrSkip(t, data, link)
+					data = link
+				}
+				saved = append(saved, readFile(t, clitest.Save(t, schema, data)))
+			}
+			names := sourceNameMember.FindAllStringSubmatch(saved[0], -1)
+			require.NotEmpty(t, names, saved[0])
+			for _, name := range names {
+				assert.Equal(t, c.want, name[1])
+			}
+			assert.Equal(t, saved[0], saved[1])
+		})
+	}
+}
+
+func TestSave_IntoNamesTheFileOfTheRecordItHolds(t *testing.T) {
+	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
+	dir := writeDir(t, map[string]string{
+		"s.yammm": readFile(t, validSchema), "old.json": readFile(t, peopleData), "new.json": readFile(t, peopleData),
+	})
+	schema, data := filepath.Join(dir, "s.yammm"), filepath.Join(dir, "new.json")
+	base := clitest.Save(t, schema, filepath.Join(dir, "old.json"))
+	args := []string{"snapshot", "save", "--into", base, schema, data, "--json"}
+
+	issues := clitest.Run(t, args...).Issues(t)
+	require.NotEmpty(t, issues)
+	want, err := location.SourceIDFromPath(data)
+	require.NoError(t, err)
+	for _, issue := range issues {
+		require.NotNil(t, issue.Span)
+		assert.Equal(t, want.String(), issue.Span.Source)
+		assert.Equal(t, "new.json", issue.SourceName)
+		require.Len(t, issue.Related, 1)
+		assert.Equal(t, "old.json", issue.Related[0].SourceName)
+	}
 }
 
 // A scan finds a link by its own name or by any name the write passes through. A .ys name that reaches no
