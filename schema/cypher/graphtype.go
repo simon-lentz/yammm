@@ -11,7 +11,7 @@ import (
 // Element is one element type of a graph type: the rules that every node of a label, or every relationship of a
 // type, must meet. [Config.GraphType] returns them.
 type Element struct {
-	EntityType     string // "NODE" or "RELATIONSHIP"
+	EntityType     string // [EntityNode] or [EntityRelationship]
 	LabelOrType    string
 	Source, Target string // The label at each end of a relationship; empty where the schema has more than one
 	Properties     []ElementProperty
@@ -25,9 +25,10 @@ type ElementProperty struct {
 	Required bool
 }
 
+// The two values of an EntityType, as the server reports them.
 const (
-	entityNode         = "NODE"
-	entityRelationship = "RELATIONSHIP"
+	EntityNode         = "NODE"
+	EntityRelationship = "RELATIONSHIP"
 )
 
 // GraphType returns the elements that hold a database to s, the nodes' first, since a relationship's element
@@ -73,7 +74,7 @@ func (c Config) GraphType(s schema.Schema, opts ...Option) ([]Element, error) {
 
 // nodeElement reports each property of t whose type Neo4j cannot store.
 func nodeElement(s schema.Schema, t schema.Type, label string, collector *diagnostic.Collector) Element {
-	e := Element{EntityType: entityNode, LabelOrType: label}
+	e := Element{EntityType: EntityNode, LabelOrType: label}
 	if t.Kind() == schema.TypePart {
 		e.Properties = append(e.Properties, ElementProperty{Name: ComposedKeyProperty, TypeExpr: "STRING", Required: true})
 	}
@@ -120,11 +121,11 @@ func (e Element) DropStatement() string {
 }
 
 // DropElementStatement returns the Cypher that removes the element of a label, or of a relationship type when
-// entityType is "RELATIONSHIP" in any case. The server refuses it for a label that a relationship's element names.
+// entityType is [EntityRelationship] in any case. The server refuses it for a label that a relationship's element names.
 func DropElementStatement(entityType, labelOrType string) string {
-	e := Element{EntityType: entityNode, LabelOrType: labelOrType}
-	if strings.EqualFold(entityType, entityRelationship) {
-		e.EntityType = entityRelationship
+	e := Element{EntityType: EntityNode, LabelOrType: labelOrType}
+	if strings.EqualFold(entityType, EntityRelationship) {
+		e.EntityType = EntityRelationship
 	}
 	return alterGraphType("DROP", e.pattern())
 }
@@ -143,7 +144,7 @@ func (e Element) pattern() string {
 		}
 		rules += " {" + strings.Join(clauses, ", ") + "}"
 	}
-	if e.EntityType == entityNode {
+	if e.EntityType == EntityNode {
 		return "(" + rules + ")"
 	}
 	return endPattern(e.Source) + "-[" + rules + "]->" + endPattern(e.Target)
@@ -160,7 +161,27 @@ func endPattern(label string) string {
 func (p ElementProperty) clause() string {
 	typeExpr := p.TypeExpr
 	if p.Required {
-		typeExpr = strings.ReplaceAll(typeExpr, unionSeparator, " NOT NULL"+unionSeparator) + " NOT NULL"
+		typeExpr = strings.Join(unionMembers(typeExpr), " NOT NULL"+unionSeparator) + " NOT NULL"
 	}
 	return QuoteIdentifier(p.Name) + " :: " + typeExpr
+}
+
+// unionMembers splits typeExpr at each "|" that is not inside a LIST<...>.
+func unionMembers(typeExpr string) []string {
+	var members []string
+	depth, start := 0, 0
+	for i, c := range typeExpr {
+		switch c {
+		case '<':
+			depth++
+		case '>':
+			depth--
+		case '|':
+			if depth == 0 {
+				members = append(members, strings.TrimSpace(typeExpr[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return append(members, strings.TrimSpace(typeExpr[start:]))
 }

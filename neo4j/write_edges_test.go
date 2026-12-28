@@ -72,12 +72,13 @@ func TestEdgeQueries_RefuseASecondTargetOfAOneAssociation(t *testing.T) {
 	yammmtest.Diff(t, []neo4j.EdgeQuery{
 		{
 			SourceType: parcel, RelationType: "HELD_BY",
-			Statement: "UNWIND $rows AS row\n" +
+			Statement: "UNWIND range(0, size($rows) - 1) AS at\n" +
+				"WITH at, $rows[at] AS row\n" +
 				"MATCH (from:`post__Parcel` {`id`: row.`from_id`})\n" +
 				"MATCH (to:`post__Clerk` {`name`: row.`to_name`})\n" +
 				"CALL (row, from, to) {\n" +
-				"  SET from:`post__Parcel`\n" +
-				"  WITH row, from, to\n" +
+				"  SET from += {}\n" +
+				"  WITH row, from, to WHERE from:`post__Parcel`\n" +
 				"  OPTIONAL MATCH (from)-[:`HELD_BY`]->(other)\n" +
 				"  WITH row, from, to, collect(other) AS others\n" +
 				"  WITH row, from, to, CASE WHEN to IN others THEN null ELSE head(others) END AS held\n" +
@@ -85,18 +86,19 @@ func TestEdgeQueries_RefuseASecondTargetOfAOneAssociation(t *testing.T) {
 				"    MERGE (from)-[r:`HELD_BY`]->(to))\n" +
 				"  RETURN held\n" +
 				"}\n" +
-				"RETURN count(*) AS matched_rows,\n" +
+				"RETURN count(*) AS matched_rows, count(DISTINCT at) AS found_rows,\n" +
 				"  collect(CASE WHEN held IS NOT NULL THEN {source: [from.`id`], target: [to.`name`], held: [held.`name`]} END) AS refused",
 			Params: rows(object{"from_id": "p1", "to_name": "ann"}),
 		},
 		{
 			SourceType: parcel, RelationType: "LAST_AT",
-			Statement: "UNWIND $rows AS row\n" +
+			Statement: "UNWIND range(0, size($rows) - 1) AS at\n" +
+				"WITH at, $rows[at] AS row\n" +
 				"MATCH (from:`post__Parcel` {`id`: row.`from_id`})\n" +
 				"MATCH (to:`post__Depot` {`code`: row.`to_code`, `open`: row.`to_open`})\n" +
 				"CALL (row, from, to) {\n" +
-				"  SET from:`post__Parcel`\n" +
-				"  WITH row, from, to\n" +
+				"  SET from += {}\n" +
+				"  WITH row, from, to WHERE from:`post__Parcel`\n" +
 				"  OPTIONAL MATCH (from)-[:`LAST_AT`]->(other)\n" +
 				"  WITH row, from, to, collect(other) AS others\n" +
 				"  WITH row, from, to, CASE WHEN to IN others THEN null ELSE head(others) END AS held\n" +
@@ -105,26 +107,32 @@ func TestEdgeQueries_RefuseASecondTargetOfAOneAssociation(t *testing.T) {
 				"    SET r += row.rel_props)\n" +
 				"  RETURN held\n" +
 				"}\n" +
-				"RETURN count(*) AS matched_rows,\n" +
+				"RETURN count(*) AS matched_rows, count(DISTINCT at) AS found_rows,\n" +
 				"  collect(CASE WHEN held IS NOT NULL THEN {source: [from.`id`], target: [to.`code`, to.`open`], held: [held.`code`, held.`open`]} END) AS refused",
 			Params: rows(object{"from_id": "p1", "to_code": uuid, "to_open": instant(open), "rel_props": object{"seen": instant(open)}}),
 		},
 		{
 			SourceType: parcel, RelationType: "SEEN_BY",
-			Statement: "UNWIND $rows AS row\n" +
+			Statement: "UNWIND range(0, size($rows) - 1) AS at\n" +
+				"WITH at, $rows[at] AS row\n" +
 				"MATCH (from:`post__Parcel` {`id`: row.`from_id`})\n" +
 				"MATCH (to:`post__Clerk` {`name`: row.`to_name`})\n" +
-				"MERGE (from)-[r:`SEEN_BY`]->(to)\n" +
-				"RETURN count(*) AS matched_rows",
+				"FOREACH (_ IN [1] |\n" +
+				"  MERGE (from)-[r:`SEEN_BY`]->(to))\n" +
+				"RETURN count(*) AS matched_rows, count(DISTINCT at) AS found_rows,\n" +
+				"  collect(null) AS refused",
 			Params: rows(object{"from_id": "p1", "to_name": "ann"}),
 		},
 		{
 			SourceType: parcel, RelationType: "SENT_TO",
-			Statement: "UNWIND $rows AS row\n" +
+			Statement: "UNWIND range(0, size($rows) - 1) AS at\n" +
+				"WITH at, $rows[at] AS row\n" +
 				"MATCH (from:`post__Parcel` {`id`: row.`from_id`})\n" +
 				"MATCH (to:`post__Address` {`street`: row.`to_street`, `since`: row.`to_since`})\n" +
-				"MERGE (from)-[r:`SENT_TO`]->(to)\n" +
-				"RETURN count(*) AS matched_rows",
+				"FOREACH (_ IN [1] |\n" +
+				"  MERGE (from)-[r:`SENT_TO`]->(to))\n" +
+				"RETURN count(*) AS matched_rows, count(DISTINCT at) AS found_rows,\n" +
+				"  collect(null) AS refused",
 			Params: rows(object{"from_id": "p1", "to_street": "a", "to_since": date("2024-01-02")}),
 		},
 	}, edgeQueries(t, cypher.Config{}, snap), sent)
@@ -204,37 +212,30 @@ func TestEdgeQuery_ParseResult(t *testing.T) {
 	t.Parallel()
 	refusal := object{"source": []any{"s"}, "target": []any{"t", int64(1)}, "held": []any{"h", nil}}
 	refused := []neo4j.RefusedEdge{{Source: []any{"s"}, Target: []any{"t", int64(1)}, Held: []any{"h", nil}}}
-	queries := edgeQueries(t, cypher.Config{}, snapshotOf(
-		t, loadString(t, parcels),
-		node{"Clerk", object{"name": "ann"}},
-		node{"Parcel", object{"id": "p1", "held_by": object{"_target_name": "ann"}, "seen_by": []any{object{"_target_name": "ann"}}}},
-	))
-	require.Len(t, queries, 2)
-	one, many := queries[0], queries[1]
-	one.Params = rows(object{}, object{}, object{})
-	many.Params = one.Params
+	three := neo4j.EdgeQuery{Params: rows(object{}, object{}, object{})}
 	for _, tc := range []struct {
-		query   neo4j.EdgeQuery
 		records []object
 		want    neo4j.EdgeResult
 		err     string
 	}{
-		{query: many, records: []object{{"matched_rows": int64(2)}}, want: neo4j.EdgeResult{Written: 2, Missing: 1}},
-		{query: one, records: []object{{"matched_rows": int64(3), "refused": []any{}}}, want: neo4j.EdgeResult{Written: 3}},
-		{query: one, records: []object{{"matched_rows": int64(2), "refused": []any{refusal}}}, want: neo4j.EdgeResult{Written: 1, Missing: 1, Refused: refused}},
-		{query: neo4j.EdgeQuery{}, records: []object{{"matched_rows": int64(0)}}, err: "the query's rows are <nil>, want []map[string]any"},
-		{query: many, err: "the result has 0 records, want 1"},
-		{query: many, records: []object{{"matched_rows": int64(1)}, {"matched_rows": int64(1)}}, err: "the result has 2 records, want 1"},
-		{query: many, records: []object{{}}, err: "record 0: matched_rows is <nil>, want int64"},
-		{query: many, records: []object{{"matched_rows": "3"}}, err: "record 0: matched_rows is string, want int64"},
-		{query: many, records: []object{{"matched_rows": int64(4)}}, err: "record 0: 4 matches for 3 rows, so two nodes hold one key"},
-		{query: many, records: []object{{"matched_rows": int64(1), "refused": []any{refusal}}}, err: "record 0: refused is no column of the statement"},
-		{query: one, records: []object{{"matched_rows": int64(1)}}, err: "record 0: refused is <nil>, want a list"},
-		{query: one, records: []object{{"matched_rows": int64(0), "refused": []any{refusal}}}, err: "record 0: 1 refused rows of 0 matches"},
-		{query: one, records: []object{{"matched_rows": int64(1), "refused": []any{refusal, "s"}}}, err: "record 0: refused row 1 holds no source, target and held key"},
-		{query: one, records: []object{{"matched_rows": int64(1), "refused": []any{object{"source": []any{}, "target": []any{}}}}}, err: "record 0: refused row 0 holds no source, target and held key"},
+		{records: []object{{"matched_rows": int64(2), "found_rows": int64(2), "refused": []any{}}}, want: neo4j.EdgeResult{Written: 2, Missing: 1}},
+		{records: []object{{"matched_rows": int64(3), "found_rows": int64(3), "refused": []any{}}}, want: neo4j.EdgeResult{Written: 3}},
+		{records: []object{{"matched_rows": int64(2), "found_rows": int64(2), "refused": []any{refusal}}}, want: neo4j.EdgeResult{Written: 1, Missing: 1, Refused: refused}},
+		{err: "the result has 0 records, want 1"},
+		{records: []object{{"matched_rows": int64(1)}, {"matched_rows": int64(1)}}, err: "the result has 2 records, want 1"},
+		{records: []object{{}}, err: "record 0: matched_rows is <nil>, want int64"},
+		{records: []object{{"matched_rows": "3"}}, err: "record 0: matched_rows is string, want int64"},
+		{records: []object{{"matched_rows": int64(1)}}, err: "record 0: found_rows is <nil>, want int64"},
+		{records: []object{{"matched_rows": int64(4), "found_rows": int64(3), "refused": []any{}}}, err: "record 0: 4 matches for 3 rows, so two nodes hold one key"},
+		// The second node of one row's key does not stand for a row whose end is missing.
+		{records: []object{{"matched_rows": int64(3), "found_rows": int64(2), "refused": []any{}}}, err: "record 0: 3 matches for 2 rows, so two nodes hold one key"},
+		{records: []object{{"matched_rows": int64(4), "found_rows": int64(4), "refused": []any{}}}, err: "record 0: found_rows is 4, and the query has 3 rows"},
+		{records: []object{{"matched_rows": int64(1), "found_rows": int64(1)}}, err: "record 0: refused is <nil>, want a list"},
+		{records: []object{{"matched_rows": int64(0), "found_rows": int64(0), "refused": []any{refusal}}}, err: "record 0: 1 refused rows of 0 matches"},
+		{records: []object{{"matched_rows": int64(1), "found_rows": int64(1), "refused": []any{refusal, "s"}}}, err: "record 0: refused row 1 holds no source, target and held key"},
+		{records: []object{{"matched_rows": int64(1), "found_rows": int64(1), "refused": []any{object{"source": []any{}, "target": []any{}}}}}, err: "record 0: refused row 0 holds no source, target and held key"},
 	} {
-		got, err := tc.query.ParseResult(tc.records)
+		got, err := three.ParseResult(tc.records)
 		if tc.err != "" {
 			require.EqualError(t, err, tc.err)
 		} else {
@@ -242,4 +243,6 @@ func TestEdgeQuery_ParseResult(t *testing.T) {
 		}
 		assert.Equal(t, tc.want, got)
 	}
+	_, err := neo4j.EdgeQuery{}.ParseResult([]object{{}})
+	require.EqualError(t, err, "the query's rows are <nil>, want []map[string]any")
 }

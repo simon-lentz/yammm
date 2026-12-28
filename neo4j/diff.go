@@ -24,7 +24,8 @@ type ConstraintDiff struct {
 	// package doc's Applying a Plan section states each create's data precondition.
 	Drift []ConstraintDrift
 
-	// Create contains the desired constraints that nothing realises and nothing blocks.
+	// Create contains the desired constraints that nothing realises and nothing blocks. One whose declared name
+	// another object holds has a free name here, and that object stays unless it is a Drop.
 	Create []cypher.Constraint
 
 	// Drop contains the schema-owned constraints that hold what the schema does not declare: a uniqueness
@@ -34,8 +35,8 @@ type ConstraintDiff struct {
 
 	// Excluded contains the remote constraints the plan leaves alone, in name order: each is on a label or
 	// relationship type the schema does not own, or of a kind no schema can declare on this edition. The rules
-	// of a graph type are in [GraphTypeDiff] alone. A shared database normally has some, so a caller that
-	// reports "in sync" should report their number too.
+	// that [RemoteElements] reads are in [GraphTypeDiff] alone. A shared database normally has some, so a caller
+	// that reports "in sync" should report their number too.
 	Excluded []RemoteConstraint
 }
 
@@ -47,10 +48,11 @@ type ConstraintMatch struct {
 
 // ConstraintDrift pairs a desired constraint with every database object standing in its way.
 type ConstraintDrift struct {
+	// Desired has a free name where another object holds the declared one.
 	Desired cypher.Constraint
 
-	// Blockers holds every database object to drop before Desired can be created, at least one. A blocker can
-	// be unowned or undeclarable.
+	// Blockers holds every database object to drop before Desired can be created, at least one. Each is on
+	// Desired's own label.
 	Blockers Blockers
 
 	// Reason has one clause per blocker, the realisation's first where the drift pairs one.
@@ -104,9 +106,12 @@ func Diff(c cypher.Config, s schema.Schema, constraints []RemoteConstraint, inde
 	if err == nil {
 		desiredIndexes, err = c.Indexes(s)
 	}
-	// Past checkConfig, a generator's one error is its diagnostics.
-	if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
-		collector.Merge(re.Result)
+	if err != nil {
+		refused, ok := errors.AsType[*diagnostic.ResultError](err)
+		if !ok {
+			return Plan{}, fmt.Errorf("neo4j.Diff: %w", err)
+		}
+		collector.Merge(refused.Result)
 	}
 	if err := collector.Err(); err != nil {
 		return Plan{}, err
@@ -120,38 +125,20 @@ func checkRemote(collector *diagnostic.Collector, constraints []RemoteConstraint
 	checkNames(collector, "constraint", "constraints", constraints, func(rc RemoteConstraint) string { return rc.Name })
 	checkNames(collector, "index", "indexes", indexes, func(ri RemoteIndex) string { return ri.Name })
 	for i, rc := range constraints {
-		if rc.Type == "" {
-			collector.Collect(remoteIssue(fmt.Sprintf("remote constraint %d reports no type", i)))
-		}
-		if why := entityTypeBreak(rc.EntityType); why != "" {
-			collector.Collect(remoteIssue(fmt.Sprintf("remote constraint %d %s", i, why)))
-		}
-		if len(rc.LabelsOrTypes) == 0 {
-			collector.Collect(remoteIssue(fmt.Sprintf("remote constraint %d reports no label or relationship type", i)))
-		}
-		if column := rc.missingColumn(); column != "" {
-			collector.Collect(remoteIssue(fmt.Sprintf("remote constraint %d reports no %s", i, column)))
-		}
+		checkColumns(collector, fmt.Sprintf("remote constraint %d", i), rc.missingColumns(), rc.EntityType)
 	}
 	for i, ri := range indexes {
-		if ri.Type == "" {
-			collector.Collect(remoteIssue(fmt.Sprintf("remote index %d reports no type", i)))
-		}
-		if why := entityTypeBreak(ri.EntityType); why != "" {
-			collector.Collect(remoteIssue(fmt.Sprintf("remote index %d %s", i, why)))
-		}
+		checkColumns(collector, fmt.Sprintf("remote index %d", i), ri.missingColumns(), ri.EntityType)
 	}
 }
 
-// entityTypeBreak says why a row reporting entityType names no namespace, or returns "".
-func entityTypeBreak(entityType string) string {
-	switch {
-	case entityType == "":
-		return "reports no entity type"
-	case strings.EqualFold(entityType, "NODE"), strings.EqualFold(entityType, "RELATIONSHIP"):
-		return ""
-	default:
-		return fmt.Sprintf("reports the entity type %q, which is neither NODE nor RELATIONSHIP", entityType)
+// checkColumns reports each column that row lacks, and an entityType that names no namespace.
+func checkColumns(collector *diagnostic.Collector, row string, missing []string, entityType string) {
+	for _, column := range missing {
+		collector.Collect(remoteIssue(row + " reports no " + column))
+	}
+	if entityType != "" && !strings.EqualFold(entityType, cypher.EntityNode) && !strings.EqualFold(entityType, cypher.EntityRelationship) {
+		collector.Collect(remoteIssue(fmt.Sprintf("%s reports the entity type %q, which is neither NODE nor RELATIONSHIP", row, entityType)))
 	}
 }
 
@@ -200,9 +187,18 @@ func diff(
 	actualConstraints = slices.SortedFunc(slices.Values(actualConstraints), func(x, y RemoteConstraint) int { return cmp.Compare(x.Name, y.Name) })
 	actualIndexes = slices.SortedFunc(slices.Values(actualIndexes), func(x, y RemoteIndex) int { return cmp.Compare(x.Name, y.Name) })
 
+	// Each name that a remote object holds, with the target whose drop frees it.
+	held := make(map[string]string, len(actualConstraints)+len(actualIndexes))
+	for _, rc := range actualConstraints {
+		held[rc.Name] = constraintTarget(rc)
+	}
+	for _, ri := range actualIndexes {
+		held[ri.Name] = indexTarget(ri)
+	}
+
 	graphType := diffElements(c, desiredElements, actualConstraints, owned)
-	// The rules of a graph type are its elements', and the server drops none by its name.
-	actualConstraints = slices.DeleteFunc(actualConstraints, RemoteConstraint.isDependent)
+	// The server drops no rule of an element by its name.
+	actualConstraints = slices.DeleteFunc(actualConstraints, RemoteConstraint.isElementRule)
 
 	cs := pairConstraints(c, desiredConstraints, actualConstraints, actualIndexes, owned)
 	desiredIndexes, served := cs.served(desiredIndexes)
@@ -211,7 +207,7 @@ func diff(
 	for _, name := range append(cs.claimed, is.claimed...) {
 		claimed[name] = struct{}{}
 	}
-	cf := newConstraintBlockerFinder(actualConstraints, actualIndexes, claimed)
+	cf := newConstraintBlockerFinder(actualIndexes)
 	xf := newIndexBlockerFinder(actualIndexes, actualConstraints, claimed)
 	is.serveFromBackingIndexes(xf)
 
@@ -224,14 +220,14 @@ func diff(
 	enqueue(st, cs.plans, settleRules[cypher.Constraint, RemoteConstraint]{
 		find: cf.blockers,
 		moved: func(rc RemoteConstraint) string {
-			return describeConstraint(rc) + " realises this declaration and the plan drops it; this constraint is created again under its own name"
+			return describeConstraint(rc) + " realises this declaration and the plan drops it; this constraint is created again"
 		},
 		own: func(rc *RemoteConstraint) blocker { return blocker{constraint: rc} },
 	})
 	enqueue(st, is.plans, settleRules[cypher.Index, RemoteIndex]{
 		find: xf.blockers,
 		moved: func(ri RemoteIndex) string {
-			return fmt.Sprintf("index %q realises this declaration and the plan drops it; this index is created again under its own name", ri.Name)
+			return fmt.Sprintf("index %q realises this declaration and the plan drops it; this index is created again", ri.Name)
 		},
 		own: func(ri *RemoteIndex) blocker { return blocker{index: ri} },
 	})
@@ -240,6 +236,7 @@ func diff(
 		st.remove(constraintTarget(o.obj))
 	}
 	st.run()
+	cs.takeFreeNames(held)
 
 	// A backing index leaves Excluded with its constraint. No other row shares an index Drop's target.
 	removed := maps.Clone(st.blocking)
@@ -247,7 +244,9 @@ func diff(
 		removed[constraintTarget(o.obj)] = struct{}{}
 	}
 	plan := Plan{GraphType: graphType, Constraints: cs.result(st.blocking, removed), Indexes: is.result(st.blocking, removed)}
-	plan.Indexes.Served = served
+	for _, s := range served {
+		plan.Indexes.Served = append(plan.Indexes.Served, IndexServed{Desired: s.index, Constraint: s.by.desired})
+	}
 	return plan
 }
 
@@ -279,7 +278,7 @@ func pairConstraints(c cypher.Config, desired []cypher.Constraint, actual []Remo
 		case !isOwned:
 		case rc.isNodeKey():
 			keys = append(keys, scoped[RemoteConstraint]{obj: rc, label: label, at: at})
-		case rc.isSingleRule():
+		case rc.isSingleRule() && rc.hasElementKind():
 			singles = append(singles, scoped[RemoteConstraint]{obj: rc, label: label, at: at})
 		}
 	}
@@ -312,17 +311,11 @@ func pairConstraints(c cypher.Config, desired []cypher.Constraint, actual []Remo
 		side.plans[i] = constraintPlan{desired: d, state: planCreate}
 	}
 	for _, p := range pairs {
-		d, rc := desired[p.Desired], p.Actual.obj
+		rc := p.Actual.obj
 		side.claimed = append(side.claimed, rc.Name)
 		cp := &side.plans[p.Desired]
 		cp.realisation, cp.at, cp.realised, cp.state = &rc, p.Actual.at, constraintTarget(rc), planMatch
-		// The database holds the name and each create carries IF NOT EXISTS, so a create alone would do nothing.
-		if p.byName {
-			cp.state = planDrift
-			cp.ownCause = fmt.Sprintf("constraint %q exists with a different definition: schema %s, database %s",
-				rc.Name, describeShape(d.Properties, nodePropertyUniqueness), describeShape(rc.Properties, rc.Type))
-		}
-		if ri, has := side.backing[rc.Name]; has && cp.state == planMatch {
+		if ri, has := side.backing[rc.Name]; has {
 			if _, actionable := indexStateProblem(ri); actionable {
 				cp.state = planDrift
 				cp.ownCause = fmt.Sprintf("its backing index %q is in state %s and does not serve queries; drop the constraint, and it is created again", ri.Name, ri.State)
@@ -375,40 +368,38 @@ func constraintDrift(cp constraintPlan) ConstraintDrift {
 	return drift
 }
 
-// constraintBlockerFinder indexes every remote object that can block a desired constraint's create, by the
-// name or the definition it blocks.
-type constraintBlockerFinder struct {
-	byName      map[string]RemoteConstraint
-	indexByName map[string]RemoteIndex
-	rangeByDef  map[string][]RemoteIndex
-	// claimed holds the names pairing gave a declaration.
-	claimed map[string]struct{}
-}
-
-func newConstraintBlockerFinder(actual []RemoteConstraint, indexes []RemoteIndex, claimed map[string]struct{}) constraintBlockerFinder {
-	f := constraintBlockerFinder{
-		byName:      make(map[string]RemoteConstraint, len(actual)),
-		indexByName: make(map[string]RemoteIndex, len(indexes)),
-		rangeByDef:  make(map[string][]RemoteIndex),
-		claimed:     claimed,
-	}
-	// Names are global, so a constraint that is unowned or undeclarable still holds its name against every
-	// create.
-	for _, rc := range actual {
-		f.byName[rc.Name] = rc
-	}
-	for _, ri := range indexes {
-		f.indexByName[ri.Name] = ri
-		// Only a plain RANGE node index blocks a uniqueness constraint. The server accepts TEXT, POINT,
-		// FULLTEXT, VECTOR and any relationship index beside it.
-		if ri.OwningConstraint != "" || len(ri.LabelsOrTypes) != 1 || !strings.EqualFold(ri.EntityType, "NODE") {
+// takeFreeNames renames each constraint to create whose name a remote object keeps past its own drops. No query
+// names a constraint, so a held name is no reason to drop its holder.
+func (side constraintSide) takeFreeNames(held map[string]string) {
+	for i := range side.plans {
+		cp := &side.plans[i]
+		target, isHeld := held[cp.desired.Name]
+		if cp.state == planMatch || !isHeld || slices.ContainsFunc(cp.blockers, func(b blocker) bool { return b.target == target }) {
 			continue
 		}
-		if !strings.EqualFold(ri.Type, "RANGE") {
+		name := cp.desired.Name
+		for n := 2; isHeld; n++ {
+			name = fmt.Sprintf("%s_%d", cp.desired.Name, n)
+			_, isHeld = held[name]
+		}
+		// The statement's first identifier is the name.
+		cp.desired.Statement = strings.Replace(cp.desired.Statement, cypher.QuoteIdentifier(cp.desired.Name), cypher.QuoteIdentifier(name), 1)
+		cp.desired.Name = name
+	}
+}
+
+// constraintBlockerFinder holds the plain RANGE node indexes by definition. The server refuses a uniqueness
+// constraint beside one, and accepts TEXT, POINT, FULLTEXT, VECTOR and any relationship index.
+type constraintBlockerFinder map[string][]RemoteIndex
+
+func newConstraintBlockerFinder(indexes []RemoteIndex) constraintBlockerFinder {
+	f := make(constraintBlockerFinder)
+	for _, ri := range indexes {
+		if ri.OwningConstraint != "" || len(ri.LabelsOrTypes) != 1 || !strings.EqualFold(ri.EntityType, cypher.EntityNode) || !strings.EqualFold(ri.Type, "RANGE") {
 			continue
 		}
 		def := constraintDefinitionKey(ri.LabelsOrTypes[0], ri.Properties)
-		f.rangeByDef[def] = append(f.rangeByDef[def], ri)
+		f[def] = append(f[def], ri)
 	}
 	return f
 }
@@ -416,33 +407,31 @@ func newConstraintBlockerFinder(actual []RemoteConstraint, indexes []RemoteIndex
 // blockers returns every remote object other than d's realisation that keeps d's create from taking effect.
 func (f constraintBlockerFinder) blockers(d cypher.Constraint) []blocker {
 	var out []blocker
-	if rc, held := f.byName[d.Name]; held {
-		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: constraintNameHeld(rc, "constraint", f.claimed)})
-	}
-	if ri, held := f.indexByName[d.Name]; held {
-		out = append(out, blocker{index: &ri, target: indexTarget(ri), why: indexNameHeld(ri, "constraint", f.claimed)})
-	}
-	for _, ri := range f.rangeByDef[constraintDefinitionKey(d.Label, d.Properties)] {
+	for _, ri := range f[constraintDefinitionKey(d.Label, d.Properties)] {
 		out = append(out, blocker{index: &ri, target: indexTarget(ri), why: fmt.Sprintf("a %s index %q already serves %s; the server refuses a constraint whose backing index an equivalent index provides, so drop that index before this constraint can be created",
 			ri.Type, ri.Name, describeLabels(ri.EntityType, ri.LabelsOrTypes))})
 	}
 	return out
 }
 
+// servedIndex is an index declaration with the constraint whose backing index realises it.
+type servedIndex struct {
+	index cypher.Index
+	by    *constraintPlan
+}
+
 // served splits off each RANGE declaration over the same label and properties, in the same order, as a declared
 // constraint that [constraintSide.realisesInOrder] accepts.
-func (side constraintSide) served(indexes []cypher.Index) ([]cypher.Index, []IndexServed) {
-	backing := make(map[string]cypher.Constraint)
-	for _, cp := range side.plans {
-		if c := cp.desired; side.realisesInOrder(cp) {
-			backing[constraintDefinitionKey(c.Label, c.Properties)] = c
+func (side constraintSide) served(indexes []cypher.Index) (rest []cypher.Index, served []servedIndex) {
+	backing := make(map[string]*constraintPlan)
+	for i := range side.plans {
+		if cp := &side.plans[i]; side.realisesInOrder(*cp) {
+			backing[constraintDefinitionKey(cp.desired.Label, cp.desired.Properties)] = cp
 		}
 	}
-	var rest []cypher.Index
-	var served []IndexServed
 	for _, idx := range indexes {
-		if c, ok := backing[constraintDefinitionKey(idx.Label, idx.Properties)]; ok && idx.Kind == cypher.IndexRange {
-			served = append(served, IndexServed{Desired: idx, Constraint: c})
+		if cp, ok := backing[constraintDefinitionKey(idx.Label, idx.Properties)]; ok && idx.Kind == cypher.IndexRange {
+			served = append(served, servedIndex{index: idx, by: cp})
 			continue
 		}
 		rest = append(rest, idx)
@@ -463,31 +452,27 @@ func (side constraintSide) realisesInOrder(cp constraintPlan) bool {
 	return !has || ri.IsOnline()
 }
 
-// constraintNameHeld and indexNameHeld say that a remote object holds the name a declaration of kind creating
-// needs. A holder whose drop target realises another declaration is dropped, and that declaration is created
-// again under its own name.
-func constraintNameHeld(rc RemoteConstraint, creating string, claimed map[string]struct{}) string {
+// constraintNameHeld and indexNameHeld say that a remote object holds the name an index declaration needs. A
+// holder whose drop target realises another declaration is dropped, and that declaration is created again.
+func constraintNameHeld(rc RemoteConstraint, claimed map[string]struct{}) string {
 	_, ours := claimed[rc.Name]
-	return nameHeld(rc.Name, "constraint", fmt.Sprintf("a %s constraint on %s", rc.Type, describeLabels(rc.EntityType, rc.LabelsOrTypes)), "drop it", creating, ours)
+	return nameHeld(rc.Name, fmt.Sprintf("a %s constraint on %s, and index and constraint names share one namespace", rc.Type, describeLabels(rc.EntityType, rc.LabelsOrTypes)), "drop it", ours)
 }
 
-func indexNameHeld(ri RemoteIndex, creating string, claimed map[string]struct{}) string {
+func indexNameHeld(ri RemoteIndex, claimed map[string]struct{}) string {
 	if ri.OwningConstraint != "" {
 		_, ours := claimed[ri.OwningConstraint]
-		return nameHeld(ri.Name, "index", fmt.Sprintf("the index backing constraint %q", ri.OwningConstraint), "drop that constraint", creating, ours)
+		return nameHeld(ri.Name, fmt.Sprintf("the index backing constraint %q", ri.OwningConstraint), "drop that constraint", ours)
 	}
 	_, ours := claimed[ri.Name]
-	return nameHeld(ri.Name, "index", fmt.Sprintf("a %s index on %s", ri.Type, describeLabels(ri.EntityType, ri.LabelsOrTypes)), "drop it", creating, ours)
+	return nameHeld(ri.Name, fmt.Sprintf("a %s index on %s", ri.Type, describeLabels(ri.EntityType, ri.LabelsOrTypes)), "drop it", ours)
 }
 
-func nameHeld(name, holding, holder, drop, creating string, ours bool) string {
-	if holding != creating {
-		holder += ", and index and constraint names share one namespace"
-	}
+func nameHeld(name, holder, drop string, ours bool) string {
 	if ours {
-		return fmt.Sprintf("name %q is already held by %s; it realises another declaration in this schema, so %s, and that declaration is created again under its own name", name, holder, drop)
+		return fmt.Sprintf("name %q is already held by %s; it realises another declaration in this schema, so %s, and that declaration is created again", name, holder, drop)
 	}
-	return fmt.Sprintf("name %q is already held by %s; %s before this %s can be created", name, holder, drop, creating)
+	return fmt.Sprintf("name %q is already held by %s; %s before this index can be created", name, holder, drop)
 }
 
 // definitionKey encodes an object's definition, its properties in order. Quoting keeps every segment apart,

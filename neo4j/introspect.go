@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/simon-lentz/yammm/immutable"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
@@ -19,7 +20,7 @@ type RemoteConstraint struct {
 	// Type is verbatim what the server reported, such as "NODE_PROPERTY_UNIQUENESS".
 	Type string
 
-	EntityType    string // "NODE" or "RELATIONSHIP"
+	EntityType    string // [cypher.EntityNode] or [cypher.EntityRelationship]
 	LabelsOrTypes []string
 	Properties    []string
 	PropertyType  string // Enforced type of a property type constraint; empty for every other kind
@@ -33,41 +34,59 @@ type RemoteConstraint struct {
 	CreateStatement string // Empty for a dependent rule
 }
 
-func (rc RemoteConstraint) isDependent() bool {
-	return strings.EqualFold(rc.Classification, "dependent")
+// isElementRule reports whether rc is a rule of an element that [RemoteElements] rebuilds.
+func (rc RemoteConstraint) isElementRule() bool {
+	return strings.EqualFold(rc.Classification, "dependent") && len(rc.LabelsOrTypes) == 1 && rc.hasElementKind()
 }
 
 func (rc RemoteConstraint) isSingleRule() bool {
 	return strings.EqualFold(rc.Classification, "independent")
 }
 
-// isNodeKey reports whether rc makes a node key unique, as a schema's declared constraint does.
-func (rc RemoteConstraint) isNodeKey() bool {
-	return strings.EqualFold(rc.EntityType, entityNode) &&
-		(strings.EqualFold(rc.Type, nodePropertyUniqueness) || strings.EqualFold(rc.Type, "NODE_KEY"))
-}
-
-// missingColumn names the [ShowConstraints] column that a server always reports for rc's kind and rc does not
-// hold, or returns "".
-func (rc RemoteConstraint) missingColumn() string {
-	kind := strings.ToUpper(rc.Type)
-	switch {
-	case rc.Classification == "":
-		return "classification"
-	case strings.HasSuffix(kind, "_PROPERTY_TYPE") && rc.PropertyType == "":
-		return "propertyType"
-	case rc.EnforcedLabel == "" && (kind == nodeLabelExistence || kind == relationshipSourceLabel || kind == relationshipTargetLabel):
-		return "enforcedLabel"
+// hasElementKind reports whether rc is of a kind that a [RemoteElement] holds. A later server can report another.
+func (rc RemoteConstraint) hasElementKind() bool {
+	switch kind := strings.ToUpper(rc.Type); kind {
+	case nodeLabelExistence, relationshipSourceLabel, relationshipTargetLabel:
+		return true
 	default:
-		return ""
+		return strings.HasSuffix(kind, propertyTypeSuffix) || strings.HasSuffix(kind, propertyExistenceSuffix)
 	}
 }
 
-const (
-	entityNode         = "NODE"
-	entityRelationship = "RELATIONSHIP"
+// isNodeKey reports whether rc makes a node key unique, as a schema's declared constraint does.
+func (rc RemoteConstraint) isNodeKey() bool {
+	return strings.EqualFold(rc.EntityType, cypher.EntityNode) &&
+		(strings.EqualFold(rc.Type, nodePropertyUniqueness) || strings.EqualFold(rc.Type, "NODE_KEY"))
+}
 
+// missingColumns names the [ShowConstraints] columns that a server always reports for rc's kind and rc does not
+// hold.
+func (rc RemoteConstraint) missingColumns() []string {
+	kind := strings.ToUpper(rc.Type)
+	var missing []string
+	for _, column := range []struct {
+		name   string
+		absent bool
+	}{
+		{"type", rc.Type == ""},
+		{"entityType", rc.EntityType == ""},
+		{"labelsOrTypes", len(rc.LabelsOrTypes) == 0},
+		{"classification", rc.Classification == ""},
+		{"propertyType", rc.PropertyType == "" && strings.HasSuffix(kind, propertyTypeSuffix)},
+		{"enforcedLabel", rc.EnforcedLabel == "" && (kind == nodeLabelExistence || kind == relationshipSourceLabel || kind == relationshipTargetLabel)},
+	} {
+		if column.absent {
+			missing = append(missing, column.name)
+		}
+	}
+	return missing
+}
+
+const (
 	nodePropertyUniqueness = "NODE_PROPERTY_UNIQUENESS"
+
+	propertyTypeSuffix      = "_PROPERTY_TYPE"
+	propertyExistenceSuffix = "_PROPERTY_EXISTENCE"
 
 	// Only a graph type holds a rule of these types.
 	nodeLabelExistence      = "NODE_LABEL_EXISTENCE"
@@ -78,7 +97,7 @@ const (
 // RemoteElement is one element type of a database's graph type, as [RemoteElements] rebuilds it. Drop it with
 // [cypher.DropElementStatement].
 type RemoteElement struct {
-	EntityType     string // "NODE" or "RELATIONSHIP"
+	EntityType     string // [cypher.EntityNode] or [cypher.EntityRelationship]
 	LabelOrType    string
 	Source, Target string                   // The label at each end of a relationship; empty for an open end
 	ImpliedLabels  []string                 // The other labels that each node of the label must have, sorted
@@ -86,12 +105,12 @@ type RemoteElement struct {
 }
 
 // RemoteElements returns the elements that the dependent rows of constraints state, the nodes' first, then by
-// label or relationship type.
+// label or relationship type. It leaves out a row of a kind that no RemoteElement holds.
 func RemoteElements(constraints []RemoteConstraint) []RemoteElement {
 	elements := make(map[elementKey]*RemoteElement)
 	properties := make(map[elementKey]map[string]cypher.ElementProperty)
 	for _, rc := range constraints {
-		if !rc.isDependent() || len(rc.LabelsOrTypes) != 1 {
+		if !rc.isElementRule() {
 			continue
 		}
 		key := elementKey{strings.ToUpper(rc.EntityType), rc.LabelsOrTypes[0]}
@@ -117,7 +136,7 @@ func RemoteElements(constraints []RemoteConstraint) []RemoteElement {
 			if rc.PropertyType != "" {
 				p.TypeExpr = rc.PropertyType
 			}
-			p.Required = p.Required || strings.HasSuffix(kind, "_PROPERTY_EXISTENCE")
+			p.Required = p.Required || strings.HasSuffix(kind, propertyExistenceSuffix)
 			properties[key][name] = p
 		}
 	}
@@ -141,7 +160,7 @@ func RemoteElements(constraints []RemoteConstraint) []RemoteElement {
 type RemoteIndex struct {
 	Name          string
 	Type          string // "RANGE", "TEXT", "POINT", "FULLTEXT", "VECTOR" or "LOOKUP"
-	EntityType    string // "NODE" or "RELATIONSHIP"
+	EntityType    string // [cypher.EntityNode] or [cypher.EntityRelationship]
 	LabelsOrTypes []string
 	Properties    []string
 	Options       map[string]any // Nil if absent; a vector index's settings are under "indexConfig"
@@ -154,6 +173,18 @@ type RemoteIndex struct {
 	// index is created and dropped with its constraint, so [RemoteIndex.Declarable] refuses it. [ShowIndexes]
 	// yields these rows, so a consumer that filters rows itself must test this field.
 	OwningConstraint string
+}
+
+// missingColumns names the [ShowIndexes] columns that a server always reports and ri does not hold.
+func (ri RemoteIndex) missingColumns() []string {
+	var missing []string
+	if ri.Type == "" {
+		missing = append(missing, "type")
+	}
+	if ri.EntityType == "" {
+		missing = append(missing, "entityType")
+	}
+	return missing
 }
 
 // IsOnline reports whether the index serves queries. An unreported state is treated as online.
@@ -190,7 +221,7 @@ const ShowConstraints = "CYPHER 25 SHOW CONSTRAINTS YIELD name, type, entityType
 const ShowIndexes = "CYPHER 25 SHOW INDEXES YIELD name, type, entityType, labelsOrTypes, properties, options, state, owningConstraint"
 
 // ParseConstraints parses [ShowConstraints] output, each record from the driver's Record.AsMap(). It refuses a
-// record that lacks a value the server always reports for its kind with a plain error naming the record.
+// record that lacks a value the server always reports for its kind with a plain error naming both.
 func ParseConstraints(records []map[string]any) ([]RemoteConstraint, error) {
 	result := make([]RemoteConstraint, 0, len(records))
 	for i, rec := range records {
@@ -209,8 +240,8 @@ func ParseConstraints(records []map[string]any) ([]RemoteConstraint, error) {
 			Classification:  parseStringField(rec, "classification"),
 			CreateStatement: parseStringField(rec, "createStatement"),
 		}
-		if column := rc.missingColumn(); column != "" {
-			return nil, fmt.Errorf("record %d: constraint %q reports no %s", i, name, column)
+		if missing := rc.missingColumns(); len(missing) > 0 {
+			return nil, fmt.Errorf("record %d: constraint %q reports no %s", i, name, strings.Join(missing, ", "))
 		}
 		result = append(result, rc)
 	}
@@ -218,7 +249,7 @@ func ParseConstraints(records []map[string]any) ([]RemoteConstraint, error) {
 }
 
 // ParseIndexes parses [ShowIndexes] output, each record from the driver's Record.AsMap(). It refuses a record
-// with no name with a plain error, and the result shares no map or list with records.
+// with no name, type or entity type with a plain error, and the result shares no map or list with records.
 func ParseIndexes(records []map[string]any) ([]RemoteIndex, error) {
 	result := make([]RemoteIndex, 0, len(records))
 	for i, rec := range records {
@@ -226,8 +257,7 @@ func ParseIndexes(records []map[string]any) ([]RemoteIndex, error) {
 		if name == "" {
 			return nil, fmt.Errorf("record %d: missing index name", i)
 		}
-
-		result = append(result, RemoteIndex{
+		ri := RemoteIndex{
 			Name:             name,
 			Type:             parseStringField(rec, "type"),
 			EntityType:       parseStringField(rec, "entityType"),
@@ -236,7 +266,11 @@ func ParseIndexes(records []map[string]any) ([]RemoteIndex, error) {
 			Options:          parseMapField(rec, "options"),
 			State:            parseStringField(rec, "state"),
 			OwningConstraint: parseStringField(rec, "owningConstraint"),
-		})
+		}
+		if missing := ri.missingColumns(); len(missing) > 0 {
+			return nil, fmt.Errorf("record %d: index %q reports no %s", i, name, strings.Join(missing, ", "))
+		}
+		result = append(result, ri)
 	}
 	return result, nil
 }
@@ -268,30 +302,7 @@ func parseMapField(rec map[string]any, key string) map[string]any {
 	if !ok {
 		return nil
 	}
-	return cloneNestedMap(m)
-}
-
-func cloneNestedMap(m map[string]any) map[string]any {
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = cloneValue(v)
-	}
-	return out
-}
-
-func cloneValue(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		return cloneNestedMap(t)
-	case []any:
-		out := make([]any, len(t))
-		for i, e := range t {
-			out[i] = cloneValue(e)
-		}
-		return out
-	default:
-		return v
-	}
+	return immutable.WrapProperties(m).Clone()
 }
 
 // toInt coerces a driver's numeric value to int. A float64 that is no whole number or does not fit an int is

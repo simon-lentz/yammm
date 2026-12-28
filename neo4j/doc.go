@@ -23,9 +23,9 @@
 // together leave a node that breaks an invariant. Only a composed subtree is
 // replaced (Composition Ownership, below).
 //
-// Every write but a node merge returns [MatchedRowsColumn], the count of rows
-// whose endpoint, parent or root node was found. A row whose node is missing writes
-// nothing and draws no error, so compare the count with the rows sent.
+// Every write but a node merge returns [MatchedRowsColumn], the count of the
+// endpoint, parent or root nodes that its rows found. A row whose node is missing
+// writes nothing and draws no error, so compare the count with the rows sent.
 // [EdgeQuery.ParseResult] does this for an edge query.
 //
 // An error marked [ErrUnrepresentable] refuses one of these values, and no other
@@ -35,10 +35,10 @@
 //   - a value at a List whose element is a List or a Vector, an empty list
 //     included, since Neo4j has no nested collection property type. The error
 //     matches [ErrUnsupportedListElem] too;
-//   - a value at a Vector past 4,096 numbers, the most that Neo4j stores.
+//   - a value at a Vector longer than Neo4j stores.
 //
 // The validator accepts three such values, so a validated snapshot can hold them: a
-// nested collection's value, a Vector past 4,096 numbers, and an instant at a UTC
+// nested collection's value, a Vector that is too long, and an instant at a UTC
 // offset past 18 hours. Any other is held only by a snapshot whose values no
 // validator refused at Error.
 //
@@ -54,6 +54,9 @@
 //
 // A row that names a target its source has is written, and updates the edge's
 // properties, even when the source has another target too.
+//
+// When another transaction deletes a node that a waiting query matched, the server
+// can refuse the whole query, which then writes nothing. Run it again.
 //
 // The query of a (one) association locks each source, so that it sees the edge of a
 // concurrent write. Two transactions that lock the same sources in different orders
@@ -147,8 +150,9 @@
 // break in the remote rows, and the generators' failures.
 //
 // Only a remote object that [cypher.Config.Ownership] covers is paired with a
-// declaration or is a Drop. Any remote object, owned or not, can block a
-// declaration's create, and the plan then drops it.
+// declaration or is a Drop. A query can name an index, so the plan drops any object,
+// owned or not, that holds a declared index's name. No query names a constraint, so
+// a constraint takes a free name beside the holder of its own.
 //
 // # One Plan
 //
@@ -206,11 +210,13 @@
 // A NODE KEY over a declared key realises that declaration, since the label's
 // element requires the key's properties.
 //
+// When another object holds a declaration's name, the create adds the first free
+// number to it, as in app__Doc_id_unique_2. The next plan pairs that constraint by
+// its definition.
+//
 // A declaration drifts when a CREATE alone cannot realise it.
 // [ConstraintDrift.Blockers] names every object its create needs dropped:
 //
-//   - a constraint or an index, on any label, that holds the declaration's name. A
-//     declaration that another object realises stays a Match beside it;
 //   - a plain RANGE index over its label and properties in its order, under any
 //     name;
 //   - the object that realises the declaration, when its backing index is FAILED,
@@ -218,7 +224,7 @@
 //     needs it dropped.
 //
 // Pairing goes in phases: name and identity together, then the definition with its
-// properties in the declared order, then identity alone, then name alone.
+// properties in the declared order, then identity alone.
 //
 // # Index Diffing
 //
@@ -260,16 +266,16 @@
 // # Applying a Plan
 //
 // Run each slice of [Plan.Transactions] in one transaction, in order. One apply
-// converges.
+// converges. When a transaction fails, stop, repair the data and make the plan again:
+// the server refuses to add an element that it already has.
 //
 // The first transaction holds every change to the graph type. When stored data
-// breaks a rule the server refuses its statement and names the node or the
-// relationship. Roll the transaction back, and the database keeps every rule it had.
+// breaks a rule, the server refuses its statement and names the node or the
+// relationship.
 //
-// Each later transaction holds one statement. A constraint's create is refused when
-// two nodes of the label hold one tuple of its properties. Look for such nodes
-// before a plan that drops a constraint to create it again, since a refused create
-// leaves the label without one.
+// The constraints come next, each create and each drop in a transaction of its own. A
+// create is refused when two nodes of the label hold one tuple of its properties. So it
+// runs before the drops of undeclared keys, and a refused one leaves them in place.
 //
 // The role that runs a plan needs ACCESS, CONSTRAINT MANAGEMENT and INDEX
 // MANAGEMENT, and NAME MANAGEMENT to write a name that is new to the database.
@@ -291,11 +297,18 @@
 //
 // A Community server holds no property type, so a plan there reports no change of one.
 //
+// When a label at the end of a relationship changes, as with a renamed type, the
+// server refuses the plan while the nodes hold the old label alone, and refuses to
+// remove that label until the plan is applied. So hold both for a time:
+//
+//  1. Add the new label to each node of the old one.
+//  2. Make the plan, and apply it.
+//  3. Remove the old label.
+//
 // # Neo4j Version
 //
-// The supported floor is Neo4j 2026.11 with Cypher 25, the oldest that the
-// integration suite runs. A Vector's value needs a database in the block store
-// format, the default for a new one. In the aligned format the server refuses each
-// write of a value. SHOW DATABASES YIELD name, store reports the format, and
-// neo4j-admin database migrate changes it.
+// The cypher package doc states the oldest supported server. A Vector's value needs a
+// database in the block store format, the default for a new one. In the aligned
+// format the server refuses each write of a value. SHOW DATABASES YIELD name, store
+// reports the format, and neo4j-admin database migrate changes it.
 package neo4j

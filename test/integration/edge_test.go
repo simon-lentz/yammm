@@ -150,6 +150,20 @@ func parseEdges(t *testing.T, q n4j.EdgeQuery, records []*neo4jdriver.Record) n4
 	return got
 }
 
+// awaitBlocked returns once a transaction waits for the lock of another. An answer on done before that fails t.
+func awaitBlocked(t *testing.T, ctx context.Context, done <-chan error) {
+	t.Helper()
+	for {
+		for _, rec := range query(t, ctx, "SHOW TRANSACTIONS YIELD status") {
+			if status, _ := rec["status"].(string); strings.HasPrefix(status, "Blocked") {
+				return
+			}
+		}
+		require.Empty(t, done, "the second transaction did not wait for the first")
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func refusal(parcel, clerk, held string) n4j.EdgeResult {
 	return n4j.EdgeResult{Refused: []n4j.RefusedEdge{{Source: []any{parcel}, Target: clerkKey(clerk), Held: clerkKey(held)}}}
 }
@@ -172,7 +186,7 @@ func TestEdgeQueries_TwoSnapshotsGiveASourceOneTarget(t *testing.T) {
 	}
 }
 
-// The rows of one statement read each other's edges.
+// The rows of one statement read each other's edges, and two equal rows are two.
 func TestEdgeQueries_OneStatementGivesASourceOneTarget(t *testing.T) {
 	ctx := context.Background()
 	st := newParcelStore(t, ctx)
@@ -183,9 +197,9 @@ func TestEdgeQueries_OneStatementGivesASourceOneTarget(t *testing.T) {
 		chunk, _ := more.Params["rows"].([]map[string]any)
 		rows = append(rows, chunk...)
 	}
-	q.Params = map[string]any{"rows": rows}
+	q.Params = map[string]any{"rows": append(rows, rows[len(rows)-1])}
 	want := refusal("p1", "bob", "ann")
-	want.Written = 2
+	want.Written = 3
 	assert.Equal(t, want, writeEdges(t, ctx, q))
 	assert.Equal(t, []string{"ann third"}, st.holders(t, ctx, "p1"))
 }
@@ -224,23 +238,105 @@ func TestEdgeQueries_TwoTransactionsGiveASourceOneTarget(t *testing.T) {
 			records, err = send(tx2, q2)
 			done <- err
 		}()
-		waits := func() bool {
-			for _, rec := range query(t, ctx, "SHOW TRANSACTIONS YIELD status") {
-				if status, _ := rec["status"].(string); strings.HasPrefix(status, "Blocked") {
-					return true
-				}
-			}
-			return false
-		}
-		for !waits() {
-			require.Empty(t, done, "the second transaction did not wait for the first")
-			time.Sleep(20 * time.Millisecond)
-		}
+		awaitBlocked(t, ctx, done)
 		require.NoError(t, tx1.Commit(ctx))
 		require.NoError(t, <-done)
 		require.NoError(t, tx2.Commit(ctx))
 		assert.Equal(t, refusal(parcel, "bob", "ann"), parseEdges(t, q2, records))
 		assert.Equal(t, []string{"ann first"}, st.holders(t, ctx, parcel))
+	}
+}
+
+// The query waits for a transaction that changes or deletes an end, and puts back nothing that it changed.
+func TestEdgeQueries_AWaitingQueryKeepsTheOtherChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	st := newParcelStore(t, context.Background())
+	runBeside := func(change string, q n4j.EdgeQuery) ([]*neo4jdriver.Record, error) {
+		session1, session2 := driver(t).NewSession(ctx, neo4jdriver.SessionConfig{}), driver(t).NewSession(ctx, neo4jdriver.SessionConfig{})
+		defer session1.Close(ctx)
+		defer session2.Close(ctx)
+		tx, err := session1.BeginTransaction(ctx)
+		require.NoError(t, err)
+		result, err := tx.Run(ctx, change, nil)
+		require.NoError(t, err)
+		_, err = result.Consume(ctx)
+		require.NoError(t, err)
+
+		var records []*neo4jdriver.Record
+		done := make(chan error, 1)
+		go func() {
+			result, err := session2.Run(ctx, q.Statement, q.Params)
+			if err == nil {
+				records, err = result.Collect(ctx)
+			}
+			done <- err
+		}()
+		awaitBlocked(t, ctx, done)
+		require.NoError(t, tx.Commit(ctx))
+		err = <-done
+		return records, err
+	}
+
+	for _, tc := range []struct {
+		parcel, change string
+		want           n4j.EdgeResult
+		left           []map[string]any
+	}{
+		{"p1", "SET p.id = 'p1b'", n4j.EdgeResult{Written: 1}, []map[string]any{{"id": "p1b", "labels": []any{"eg__Parcel"}}}},
+		{"p2", "REMOVE p:eg__Parcel SET p:eg__Moved", n4j.EdgeResult{Missing: 1}, []map[string]any{{"id": "p2", "labels": []any{"eg__Moved"}}}},
+		{"p3", "DETACH DELETE p", n4j.EdgeResult{Missing: 1}, nil},
+	} {
+		q := st.held(t, ctx, tc.parcel, "ann", "first", false)
+		records, err := runBeside("MATCH (p:eg__Parcel {id: '"+tc.parcel+"'}) "+tc.change, q)
+		require.NoError(t, err, tc.change)
+		assert.Equal(t, tc.want, parseEdges(t, q, records), tc.change)
+		assert.ElementsMatch(t, tc.left, query(t, ctx, "MATCH (p) WHERE p.id STARTS WITH '"+tc.parcel+"' RETURN p.id AS id, labels(p) AS labels"), tc.change)
+	}
+
+	q := st.held(t, ctx, "p4", "bob", "first", false)
+	_, err := runBeside("MATCH (c:eg__Clerk {name: 'bob'}) DETACH DELETE c", q)
+	require.Error(t, err)
+	assert.Equal(t, n4j.EdgeResult{Missing: 1}, writeEdges(t, ctx, q))
+}
+
+// toAnnAndDee returns the query of relation for a snapshot whose edges go to ann and to dee, who is not stored.
+func (st parcelStore) toAnnAndDee(t *testing.T, ctx context.Context, relation string) n4j.EdgeQuery {
+	t.Helper()
+	g := graph.New(st.s)
+	key := func(name string) map[string]any { return map[string]any{"_target_name": name, "_target_hired": hired} }
+	st.add(t, ctx, g, "Parcel", map[string]any{"id": "p1", "held_by": key("ann"), "seen_by": []any{key("ann"), key("dee")}})
+	st.add(t, ctx, g, "Parcel", map[string]any{"id": "p2", "held_by": key("dee")})
+	queries, err := n4j.UnresolvedEdgeQueries(ctx, st.c, g.Snapshot())
+	require.NoError(t, err)
+	i := slices.IndexFunc(queries, func(q n4j.EdgeQuery) bool { return q.RelationType == relation })
+	require.GreaterOrEqual(t, i, 0)
+	return queries[i]
+}
+
+// Another program can store two edges of one type between two nodes.
+func TestEdgeQueries_CountARowOnceBesideParallelEdges(t *testing.T) {
+	ctx := context.Background()
+	st := newParcelStore(t, ctx)
+	for _, relation := range []string{"HELD_BY", "SEEN_BY"} {
+		run(t, ctx, "MATCH (p:eg__Parcel {id: 'p1'}), (c:eg__Clerk {name: 'ann'}) CREATE (p)-[:"+relation+"]->(c), (p)-[:"+relation+"]->(c)")
+		assert.Equal(t, n4j.EdgeResult{Written: 1, Missing: 1}, writeEdges(t, ctx, st.toAnnAndDee(t, ctx, relation)), relation)
+		assert.Equal(t, int64(2), countRels(t, ctx, relation))
+	}
+}
+
+// A database without the key's constraint can hold ann twice, and dee's row is missing beside it.
+func TestEdgeQueries_TwoNodesOfOneKeyAreAnError(t *testing.T) {
+	ctx := context.Background()
+	st := newParcelStore(t, ctx)
+	dropAll(t, ctx)
+	run(t, ctx, "MATCH (c:eg__Clerk {name: 'ann'}) CREATE (d:eg__Clerk) SET d = properties(c)")
+	for _, relation := range []string{"HELD_BY", "SEEN_BY"} {
+		q := st.toAnnAndDee(t, ctx, relation)
+		result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), q.Statement, q.Params, neo4jdriver.EagerResultTransformer)
+		require.NoError(t, err)
+		_, err = q.ParseResult([]map[string]any{result.Records[0].AsMap()})
+		require.EqualError(t, err, "record 0: 2 matches for 1 rows, so two nodes hold one key", relation)
 	}
 }
 

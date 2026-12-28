@@ -152,7 +152,7 @@ func newElementBlockerFinder(desired []cypher.Element, remote []RemoteElement, c
 		}
 	}
 	for _, rc := range constraints {
-		if rc.isSingleRule() && len(rc.LabelsOrTypes) == 1 {
+		if rc.isSingleRule() && rc.hasElementKind() && len(rc.LabelsOrTypes) == 1 {
 			key := elementKey{strings.ToUpper(rc.EntityType), rc.LabelsOrTypes[0]}
 			if _, known := declared[key]; known {
 				f.single[key] = append(f.single[key], rc)
@@ -172,7 +172,7 @@ func (f elementBlockerFinder) blockers(d cypher.Element) (Blockers, []string) {
 		reasons = append(reasons, fmt.Sprintf("%s is on %s; the server holds no element beside a constraint that states one rule of its own, so drop it before this element can be added",
 			describeConstraint(rc), describeLabels(rc.EntityType, rc.LabelsOrTypes)))
 	}
-	if d.EntityType != entityNode {
+	if d.EntityType != cypher.EntityNode {
 		return bs, reasons
 	}
 	named := make(map[elementKey]struct{})

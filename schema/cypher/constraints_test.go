@@ -57,5 +57,8 @@ func TestConstraints_ADigestIgnoresTheKeysOrder(t *testing.T) {
 		assert.Len(t, slices.Compact(slices.Sorted(slices.Values(names))), 3, "%v", names)
 		_, digest, _ := strings.Cut(names[0], "_unique_")
 		assert.Equal(t, "345308", digest, "%v", names)
+		for _, c := range constraints {
+			assert.Contains(t, c.Statement, "CREATE CONSTRAINT `"+c.Name+"` ")
+		}
 	}
 }

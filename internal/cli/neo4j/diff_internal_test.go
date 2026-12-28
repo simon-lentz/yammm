@@ -206,13 +206,10 @@ func TestDiffSchema_ReportsARemoteRowThatGivesNoPlan(t *testing.T) {
 	assert.Empty(t, stdout.String())
 }
 
-// A type column that did not arrive would leave its objects out of the plan.
 func TestDiffSchema_AFailedReadExitsRuntime(t *testing.T) {
 	t.Parallel()
 	gone := errors.New("server gone")
-	typed, untyped := nodeRow("a", "SOMETHING", "A", "x"), nodeRow("c", "", "A", "x")
-	absent := nodeRow("b", "", "A", "x")
-	delete(absent, "type")
+	typed, untyped := nodeRow("a", "SOMETHING", "A", "x"), nodeRow("b", "", "A", "x")
 	for _, tt := range []struct {
 		name    string
 		server  server
@@ -227,9 +224,8 @@ func TestDiffSchema_AFailedReadExitsRuntime(t *testing.T) {
 		},
 		{
 			"a constraint has no type",
-			server{constraints: reply{rows: []map[string]any{typed, absent, untyped}}},
-			1, "error: 2 of 3 constraint record(s) came back with no type; the SHOW CONSTRAINTS projection this command issues did not return a readable 'type' column\n" +
-				"error: every such constraint is unclassifiable, so no comparison is reported rather than one built from a partial reading; this usually means the server is newer than this yammm build\n",
+			server{constraints: reply{rows: []map[string]any{typed, untyped}}},
+			1, "error: parse constraints: record 1: constraint \"b\" reports no type\n",
 		},
 		{"the index query fails", server{indexes: reply{err: gone}}, 2, "error: fetch indexes: server gone\n"},
 		{
@@ -239,9 +235,8 @@ func TestDiffSchema_AFailedReadExitsRuntime(t *testing.T) {
 		},
 		{
 			"an index has no type",
-			server{indexes: reply{rows: []map[string]any{typed, absent}}},
-			2, "error: 1 of 2 index record(s) came back with no type; the SHOW INDEXES projection this command issues did not return a readable 'type' column\n" +
-				"error: every such index is unclassifiable, so no comparison is reported rather than one built from a partial reading; this usually means the server is newer than this yammm build\n",
+			server{indexes: reply{rows: []map[string]any{typed, untyped}}},
+			2, "error: parse indexes: record 1: index \"b\" reports no type\n",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -147,7 +147,7 @@ func edgeQueries(
 			build = buildOneEdgeMergeQuery
 		}
 		stmt := build(&from, &to, sig.relType, hasProps)
-		for _, chunk := range chunkSlice(rows, cfg.edgeChunkSize) {
+		for chunk := range slices.Chunk(rows, cfg.edgeChunkSize) {
 			queries = append(queries, EdgeQuery{
 				Statement:    stmt,
 				Params:       map[string]any{"rows": chunk},
@@ -239,16 +239,30 @@ func groupEdgesBySignature(records iter.Seq[edgeRecord]) map[edgeSignature][]edg
 func buildManyEdgeMergeQuery(from, to *nodeShape, relType string, hasProps bool) string {
 	var b strings.Builder
 	writeEndpointMatches(&b, from, to)
-	fmt.Fprintf(&b, "MERGE (from)-[r:%s]->(to)\n", cypher.QuoteIdentifier(relType))
+	// A MERGE outside a FOREACH returns a row for each parallel edge that is stored.
+	b.WriteString("FOREACH (_ IN [1] |\n")
+	fmt.Fprintf(&b, "  MERGE (from)-[r:%s]->(to)", cypher.QuoteIdentifier(relType))
 	if hasProps {
-		b.WriteString("SET r += row.rel_props\n")
+		b.WriteString("\n  SET r += row.rel_props")
 	}
-	b.WriteString(returnMatchedRows)
+	b.WriteString(")\n")
+	writeEdgeReturn(&b, "null")
 	return b.String()
 }
 
-// refusedColumn is the column that lists the rows [buildOneEdgeMergeQuery]'s statement refused.
-const refusedColumn = "refused"
+const (
+	// foundColumn counts the rows whose two ends are stored. [MatchedRowsColumn] is higher when two nodes hold one
+	// key, since each pair of nodes is a match.
+	foundColumn = "found_rows"
+
+	// refusedColumn lists the rows that [buildOneEdgeMergeQuery]'s statement refused.
+	refusedColumn = "refused"
+)
+
+// writeEdgeReturn writes the RETURN of an edge statement. refused is a row's entry in [refusedColumn], or null.
+func writeEdgeReturn(b *strings.Builder, refused string) {
+	fmt.Fprintf(b, "%s, count(DISTINCT at) AS %s,\n  collect(%s) AS %s", returnMatchedRows, foundColumn, refused, refusedColumn)
+}
 
 // buildOneEdgeMergeQuery renders the MERGE of a (one) association, whose rows are those of
 // [buildManyEdgeMergeQuery]. A row whose source has a target, and not the row's own, is refused.
@@ -258,9 +272,10 @@ func buildOneEdgeMergeQuery(from, to *nodeShape, relType string, hasProps bool) 
 	writeEndpointMatches(&b, from, to)
 	// A subquery ends for one row before the next starts, so a row reads the edge of the row before it.
 	b.WriteString("CALL (row, from, to) {\n")
-	// The label is already set, so this changes nothing, and it locks the source before the read.
-	fmt.Fprintf(&b, "  SET from:%s\n", cypher.QuoteIdentifier(from.label))
-	b.WriteString("  WITH row, from, to\n")
+	// This locks the source and writes nothing, so it puts back no label or key that another transaction changed
+	// during the wait. The label is then read again, since that transaction can have removed it or the node.
+	b.WriteString("  SET from += {}\n")
+	fmt.Fprintf(&b, "  WITH row, from, to WHERE from:%s\n", cypher.QuoteIdentifier(from.label))
 	fmt.Fprintf(&b, "  OPTIONAL MATCH (from)-[:%s]->(other)\n", rel)
 	b.WriteString("  WITH row, from, to, collect(other) AS others\n")
 	b.WriteString("  WITH row, from, to, CASE WHEN to IN others THEN null ELSE head(others) END AS held\n")
@@ -272,14 +287,14 @@ func buildOneEdgeMergeQuery(from, to *nodeShape, relType string, hasProps bool) 
 	b.WriteString(")\n")
 	b.WriteString("  RETURN held\n")
 	b.WriteString("}\n")
-	b.WriteString(returnMatchedRows)
-	fmt.Fprintf(&b, ",\n  collect(CASE WHEN held IS NOT NULL THEN {source: %s, target: %s, held: %s} END) AS %s",
-		keyList("from", from.primaryKeys), keyList("to", to.primaryKeys), keyList("held", to.primaryKeys), refusedColumn)
+	writeEdgeReturn(&b, fmt.Sprintf("CASE WHEN held IS NOT NULL THEN {source: %s, target: %s, held: %s} END",
+		keyList("from", from.primaryKeys), keyList("to", to.primaryKeys), keyList("held", to.primaryKeys)))
 	return b.String()
 }
 
 func writeEndpointMatches(b *strings.Builder, from, to *nodeShape) {
-	b.WriteString("UNWIND $rows AS row\n")
+	b.WriteString("UNWIND range(0, size($rows) - 1) AS at\n")
+	b.WriteString("WITH at, $rows[at] AS row\n")
 	b.WriteString("MATCH (from:")
 	writeKeyPattern(b, from.label, from.primaryKeys, RelFromRowPrefix)
 	b.WriteString(")\nMATCH (to:")

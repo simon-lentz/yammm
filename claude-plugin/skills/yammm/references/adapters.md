@@ -159,12 +159,12 @@ inSync := len(g.Drift)+len(g.Create)+len(g.Drop)+
 | Set | Meaning |
 | --- | ------- |
 | `Match` | In the schema and the database |
-| `Create` | Missing from the database |
-| `Drop` | Undeclared, on a label or relationship type of the schema: an element, a node key, a constraint of one rule, or an index of a kind it can declare |
+| `Create` | Missing from the database. A constraint whose name another object holds gets a free name, such as `app__Doc_id_unique_2` |
+| `Drop` | Undeclared. On a label of the schema: a uniqueness constraint, a node key, a constraint of one rule, or an index of a kind it can declare. On a relationship type of the schema: an element or a constraint of one rule. Under `cypher.Community`: uniqueness constraints and indexes alone |
 | `Drift` | Blocked by other objects, named in `Blockers`. An element with no blockers is altered in place |
 | `Unverified` | Indexes only: still populating, or a vector setting not reported. Not in sync |
 | `Served` | Indexes only: realised by a declared constraint over the same properties in the same order. Never created |
-| `Excluded` | The other objects, which the plan leaves alone |
+| `Excluded` | The other objects, which the plan leaves alone. A constraint of a kind that yammm does not know is here, unless it holds a declared index's name |
 
 Apply a plan whole, each slice in one transaction:
 
@@ -176,9 +176,14 @@ for _, statements := range plan.Transactions() {
 }
 ```
 
-The first slice holds every change to the graph type. When stored data breaks a rule, roll it back and the database keeps the rules it had. To change a property's type, first alter the element to hold both types, as `INTEGER | FLOAT`, and convert the values. Then plan again. Before a plan that creates a constraint again, look for nodes that share a key: the create fails on them.
+The first slice holds every change to the graph type. A constraint is created before the plan drops the undeclared ones, so a refused create leaves the keys that the database had.
 
-The schema describes the whole database. When several schemas write it, diff one schema that imports them all, or the plan drops what the others need.
+When stored data breaks a rule, the server refuses that slice, and the slices before it stay applied. Repair the data and plan again. Do not run the rest of the old plan.
+
+- A property that changes type: alter its element to hold both types, as `INTEGER | FLOAT`. If the drift names a constraint that states the old type alone, drop that constraint instead. Convert the values, then plan again.
+- A renamed type at the end of a relationship: add the new label to its nodes, apply the plan, then remove the old label.
+
+The schema describes the whole database, under one prefix and one separator. When several schemas write it, diff one schema that imports them all, or the plan drops what the others need.
 
 ## Go Source
 

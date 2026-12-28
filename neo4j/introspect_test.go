@@ -27,9 +27,8 @@ func TestParseConstraints(t *testing.T) {
 			"name": "c1", "type": "NODE_PROPERTY_TYPE", "entityType": "NODE", "labelsOrTypes": []any{"app__T"},
 			"properties": []any{"a", "b"}, "propertyType": "STRING", "classification": "independent", "createStatement": "CREATE CONSTRAINT c1",
 		},
-		{"name": "c2", "type": "NODE_PROPERTY_UNIQUENESS", "propertyType": nil, "classification": "undesignated"},
-		{"name": "c3", "type": 7, "labelsOrTypes": []any{"A", 3}, "properties": "a", "classification": "undesignated"},
-		{"name": "c4", "type": "RELATIONSHIP_SOURCE_LABEL", "enforcedLabel": "A", "classification": "dependent", "createStatement": nil},
+		{"name": "c2", "type": "NODE_LATER_KIND", "entityType": "NODE", "labelsOrTypes": []any{"A", 3}, "properties": "a", "propertyType": nil, "classification": "undesignated"},
+		{"name": "c3", "type": "RELATIONSHIP_SOURCE_LABEL", "entityType": "RELATIONSHIP", "labelsOrTypes": []any{"R"}, "enforcedLabel": "A", "classification": "dependent", "createStatement": nil},
 	})
 	require.NoError(t, err)
 	yammmtest.Diff(t, []neo4j.RemoteConstraint{
@@ -37,9 +36,8 @@ func TestParseConstraints(t *testing.T) {
 			Name: "c1", Type: "NODE_PROPERTY_TYPE", EntityType: "NODE", LabelsOrTypes: []string{"app__T"},
 			Properties: []string{"a", "b"}, PropertyType: "STRING", Classification: "independent", CreateStatement: "CREATE CONSTRAINT c1",
 		},
-		{Name: "c2", Type: "NODE_PROPERTY_UNIQUENESS", Classification: "undesignated"},
-		{Name: "c3", LabelsOrTypes: []string{"A"}, Classification: "undesignated"},
-		{Name: "c4", Type: "RELATIONSHIP_SOURCE_LABEL", EnforcedLabel: "A", Classification: "dependent"},
+		{Name: "c2", Type: "NODE_LATER_KIND", EntityType: "NODE", LabelsOrTypes: []string{"A"}, Classification: "undesignated"},
+		{Name: "c3", Type: "RELATIONSHIP_SOURCE_LABEL", EntityType: "RELATIONSHIP", LabelsOrTypes: []string{"R"}, EnforcedLabel: "A", Classification: "dependent"},
 	}, got)
 
 	none, err := neo4j.ParseConstraints(nil)
@@ -49,21 +47,33 @@ func TestParseConstraints(t *testing.T) {
 
 func TestParseConstraints_RefusesARecordItCannotRead(t *testing.T) {
 	t.Parallel()
-	_, err := neo4j.ParseConstraints([]object{{"name": "c", "classification": "undesignated"}, {"type": "NODE_PROPERTY_UNIQUENESS"}})
+	record := func(typ, column string, held any) object {
+		rec := object{
+			"name": "c", "type": typ, "entityType": "NODE", "labelsOrTypes": []any{"A"},
+			"propertyType": "STRING", "enforcedLabel": "B", "classification": "dependent",
+		}
+		rec[column] = held
+		return rec
+	}
+	_, err := neo4j.ParseConstraints([]object{record("NODE_KEY", "name", "c"), record("NODE_KEY", "name", nil)})
 	require.EqualError(t, err, "record 1: missing constraint name")
 	for column, types := range map[string][]string{
-		"propertyType":  {"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"},
-		"enforcedLabel": {"NODE_LABEL_EXISTENCE", "RELATIONSHIP_SOURCE_LABEL", "relationship_target_label"},
+		"type":           {"NODE_KEY"},
+		"entityType":     {"NODE_KEY"},
+		"labelsOrTypes":  {"NODE_KEY"},
+		"classification": {"NODE_KEY"},
+		"propertyType":   {"NODE_PROPERTY_TYPE", "RELATIONSHIP_PROPERTY_TYPE", "node_property_type"},
+		"enforcedLabel":  {"NODE_LABEL_EXISTENCE", "RELATIONSHIP_SOURCE_LABEL", "relationship_target_label"},
 	} {
 		for _, typ := range types {
 			for _, held := range []any{nil, "", 5} {
-				_, err := neo4j.ParseConstraints([]object{{"name": "c", "type": typ, "classification": "dependent", column: held}})
+				_, err := neo4j.ParseConstraints([]object{record(typ, column, held)})
 				require.EqualError(t, err, `record 0: constraint "c" reports no `+column)
 			}
 		}
 	}
-	_, err = neo4j.ParseConstraints([]object{{"name": "c", "type": "NODE_KEY"}})
-	require.EqualError(t, err, `record 0: constraint "c" reports no classification`)
+	_, err = neo4j.ParseConstraints([]object{{"name": "c"}})
+	require.EqualError(t, err, `record 0: constraint "c" reports no type, entityType, labelsOrTypes, classification`)
 }
 
 func TestRemoteElements(t *testing.T) {
@@ -82,7 +92,9 @@ func TestRemoteElements(t *testing.T) {
 		rows = append(rows, rules(e)...)
 	}
 	slices.Reverse(rows)
-	yammmtest.Diff(t, held, neo4j.RemoteElements(rows))
+	later := constraint("l", "NODE_LATER_KIND", "A", "b")
+	later.Classification = "dependent"
+	yammmtest.Diff(t, held, neo4j.RemoteElements(append([]neo4j.RemoteConstraint{later}, rows...)))
 	assert.Empty(t, neo4j.RemoteElements(rows[len(rows)-2:]))
 }
 
@@ -96,8 +108,8 @@ func TestParseIndexes(t *testing.T) {
 				"options": object{"indexConfig": object{"vector.dimensions": int64(768), "bounds": []any{-100.0, object{"x": 1}}}},
 				"state":   "ONLINE", "owningConstraint": "c",
 			},
-			{"name": "i2"},
-			{"name": "i3", "labelsOrTypes": "A", "options": "none", "state": 1},
+			{"name": "i2", "type": "LOOKUP", "entityType": "NODE"},
+			{"name": "i3", "type": "RANGE", "entityType": "NODE", "labelsOrTypes": "A", "options": "none", "state": 1},
 		}
 	}
 	given := records()
@@ -111,12 +123,26 @@ func TestParseIndexes(t *testing.T) {
 			Name: "i1", Type: "VECTOR", EntityType: "NODE", LabelsOrTypes: []string{"app__T"}, Properties: []string{"v"},
 			Options: records()[0]["options"].(object), State: "ONLINE", OwningConstraint: "c",
 		},
-		{Name: "i2"},
-		{Name: "i3"},
+		{Name: "i2", Type: "LOOKUP", EntityType: "NODE"},
+		{Name: "i3", Type: "RANGE", EntityType: "NODE"},
 	}, got)
+}
 
-	_, err = neo4j.ParseIndexes([]object{{"name": "i"}, {"type": "RANGE"}})
-	require.EqualError(t, err, "record 1: missing index name")
+func TestParseIndexes_RefusesARecordItCannotRead(t *testing.T) {
+	t.Parallel()
+	read := object{"name": "i", "type": "RANGE", "entityType": "NODE"}
+	for _, tc := range []struct {
+		record object
+		err    string
+	}{
+		{object{"type": "RANGE", "entityType": "NODE"}, "record 1: missing index name"},
+		{object{"name": "j", "type": 7, "entityType": "NODE"}, `record 1: index "j" reports no type`},
+		{object{"name": "j", "type": "RANGE", "entityType": nil}, `record 1: index "j" reports no entityType`},
+		{object{"name": "j"}, `record 1: index "j" reports no type, entityType`},
+	} {
+		_, err := neo4j.ParseIndexes([]object{read, tc.record})
+		require.EqualError(t, err, tc.err)
+	}
 }
 
 func TestRemoteIndex_VectorSettings(t *testing.T) {

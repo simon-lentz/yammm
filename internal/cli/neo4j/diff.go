@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/neo4j"
@@ -103,12 +102,11 @@ func diffSchema(ctx context.Context, w io.Writer, sink *cli.DiagnosticSink,
 	if err != nil {
 		return err
 	}
-	// Diff generates again from the same c and s, whose issues are already added, so it gets no warnings
-	// callback and only its remote rows' failures are kept.
+	// Diff generates again from the same c and s, whose warnings are already added, so it gets no callback.
 	plan, err := neo4j.Diff(c, s, state.constraints, state.indexes)
 	if err != nil {
 		result := cli.FailureIssues(err)
-		sink.Add(remoteRowIssues(result))
+		sink.Add(result)
 		return cli.Exit(cli.ExitForResult(result))
 	}
 
@@ -131,17 +129,6 @@ func diffReason(plan neo4j.Plan) string {
 func changes(plan neo4j.Plan) (elements, constraints, indexes int) {
 	gt, cs, is := plan.GraphType, plan.Constraints, plan.Indexes
 	return len(gt.Drift) + len(gt.Create) + len(gt.Drop), len(cs.Drift) + len(cs.Create) + len(cs.Drop), len(is.Drift) + len(is.Create) + len(is.Drop)
-}
-
-// remoteRowIssues keeps the issues of result that judge a remote row.
-func remoteRowIssues(result diagnostic.Result) diagnostic.Result {
-	collector := diagnostic.NewCollector(diagnostic.NoLimit)
-	for issue := range result.Issues() {
-		if issue.Code() == neo4j.E_NEO4J_INVALID_REMOTE_OBJECT {
-			collector.Collect(issue)
-		}
-	}
-	return collector.Result()
 }
 
 func reportPlan(w io.Writer, plan neo4j.Plan) error {
@@ -191,9 +178,6 @@ func fetchRemoteState(ctx context.Context, run queryRunner, database string) (re
 	if err != nil {
 		return remoteState{}, cli.Runtimef("parse constraints: %v", err)
 	}
-	if n := untypedRemoteObjects(len(constraints), func(i int) string { return constraints[i].Type }); n > 0 {
-		return remoteState{}, unreadableProjection(n, len(constraints), "constraint", "SHOW CONSTRAINTS")
-	}
 
 	// Index and constraint names share one namespace, so the plan needs the index rows to know whether a
 	// CREATE CONSTRAINT would be refused.
@@ -205,31 +189,7 @@ func fetchRemoteState(ctx context.Context, run queryRunner, database string) (re
 	if err != nil {
 		return remoteState{}, cli.Runtimef("parse indexes: %v", err)
 	}
-	if n := untypedRemoteObjects(len(indexes), func(i int) string { return indexes[i].Type }); n > 0 {
-		return remoteState{}, unreadableProjection(n, len(indexes), "index", "SHOW INDEXES")
-	}
 	return remoteState{constraints: constraints, indexes: indexes}, nil
-}
-
-// untypedRemoteObjects counts parsed remote objects with no type. The parsers refuse a record with no name,
-// so a missing type means this command's projection did not return its type column.
-func untypedRemoteObjects(n int, typeAt func(int) string) int {
-	untyped := 0
-	for i := range n {
-		if typeAt(i) == "" {
-			untyped++
-		}
-	}
-	return untyped
-}
-
-// unreadableProjection is the runtime failure for an unreadable type column, since a plan built without those
-// objects would be a partial reading. The message is two lines, each printed as an error of its own.
-func unreadableProjection(untyped, total int, object, query string) error {
-	return cli.Runtimef(
-		"%d of %d %s record(s) came back with no type; the %s projection this command issues did not return a readable 'type' column\n"+
-			"every such %s is unclassifiable, so no comparison is reported rather than one built from a partial reading; this usually means the server is newer than this yammm build",
-		untyped, total, object, query, object)
 }
 
 // diffExit maps the plan onto an exit code. Drift wins, and an unverified index must not exit 0, or a
@@ -276,7 +236,7 @@ func printDiffSummary(w io.Writer, prefix, noun string, excluded int, notCompare
 // labelList renders a remote object's labels in Neo4j's multi-label syntax, and an empty list as "no label".
 // A RELATIONSHIP row's names are relationship types, and the text says so.
 func labelList(entityType string, labelsOrTypes []string) string {
-	if strings.EqualFold(entityType, "RELATIONSHIP") {
+	if strings.EqualFold(entityType, cypher.EntityRelationship) {
 		if len(labelsOrTypes) == 0 {
 			return "no relationship type"
 		}

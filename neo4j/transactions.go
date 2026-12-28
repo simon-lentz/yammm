@@ -7,9 +7,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Transactions returns the statements that apply p, in order. Run each inner slice in one transaction. The
-// first holds every change to the graph type, when p has one, and each other holds one statement. To keep an
-// object that is a Drop, remove it from its Drop first.
+// Transactions returns the statements that apply p, in order. Run each inner slice in one transaction. When one
+// fails, stop and make a new plan. To keep an object that is a Drop, remove it from its Drop first.
 func (p Plan) Transactions() [][]string {
 	done := make(map[string]struct{})
 	once := func(statement string) []string {
@@ -24,51 +23,61 @@ func (p Plan) Transactions() [][]string {
 	if graphType := p.GraphType.statements(once); len(graphType) > 0 {
 		transactions = append(transactions, graphType)
 	}
-	alone := func(statement string) {
-		if s := once(statement); s != nil {
-			transactions = append(transactions, s)
+	run := func(statement string) {
+		if fresh := once(statement); len(fresh) > 0 {
+			transactions = append(transactions, fresh)
 		}
 	}
-	dropIndex := func(ri RemoteIndex) {
-		if ri.OwningConstraint != "" {
-			alone(cypher.DropConstraintStatement(ri.OwningConstraint))
-			return
-		}
-		alone(cypher.DropIndexStatement(ri.Name))
-	}
-	dropBlockers := func(b Blockers) {
-		for _, rc := range b.Constraints {
-			alone(cypher.DropConstraintStatement(rc.Name))
-		}
-		for _, ri := range b.Indexes {
-			dropIndex(ri)
-		}
+	// Stored data can break a create, so each one comes before the drops that it does not need. A refused create in
+	// the transaction that dropped a node key of its name leaves an index that nothing owns.
+	for _, c := range p.Constraints.Create {
+		run(c.Statement)
 	}
 	for _, d := range p.Constraints.Drift {
-		dropBlockers(d.Blockers)
-	}
-	for _, d := range p.Indexes.Drift {
-		dropBlockers(d.Blockers)
+		for _, statement := range d.Blockers.dropStatements() {
+			run(statement)
+		}
+		run(d.Desired.Statement)
 	}
 	for _, rc := range p.Constraints.Drop {
-		alone(cypher.DropConstraintStatement(rc.Name))
+		run(cypher.DropConstraintStatement(rc.Name))
+	}
+	// A declared index can have the definition or the name of a dropped constraint's backing index.
+	for _, d := range p.Indexes.Drift {
+		for _, statement := range d.Blockers.dropStatements() {
+			run(statement)
+		}
 	}
 	for _, ri := range p.Indexes.Drop {
-		dropIndex(ri)
-	}
-	for _, c := range p.Constraints.Create {
-		alone(c.Statement)
-	}
-	for _, d := range p.Constraints.Drift {
-		alone(d.Desired.Statement)
+		run(dropIndexStatement(ri))
 	}
 	for _, i := range p.Indexes.Create {
-		alone(i.Statement)
+		run(i.Statement)
 	}
 	for _, d := range p.Indexes.Drift {
-		alone(d.Desired.Statement)
+		run(d.Desired.Statement)
 	}
 	return transactions
+}
+
+// dropStatements returns the drops of b's constraints and indexes.
+func (b Blockers) dropStatements() []string {
+	var out []string
+	for _, rc := range b.Constraints {
+		out = append(out, cypher.DropConstraintStatement(rc.Name))
+	}
+	for _, ri := range b.Indexes {
+		out = append(out, dropIndexStatement(ri))
+	}
+	return out
+}
+
+// dropIndexStatement drops the constraint that ri backs, or ri itself when it backs none.
+func dropIndexStatement(ri RemoteIndex) string {
+	if ri.OwningConstraint != "" {
+		return cypher.DropConstraintStatement(ri.OwningConstraint)
+	}
+	return cypher.DropIndexStatement(ri.Name)
 }
 
 // statements orders d's changes. A relationship's element goes before the node elements that it names and comes
@@ -85,14 +94,14 @@ func (d GraphTypeDiff) statements(once func(string) []string) []string {
 		}
 		elements = append(elements, drift.Blockers.Elements...)
 	}
-	for _, entityType := range []string{entityRelationship, entityNode} {
+	for _, entityType := range []string{cypher.EntityRelationship, cypher.EntityNode} {
 		for _, e := range elements {
 			if strings.EqualFold(e.EntityType, entityType) {
 				add(cypher.DropElementStatement(e.EntityType, e.LabelOrType))
 			}
 		}
 	}
-	for _, entityType := range []string{entityNode, entityRelationship} {
+	for _, entityType := range []string{cypher.EntityNode, cypher.EntityRelationship} {
 		for _, drift := range d.Drift {
 			if drift.Desired.EntityType == entityType && drift.Blockers.empty() {
 				add(drift.Desired.AlterStatement())

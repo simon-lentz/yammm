@@ -215,7 +215,7 @@ func NodeQueries(
 		}
 
 		stmt := buildBatchNodeMergeQuery(nodeShape.label, nodeShape.primaryKeys, writeOnce)
-		for _, chunk := range chunkSlice(rows, cfg.nodeChunkSize) {
+		for chunk := range slices.Chunk(rows, cfg.nodeChunkSize) {
 			queries = append(queries, NodeQuery{
 				Statement: stmt,
 				Params:    map[string]any{"rows": chunk},
@@ -352,14 +352,4 @@ func removeKeys(props map[string]any, keys []string) map[string]any {
 		delete(result, k)
 	}
 	return result
-}
-
-func chunkSlice[T any](items []T, size int) [][]T {
-	var chunks [][]T
-	for chunk := range slices.Chunk(items, size) {
-		// Clipped, so a caller that appends to one chunk's $rows does not overwrite the next chunk's first
-		// row.
-		chunks = append(chunks, slices.Clip(chunk))
-	}
-	return chunks
 }

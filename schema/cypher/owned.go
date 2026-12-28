@@ -31,17 +31,17 @@ func (c Config) Ownership(s schema.Schema) *Ownership {
 }
 
 // Lookup returns the first of a remote object's labelsOrTypes that the set owns in the namespace its
-// entityType names, and whether there is one. entityType is "NODE" or "RELATIONSHIP" in any case; any other
-// value owns nothing.
+// entityType names, and whether there is one. entityType is [EntityNode] or [EntityRelationship] in any case; any
+// other value owns nothing.
 func (o *Ownership) Lookup(entityType string, labelsOrTypes []string) (string, bool) {
 	if o == nil {
 		return "", false
 	}
 	var names map[string]struct{}
 	switch {
-	case strings.EqualFold(entityType, "NODE"):
+	case strings.EqualFold(entityType, EntityNode):
 		names = o.labels
-	case strings.EqualFold(entityType, "RELATIONSHIP"):
+	case strings.EqualFold(entityType, EntityRelationship):
 		names = o.types
 	default:
 		return "", false

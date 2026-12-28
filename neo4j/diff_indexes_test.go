@@ -150,8 +150,8 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 				index("app__Doc_text_fulltext_idx", "FULLTEXT", doc, "old"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: index "app__Doc_title_idx" exists with a different definition: schema RANGE(title), database RANGE(old, older)`,
-				`drift i:app__Doc_text_fulltext_idx drops i:app__Doc_text_fulltext_idx: index "app__Doc_text_fulltext_idx" exists with a different definition: schema FULLTEXT(text), database FULLTEXT(old)`,
+				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a RANGE index on app__Doc; drop it before this index can be created`,
+				`drift i:app__Doc_text_fulltext_idx drops i:app__Doc_text_fulltext_idx: name "app__Doc_text_fulltext_idx" is already held by a FULLTEXT index on app__Doc; drop it before this index can be created`,
 			},
 		},
 		{
@@ -161,7 +161,7 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 				index("app__Doc_body_idx", "TEXT", doc, "body"),
 			},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: index "app__Doc_title_idx" exists with a different definition: schema RANGE(title), database FULLTEXT(title)`,
+				`drift i:app__Doc_title_idx drops i:app__Doc_title_idx: name "app__Doc_title_idx" is already held by a FULLTEXT index on app__Doc; drop it before this index can be created`,
 				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a TEXT index on app__Doc; drop it before this index can be created`,
 			},
 		},
@@ -201,7 +201,7 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 			without: []string{"app__Doc_title_idx"},
 			indexes: []neo4j.RemoteIndex{index("app__Doc_body_idx", "RANGE", doc, "title")},
 			want: []string{
-				`drift i:app__Doc_title_idx drops i:app__Doc_body_idx: index "app__Doc_body_idx" realises this declaration and the plan drops it; this index is created again under its own name`,
+				`drift i:app__Doc_title_idx drops i:app__Doc_body_idx: index "app__Doc_body_idx" realises this declaration and the plan drops it; this index is created again`,
 				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by a RANGE index on app__Doc` + anotherDeclarations,
 			},
 		},
@@ -220,8 +220,8 @@ func TestDiff_AHeldNameBlocksAnIndex(t *testing.T) {
 			constraints: []neo4j.RemoteConstraint{constraint("app__Doc_body_idx", "NODE_PROPERTY_UNIQUENESS", doc, "id")},
 			indexes:     []neo4j.RemoteIndex{backing("app__Doc_body_idx", doc, "id")},
 			want: []string{
-				`drift c:app__Doc_id_unique drops c:app__Doc_body_idx: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again under its own name`,
-				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by the index backing constraint "app__Doc_body_idx"; it realises another declaration in this schema, so drop that constraint, and that declaration is created again under its own name`,
+				`drift c:app__Doc_id_unique drops c:app__Doc_body_idx: a NODE_PROPERTY_UNIQUENESS constraint "app__Doc_body_idx" realises this declaration and the plan drops it; this constraint is created again`,
+				`drift i:app__Doc_body_idx drops i:app__Doc_body_idx: name "app__Doc_body_idx" is already held by the index backing constraint "app__Doc_body_idx"; it realises another declaration in this schema, so drop that constraint, and that declaration is created again`,
 			},
 		},
 		{

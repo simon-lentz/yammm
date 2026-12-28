@@ -12,8 +12,7 @@ const maxVectorDimension = 4096
 
 // PropertyType returns the Neo4j property type that holds a value of c, as an [ElementProperty]'s TypeExpr
 // spells it: "STRING", "LIST<STRING NOT NULL>" for a List, or "VECTOR<FLOAT NOT NULL>(768)" for a Vector[768]. A type
-// that Neo4j cannot store, a List of Lists or of Vectors or a Vector past 4,096 numbers, is a plain error. It
-// panics on a nil c.
+// that Neo4j cannot store is a plain error. It panics on a nil c.
 func PropertyType(c schema.Constraint) (string, error) {
 	if c == nil {
 		panic("cypher.PropertyType: nil Constraint")

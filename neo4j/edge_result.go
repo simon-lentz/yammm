@@ -1,9 +1,6 @@
 package neo4j
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 // EdgeResult says what became of the rows of an [EdgeQuery]. Written, Missing and the length of Refused add
 // up to their count.
@@ -22,7 +19,7 @@ type RefusedEdge struct {
 
 // ParseResult reads the record that q's Statement returned, from the driver's Record.AsMap(). A missing or
 // refused row is part of the result and no error. It returns a plain error for records that the statement
-// cannot return, and for more matches than q has rows, which two nodes with one key cause.
+// cannot return, and for two stored nodes with one key, whose row counts more than once.
 func (q EdgeQuery) ParseResult(records []map[string]any) (EdgeResult, error) {
 	rows, ok := q.Params["rows"].([]map[string]any)
 	if !ok {
@@ -31,16 +28,22 @@ func (q EdgeQuery) ParseResult(records []map[string]any) (EdgeResult, error) {
 	if len(records) != 1 {
 		return EdgeResult{}, fmt.Errorf("the result has %d records, want 1", len(records))
 	}
-	matched, ok := records[0][MatchedRowsColumn].(int64)
-	if !ok {
-		return EdgeResult{}, fmt.Errorf("record 0: %s is %T, want int64", MatchedRowsColumn, records[0][MatchedRowsColumn])
+	var counts [2]int64
+	for i, column := range [...]string{MatchedRowsColumn, foundColumn} {
+		if counts[i], ok = records[0][column].(int64); !ok {
+			return EdgeResult{}, fmt.Errorf("record 0: %s is %T, want int64", column, records[0][column])
+		}
 	}
-	refused, err := q.parseRefusedField(records[0])
+	matched, found := counts[0], counts[1]
+	refused, err := parseRefused(records[0][refusedColumn])
 	if err != nil {
 		return EdgeResult{}, fmt.Errorf("record 0: %w", err)
 	}
-	if matched > int64(len(rows)) {
-		return EdgeResult{}, fmt.Errorf("record 0: %d matches for %d rows, so two nodes hold one key", matched, len(rows))
+	if matched > found {
+		return EdgeResult{}, fmt.Errorf("record 0: %d matches for %d rows, so two nodes hold one key", matched, found)
+	}
+	if found > int64(len(rows)) {
+		return EdgeResult{}, fmt.Errorf("record 0: %s is %d, and the query has %d rows", foundColumn, found, len(rows))
 	}
 	if int64(len(refused)) > matched {
 		return EdgeResult{}, fmt.Errorf("record 0: %d refused rows of %d matches", len(refused), matched)
@@ -52,15 +55,7 @@ func (q EdgeQuery) ParseResult(records []map[string]any) (EdgeResult, error) {
 	}, nil
 }
 
-// parseRefusedField reads [refusedColumn], which only the statement of a (one) association returns.
-func (q EdgeQuery) parseRefusedField(rec map[string]any) ([]RefusedEdge, error) {
-	column, present := rec[refusedColumn]
-	if !strings.HasSuffix(q.Statement, " AS "+refusedColumn) {
-		if present {
-			return nil, fmt.Errorf("%s is no column of the statement", refusedColumn)
-		}
-		return nil, nil
-	}
+func parseRefused(column any) ([]RefusedEdge, error) {
 	list, ok := column.([]any)
 	if !ok {
 		return nil, fmt.Errorf("%s is %T, want a list", refusedColumn, column)

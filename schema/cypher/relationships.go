@@ -37,7 +37,7 @@ func edgeProperties(rel relationship) []edgeProperty {
 // it. An end takes one label, so an end with several stays open.
 func (c Config) relationshipElement(s schema.Schema, rel relationship, collector *diagnostic.Collector) Element {
 	e := Element{
-		EntityType: entityRelationship, LabelOrType: rel.name,
+		EntityType: EntityRelationship, LabelOrType: rel.name,
 		Source: c.soleLabel(s, rel.sources), Target: c.soleLabel(s, rel.targets),
 	}
 	for _, p := range edgeProperties(rel) {

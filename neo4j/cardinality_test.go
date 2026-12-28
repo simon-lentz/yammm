@@ -11,7 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// Each non-abstract type of the closure has its own part, an inherited association included. A (many)
+// Each non-abstract type of the closure has its own pair, an inherited association included. A (many)
 // association and a composition have none.
 func TestCardinalityQuery_CountsEachOneAssociationOfTheClosure(t *testing.T) {
 	t.Parallel()
@@ -44,15 +44,18 @@ type Slot {
 `),
 	}, "main.yammm", schema.WithSourcesOnly(true), schema.WithModuleRoot("."))
 	require.NoError(t, err)
-	part := func(label, relType string) string {
-		return "MATCH (s:`" + label + "`) WHERE COUNT { (s)-[:`" + relType + "`]->() } > 1\n" +
-			"WITH count(s) AS sources\n" +
-			"RETURN '" + label + "' AS label, '" + relType + "' AS type, sources"
-	}
 	got, err := neo4j.CardinalityQuery(cypher.Config{LabelPrefix: "x_", Edition: cypher.Community}, s)
 	require.NoError(t, err)
-	assert.Equal(t, part("x_main__Holder", "AT")+"\nUNION ALL\n"+
-		part("x_main__Holder", "KEEPER")+"\nUNION ALL\n"+part("x_lib__Slot", "NEXT"), got)
+	assert.Equal(t, "UNWIND [\n"+
+		"  ['x_main__Holder', 'AT'],\n"+
+		"  ['x_main__Holder', 'KEEPER'],\n"+
+		"  ['x_lib__Slot', 'NEXT']\n"+
+		"] AS part\n"+
+		"CALL (part) {\n"+
+		"  MATCH (s:$(part[0])) WHERE COUNT { (s)-[:$(part[1])]->() } > 1\n"+
+		"  RETURN count(s) AS sources\n"+
+		"}\n"+
+		"RETURN part[0] AS label, part[1] AS type, sources", got)
 }
 
 func TestCardinalityQuery_IsEmptyWithNoOneAssociation(t *testing.T) {

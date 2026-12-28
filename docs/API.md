@@ -301,7 +301,7 @@ for _, ix := range indexes {
 
 These statements provision a new database. For one that holds a graph type or constraints, run the plan of `neo4j.Diff`.
 
-Pass one `cypher.Config` to the DDL, the write path and the diff. Under another label setting, the diff does not recognise the database's objects and a write creates new nodes.
+Pass one `cypher.Config` to the DDL, the write path and the diff. Under another label setting, a write creates new nodes, and a plan changes the ends of your relationship types to the new labels.
 
 Pass one schema that describes the whole database. A relationship type carries no schema name, so two schemas that declare one relation name share its element. When several schemas write a database, pass a schema that imports all of them.
 
@@ -375,7 +375,7 @@ for _, statements := range plan.Transactions() {
 }
 ```
 
-Apply a plan whole, since each part can need a drop in another. The package doc's Applying a Plan section states what the data must hold first, and how to change a property's type.
+Apply a plan whole, since each part can need a drop in another. When a transaction fails, make the plan again. The package doc's Applying a Plan section states what the data must hold first, and how to change a property's type or rename a type.
 
 ## Go Source Generation
 

@@ -17,9 +17,8 @@ const (
 	RelToRowPrefix   = "to_"
 )
 
-// MatchedRowsColumn is the column every write but a node merge returns: the count of rows whose MATCH
-// found its anchor node. A row whose anchor is missing writes nothing and draws no error, so this count is
-// its only signal.
+// MatchedRowsColumn is the column every write but a node merge returns: the count of the matches that its rows
+// found. A row whose node is missing writes nothing and draws no error, so this count is its only signal.
 const MatchedRowsColumn = "matched_rows"
 
 const returnMatchedRows = "RETURN count(*) AS " + MatchedRowsColumn

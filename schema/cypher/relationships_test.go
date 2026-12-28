@@ -83,6 +83,15 @@ func TestGraphType_ASharedRelationshipTypeFitsEveryWriter(t *testing.T) {
 	}
 }
 
+func TestGraphType_ACompositionMakesASharedEdgePropertyOptional(t *testing.T) {
+	t.Parallel()
+	elements, warnings := graphTypeOf(t, cypher.Config{}, loadString(t, writers("--> KNOWS (_:many) P { since Date required }", "*-> KNOWS (_:many) Q")))
+	assert.Equal(t, []string{"()-[:`KNOWS` => {`since` :: DATE}]->()"}, patterns(t, elements, "RELATIONSHIP"))
+	if assert.Len(t, warnings, 1) {
+		assert.Contains(t, warnings[0].Message(), `declared on type "B" does not declare it`)
+	}
+}
+
 // The server takes one label at an end, and refuses an element that states no rule.
 func TestGraphType_AnEndWithSeveralTypesStaysOpen(t *testing.T) {
 	t.Parallel()

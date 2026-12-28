@@ -114,16 +114,6 @@ func pairIndexes(desired []cypher.Index, actual []RemoteIndex, owned *cypher.Own
 		cp := &side.plans[p.Desired]
 		cp.realisation, cp.at, cp.realised, cp.state = &ri, p.Actual.at, indexTarget(ri), planMatch
 
-		// The database holds the name and each create carries IF NOT EXISTS, so a create alone would do
-		// nothing.
-		if p.byName {
-			cp.state = planDrift
-			cp.ownCause = fmt.Sprintf("index %q exists with a different definition: schema %s, database %s",
-				ri.Name, describeShape(d.Properties, d.Kind.String()),
-				describeShape(ri.Properties, ri.Type))
-			continue
-		}
-
 		// A reported setting that disagrees is definite, so it outranks a setting or state that is not known
 		// yet.
 		if reason, drifted := vectorDrift(d, ri); drifted {
@@ -222,10 +212,6 @@ func indexStateProblem(ri RemoteIndex) (reason string, actionable bool) {
 		ri.Name, ri.State), true
 }
 
-func describeShape(props []string, remoteType string) string {
-	return remoteType + "(" + strings.Join(props, ", ") + ")"
-}
-
 func desiredIndexKey(d cypher.Index) string {
 	return definitionKey(d.Label, d.Kind.String(), d.Properties)
 }
@@ -255,7 +241,7 @@ func (ri RemoteIndex) Declarable() bool {
 	if len(ri.LabelsOrTypes) > 1 {
 		return false
 	}
-	if !strings.EqualFold(ri.EntityType, "NODE") {
+	if !strings.EqualFold(ri.EntityType, cypher.EntityNode) {
 		return false
 	}
 	return DeclarableIndexType(ri.Type)
@@ -301,7 +287,7 @@ func vectorDrift(d cypher.Index, ri RemoteIndex) (string, bool) {
 // describeLabels renders every label or relationship type of a remote object, joined as Neo4j's own syntax
 // joins them.
 func describeLabels(entityType string, labelsOrTypes []string) string {
-	if strings.EqualFold(entityType, "RELATIONSHIP") {
+	if strings.EqualFold(entityType, cypher.EntityRelationship) {
 		if len(labelsOrTypes) == 0 {
 			return "no relationship type"
 		}
@@ -336,7 +322,7 @@ func newIndexBlockerFinder(actual []RemoteIndex, constraints []RemoteConstraint,
 		f.byName[ri.Name] = i
 		// The server creates a declaration beside a relationship index or a multi-label one over its
 		// properties. A LOOKUP index names no label.
-		if !strings.EqualFold(ri.EntityType, "NODE") || len(ri.LabelsOrTypes) != 1 {
+		if !strings.EqualFold(ri.EntityType, cypher.EntityNode) || len(ri.LabelsOrTypes) != 1 {
 			continue
 		}
 		def := definitionKey(ri.LabelsOrTypes[0], strings.ToUpper(ri.Type), ri.Properties)
@@ -362,7 +348,7 @@ func (f indexBlockerFinder) backingFor(key string) (int, bool) {
 func (f indexBlockerFinder) blockers(d cypher.Index) []blocker {
 	var out []blocker
 	if at, held := f.byName[d.Name]; held {
-		out = append(out, blocker{index: &f.actual[at], target: indexTarget(f.actual[at]), why: indexNameHeld(f.actual[at], "index", f.claimed)})
+		out = append(out, blocker{index: &f.actual[at], target: indexTarget(f.actual[at]), why: indexNameHeld(f.actual[at], f.claimed)})
 	}
 	for _, at := range f.byDefinition[desiredIndexKey(d)] {
 		if ri := &f.actual[at]; ri.OwningConstraint == "" {
@@ -370,7 +356,7 @@ func (f indexBlockerFinder) blockers(d cypher.Index) []blocker {
 		}
 	}
 	if rc, held := f.constraintByName[d.Name]; held {
-		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: constraintNameHeld(rc, "index", f.claimed)})
+		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: constraintNameHeld(rc, f.claimed)})
 	}
 	return out
 }

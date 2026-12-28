@@ -33,7 +33,7 @@ func TestPlan_Transactions(t *testing.T) {
 		},
 		{
 			note:    "every step",
-			without: []string{"e:app__Bank", "e:app__Issue", "app__Bank_id_unique", "app__Doc_title_idx", "app__Doc_id_unique"},
+			without: []string{"e:app__Bank", "e:app__Issue", "app__Issue_id_unique", "app__Bank_id_unique", "app__Doc_title_idx", "app__Doc_id_unique", "app__Doc_text_fulltext_idx"},
 			elements: []neo4j.RemoteElement{
 				element("other__Foo", "&app__Bank"),
 				element(":FUNDS", "<-other__Foo", "->app__Issue", "amount! STRING | INTEGER"),
@@ -48,6 +48,7 @@ func TestPlan_Transactions(t *testing.T) {
 				backing("app__Doc_body_idx", doc, "id"),
 				index("r", "RANGE", "app__Bank", "id"),
 				index("s", "RANGE", doc, "old"),
+				vector(vectorOptions(8, "COSINE")),
 			},
 			want: [][]string{
 				{
@@ -59,14 +60,39 @@ func TestPlan_Transactions(t *testing.T) {
 					change + "ALTER { (:`app__Doc` =>)-[:`HAS_MEMBER` => {`run_id` :: STRING NOT NULL, `funding` :: STRING}]->(:`app__Issue` =>) }",
 					change + "ADD { ()-[:`FUNDS` => {`amount` :: STRING NOT NULL | INTEGER NOT NULL}]->(:`app__Issue` =>) }",
 				},
+				{"CREATE CONSTRAINT `app__Issue_id_unique` IF NOT EXISTS FOR (n:`app__Issue`) REQUIRE n.`id` IS UNIQUE"},
 				{"DROP CONSTRAINT `app__Doc_body_idx` IF EXISTS"},
-				{"DROP INDEX `r` IF EXISTS"},
-				{"DROP CONSTRAINT `old` IF EXISTS"},
-				{"DROP INDEX `s` IF EXISTS"},
 				{"CREATE CONSTRAINT `app__Doc_id_unique` IF NOT EXISTS FOR (n:`app__Doc`) REQUIRE n.`id` IS UNIQUE"},
+				{"DROP INDEX `r` IF EXISTS"},
 				{"CREATE CONSTRAINT `app__Bank_id_unique` IF NOT EXISTS FOR (n:`app__Bank`) REQUIRE n.`id` IS UNIQUE"},
+				{"DROP CONSTRAINT `old` IF EXISTS"},
+				{"DROP INDEX `app__Doc_embedding_vector_idx` IF EXISTS"},
+				{"DROP INDEX `s` IF EXISTS"},
+				{"CREATE FULLTEXT INDEX `app__Doc_text_fulltext_idx` IF NOT EXISTS FOR (n:`app__Doc`) ON EACH [n.`text`]"},
 				{"CREATE INDEX `app__Doc_title_idx` IF NOT EXISTS FOR (n:`app__Doc`) ON (n.`title`)"},
 				{"CREATE INDEX `app__Doc_body_idx` IF NOT EXISTS FOR (n:`app__Doc`) ON (n.`body`)"},
+				{"CREATE VECTOR INDEX `app__Doc_embedding_vector_idx` IF NOT EXISTS FOR (n:`app__Doc`) ON (n.`embedding`) OPTIONS {indexConfig: {`vector.dimensions`: 4, `vector.similarity_function`: 'cosine'}}"},
+			},
+		},
+		{
+			note:    "a key over other properties, dropped after the create that replaces it",
+			without: []string{"app__Bank_id_unique", "app__Issue_id_unique"},
+			constraints: []neo4j.RemoteConstraint{
+				constraint("app__Doc_id_unique", "NODE_KEY", doc, "old", "id"),
+				constraint("app__Bank_id_unique", "NODE_PROPERTY_UNIQUENESS", doc, "body"),
+			},
+			indexes: []neo4j.RemoteIndex{
+				index("r", "RANGE", doc, "id"), index("t", "RANGE", "app__Bank", "id"),
+				{Name: "app__Issue_id_unique", Type: "LOOKUP", EntityType: "NODE"},
+			},
+			want: [][]string{
+				{"CREATE CONSTRAINT `app__Issue_id_unique_2` IF NOT EXISTS FOR (n:`app__Issue`) REQUIRE n.`id` IS UNIQUE"},
+				{"DROP INDEX `r` IF EXISTS"},
+				{"CREATE CONSTRAINT `app__Doc_id_unique_2` IF NOT EXISTS FOR (n:`app__Doc`) REQUIRE n.`id` IS UNIQUE"},
+				{"DROP INDEX `t` IF EXISTS"},
+				{"CREATE CONSTRAINT `app__Bank_id_unique_2` IF NOT EXISTS FOR (n:`app__Bank`) REQUIRE n.`id` IS UNIQUE"},
+				{"DROP CONSTRAINT `app__Bank_id_unique` IF EXISTS"},
+				{"DROP CONSTRAINT `app__Doc_id_unique` IF EXISTS"},
 			},
 		},
 	} {

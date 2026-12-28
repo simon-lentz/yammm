@@ -121,7 +121,7 @@ func propertiesOf(t *testing.T, ctx context.Context, show, name string) ([]strin
 }
 
 // An index holds the constraint's name and a RANGE index serves its definition. Each alone keeps the create
-// from taking effect, so a drift must name both.
+// from taking effect.
 func TestConstraintCreateBesideEitherOfTwoBlockers_ServerResponse(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -142,7 +142,7 @@ func TestConstraintCreateBesideEitherOfTwoBlockers_ServerResponse(t *testing.T) 
 	}
 }
 
-func TestConstraintDriftWithTwoBlockers_ConvergesInOneApply(t *testing.T) {
+func TestConstraintDriftBesideTheHolderOfItsName_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 	t.Cleanup(func() { dropAll(t, ctx) })
@@ -160,9 +160,50 @@ func TestConstraintDriftWithTwoBlockers_ConvergesInOneApply(t *testing.T) {
 	plan := liveDiff(t, ctx, a, s)
 	d := plan.Constraints.Drift
 	require.Len(t, d, 1)
-	require.Equal(t, 2, len(d[0].Blockers.Constraints)+len(d[0].Blockers.Indexes), "%+v", d[0].Blockers)
+	require.Equal(t, desired[0].Name+"_2", d[0].Desired.Name)
+	require.Len(t, d[0].Blockers.Indexes, 1, "%+v", d[0].Blockers)
 	applyPlan(t, ctx, plan)
 	requireCleanPlan(t, liveDiff(t, ctx, a, s))
+}
+
+// Two nodes share the declared key, so the server refuses its create. When one transaction drops a NODE KEY and
+// its create is refused, the server keeps an index of the key's name that nothing owns.
+func TestPlan_ARefusedCreateLeavesTheOldKey(t *testing.T) {
+	ctx := context.Background()
+	driver(t)
+	rules := []string{"UNIQUE"}
+	if isEnterprise(t, ctx) {
+		rules = append(rules, "NODE KEY")
+	}
+	clean := func() {
+		run(t, ctx, "MATCH (n:blk__Doc) DETACH DELETE n")
+		dropAll(t, ctx)
+	}
+	t.Cleanup(clean)
+	s := loadBlockerSchema(t, ctx, "schema \"blk\"\n\ntype Doc {\n\tid String primary\n}\n")
+	c := newConfig(t, ctx, cypher.Config{})
+	desired, err := c.Constraints(s)
+	require.NoError(t, err)
+	require.Len(t, desired, 1)
+	for _, tc := range []struct{ name, old string }{
+		{"a key that the plan drops", "blk_code"},
+		{"a key that holds the declared name", desired[0].Name},
+	} {
+		for _, rule := range rules {
+			t.Run(tc.name+" "+rule, func(t *testing.T) {
+				clean()
+				run(t, ctx, "CREATE CONSTRAINT "+tc.old+" FOR (n:blk__Doc) REQUIRE n.code IS "+rule)
+				run(t, ctx, "CREATE (:blk__Doc {id: 'a', code: '1'}), (:blk__Doc {id: 'a', code: '2'})")
+				require.Error(t, tryPlan(ctx, neo4jdriver.SessionConfig{}, liveDiff(t, ctx, c, s)))
+				props, _ := propertiesOf(t, ctx, "SHOW CONSTRAINTS", tc.old)
+				assert.Equal(t, []string{"code"}, props)
+
+				run(t, ctx, "MATCH (n:blk__Doc {code: '2'}) DELETE n")
+				applyPlan(t, ctx, liveDiff(t, ctx, c, s))
+				requireCleanPlan(t, liveDiff(t, ctx, c, s))
+			})
+		}
+	}
 }
 
 // vectorIndexStatement returns the statement and the name of the one vector index s declares.
@@ -285,8 +326,8 @@ func indexDriftOn(drift []n4j.IndexDrift, name string) bool {
 	return slices.ContainsFunc(drift, func(d n4j.IndexDrift) bool { return d.Desired.Name == name })
 }
 
-func constraintDriftOn(drift []n4j.ConstraintDrift, name string) bool {
-	return slices.ContainsFunc(drift, func(d n4j.ConstraintDrift) bool { return d.Desired.Name == name })
+func constraintIn(constraints []cypher.Constraint, name string) bool {
+	return slices.ContainsFunc(constraints, func(c cypher.Constraint) bool { return c.Name == name })
 }
 
 // A drop one side of the plan needs can remove an object the other side matched, and each case builds such a
@@ -313,17 +354,17 @@ func TestCrossSidePlan_ConvergesInOneApply(t *testing.T) {
 			},
 		},
 		{
-			name:  "a constraint drift's blocker whose backing index serves a declared index",
+			name:  "a Drop that holds a declared constraint's name and serves a declared index",
 			state: "CREATE CONSTRAINT " + n.idUnique + " FOR (n:" + n.label + ") REQUIRE n.body IS UNIQUE",
 			shape: func(p n4j.Plan) bool {
-				return constraintDriftOn(p.Constraints.Drift, n.idUnique) && indexIn(p.Indexes.Create, n.bodyIdx)
+				return constraintIn(p.Constraints.Create, n.idUnique+"_2") && indexIn(p.Indexes.Create, n.bodyIdx)
 			},
 		},
 		{
 			name:  "an index realisation that holds a declared constraint's name",
 			state: "CREATE INDEX " + n.idUnique + " FOR (n:" + n.label + ") ON (n.title)",
 			shape: func(p n4j.Plan) bool {
-				return constraintDriftOn(p.Constraints.Drift, n.idUnique) && indexDriftOn(p.Indexes.Drift, n.titleIdx)
+				return constraintIn(p.Constraints.Create, n.idUnique+"_2") && !indexIn(p.Indexes.Create, n.titleIdx) && len(p.Indexes.Drift) == 0
 			},
 		},
 		{
@@ -370,8 +411,7 @@ func nodeLookupIndex(t *testing.T, ctx context.Context) string {
 	return ""
 }
 
-// A LOOKUP index's name blocks a create as any other index's does. A database holds one node LOOKUP index, so
-// each case renames it and the cleanup restores the original.
+// A database holds one node LOOKUP index, so each case renames it and the cleanup restores the original.
 func TestLookupIndexHoldingADeclaredName_ConvergesInOneApply(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
@@ -397,8 +437,8 @@ func TestLookupIndexHoldingADeclaredName_ConvergesInOneApply(t *testing.T) {
 
 			a := newConfig(t, ctx, cypher.Config{})
 			plan := liveDiff(t, ctx, a, s)
-			require.True(t, constraintDriftOn(plan.Constraints.Drift, held) || indexDriftOn(plan.Indexes.Drift, held),
-				"the first plan does not drift %s on the LOOKUP index: constraints %+v, indexes %+v", held, plan.Constraints, plan.Indexes)
+			require.True(t, constraintIn(plan.Constraints.Create, held+"_2") || indexDriftOn(plan.Indexes.Drift, held),
+				"the first plan does not account for the holder of %s: constraints %+v, indexes %+v", held, plan.Constraints, plan.Indexes)
 			applyPlan(t, ctx, plan)
 			requireCleanPlan(t, liveDiff(t, ctx, a, s))
 		})

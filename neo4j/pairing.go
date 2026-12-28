@@ -8,12 +8,10 @@ type scoped[A any] struct {
 	at    int
 }
 
-// pair is one desired object and the remote object realising it. byName marks a match by name alone, the only
-// kind whose identities can differ.
+// pair is one desired object and the remote object realising it.
 type pair[D, A any] struct {
 	Desired D
 	Actual  A
-	byName  bool
 }
 
 // identityFuncs supplies [pairObjects]' projections. The exact ones are nil where a key is a definition whole.
@@ -31,7 +29,6 @@ type identityFuncs[D, A any] struct {
 func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pairs []pair[D, A], unmatched []D, orphans []A) {
 	claimed := make([]bool, len(actual))
 	matchedTo := make([]int, len(desired))
-	byName := make([]bool, len(desired))
 	for i := range matchedTo {
 		matchedTo[i] = -1
 	}
@@ -45,7 +42,7 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 		}
 		return m
 	}
-	claim := func(candidates map[string][]int, key func(D) string, accept func(di, ai int) bool, viaName bool) {
+	claim := func(candidates map[string][]int, key func(D) string, accept func(di, ai int) bool) {
 		for di := range desired {
 			if matchedTo[di] >= 0 {
 				continue
@@ -56,7 +53,6 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 				}
 				claimed[ai] = true
 				matchedTo[di] = ai
-				byName[di] = viaName
 				break
 			}
 		}
@@ -68,14 +64,13 @@ func pairObjects[D, A any](desired []D, actual []A, f identityFuncs[D, A]) (pair
 	sameDefinition := func(di, ai int) bool { return f.desiredExact(desired[di]) == f.actualExact(actual[ai]) }
 	always := func(int, int) bool { return true }
 
-	claim(index(f.actualName), f.desiredName, sameDefinition, false)
-	claim(index(f.actualExact), f.desiredExact, always, false)
-	claim(index(f.actualKey), f.desiredKey, always, false)
-	claim(index(f.actualName), f.desiredName, always, true)
+	claim(index(f.actualName), f.desiredName, sameDefinition)
+	claim(index(f.actualExact), f.desiredExact, always)
+	claim(index(f.actualKey), f.desiredKey, always)
 
 	for di, d := range desired {
 		if ai := matchedTo[di]; ai >= 0 {
-			pairs = append(pairs, pair[D, A]{Desired: d, Actual: actual[ai], byName: byName[di]})
+			pairs = append(pairs, pair[D, A]{Desired: d, Actual: actual[ai]})
 			continue
 		}
 		unmatched = append(unmatched, d)

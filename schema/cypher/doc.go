@@ -18,6 +18,10 @@
 // writer of a shared relationship type derives that type's element without it, and
 // the server can then refuse the other writer's edges.
 //
+// The database takes one label setting too. An element names the labels at the ends
+// of its relationship type, so two graphs that write one type under different
+// prefixes or separators cannot share an Enterprise database.
+//
 // # Identifiers
 //
 // [Config.Label] composes a type's label from the name of the schema that declares

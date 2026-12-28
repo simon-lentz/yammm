@@ -51,9 +51,13 @@ func TestGraphType_AnElementChanges(t *testing.T) {
 		{
 			cypher.Element{
 				EntityType: "NODE", LabelOrType: "we`ird",
-				Properties: []cypher.ElementProperty{{Name: "a b", TypeExpr: "STRING | INTEGER", Required: true}, {Name: "c", TypeExpr: "STRING | INTEGER"}},
+				Properties: []cypher.ElementProperty{
+					{Name: "a b", TypeExpr: "STRING | INTEGER", Required: true},
+					{Name: "c", TypeExpr: "STRING | INTEGER"},
+					{Name: "d", TypeExpr: "INTEGER|LIST<STRING NOT NULL | FLOAT NOT NULL>| DATE", Required: true},
+				},
 			},
-			"(:`we``ird` => {`a b` :: STRING NOT NULL | INTEGER NOT NULL, `c` :: STRING | INTEGER})",
+			"(:`we``ird` => {`a b` :: STRING NOT NULL | INTEGER NOT NULL, `c` :: STRING | INTEGER, `d` :: INTEGER NOT NULL | LIST<STRING NOT NULL | FLOAT NOT NULL> NOT NULL | DATE NOT NULL})",
 			"(:`we``ird` =>)",
 		},
 		{

@@ -110,22 +110,28 @@ func TestEdgeQueries_MergesEachSignaturesEdges(t *testing.T) {
 		{
 			SourceType:   typeID(t, s, "Order"),
 			RelationType: "AFTER",
-			Statement: "UNWIND $rows AS row\n" +
+			Statement: "UNWIND range(0, size($rows) - 1) AS at\n" +
+				"WITH at, $rows[at] AS row\n" +
 				"MATCH (from:`store__Order` {`placed`: row.`from_placed`, `number`: row.`from_number`})\n" +
 				"MATCH (to:`store__Order` {`placed`: row.`to_placed`, `number`: row.`to_number`})\n" +
-				"MERGE (from)-[r:`AFTER`]->(to)\n" +
-				"RETURN count(*) AS matched_rows",
+				"FOREACH (_ IN [1] |\n" +
+				"  MERGE (from)-[r:`AFTER`]->(to))\n" +
+				"RETURN count(*) AS matched_rows, count(DISTINCT at) AS found_rows,\n" +
+				"  collect(null) AS refused",
 			Params: rows(object{"from_placed": instant(first), "from_number": "o2", "to_placed": instant(first), "to_number": "o1"}),
 		},
 		{
 			SourceType:   typeID(t, s, "Order"),
 			RelationType: "CITES",
-			Statement: "UNWIND $rows AS row\n" +
+			Statement: "UNWIND range(0, size($rows) - 1) AS at\n" +
+				"WITH at, $rows[at] AS row\n" +
 				"MATCH (from:`store__Order` {`placed`: row.`from_placed`, `number`: row.`from_number`})\n" +
 				"MATCH (to:`store__Reading` {`at`: row.`to_at`})\n" +
-				"MERGE (from)-[r:`CITES`]->(to)\n" +
-				"SET r += row.rel_props\n" +
-				"RETURN count(*) AS matched_rows",
+				"FOREACH (_ IN [1] |\n" +
+				"  MERGE (from)-[r:`CITES`]->(to)\n" +
+				"  SET r += row.rel_props)\n" +
+				"RETURN count(*) AS matched_rows, count(DISTINCT at) AS found_rows,\n" +
+				"  collect(null) AS refused",
 			Params: rows(
 				object{"from_placed": instant(first), "from_number": "o1", "to_at": instant(first), "rel_props": object{}},
 				object{"from_placed": instant(first), "from_number": "o1", "to_at": instant(second), "rel_props": object{}},
@@ -272,16 +278,16 @@ func TestQueries_FollowTheSchemaNamesAndNotTheSourcePaths(t *testing.T) {
 			"CREATE (p)-[:`MORE`]->(c:`lib__Line`)",
 			"MATCH (from:`app__Item` {`id`: row.`from_id`})",
 			"MATCH (to:`lib__Item` {`code`: row.`to_code`})",
-			"MERGE (from)-[r:`ALSO`]->(to)",
+			"  MERGE (from)-[r:`ALSO`]->(to))",
 			"MATCH (from:`app__Item` {`id`: row.`from_id`})",
 			"MATCH (to:`app__Item` {`id`: row.`to_id`})",
-			"MERGE (from)-[r:`ZED`]->(to)",
+			"  MERGE (from)-[r:`ZED`]->(to))",
 			"MATCH (from:`lib__Item` {`code`: row.`from_code`})",
 			"MATCH (to:`lib__Item` {`code`: row.`to_code`})",
-			"MERGE (from)-[r:`AAA`]->(to)",
+			"  MERGE (from)-[r:`AAA`]->(to))",
 			"MATCH (from:`lib__Item` {`code`: row.`from_code`})",
 			"MATCH (to:`deep__Item` {`key`: row.`to_key`})",
-			"MERGE (from)-[r:`OVER`]->(to)",
+			"  MERGE (from)-[r:`OVER`]->(to))",
 		}, got)
 	}
 }

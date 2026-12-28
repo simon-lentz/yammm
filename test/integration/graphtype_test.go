@@ -126,7 +126,7 @@ func TestGraphType_EachChangeConvergesInOneApply(t *testing.T) {
 			name: "a relation with two open ends gains a property", doc: "--> CITES (_:many) Doc\n", tag: "--> CITES (_:many) Tag\n",
 			toDoc: "--> CITES (_:many) Doc { page Integer }\n", toTag: "--> CITES (_:many) Tag\n", want: "1,0,0 0,0,0 0,0,0",
 		},
-		{name: "the primary key moves", doc: "code String required\n", toDoc: "code String required\n", want: "0,0,0 0,1,0 0,0,0", state: []string{
+		{name: "the primary key moves", doc: "code String required\n", toDoc: "code String required\n", want: "0,0,0 1,0,1 0,0,0", state: []string{
 			"DROP CONSTRAINT gt__Doc_id_unique",
 			"CREATE CONSTRAINT gt__Doc_id_unique FOR (n:gt__Doc) REQUIRE n.code IS UNIQUE",
 		}},
@@ -136,7 +136,7 @@ func TestGraphType_EachChangeConvergesInOneApply(t *testing.T) {
 		{name: "a rule of its own on a relationship type", toDoc: plain, want: "2,1,0 2,0,0 0,0,0", state: []string{
 			"CREATE CONSTRAINT own FOR ()-[r:CITES]-() REQUIRE r.page IS :: STRING",
 		}},
-		{name: "a type constraint that holds a key's name", toDoc: plain, want: "2,1,0 1,1,0 0,0,0", state: []string{
+		{name: "a type constraint that holds a key's name", toDoc: plain, want: "2,1,0 2,0,0 0,0,0", state: []string{
 			"CREATE CONSTRAINT gt__Doc_id_unique FOR (n:gt__Doc) REQUIRE n.title IS :: STRING",
 		}},
 		{name: "an element with a property of any type", toDoc: plain, want: "2,1,0 2,0,0 0,0,0", state: []string{
