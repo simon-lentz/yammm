@@ -207,7 +207,8 @@ func TestSave_TheHelpStatesWhatIntoDoes(t *testing.T) {
 	require.Equal(t, cli.ExitOK, r.Code, r.Stderr)
 	assert.Regexp(t, `--output string .*--into`, r.Stdout)
 	assert.NotRegexp(t, `--output .*\(required\)`, r.Stdout)
-	assert.Contains(t, r.Stdout, "or --into carries the\nmerged file's own created_at forward.")
+	assert.Contains(t, r.Stdout, "refuses a record whose key\nthat snapshot holds.")
+	assert.Contains(t, r.Stdout, "by --into, which\nkeeps the one its file holds.")
 }
 
 // A scan finds a link by its own name or by any name the write passes through. A .ys name that reaches no

@@ -1,6 +1,6 @@
 // Package yammm provides schema definition and instance validation for Go applications.
 //
-// Schemas are written in a small DSL (.yammm files) and validate Go data at runtime.
+// Schemas are written in a small DSL (.yammm files), which docs/SPEC.md defines, and validate Go data at runtime.
 // Validated instances assemble into a graph that is checked and persisted.
 //
 // # Package Structure

@@ -1,7 +1,7 @@
 // Package gogen generates Go source from a yammm schema: one self-contained, stdlib-only package for the
-// schema and its whole import closure. [Marshal] takes a loaded schema and returns formatted, type-checked
-// bytes. It reads no instance data, and it returns a plain error, since its failures are refusals of its
-// inputs and generator bugs and carry no source location.
+// schema and its whole import closure. The command yammm gen --to go runs it. [Marshal] takes a loaded schema
+// and returns formatted, type-checked bytes. It reads no instance data, and it returns a plain error, since
+// its failures are refusals of its inputs and generator bugs and carry no source location.
 //
 // # Generated Declarations
 //
@@ -89,51 +89,6 @@
 // A nil field has no key, so an edge that was never set is absent, and an unset scalar of a required field is
 // its zero value. A value that composes itself overflows the stack, which ends the program.
 //
-// # Names
-//
-// Every top-level declaration shares one namespace. The names Graph, SchemaHash, SerializedSources,
-// SerializedEntry, SerializedModel, SerializedModelEntry and Date are reserved. Each entity has a bare
-// spelling:
-//
-//   - a type or a DataType: its name as an exported identifier, under the initialisms (URL for Url);
-//   - an EDGE_ struct: EDGE_<Owner>_<edge>_<Target>, where <edge> is the relation's name in lower case;
-//   - an inline enum: <Owner><Field>, where <Owner> is the bare spelling of its type or its EDGE_ struct;
-//   - the inline enum a List DataType holds: <DataType>Element;
-//   - an enum value constant: its enum's bare spelling and the value as an exported identifier ("a-b" gives
-//     AB);
-//   - a label constant: "Label" and its type's bare spelling;
-//   - a relationship type constant: "Rel" and the relation's name in lower case, as an exported identifier
-//     (RelWorksAt for WORKS_AT).
-//
-// An entity takes its bare spelling when no other entity and no reserved name has it. Otherwise every
-// claimant takes its exact spelling:
-//
-//	Type_<schema>__<Name>                                   a type
-//	DataType_<schema>__<Name>                               a data type
-//	Association_<schema>__<Owner>__<RELATION>               an EDGE_ struct
-//	Enum_<schema>__<Owner>__<field>                         an inline enum on a type
-//	AssociationEnum_<schema>__<Owner>__<RELATION>__<field>  an inline enum on an edge
-//	Element_<schema>__<DataType>                            a List element enum
-//	Const_<its enum's exact spelling>__<value>              an enum value constant
-//	Label_<schema>__<Name>                                  a label constant
-//	Rel_<RELATION>                                          a relationship type constant
-//
-// Each part writes a rune other than a letter or a digit as "_<hex>_", its code point in upper-case
-// hexadecimal, save the enum part of a value constant, which is already exact. So Url and URL in schema geo
-// are Type_geo__Url and Type_geo__URL, and a contested LevelAB, the value "a-b" of Level, is
-// Const_DataType_geo__Level__a_2D_b.
-//
-// A bare spelling either starts "EDGE_" or holds "_" only after a digit or an "X" and before a digit. An
-// exact spelling holds "_" directly after its word, which ends in another letter and is never "EDGE", so no
-// bare spelling is an exact one. An exact spelling reads back to one family and one identity, so no two
-// entities share one. A name therefore depends on the set of claims and never on their order. A declaration
-// or [WithLabels] added can move an entity to its exact spelling but never give its name to another.
-//
-// The fields of one struct share a namespace of their own, with the method RawProperties where the struct has
-// it. A field's bare spelling is its property's name, or its relation's name in lower case, as an exported
-// identifier. An EDGE_ struct's key field is "Target" and then the key property's. A field whose bare spelling
-// another field or the method has takes "Field_" and its wire key. A Graph field takes its type's Go name.
-//
 // # Embedded Source
 //
 // SerializedSources returns every source the schema's load held, by key, and SerializedEntry names the
@@ -181,4 +136,49 @@
 // "documentation".
 //
 // [Marshal] is safe for concurrent use.
+//
+// # Names
+//
+// Every top-level declaration shares one namespace. The names Graph, SchemaHash, SerializedSources,
+// SerializedEntry, SerializedModel, SerializedModelEntry and Date are reserved. Each entity has a bare
+// spelling:
+//
+//   - a type or a DataType: its name as an exported identifier, under the initialisms (URL for Url);
+//   - an EDGE_ struct: EDGE_<Owner>_<edge>_<Target>, where <edge> is the relation's name in lower case;
+//   - an inline enum: <Owner><Field>, where <Owner> is the bare spelling of its type or its EDGE_ struct;
+//   - the inline enum a List DataType holds: <DataType>Element;
+//   - an enum value constant: its enum's bare spelling and the value as an exported identifier ("a-b" gives
+//     AB);
+//   - a label constant: "Label" and its type's bare spelling;
+//   - a relationship type constant: "Rel" and the relation's name in lower case, as an exported identifier
+//     (RelWorksAt for WORKS_AT).
+//
+// An entity takes its bare spelling when no other entity and no reserved name has it. Otherwise every
+// claimant takes its exact spelling:
+//
+//	Type_<schema>__<Name>                                   a type
+//	DataType_<schema>__<Name>                               a data type
+//	Association_<schema>__<Owner>__<RELATION>               an EDGE_ struct
+//	Enum_<schema>__<Owner>__<field>                         an inline enum on a type
+//	AssociationEnum_<schema>__<Owner>__<RELATION>__<field>  an inline enum on an edge
+//	Element_<schema>__<DataType>                            a List element enum
+//	Const_<its enum's exact spelling>__<value>              an enum value constant
+//	Label_<schema>__<Name>                                  a label constant
+//	Rel_<RELATION>                                          a relationship type constant
+//
+// Each part writes a rune other than a letter or a digit as "_<hex>_", its code point in upper-case
+// hexadecimal, save the enum part of a value constant, which is already exact. So Url and URL in schema geo
+// are Type_geo__Url and Type_geo__URL, and a contested LevelAB, the value "a-b" of Level, is
+// Const_DataType_geo__Level__a_2D_b.
+//
+// A bare spelling either starts "EDGE_" or holds "_" only after a digit or an "X" and before a digit. An
+// exact spelling holds "_" directly after its word, which ends in another letter and is never "EDGE", so no
+// bare spelling is an exact one. An exact spelling reads back to one family and one identity, so no two
+// entities share one. A name therefore depends on the set of claims and never on their order. A declaration
+// or [WithLabels] added can move an entity to its exact spelling but never give its name to another.
+//
+// The fields of one struct share a namespace of their own, with the method RawProperties where the struct has
+// it. A field's bare spelling is its property's name, or its relation's name in lower case, as an exported
+// identifier. An EDGE_ struct's key field is "Target" and then the key property's. A field whose bare spelling
+// another field or the method has takes "Field_" and its wire key. A Graph field takes its type's Go name.
 package gogen

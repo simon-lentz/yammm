@@ -1,4 +1,4 @@
-// Package schema loads YAMMM schemas and gives read access to them.
+// Package schema loads YAMMM schemas and gives read access to them. docs/SPEC.md defines the language.
 //
 // # Loading Schemas
 //
@@ -32,10 +32,15 @@
 //
 // # Module Root
 //
-// A load reads no import from outside its module root. A root found by a yammm.mod marker therefore grants
-// read access to the marker's whole subtree, and a malformed marker fails the load with
-// E_LOAD_MODULE_ROOT_MALFORMED. Discovery walks the ancestors of the symlink-resolved entry path, so a marker
-// that only a symlinked spelling reaches needs [WithModuleRoot].
+// A load with a module root reads no import from outside it. The root of a [Load] is the first of these:
+//
+//   - the directory that [WithModuleRoot] names
+//   - the nearest ancestor of the entry that holds a yammm.mod file
+//   - the entry's directory
+//
+// A yammm.mod file can be empty. One that holds more than blank lines and # comments fails the load with
+// E_LOAD_MODULE_ROOT_MALFORMED. The ancestors are those of the symlink-resolved entry path, so a file that
+// only a symlinked spelling reaches needs [WithModuleRoot].
 //
 // # Source Keys and Synthetic Roots
 //

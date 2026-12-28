@@ -4,7 +4,7 @@
 [![Go Version](https://img.shields.io/badge/go-1.27.5+-blue.svg)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-YAMMM is a Go library for defining schemas in a small DSL (`.yammm` files) and validating Go data against them at runtime. It provides post-validation services including graph traversal and integrity checking.
+YAMMM is a schema language for graph data: typed records with keys, references and rules. The `yammm` command checks JSON data against a schema, saves it as a graph snapshot, and generates Go, Markdown and Neo4j DDL. The Go library does the same in a program, and builds the queries that write a graph to Neo4j.
 
 > **About the name** — YAMMM stands for *Yet Another Meta-Meta Model*, in the modeling-stack sense: your data is the model, the schema that describes it is the metamodel, and the language schemas are written in sits one tier above that. The third *m* is not a typo.
 
@@ -27,10 +27,11 @@ YAMMM is a Go library for defining schemas in a small DSL (`.yammm` files) and v
 ## Installation
 
 ```bash
-go get github.com/simon-lentz/yammm
+go install github.com/simon-lentz/yammm/cmd/yammm@latest # the yammm command
+go get github.com/simon-lentz/yammm                      # the Go library
 ```
 
-Requires Go 1.27.5 or later.
+Requires Go 1.27.5 or later. Without Go, download the command for macOS, Linux or Windows from the [latest release](https://github.com/simon-lentz/yammm/releases/latest).
 
 ## Quick Start
 
@@ -124,91 +125,18 @@ func main() {
 }
 ```
 
-### Assemble Batches
+Run it in a Go module:
 
-One validator and one graph serve every worker, since both are safe for concurrent use. Each call returns its own error. At the end of the batch, wait for the workers, then check the graph and take its snapshot:
-
-```go
-v := instance.NewValidator(s)
-g := graph.New(s)
-
-for i, rec := range records { // rec is an instance.RawInstance
-    valid, err := v.ValidateOne(ctx, "Person", rec)
-    if err != nil {
-        log.Fatalf("record %d: validate: %v", i, err)
-    }
-    if err := g.Add(ctx, valid); err != nil {
-        log.Fatalf("record %d: add: %v", i, err)
-    }
-}
-
-if err := g.Check(ctx); err != nil {
-    log.Fatal("batch failed: ", err)
-}
-data, err := snapshot.Marshal(ctx, g.Snapshot())
+```bash
+go mod tidy
+go run .
 ```
 
-`graph.Graph.AddOrMerge` takes a record that a source lists under several parents, `graph.NewFromSnapshot` resumes a batch from a saved snapshot, and `snapshot.UpdateMetadata` edits a snapshot's metadata in place.
-
-### Build Instances Programmatically
-
-`instance.BuilderFor` returns a builder for one type that enforces the schema's shape. `Build` reports each fault as a coded issue that names the call site:
-
-```go
-b, err := instance.BuilderFor(s, "Car")
-if err != nil {
-    log.Fatal(err)
-}
-raw, err := b.
-    Property("vin", "1HGCM82633A004352").
-    Property("model", "Accord").
-    Property("year", int64(2003)).
-    EdgeTo("OWNER", "550e8400-e29b-41d4-a716-446655440000").
-    Build()
-```
-
-## Architecture
-
-The module's packages, by role:
-
-```text
-Primary API              : schema, instance, graph, graph/snapshot
-Foundation               : location, instance/path, diagnostic, immutable
-Neo4j write path         : neo4j
-Generator                : schema/cypher, schema/gogen, schema/markdown
-CLI                      : cmd/yammm
-Test helpers             : graph/snapshot/snapshottest
-Internal                 : internal/* (no compatibility guarantees), the formatter and the language server among them
-```
-
-### Key Packages
-
-| Package | Purpose |
-| ------- | ------- |
-| `schema` | Type system, constraints, and schema loading |
-| `instance` | Instance validation and constraint checking |
-| `graph` | Instance graph construction and integrity checking |
-| `graph/snapshot` | Graph persistence as `.ys` files; its package doc lists what it does |
-| `diagnostic` | Structured diagnostics with stable error codes |
-| `location` | Source identities, positions and spans |
-| `instance/path` | Paths into instance data, as issues hold them |
-| `immutable` | Immutable data structures for validated output |
-| `schema/cypher` | The Neo4j mapping of a schema: labels, and the graph type, constraint and index DDL |
-| `neo4j` | Neo4j write queries, parameter coercion, introspection and the drift diff |
-| `schema/gogen` | Go source generation from a schema; its package doc lists what it emits |
-| `schema/markdown` | Markdown + Mermaid documentation generation from a schema |
-| `graph/snapshot/snapshottest` | Snapshot fixtures for tests |
-
-### Entry Point Pattern
-
-A call that can fail returns `(T, error)`, or an `error` alone when it has no value.
-
-- A call that judges its input returns its failures as one `*diagnostic.ResultError`. Read it with `errors.AsType[*diagnostic.ResultError](err)`, and test it by code with `errors.Is(err, schema.E_IMPORT_CYCLE)`.
-- A warning is never in the error. A call that can draw one takes a `WithWarnings(func(diagnostic.Issue))` option.
-
-[docs/API.md](docs/API.md#error-handling-conventions) states the conventions in full.
+[docs/API.md](docs/API.md) is the guide to the Go packages, with an example of each step.
 
 ## Schema Language
+
+[docs/SPEC.md](docs/SPEC.md) is the full reference. It adds inheritance, edge properties and doc comments to what is below. A block with no `schema "Name"` line is part of a schema that has one.
 
 ### Types and Properties
 
@@ -226,19 +154,11 @@ type Person {
 Associations reference independent entities:
 
 ```yammm
-type Person {
-    id UUID primary              // primary key (implicitly required)
-    name String[1, 100] required // required with length constraint
-    email String                 // optional
-    age Integer[0, 150]          // optional with bounds
-}
-
 type Car {
     vin String primary
-    owner_name String required
-    mechanic_name List<String>
 
     --> OWNER (one) Person              // required, single
+    --> DRIVER Person                   // optional, single
     --> MECHANICS (many) Person         // optional, multiple
 }
 ```
@@ -265,9 +185,9 @@ type Person {
     id UUID primary
     name String required
     startDate Date required
-    endDate Date required
+    endDate Date
 
-    ! "end date must be after start date" endDate > startDate
+    ! "end date must be after start date" endDate == nil || endDate > startDate
     ! "name cannot be empty" name -> Len > 0
 }
 ```
@@ -321,6 +241,16 @@ Use `_` for unbounded limits: `Integer[0, _]` means non-negative.
 
 ### Imports
 
+The file `common.yammm`:
+
+```yammm
+schema "Common"
+
+type Color = Enum["red", "green"]
+```
+
+A schema beside it:
+
 ```yammm
 schema "Main"
 
@@ -331,20 +261,6 @@ type Product {
     color common.Color required
 }
 ```
-
-## Diagnostics
-
-The `diagnostic` package provides structured diagnostics with stable error codes:
-
-```go
-if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
-    for issue := range re.Result.Issues() {
-        fmt.Printf("[%s] %s: %s\n", issue.Severity(), issue.Code(), issue.Message())
-    }
-}
-```
-
-Diagnostic codes are stable identifiers for programmatic matching such as `E_TYPE_MISMATCH`, `E_MISSING_REQUIRED` and `E_INVARIANT_FAIL`.
 
 ## CLI
 
@@ -358,14 +274,111 @@ yammm gen --to go <schema>                               # generate Go source fr
 yammm gen --to md <schema>                               # generate Markdown docs with a Mermaid class diagram
 yammm gen --to cypher <schema>                           # generate one Neo4j script: graph type, constraints, indexes
 yammm snapshot save <schema> <data...> -o <file.ys>      # build graph, persist
-yammm snapshot save <schema> <data...> --into <file.ys>  # merge into an existing snapshot
+yammm snapshot save <schema> <data...> --into <file.ys>  # add new records to a saved snapshot
 yammm snapshot info <file.ys>                            # metadata + stats
-yammm snapshot verify <schema> <file.ys>                 # schema-compatibility check
+yammm snapshot verify <schema> <file.ys>                 # check the file, and that the schema has the rules it was saved under
 yammm snapshot update-metadata --set k=v <file.ys>       # rewrite metadata keys in place (--set/--unset)
 yammm neo4j diff <schema>                                # compare a live database with the schema (--script writes the plan)
 ```
 
+The script and the diff need Neo4j 2026.11 or later, in the Enterprise edition unless `--edition community` is given. No command writes data to Neo4j. The Go package `neo4j` builds the queries that do.
+
+A data file is a JSON object that maps each type name to an array of instances:
+
+```json
+{
+  "Person": [{ "id": "550e8400-e29b-41d4-a716-446655440000", "name": "Alice" }],
+  "Car": [
+    {
+      "vin": "1HGCM82633A004352",
+      "model": "Accord",
+      "year": 2003,
+      "owner": { "_target_id": "550e8400-e29b-41d4-a716-446655440000" }
+    }
+  ]
+}
+```
+
+A relation takes its name in lower case, and `_target_id` names the target by its key property `id`. A `(one)` association is an object, and a `(many)` association and every composition is an array. A type of an imported schema takes its alias, as in `common.Person`.
+
 Diagnostics go to **stderr**, at every severity, and stdout holds a command's own output. `yammm snapshot info --dir` reports each file's errors in that output. `yammm validate` exits `0` for a schema that draws only warnings.
+
+## Go Library
+
+### Key Packages
+
+| Package | Purpose |
+| ------- | ------- |
+| `schema` | Type system, constraints, and schema loading |
+| `instance` | Instance validation and constraint checking |
+| `graph` | Instance graph construction and integrity checking |
+| `graph/snapshot` | Graph persistence as `.ys` files; its package doc lists what it does |
+| `diagnostic` | Structured diagnostics with stable error codes |
+| `location` | Source identities, positions and spans |
+| `instance/path` | Paths into instance data, as issues hold them |
+| `immutable` | Immutable data structures for validated output |
+| `schema/cypher` | The Neo4j mapping of a schema: labels, and the graph type, constraint and index DDL |
+| `neo4j` | Neo4j write queries, parameter coercion, introspection and the drift diff |
+| `schema/gogen` | Go source generation from a schema; its package doc lists what it emits |
+| `schema/markdown` | Markdown + Mermaid documentation generation from a schema |
+| `graph/snapshot/snapshottest` | Snapshot fixtures for tests |
+
+### Assemble Batches
+
+One validator and one graph serve every worker, since both are safe for concurrent use. Each call returns its own error. At the end of the batch, check the graph and take its snapshot:
+
+```go
+v := instance.NewValidator(s)
+g := graph.New(s)
+
+for i, rec := range records { // rec is an instance.RawInstance
+    valid, err := v.ValidateOne(ctx, "Person", rec)
+    if err != nil {
+        log.Fatalf("record %d: validate: %v", i, err)
+    }
+    if err := g.Add(ctx, valid); err != nil {
+        log.Fatalf("record %d: add: %v", i, err)
+    }
+}
+
+if err := g.Check(ctx); err != nil {
+    log.Fatal("batch failed: ", err)
+}
+data, err := snapshot.Marshal(ctx, g.Snapshot())
+```
+
+`graph.Graph.AddOrMerge` takes a record that a source lists under several parents, `graph.NewFromSnapshot` resumes a batch from a saved snapshot, and `snapshot.UpdateMetadata` edits a snapshot's metadata in place.
+
+### Build Instances Programmatically
+
+`instance.BuilderFor` returns a builder for one type that enforces the schema's shape. `Build` reports each fault as a coded issue that names the call site:
+
+```go
+b, err := instance.BuilderFor(s, "Car")
+if err != nil {
+    log.Fatal(err)
+}
+raw, err := b.
+    Property("vin", "1HGCM82633A004352").
+    Property("model", "Accord").
+    Property("year", int64(2003)).
+    EdgeTo("OWNER", "550e8400-e29b-41d4-a716-446655440000").
+    Build()
+```
+
+### Diagnostics
+
+The `diagnostic` package provides structured diagnostics with stable error codes:
+
+```go
+if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
+    for issue := range re.Result.Issues() {
+        fmt.Printf("[%s] %s: %s\n", issue.Severity(), issue.Code(), issue.Message())
+    }
+}
+```
+
+Diagnostic codes are stable identifiers for programmatic matching such as `E_TYPE_MISMATCH`, `E_MISSING_REQUIRED` and `E_INVARIANT_FAIL`.
 
 ## IDE Support
 
@@ -384,7 +397,8 @@ Install the [VS Code extension](https://marketplace.visualstudio.com/items?itemN
 
 - **[Go Reference](https://pkg.go.dev/github.com/simon-lentz/yammm)**: API documentation on pkg.go.dev
 - **[Language Specification](docs/SPEC.md)**: DSL reference — grammar, types, expressions, constraints, and diagnostic codes
-- **[Library API Reference](docs/API.md)**: Go library reference and versioning policy
+- **[Library API Reference](docs/API.md)**: the guide to the Go packages, and the versioning policy
+- **[What yammm does not do](docs/SCOPE.md)**: the limits, and what is left to you or to another tool
 
 ## License
 

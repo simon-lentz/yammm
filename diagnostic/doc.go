@@ -4,7 +4,7 @@
 // An [Issue] holds a stable [Code], a message and its location as data: a [location.Span], an instance path,
 // or both. A [Collector] gathers issues, and a [Result] is its immutable, sorted snapshot. The set of codes
 // is open: each package, and a consumer, declares the codes it reports through [NewCode]. This package declares
-// the two that belong to no one package.
+// [E_INTERNAL] and [E_CONTEXT_CANCELLED], which belong to no one package.
 //
 // # Failures
 //

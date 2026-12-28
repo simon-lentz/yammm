@@ -88,7 +88,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Override the module root for import resolution. If empty, uses the nearest yammm.mod above the file, else the file's directory."
+          "description": "Override the module root for import resolution. If empty, uses the directory of the nearest yammm.mod file (it can be empty) above the schema, else the schema's directory."
         },
         "yammm.trace.server": {
           "type": "string",

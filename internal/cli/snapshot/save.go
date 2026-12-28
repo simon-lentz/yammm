@@ -28,18 +28,21 @@ func newSaveCmd() *cobra.Command {
 		Long: `Load schema, parse data files, validate, build graph, and save as a
 persisted snapshot. Accepts multiple data files accumulated into a single graph.
 
-The same files at the same paths give the same bytes by default: no created_at is
-written unless --timestamp stamps the current time, or --into carries the
-merged file's own created_at forward.`,
+--into adds the new records to a saved snapshot, and refuses a record whose key
+that snapshot holds.
+
+The same files at the same paths give the same bytes by default. A created_at is
+written only by --timestamp, which stamps the current time, and by --into, which
+keeps the one its file holds.`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: cli.WithDiagnostics(runSave),
 	}
 
-	cmd.Flags().StringP("output", "o", "", "output path for the .ys file (required unless --into is given, which defaults it to the merged file)")
+	cmd.Flags().StringP("output", "o", "", "output path for the .ys file (required unless --into is given, whose file is then the default)")
 	cmd.Flags().StringArrayP("metadata", "m", nil, "key=value metadata pair (repeatable)")
 	cmd.Flags().Bool("timestamp", false, "include created_at timestamp in header (breaks determinism)")
 	cmd.Flags().Bool("indent", false, "produce indented output for human inspection")
-	cmd.Flags().String("into", "", "existing .ys file to merge new data into")
+	cmd.Flags().String("into", "", "existing .ys file to add new records to")
 
 	cli.RegisterModuleRootFlag(cmd)
 	return cmd

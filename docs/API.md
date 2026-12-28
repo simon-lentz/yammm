@@ -135,7 +135,7 @@ A `.ys` document names a type by schema name and type name, not by path. So it r
 
 ## Instance Validation
 
-Package `instance` turns Go data into validated instances. A `RawInstance` holds one `map[string]any`, keyed by property name and by relation name in lower case. The map can come from decoded JSON, from your own code, or from `instance.BuilderFor`, which checks names as you add them.
+Package `instance` turns Go data into validated instances. A `RawInstance` holds one `map[string]any`, keyed by property name and by relation name in lower case. The map can come from JSON decoded with `UseNumber`, from your own code, or from `instance.BuilderFor`, which checks names as you add them.
 
 ```go
 v := instance.NewValidator(s)
@@ -152,14 +152,7 @@ if err != nil {
 
 The validator judges one instance at a time: its names, values, invariants and composed children. It does not look for an association's target. The graph does that.
 
-A data document, as `yammm check` reads it, is an object that maps each type name to an array of instances:
-
-```json
-{
-  "Person": [{ "id": "p1", "name": "Alice" }],
-  "Car": [{ "vin": "ABC123", "owner": { "_target_id": "p1" } }]
-}
-```
+The [README](../README.md#cli) shows the JSON document that `yammm check` reads.
 
 ## Graph Construction
 

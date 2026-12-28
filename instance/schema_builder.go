@@ -14,8 +14,9 @@ import (
 
 // SchemaBuilder builds a [RawInstance] of one schema type and reports shape faults at Build, each led by the
 // file:line of the call that made it. It judges property, relation and edge-property names, target-key arity
-// and (one) cardinality, and leaves values and compositions to [Validator.ValidateOne]. A SchemaBuilder is
-// not safe for concurrent use, and is not reusable after Build returns an error.
+// and (one) cardinality, and leaves values to [Validator.ValidateOne]. It takes no composition: set one in the
+// Properties of the built RawInstance. A SchemaBuilder is not safe for concurrent use, and is not reusable
+// after Build returns an error.
 type SchemaBuilder struct {
 	schema     schema.Schema
 	typeName   string

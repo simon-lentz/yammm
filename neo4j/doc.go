@@ -1,8 +1,9 @@
 // Package neo4j builds the writes of a yammm graph to Neo4j and plans a
 // database's graph type, constraints and indexes against a schema. It produces
 // Cypher and driver-compatible parameters, and opens no connection: the caller
-// supplies the driver and executes the output. Every function reads its arguments
-// and writes only to values it allocates, so concurrent calls are safe.
+// supplies the driver, neo4j-go-driver/v6, and executes the output. docs/API.md
+// shows a write. Every function reads its arguments and writes only to values it
+// allocates, so concurrent calls are safe.
 //
 // # Write Surface
 //
@@ -154,6 +155,52 @@
 // owned or not, that holds a declared index's name. No query names a constraint, so
 // a constraint takes a free name beside the holder of its own.
 //
+// # Applying a Plan
+//
+// Run each slice of [Plan.Transactions] in one transaction, in order. One apply
+// converges. When a transaction fails, stop, repair the data and make the plan again:
+// the server refuses to add an element that it already has.
+//
+// The first transaction holds every change to the graph type. When stored data
+// breaks a rule, the server refuses its statement and names the node or the
+// relationship.
+//
+// The constraints come next, each create and each drop in a transaction of its own. A
+// create is refused when two nodes of the label hold one tuple of its properties. So it
+// runs before the drops of undeclared keys, and a refused one leaves them in place.
+//
+// The blockers of a [ConstraintDrift] are dropped before its create, since the server
+// refuses the two in one transaction. A refused create then leaves the label with neither.
+// So before such a plan, look for nodes that hold one tuple of its properties.
+//
+// The role that runs a plan needs ACCESS, CONSTRAINT MANAGEMENT and INDEX
+// MANAGEMENT, and NAME MANAGEMENT to write a name that is new to the database.
+//
+// When a property takes another type, the server refuses the plan while a value of the
+// old type is stored, and refuses a value of the new type until the plan is applied. So
+// change it through both types:
+//
+//  1. Run [cypher.Element.AlterStatement] of the drift's Desired, with both types as the
+//     property's TypeExpr, such as "INTEGER | FLOAT". If the drift names a constraint
+//     that states the old type by itself, drop that constraint instead.
+//  2. Convert the values.
+//  3. Make the plan again, and apply it.
+//
+// This converts lists of floats to a Vector[768]:
+//
+//	CYPHER 25 MATCH (n:`shop__Item`) WHERE valueType(n.embedding) STARTS WITH 'LIST'
+//	SET n.embedding = vector(n.embedding, 768, FLOAT64)
+//
+// A Community server holds no property type, so a plan there reports no change of one.
+//
+// When a label at the end of a relationship changes, as with a renamed type, the
+// server refuses the plan while the nodes hold the old label alone, and refuses to
+// remove that label until the plan is applied. So hold both for a time:
+//
+//  1. Add the new label to each node of the old one.
+//  2. Make the plan, and apply it.
+//  3. Remove the old label.
+//
 // # One Plan
 //
 // Index and constraint names share one Neo4j namespace, and every create of either
@@ -262,52 +309,6 @@
 // no index of its own realises. While the plan keeps the constraint, that row is
 // the declaration's Match where it serves queries ([RemoteIndex.IsOnline]), its
 // Unverified where it is POPULATING, and its first blocker where it is FAILED.
-//
-// # Applying a Plan
-//
-// Run each slice of [Plan.Transactions] in one transaction, in order. One apply
-// converges. When a transaction fails, stop, repair the data and make the plan again:
-// the server refuses to add an element that it already has.
-//
-// The first transaction holds every change to the graph type. When stored data
-// breaks a rule, the server refuses its statement and names the node or the
-// relationship.
-//
-// The constraints come next, each create and each drop in a transaction of its own. A
-// create is refused when two nodes of the label hold one tuple of its properties. So it
-// runs before the drops of undeclared keys, and a refused one leaves them in place.
-//
-// The blockers of a [ConstraintDrift] are dropped before its create, since the server
-// refuses the two in one transaction. A refused create then leaves the label with neither.
-// So before such a plan, look for nodes that hold one tuple of its properties.
-//
-// The role that runs a plan needs ACCESS, CONSTRAINT MANAGEMENT and INDEX
-// MANAGEMENT, and NAME MANAGEMENT to write a name that is new to the database.
-//
-// When a property takes another type, the server refuses the plan while a value of the
-// old type is stored, and refuses a value of the new type until the plan is applied. So
-// change it through both types:
-//
-//  1. Run [cypher.Element.AlterStatement] of the drift's Desired, with both types as the
-//     property's TypeExpr, such as "INTEGER | FLOAT". If the drift names a constraint
-//     that states the old type by itself, drop that constraint instead.
-//  2. Convert the values.
-//  3. Make the plan again, and apply it.
-//
-// This converts lists of floats to a Vector[768]:
-//
-//	CYPHER 25 MATCH (n:`shop__Item`) WHERE valueType(n.embedding) STARTS WITH 'LIST'
-//	SET n.embedding = vector(n.embedding, 768, FLOAT64)
-//
-// A Community server holds no property type, so a plan there reports no change of one.
-//
-// When a label at the end of a relationship changes, as with a renamed type, the
-// server refuses the plan while the nodes hold the old label alone, and refuses to
-// remove that label until the plan is applied. So hold both for a time:
-//
-//  1. Add the new label to each node of the old one.
-//  2. Make the plan, and apply it.
-//  3. Remove the old label.
 //
 // # Neo4j Version
 //

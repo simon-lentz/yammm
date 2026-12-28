@@ -95,8 +95,8 @@ func (i Instance) Validated() bool {
 	return i.validated
 }
 
-// Composed returns an iterator over the children composed under the named relation, in the order they were
-// added.
+// Composed returns an iterator over the children composed under the relation whose DSL name is relationName, in
+// the order they were added.
 func (i Instance) Composed(relationName string) iter.Seq[Instance] {
 	// One return lets the compiler resolve the closure at the call, so a range over it keeps its variables
 	// off the heap.
@@ -107,7 +107,7 @@ func (i Instance) Composed(relationName string) iter.Seq[Instance] {
 	return slices.Values(children)
 }
 
-// ComposedCount returns the number of children composed under the named relation.
+// ComposedCount returns the number of children composed under the relation whose DSL name is relationName.
 func (i Instance) ComposedCount(relationName string) int {
 	if i.IsZero() || i.composed == nil {
 		return 0

@@ -30,9 +30,10 @@ func newInfoCmd() *cobra.Command {
 		Use:   "info [<snapshot.ys>]",
 		Short: "Print summary information about a snapshot file or directory of snapshots",
 		Long: "Read metadata and statistics from a .ys file without loading the schema. " +
+			"The instance counts are of root instances, and no part is counted. " +
 			"Pass --header-only to read only the header and the types table, skipping the instance body and " +
-			"integrity check — useful for dispatch-style workloads scanning many files. " +
-			"Pass --dir <path> to iterate the .ys files of a directory that the scan admits (header-only; " +
+			"integrity check. " +
+			"Pass --dir <path> to iterate the .ys files of a directory (header-only; " +
 			"mutually exclusive with the positional file argument).",
 		Args: cobra.MaximumNArgs(1),
 		RunE: cli.WithDiagnostics(runInfo),
@@ -40,7 +41,7 @@ func newInfoCmd() *cobra.Command {
 	cmd.Flags().Bool("header-only", false,
 		"read header only (skip instance body and integrity check; cost is the header and the types table, typically < 1 KiB per file)")
 	cmd.Flags().String("dir", "",
-		"scan the .ys files of the given directory that the scan admits (header-only; mutually exclusive with the positional file argument)")
+		"scan the .ys files of the given directory (header-only; mutually exclusive with the positional file argument)")
 	return cmd
 }
 

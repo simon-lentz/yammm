@@ -48,7 +48,7 @@ failure, an input that ends inside a message included.`,
 	cmd.Flags().String("log-level", "info", "log level: error, warn, info, debug or trace")
 	cli.RegisterChoices(cmd, "log-level", logLevels)
 	cmd.Flags().String("log-file", "", "append the log to this file instead of stderr")
-	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding yammm.mod, else the file's directory)")
+	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding a yammm.mod file, which can be empty, else the file's directory)")
 	cmd.Flags().Duration("debounce-delay", 0, "delay between a document change and its analysis (0 means 150ms)")
 	cmd.Flags().Bool("stdio", false, "serve over stdio, the one transport; editors pass it")
 	// Defined here so cobra's version flag takes no -v shorthand.

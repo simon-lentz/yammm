@@ -87,11 +87,9 @@ type P {
 	}
 }
 
-// The library decodes the instances section first, so its peak memory scales with the document.
-func TestVerify_TheHelpPromisesNoMemoryBound(t *testing.T) {
+func TestVerify_TheHelpStatesWhatToDoAfterARuleChanges(t *testing.T) {
 	t.Parallel()
 	r := clitest.Run(t, "snapshot", "verify", "--help")
 	require.Equal(t, cli.ExitOK, r.Code, r.Stderr)
-	assert.Contains(t, r.Stdout, "without materialising the snapshot")
-	assert.NotContains(t, r.Stdout, "without loading the full snapshot into memory")
+	assert.Contains(t, r.Stdout, "After a rule changes, save the\nsnapshot again from its data.")
 }

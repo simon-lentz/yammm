@@ -36,14 +36,14 @@ Targets:
                    a constant for each Neo4j label and relationship type, with
                    the labels that --prefix and --separator compose.
 
-  --to cypher      One Cypher script that provisions a new Neo4j database for
-                   the schema: the graph type, every constraint, then every
-                   index, one statement per line, each ended by ";", for
-                   cypher-shell or a driver session. A database that exists
-                   takes the script of neo4j diff --script. --edition
-                   community leaves out the graph type; --prefix and
-                   --separator compose the labels, and must match the graph's
-                   for neo4j diff to compare it.
+  --to cypher      One Cypher script that provisions a new database on Neo4j
+                   2026.11 or later for the schema: the graph type, every
+                   constraint, then every index, one statement per line, each
+                   ended by ";", for cypher-shell or a driver session. A
+                   database that exists takes the script of neo4j diff
+                   --script. --edition community leaves out the graph type;
+                   --prefix and --separator compose the labels, and must match
+                   the graph's for neo4j diff to compare it.
 
   --to md          A self-contained Markdown reference document: a Mermaid
                    class diagram of every type in the import closure, per-type

@@ -11,7 +11,7 @@ import (
 // RegisterModuleRootFlag adds --module-root. Every command that loads a schema takes it, so one schema cannot
 // load under one command and fail under another.
 func RegisterModuleRootFlag(cmd *cobra.Command) {
-	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding yammm.mod, else the schema's directory)")
+	cmd.Flags().String("module-root", "", "root directory for module-style imports (default: the nearest ancestor holding a yammm.mod file, which can be empty, else the schema's directory)")
 }
 
 // LoadSchema loads the schema file operand path under cmd's --module-root and hands its diagnostics to sink,
