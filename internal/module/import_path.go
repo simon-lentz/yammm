@@ -120,9 +120,14 @@ func KeyLeavesRoot(key string) bool {
 	return errors.Is(err, location.ErrAbsolutePathSourceID)
 }
 
+// IsRelative reports whether an import path resolves from its importer's directory, and not from the root.
+func IsRelative(importPath string) bool {
+	return strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../")
+}
+
 // ImportKeyText resolves an import path against its importer's key as text.
 func ImportKeyText(importerKey, importPath string) string {
-	if strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../") {
+	if IsRelative(importPath) {
 		return path.Join(path.Dir(importerKey), importPath)
 	}
 	return importPath

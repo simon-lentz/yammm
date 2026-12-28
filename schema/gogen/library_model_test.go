@@ -97,15 +97,15 @@ const (
 
 type Closed []Date
 
-func (v Closed) raw() []any { return rawList(v, func(e Date) any { return e.Time }) }
+func (v Closed) raw() []any { return rawList[Date, any](v, func(e Date) any { return e.Time }) }
 
 type Audits []Stamp
 
-func (v Audits) raw() []any { return rawList(v, func(e Stamp) any { return e.Time }) }
+func (v Audits) raw() []any { return rawList[Stamp, any](v, func(e Stamp) any { return e.Time }) }
 
 type Years []Closed
 
-func (v Years) raw() []any { return rawList(v, func(e Closed) any { return e.raw() }) }
+func (v Years) raw() []any { return rawList[Closed, any](v, func(e Closed) any { return e.raw() }) }
 
 type Embedding []float64
 
@@ -155,7 +155,7 @@ func (v *Page) raw() map[string]any {
 		"number": v.Number,
 	}
 	if v.Read != nil {
-		m["read"] = rawList(v.Read, func(e Day) any { return e.Time })
+		m["read"] = rawList[Day, any](v.Read, func(e Day) any { return e.Time })
 	}
 	return m
 }
@@ -317,22 +317,22 @@ func (v *Book) RawProperties() map[string]any {
 		m["years"] = v.Years.raw()
 	}
 	if v.Loans != nil {
-		m["loans"] = rawList(v.Loans, func(e Date) any { return e.Time })
+		m["loans"] = rawList[Date, any](v.Loans, func(e Date) any { return e.Time })
 	}
 	if v.Returns != nil {
-		m["returns"] = rawList(v.Returns, func(e Day) any { return e.Time })
+		m["returns"] = rawList[Day, any](v.Returns, func(e Day) any { return e.Time })
 	}
 	if v.Reads != nil {
 		m["reads"] = v.Reads
 	}
 	if v.Stamps != nil {
-		m["stamps"] = rawList(v.Stamps, func(e Stamp) any { return e.Time })
+		m["stamps"] = rawList[Stamp, any](v.Stamps, func(e Stamp) any { return e.Time })
 	}
 	if v.Grid != nil {
-		m["grid"] = rawList(v.Grid, func(e []Date) any { return rawList(e, func(e Date) any { return e.Time }) })
+		m["grid"] = rawList[[]Date, any](v.Grid, func(e []Date) any { return rawList[Date, any](e, func(e Date) any { return e.Time }) })
 	}
 	if v.Groups != nil {
-		m["groups"] = rawList(v.Groups, func(e Closed) any { return e.raw() })
+		m["groups"] = rawList[Closed, any](v.Groups, func(e Closed) any { return e.raw() })
 	}
 	if v.Field_raw_properties != nil {
 		m["raw_properties"] = *v.Field_raw_properties

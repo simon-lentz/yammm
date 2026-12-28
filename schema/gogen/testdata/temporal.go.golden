@@ -161,7 +161,7 @@ func (v *Sensor) RawProperties() map[string]any {
 		m["stamp"] = v.Stamp.Time
 	}
 	if v.Days != nil {
-		m["days"] = rawList(v.Days, func(e Date) any { return e.Time })
+		m["days"] = rawList[Date, any](v.Days, func(e Date) any { return e.Time })
 	}
 	if v.Stamps != nil {
 		m["stamps"] = v.Stamps

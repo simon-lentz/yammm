@@ -2542,14 +2542,20 @@ func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
 // under two names.
 func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
 	probe := t.TempDir()
 	writeHostPathFile(t, filepath.Join(probe, "x.yammm"), "")
 	if _, err := os.Stat(filepath.Join(probe, "X.yammm")); err != nil {
 		t.Skip("the filesystem is case-sensitive, so no other spelling finds a file")
 	}
-	for name, c := range map[string]struct{ path, typed, disk string }{
-		"a file":      {"./Common", "Common.yammm", "common.yammm"},
-		"a directory": {"./Lib/common", "Lib", "lib"},
+	for name, c := range map[string]struct {
+		path, typed, disk string
+		wider             bool // whether another module root can give the path another file
+	}{
+		"a file":                  {"./Common", "Common.yammm", "common.yammm", false},
+		"a directory":             {"./Lib/common", "Lib", "lib", false},
+		"a file from the root":    {"Common", "Common.yammm", "common.yammm", true},
+		"a directory in the root": {"Lib/common", "Lib", "lib", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2567,7 +2573,7 @@ func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 			for issue := range res.Issues() {
 				assert.Equal(t, 4, issue.Span().Start.Line)
 				assert.Contains(t, issue.Message(), want)
-				assert.NotContains(t, issue.Message(), "would widen resolution")
+				assert.Equal(t, c.wider, strings.Contains(issue.Message(), "would widen resolution"), issue.Message())
 			}
 		})
 	}
@@ -2692,64 +2698,65 @@ func TestLoad_AnImportOfASecondFileOfOneIdentityIsRefused(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		files        map[string]string
-		names, holds string // the two files of the refusal, or none for a load that succeeds
+		names, holds string    // the two files of the refusal, or none for a load that succeeds
+		apart        [2]string // the names that the filesystem must hold as two files
 	}{
 		"both in one file": {map[string]string{
 			"main.yammm":          importerOf("main", [2]string{"./" + composed, "First"}, [2]string{"./" + decomposed, "Second"}),
 			composed + ".yammm":   held("First"),
 			decomposed + ".yammm": held("Second"),
-		}, decomposed + ".yammm", composed + ".yammm"},
+		}, decomposed + ".yammm", composed + ".yammm", [2]string{composed, decomposed}},
 		"an ASCII name": {map[string]string{
 			"main.yammm":   importerOf("main", [2]string{"./K", "First"}, [2]string{"./\u212a", "Second"}),
 			"K.yammm":      held("First"),
 			"\u212a.yammm": held("Second"),
-		}, "\u212a.yammm", "K.yammm"},
+		}, "\u212a.yammm", "K.yammm", [2]string{"K", "\u212a"}},
 		"the second from another file": {map[string]string{
 			"main.yammm":          importerOf("main", [2]string{"./" + decomposed, "Second"}, [2]string{"./mid", "Sitemid"}),
 			"mid.yammm":           importerOf("mid", [2]string{"./" + composed, "First"}),
 			composed + ".yammm":   held("First"),
 			decomposed + ".yammm": held("Second"),
-		}, composed + ".yammm", decomposed + ".yammm"},
+		}, composed + ".yammm", decomposed + ".yammm", [2]string{composed, decomposed}},
 		"two directories": {map[string]string{
 			"main.yammm":            importerOf("main", [2]string{"./" + composed + "/x", "First"}, [2]string{"./" + decomposed + "/x", "Second"}),
 			composed + "/x.yammm":   held("First"),
 			decomposed + "/x.yammm": held("Second"),
-		}, decomposed + "/x.yammm", composed + "/x.yammm"},
+		}, decomposed + "/x.yammm", composed + "/x.yammm", [2]string{composed, decomposed}},
 		"through a link": {map[string]string{
 			"main.yammm":            importerOf("main", [2]string{"./" + composed + "/x", "First"}, [2]string{"./link/x", "Second"}),
 			composed + "/x.yammm":   held("First"),
 			decomposed + "/x.yammm": held("Second"),
 			"link->":                decomposed,
-		}, decomposed + "/x.yammm", composed + "/x.yammm"},
+		}, decomposed + "/x.yammm", composed + "/x.yammm", [2]string{composed, decomposed}},
 		"a second name that names no file": {map[string]string{
 			"main.yammm":        importerOf("main", [2]string{"./" + composed, "First"}, [2]string{"./mid", "Sitemid"}),
 			"mid.yammm":         importerOf("mid", [2]string{"./" + decomposed, "First"}),
 			composed + ".yammm": held("First"),
-		}, decomposed + ".yammm", composed + ".yammm"},
+		}, decomposed + ".yammm", composed + ".yammm", [2]string{composed, decomposed}},
 		"one of the two alone": {map[string]string{
 			"main.yammm":          importerOf("main", [2]string{"./" + decomposed, "Second"}),
 			composed + ".yammm":   held("First"),
 			decomposed + ".yammm": held("Second"),
-		}, "", ""},
+		}, "", "", [2]string{composed, decomposed}},
 		"two names that differ by case": {map[string]string{
 			"main.yammm": importerOf("main", [2]string{"./K", "First"}, [2]string{"./k", "Second"}),
 			"K.yammm":    held("First"),
 			"k.yammm":    held("Second"),
-		}, "", ""},
+		}, "", "", [2]string{"K", "k"}},
 		"a ligature and its letters": {map[string]string{
 			"main.yammm":   importerOf("main", [2]string{"./fi", "First"}, [2]string{"./\ufb01", "Second"}),
 			"fi.yammm":     held("First"),
 			"\ufb01.yammm": held("Second"),
-		}, "", ""},
+		}, "", "", [2]string{"fi", "\ufb01"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			for _, probe := range []string{composed, decomposed, "K", "k"} {
+			for _, probe := range c.apart {
 				writeHostPathFile(t, filepath.Join(dir, probe), probe)
 			}
-			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 4 {
-				t.Skipf("the filesystem holds two of the names as one: %v, %v", entries, err)
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != len(c.apart) {
+				t.Skipf("the filesystem holds the two names as one: %v, %v", entries, err)
 			}
 			dir = sandboxTree(t, c.files)
 			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
@@ -3286,7 +3293,7 @@ const mainImportHead = "schema \"main\"\n\nimport \""
 func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 	t.Parallel()
 	schematest.RequireNoModuleRoot(t)
-	for _, pair := range [][2]string{{"./x/nul", "./y/nul"}, {"./a:x/lib", "./b:x/lib"}, {"./x./lib", "./y./lib"}, {"./nul", "./nul"}} {
+	for _, pair := range [][2]string{{"./x/nul", "./y/nul"}, {"./a:x/lib", "./b:x/lib"}, {"./x./lib", "./y./lib"}, {"./nul", "./nul"}, {"x/nul", "y/nul"}, {"a:x/lib", "b:x/lib"}} {
 		t.Run(pair[0], func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -3783,7 +3790,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			}
 
 			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
-				return schema.Load(t.Context(), filepath.Join(root, row.entry), schema.WithModuleRoot(root), schema.WithWarnings(warn))
+				return schema.Load(t.Context(), filepath.Join(root, row.entry), schema.WithWarnings(warn))
 			})
 
 			fileID := func(name string) location.SourceID {
@@ -3801,6 +3808,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 				if issue.Code() != schema.E_IMPORT_CYCLE {
 					continue
 				}
+				assert.NotContains(t, issue.Message(), "would widen")
 				for name := range row.files {
 					assert.NotContains(t, issue.Message(), name, "E_IMPORT_CYCLE names a source file")
 				}

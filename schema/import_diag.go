@@ -74,12 +74,18 @@ func declarationDetails(b *diagnostic.IssueBuilder, imp *importDecl) *diagnostic
 	return b
 }
 
+// importResolveIssue builds E_IMPORT_RESOLVE for a path that gives no source. A relative path names the same
+// file under every root, so its message offers no wider one.
 func importResolveIssue(root, origin, message string, imp *importDecl) diagnostic.Issue {
-	return resolutionIssue(E_IMPORT_RESOLVE, root, origin, message, imp)
+	clause := moduleRootClause
+	if module.IsRelative(imp.Path) {
+		clause = rootClause
+	}
+	return resolutionIssueWith(E_IMPORT_RESOLVE, root, origin, message, imp, clause)
 }
 
-// importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text or the names it spells. No root
-// takes such a path, so the message offers none.
+// importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text. No root takes such a path, so
+// the message offers none.
 func importPathRefusedIssue(root, origin string, imp *importDecl, err error) diagnostic.Issue {
 	return resolutionIssueWith(E_IMPORT_RESOLVE, root, origin,
 		fmt.Sprintf("cannot resolve import %q: %v", imp.Path, err), imp, rootClause)
@@ -114,9 +120,10 @@ func pathEscapeIssue(root, origin string, imp *importDecl, escape *pathEscapeErr
 		fmt.Sprintf("import %q escapes the %s", imp.Path, which), imp)
 }
 
+// importCycleIssue builds E_IMPORT_CYCLE. No wider root ends a cycle, so the message offers none.
 func importCycleIssue(root, origin string, imp *importDecl) diagnostic.Issue {
-	return resolutionIssue(E_IMPORT_CYCLE, root, origin,
-		fmt.Sprintf("import %q closes an import cycle", imp.Path), imp)
+	return resolutionIssueWith(E_IMPORT_CYCLE, root, origin,
+		fmt.Sprintf("import %q closes an import cycle", imp.Path), imp, rootClause)
 }
 
 func (l *loader) loaderRoot() (root, origin string) {

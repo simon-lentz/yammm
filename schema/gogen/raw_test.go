@@ -135,7 +135,22 @@ func TestRawProperties_HoldsAKeyForEachFieldThatIsNotNil(t *testing.T) {
 func TestRawProperties_WritesAMergedPropertyOfADataType(t *testing.T) {
 	t.Parallel()
 	s := loadString(t, "schema \"s\"\n\ntype Day = Date\n\nabstract type A {\n\tdays List<Day> @writeOnce\n}\n\nabstract type B {\n\tdays List<Day>\n}\n\ntype T extends B, A {\n\tid String primary\n}\n")
-	assert.Contains(t, string(marshal(t, s)), `rawList(v.Days, func(e Day) any { return e.Time })`)
+	assert.Contains(t, string(marshal(t, s)), `rawList[Day, any](v.Days, func(e Day) any { return e.Time })`)
+}
+
+func TestRawProperties_WritesADateUnderManyLists(t *testing.T) {
+	t.Parallel()
+	const depth = 60
+	marshal(t, loadString(t, "schema \"s\"\n\ntype T {\n\tid String primary\n\tdays "+strings.Repeat("List<", depth)+"Date"+strings.Repeat(">", depth)+"\n}\n"))
+}
+
+func TestRawProperties_AnAbstractTypeAloneNeedsNoListHelper(t *testing.T) {
+	t.Parallel()
+	const list = "abstract type A {\n\tid String primary\n\tdays List<Date>\n}\n\n"
+	s := loadString(t, "schema \"s\"\n\n"+list+"type T {\n\tid String primary\n}\n")
+	assert.NotContains(t, string(marshal(t, s)), "rawList")
+	s = loadString(t, "schema \"s\"\n\n"+list+"type T extends A {\n\tname String\n}\n")
+	assert.Contains(t, string(marshal(t, s)), "func rawList[")
 }
 
 func TestRawProperties_TakesTheNameInAConcreteTypeAlone(t *testing.T) {

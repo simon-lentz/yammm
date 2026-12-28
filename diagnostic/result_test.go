@@ -178,8 +178,12 @@ func TestResult_LogValue(t *testing.T) {
 			},
 		},
 		"at most five messages": {
-			collected(diagnostic.NoLimit, slices.Repeat([]diagnostic.Issue{warning}, 9)...),
-			[]slog.Attr{counts(0, 9), slog.Group("codes", slog.Int("W_ANNOTATION_SHADOWED", 9)), sample(shadowed, shadowed, shadowed, shadowed, shadowed)},
+			collected(diagnostic.NoLimit, append(slices.Repeat([]diagnostic.Issue{warning}, 9), build(diagnostic.Hint, schema.W_ANNOTATION_SHADOWED, "a hint"))...),
+			[]slog.Attr{
+				counts(0, 9, slog.Int("hints", 1)),
+				slog.Group("codes", slog.Int("W_ANNOTATION_SHADOWED", 10)),
+				sample(shadowed, shadowed, shadowed, shadowed, shadowed),
+			},
 		},
 		"a dropped issue counts": {
 			collected(1, failed, warning, warning),
@@ -196,11 +200,12 @@ func TestResult_LogValue(t *testing.T) {
 				diagnostic.NoLimit,
 				build(diagnostic.Hint, schema.W_ANNOTATION_SHADOWED, "a hint"),
 				build(diagnostic.Info, schema.W_ANNOTATION_SHADOWED, "a remark"),
+				build(diagnostic.Hint, schema.W_ANNOTATION_SHADOWED, "a second hint"),
 			),
 			[]slog.Attr{
-				counts(0, 0, slog.Int("info", 1), slog.Int("hints", 1)),
-				slog.Group("codes", slog.Int("W_ANNOTATION_SHADOWED", 2)),
-				sample("W_ANNOTATION_SHADOWED: a remark", "W_ANNOTATION_SHADOWED: a hint"),
+				counts(0, 0, slog.Int("info", 1), slog.Int("hints", 2)),
+				slog.Group("codes", slog.Int("W_ANNOTATION_SHADOWED", 3)),
+				sample("W_ANNOTATION_SHADOWED: a remark", "W_ANNOTATION_SHADOWED: a hint", "W_ANNOTATION_SHADOWED: a second hint"),
 			},
 		},
 	} {

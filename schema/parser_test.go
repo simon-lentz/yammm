@@ -722,6 +722,7 @@ func TestLoad_ASourceWithNoRefusedTextAnswersAsV0210(t *testing.T) {
 	t.Parallel()
 	const (
 		noAlias   = `E_UNKNOWN_TYPE unknown type "d.K" in datatype reference: no import declared with alias "d"`
+		noFile    = `E_IMPORT_RESOLVE cannot read import "./nope": import file "nope.yammm" not found; module root <dir>, defaulted to the entry schema's directory`
 		oneValue  = "E_INVALID_CONSTRAINT enum must have at least two values (got 1)"
 		noValue   = "E_INVALID_CONSTRAINT enum must have at least two values (got 0)"
 		comma     = `E_SYNTAX unexpected token "," in a type body`
@@ -743,6 +744,8 @@ func TestLoad_ASourceWithNoRefusedTextAnswersAsV0210(t *testing.T) {
 		"plain: enum with an empty value":            {gone: []string{oneValue}},
 		// An import whose path has no value still declares its alias.
 		"plain: an import with a malformed escape, used": {gone: []string{noAlias}},
+		// A relative path names the same file under every root.
+		"plain: an import that names no file": {gone: []string{noFile + "; a yammm.mod in an ancestor directory would widen resolution"}, added: []string{noFile}},
 		// Pattern takes one pattern, so the comma is a token the grammar does
 		// not match.
 		"plain: pattern of two":                            {every: true, added: []string{comma}},

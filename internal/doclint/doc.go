@@ -100,22 +100,18 @@
 // [ReadExamples] reads the fenced yammm blocks of Markdown files. The fence tag declares a block's genre, and
 // the genre decides which gate judges it:
 //
-//   - [TagYammm] and [TagSnippet] mark illustrative but real code, most of it fragments. [AssertExamplesParse]
-//     holds it to the parser.
-//   - [TagSchema] marks a complete model. [AssertExamplesLoad] also requires that it loads without an issue at
-//     any severity.
-//   - [TagInvalid] marks a deliberately wrong example. [AssertInvalidExamplesFail] requires that it names in its
-//     own comment the code that refuses it, and fails to load with that code and no other error. A block names a
+//   - [TagYammm] and [TagSnippet] mark illustrative but real code, most of it fragments, for
+//     [AssertExamplesParse] and [AssertExamplesDrawTheirCodes].
+//   - [TagSchema] marks a complete model, which [AssertExamplesLoad] judges too.
+//   - [TagInvalid] marks a deliberately wrong example, for [AssertInvalidExamplesFail] alone. A block names a
 //     code and not a cause, so one that names E_SYNTAX cannot say which syntax error it teaches.
 //   - Any other tag, such as text, go or bash, is not read. Grammar metasyntax belongs under text.
 //
-// [AssertExamplesDrawTheirCodes] requires that the loader reports the diagnostic code that a comment names in a
-// [TagYammm], [TagSnippet] or [TagSchema] block. A code that only instance validation reports, such as
-// E_INVARIANT_FAIL, belongs in the prose around the block.
+// No gate validates an instance, so a code that only instance validation reports, such as E_INVARIANT_FAIL,
+// belongs in the prose around the block.
 //
 // A fragment is not a schema, so [Example.WrapForParsing] and [Example.WrapForLoading] supply the context it
-// leaves implicit: a schema declaration, a type shell, a primary key. Leading import declarations are hoisted
-// to schema level.
+// leaves implicit.
 //
 // A block loads as the entry of an in-memory module under a synthetic root. A file the block imports is given
 // as an empty schema, so the block draws the errors of its own lines alone, and a reference through the

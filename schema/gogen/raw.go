@@ -56,13 +56,12 @@ func (g *generator) emitRawMethod(goName, method string, entries []rawEntry) {
 
 // rawProperty returns the entry of p, which the struct holds under wire.
 func (g *generator) rawProperty(p schema.Property, wire string, fields map[string]string) rawEntry {
-	slice := isSliceKind(schema.ResolveAlias(p.Constraint()).Kind())
-	e := rawEntry{wire: wire, field: fields[wire], optional: p.IsOptional() || slice}
+	e := rawEntry{wire: wire, field: fields[wire], optional: p.IsOptional() || isSliceProperty(p)}
 	e.expr = "v." + e.field
 	switch {
 	case holdsTimeStruct(p.Constraint()):
 		e.expr = g.rawExpr(p.Constraint(), g.dtFields[p.Origin()], e.expr)
-	case p.IsOptional() && !slice:
+	case isPointerField(p):
 		e.expr = "*" + e.expr
 	}
 	return e
@@ -73,9 +72,9 @@ func (g *generator) rawRelation(rel schema.Relation, fields map[string]string) r
 	e.expr = "v." + e.field
 	switch {
 	case rel.Kind() == schema.RelationComposition:
-		e.expr = g.rawListExpr(e.expr, "(*"+g.names.types[rel.TargetID()]+")."+rawMethod)
+		e.expr = g.rawListExpr("", e.expr, "(*"+g.names.types[rel.TargetID()]+")."+rawMethod)
 	case rel.IsMany():
-		e.expr = g.rawListExpr(e.expr, "(*"+g.names.edges[rel]+")."+rawMethod)
+		e.expr = g.rawListExpr("", e.expr, "(*"+g.names.edges[rel]+")."+rawMethod)
 	default:
 		e.expr += "." + rawMethod + "()"
 	}
@@ -101,8 +100,9 @@ func holdsTimeStruct(c schema.Constraint) bool {
 // Go name of the DataType that c names, directly or as its innermost element.
 func (g *generator) rawExpr(c schema.Constraint, dataType, expr string) string {
 	if lc, ok := c.(schema.ListConstraint); ok {
-		elem := lc.Element()
-		return g.rawListExpr(expr, fmt.Sprintf("func(e %s) any { return %s }", g.goType(elem, dataType, ""), g.rawExpr(elem, dataType, "e")))
+		// go/types panics when it infers the type arguments of about 50 nested calls.
+		elem := g.goType(lc.Element(), dataType, "")
+		return g.rawListExpr("["+elem+", any]", expr, fmt.Sprintf("func(e %s) any { return %s }", elem, g.rawExpr(lc.Element(), dataType, "e")))
 	}
 	if schema.ResolveAlias(c).Kind() == schema.ConstraintList {
 		return expr + "." + rawMethod + "()"
@@ -110,7 +110,8 @@ func (g *generator) rawExpr(c schema.Constraint, dataType, expr string) string {
 	return expr + ".Time"
 }
 
-func (g *generator) rawListExpr(expr, raw string) string {
+// rawListExpr writes a call of rawList. typeArgs is its type arguments in brackets, or "" to infer them.
+func (g *generator) rawListExpr(typeArgs, expr, raw string) string {
 	g.rawLists = true
-	return "rawList(" + expr + ", " + raw + ")"
+	return "rawList" + typeArgs + "(" + expr + ", " + raw + ")"
 }

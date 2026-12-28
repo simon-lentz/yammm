@@ -90,15 +90,15 @@ type Stamp struct{ time.Time }
 
 type Days []Date
 
-func (v Days) raw() []any { return rawList(v, func(e Date) any { return e.Time }) }
+func (v Days) raw() []any { return rawList[Date, any](v, func(e Date) any { return e.Time }) }
 
 type Dates []Day
 
-func (v Dates) raw() []any { return rawList(v, func(e Day) any { return e.Time }) }
+func (v Dates) raw() []any { return rawList[Day, any](v, func(e Day) any { return e.Time }) }
 
 type Stamps []Stamp
 
-func (v Stamps) raw() []any { return rawList(v, func(e Stamp) any { return e.Time }) }
+func (v Stamps) raw() []any { return rawList[Stamp, any](v, func(e Stamp) any { return e.Time }) }
 
 type Calendar struct {
 	ID     string    `json:"id"`
@@ -120,10 +120,10 @@ func (v *Calendar) RawProperties() map[string]any {
 		m["days"] = v.Days.raw()
 	}
 	if v.Grid != nil {
-		m["grid"] = rawList(v.Grid, func(e []Day) any { return rawList(e, func(e Day) any { return e.Time }) })
+		m["grid"] = rawList[[]Day, any](v.Grid, func(e []Day) any { return rawList[Day, any](e, func(e Day) any { return e.Time }) })
 	}
 	if v.Shifts != nil {
-		m["shifts"] = rawList(v.Shifts, func(e []Stamp) any { return rawList(e, func(e Stamp) any { return e.Time }) })
+		m["shifts"] = rawList[[]Stamp, any](v.Shifts, func(e []Stamp) any { return rawList[Stamp, any](e, func(e Stamp) any { return e.Time }) })
 	}
 	return m
 }

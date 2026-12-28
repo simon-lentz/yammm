@@ -290,7 +290,7 @@ func (sp *spellings) check(candidate, importPath string) error {
 	return nil
 }
 
-// importNameError refuses an import on the names it spells, which no other root would change.
+// importNameError refuses an import on the names it spells.
 type importNameError struct{ reason string }
 
 func (e *importNameError) Error() string { return e.reason }
@@ -1102,7 +1102,7 @@ var errNoHostPath = errors.New("no host path recorded for the importing source")
 // resolveImportToRelative resolves an import path to a path under the load's root, or to an absolute one when
 // the load has none. importPath has passed [module.CheckImportPath].
 func (l *loader) resolveImportToRelative(sourceID location.SourceID, importPath string) (string, error) {
-	if strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../") {
+	if module.IsRelative(importPath) {
 		// Under a synthetic root a relative import resolves against the source's key, as text.
 		if key, ok := l.syntheticKey(sourceID); ok {
 			return module.ImportKeyText(key, importPath), nil
@@ -1251,7 +1251,8 @@ func (l *loader) reportFindFailure(imp *importDecl, err error) {
 		return
 	}
 	if _, ok := errors.AsType[*importNameError](err); ok {
-		l.collector.Collect(importPathRefusedIssue(root, origin, imp, err))
+		l.collector.Collect(importResolveIssue(root, origin,
+			fmt.Sprintf("cannot resolve import %q: %v", imp.Path, err), imp))
 		return
 	}
 	l.collector.Collect(importResolveIssue(root, origin,

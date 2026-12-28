@@ -279,12 +279,11 @@ func (r Result) LogValue() slog.Value {
 	}
 
 	sample := make([]string, 0, logSample)
-	for sev := Fatal; sev <= Hint; sev++ {
+	for sev := Fatal; sev <= Hint && len(sample) < logSample; sev++ {
 		for issue := range r.BySeverity(sev) {
-			if len(sample) == logSample {
+			if sample = append(sample, issue.String()); len(sample) == logSample {
 				break
 			}
-			sample = append(sample, issue.String())
 		}
 	}
 

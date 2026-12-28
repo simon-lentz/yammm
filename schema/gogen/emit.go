@@ -145,21 +145,22 @@ func (g *generator) collectEdges() {
 	}
 }
 
-// emitComposition names the child by rel.TargetID, which is absolute, because an inherited composition's ref
-// is relative to its declaring schema.
-func (g *generator) emitComposition(rel schema.Relation, fields map[string]string) {
-	// (one) is a slice too: an instance document holds an array for every multiplicity, and a composition
-	// cycle stays a legal Go type.
-	fmt.Fprintf(g.buf, "%s []*%s %s\n", fields[rel.FieldName()], g.names.types[rel.TargetID()], jsonTag(rel.FieldName(), relationOmit(rel)))
-}
-
-func (g *generator) emitAssociation(rel schema.Relation, fields map[string]string) {
-	star := "*"
-	if rel.IsMany() {
-		star = "[]*"
+// emitRelation writes rel's field. It names a child by rel.TargetID, which is absolute, because an inherited
+// composition's ref is relative to its declaring schema.
+func (g *generator) emitRelation(rel schema.Relation, fields map[string]string) {
+	var typ string
+	switch {
+	case rel.Kind() == schema.RelationComposition:
+		// (one) is a slice too: an instance document holds an array for every multiplicity, and a composition
+		// cycle stays a legal Go type.
+		typ = "[]*" + g.names.types[rel.TargetID()]
+	case rel.IsMany():
+		typ = "[]*" + g.names.edges[rel]
+	default:
+		// A pointer even for a required (one): a cycle of value types is an illegal recursive Go type.
+		typ = "*" + g.names.edges[rel]
 	}
-	// A pointer even for a required (one): a cycle of value types is an illegal recursive Go type.
-	fmt.Fprintf(g.buf, "%s %s%s %s\n", fields[rel.FieldName()], star, g.names.edges[rel], jsonTag(rel.FieldName(), relationOmit(rel)))
+	fmt.Fprintf(g.buf, "%s %s %s\n", fields[rel.FieldName()], typ, jsonTag(rel.FieldName(), relationOmit(rel)))
 }
 
 // emitGraph writes the Graph aggregate. It needs no key check, since a load refuses a concrete type with no
@@ -428,33 +429,34 @@ func (g *generator) emitType(t schema.Type) {
 	fmt.Fprintf(g.buf, "type %s struct {\n", g.names.types[t.ID()])
 	// Properties and relations share one field namespace.
 	wires := g.propertyWires(nil, slices.Collect(t.AllProperties()))
-	for _, rel := range append(slices.Collect(t.AllCompositions()), slices.Collect(t.AllAssociations())...) {
+	rels := append(slices.Collect(t.AllCompositions()), slices.Collect(t.AllAssociations())...)
+	for _, rel := range rels {
 		wires = append(wires, fieldWire{wire: rel.FieldName(), bare: g.names.ident(rel.FieldName())})
 	}
 	var methods []string
-	if t.Kind() == schema.TypeConcrete {
-		methods = []string{rawPropertiesMethod}
-	}
-	fields := fieldNames(wires, methods...)
-	var entries []rawEntry
-	for p := range t.AllProperties() {
-		g.emitField(typeKey(t), p, fields)
-		entries = append(entries, g.rawProperty(p, p.Name(), fields))
-	}
-	for rel := range t.AllCompositions() {
-		g.emitComposition(rel, fields)
-		entries = append(entries, g.rawRelation(rel, fields))
-	}
-	for rel := range t.AllAssociations() {
-		g.emitAssociation(rel, fields)
-		entries = append(entries, g.rawRelation(rel, fields))
-	}
-	g.buf.WriteString("}\n\n")
 	switch t.Kind() {
 	case schema.TypeConcrete:
-		g.emitRawMethod(g.names.types[t.ID()], rawPropertiesMethod, entries)
+		methods = []string{rawPropertiesMethod}
 	case schema.TypePart:
-		g.emitRawMethod(g.names.types[t.ID()], rawMethod, entries)
+		methods = []string{rawMethod}
+	}
+	fields := fieldNames(wires, methods...)
+	for p := range t.AllProperties() {
+		g.emitField(typeKey(t), p, fields)
+	}
+	for _, rel := range rels {
+		g.emitRelation(rel, fields)
+	}
+	g.buf.WriteString("}\n\n")
+	for _, method := range methods {
+		var entries []rawEntry
+		for p := range t.AllProperties() {
+			entries = append(entries, g.rawProperty(p, p.Name(), fields))
+		}
+		for _, rel := range rels {
+			entries = append(entries, g.rawRelation(rel, fields))
+		}
+		g.emitRawMethod(g.names.types[t.ID()], method, entries)
 	}
 }
 
@@ -489,19 +491,27 @@ func propertyOmit(p schema.Property) string {
 	switch {
 	case !p.IsOptional():
 		return ""
-	case isSliceKind(schema.ResolveAlias(p.Constraint()).Kind()):
-		return "omitzero"
-	default:
+	case isPointerField(p):
 		return "omitempty"
+	default:
+		return "omitzero"
 	}
 }
 
-// goFieldType returns the Go type of p's field in the struct whose exact spelling is owner: a pointer for an
-// optional non-slice.
+// isPointerField reports whether p's field is a pointer. An optional slice needs none, since nil is its absence.
+func isPointerField(p schema.Property) bool {
+	return p.IsOptional() && !isSliceProperty(p)
+}
+
+func isSliceProperty(p schema.Property) bool {
+	return isSliceKind(schema.ResolveAlias(p.Constraint()).Kind())
+}
+
+// goFieldType returns the Go type of p's field in the struct whose exact spelling is owner.
 func (g *generator) goFieldType(owner string, p schema.Property) string {
 	// A property whose annotations merge across ancestors is a copy, and the table is keyed by Origin().
 	typ := g.goType(p.Constraint(), g.dtFields[p.Origin()], g.names.inlineEnum[enumKey{owner: owner, property: p.Name()}])
-	if p.IsOptional() && !isSliceKind(schema.ResolveAlias(p.Constraint()).Kind()) {
+	if isPointerField(p) {
 		return "*" + typ
 	}
 	return typ
