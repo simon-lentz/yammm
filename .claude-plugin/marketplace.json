@@ -1,10 +1,8 @@
 {
   "name": "yammm",
+  "description": "The yammm schema language, its Go library and its CLI, for Claude Code",
   "owner": {
     "name": "Simon Lentz"
-  },
-  "metadata": {
-    "description": "Local marketplace wrapper for the yammm Claude Code plugin"
   },
   "plugins": [
     {

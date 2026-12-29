@@ -14,7 +14,7 @@ argument-hint: "[description of what to model]"
 Write a `.yammm` schema from the description in `$ARGUMENTS`, or ask for one.
 
 1. **Understand.** Find the entities, their identifying fields, which fields can be absent, and how many of each relation there are. Ask when the description leaves one open.
-2. **Read** `../yammm/references/quick-reference.md` and `../yammm/references/dsl-syntax.md`. Read `../yammm/references/expressions.md` for invariants and `../yammm/references/patterns.md` for modeling.
+2. **Read** `${CLAUDE_PLUGIN_ROOT}/skills/yammm/references/quick-reference.md` and `${CLAUDE_PLUGIN_ROOT}/skills/yammm/references/dsl-syntax.md`. Read `${CLAUDE_PLUGIN_ROOT}/skills/yammm/references/expressions.md` for invariants and `${CLAUDE_PLUGIN_ROOT}/skills/yammm/references/patterns.md` for modeling.
 3. **Write** the file where the user wants it, or propose a path.
 4. **Verify.** Run `yammm validate <file>` and fix every error and warning on stderr. A warning still exits 0. Then run `yammm fmt -w <file>`.
 

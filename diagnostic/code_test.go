@@ -57,10 +57,6 @@ func TestModuleCitesRegisteredCodes(t *testing.T) {
 	raceskip.Skip(t)
 	n := doclint.AssertCitedCodesExist(t, "..", doclint.CodeRules{
 		Codes: registeredCodes(),
-		Exclude: []string{
-			// Trigger queries are what a user might type, not claims about yammm.
-			"claude-plugin/skills/*/evals/*.md",
-		},
 		// NewCode's example registers a code, so it names one the package does not hold.
 		Placeholders: []string{"E_MY_ERROR"},
 	})

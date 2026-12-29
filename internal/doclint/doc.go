@@ -56,11 +56,10 @@
 // # Code names
 //
 // [AssertCitedCodesExist] reads the diagnostic code names in tracked Go comments, in Markdown files, and in
-// the lines of a shell script that open on "#", outside testdata and the caller's exclusions. A code name is
-// an E_ or W_ word in capitals, or the capitals that open a longer word, as in E_TYPE_MISMATCHes. A name that
-// ends in an underscore and is followed by an asterisk, as in E_SNAPSHOT_*, cites a family and must be the
-// prefix of a code. It does not read a Go string literal, nor a shell comment that follows a command on its
-// line.
+// the lines of a shell script that open on "#", outside testdata. A code name is an E_ or W_ word in capitals,
+// or the capitals that open a longer word, as in E_TYPE_MISMATCHes. A name that ends in an underscore and is
+// followed by an asterisk, as in E_SNAPSHOT_*, cites a family and must be the prefix of a code. It does not
+// read a Go string literal, nor a shell comment that follows a command on its line.
 //
 // # Invocations
 //

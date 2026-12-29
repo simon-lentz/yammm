@@ -34,10 +34,11 @@ Read the file for the task before you write.
 
 `/yammm:author-schema` writes a schema from requirements, `/yammm:review-schema` reviews one, and `/yammm:setup` installs the tools.
 
-For a detail these files lack, fetch the language specification or the Go API reference:
+For a detail these files lack, fetch the language specification, the Go API reference, or the page on what yammm does not do:
 
 - `https://raw.githubusercontent.com/simon-lentz/yammm/main/docs/SPEC.md`
 - `https://raw.githubusercontent.com/simon-lentz/yammm/main/docs/API.md`
+- `https://raw.githubusercontent.com/simon-lentz/yammm/main/docs/SCOPE.md`
 
 ## Before You Finish
 

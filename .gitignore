@@ -41,6 +41,9 @@ editors/vscode/*.vsix
 # schema/markdown's Mermaid oracle, installed by npm ci from its lock file
 schema/markdown/testdata/mermaid/node_modules/
 
+# Reports of claude plugin eval
+claude-plugin/evals/results/
+
 # Binary build artifacts
 bin/
 /yammm

@@ -4,7 +4,7 @@ description: >-
   Reviews .yammm schema files for quality, consistency, and
   common mistakes. Use when reviewing a schema, checking for
   best practices, or asking for feedback on schema design.
-allowed-tools: Read Grep Glob Bash(yammm *)
+allowed-tools: Read Grep Glob Bash(yammm validate *) Bash(yammm check *)
 argument-hint: "[schema-file-path]"
 ---
 
@@ -17,7 +17,7 @@ Review the schema in `$ARGUMENTS`, or ask which one.
 3. Apply the checklist. The compiler already judges syntax, names, keys, targets and narrowing, so do not repeat those by hand.
 4. Write the report.
 
-When `yammm` is not installed, also check the schema against `../yammm/references/common-mistakes.md`. Read `../yammm/references/expressions.md` before you judge an invariant.
+When `yammm` is not installed, also check the schema against `${CLAUDE_PLUGIN_ROOT}/skills/yammm/references/common-mistakes.md`. Read `${CLAUDE_PLUGIN_ROOT}/skills/yammm/references/expressions.md` before you judge an invariant.
 
 ## Checklist
 

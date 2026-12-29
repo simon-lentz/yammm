@@ -24,32 +24,24 @@ type CodeCitations struct {
 // CodeRules is what [AssertCitedCodesExist] checks citations against.
 type CodeRules struct {
 	Codes []string
-	// Exclude holds path.Match patterns over slash-separated paths from the root.
-	Exclude []string
 	// Placeholders holds names that stand for no code by design, such as one an example passes to
 	// diagnostic.NewCode.
 	Placeholders []string
 }
 
 // AssertCitedCodesExist reports every diagnostic code name cited under root that names no code in rules, and
-// returns how many it read. The package documentation states what it reads. It also reports an exclusion that
-// matches no file the gate reads, and a placeholder that is registered or cited nowhere.
+// returns how many it read. The package documentation states what it reads. It also reports a placeholder that
+// is registered or cited nowhere.
 func AssertCitedCodesExist(t TB, root string, rules CodeRules) CodeCitations {
 	t.Helper()
 	var n CodeCitations
-	for _, p := range rules.Exclude {
-		if _, err := path.Match(p, ""); err != nil {
-			t.Errorf("exclusion %q is not a valid pattern: %v", p, err)
-			return n
-		}
-	}
 	files, err := gittree.Files(root)
 	if err != nil {
 		t.Errorf("listing the paths of %s: %v", root, err)
 		return n
 	}
 	registry := newCodeSet(rules.Codes)
-	placeholderNames := sortedUnique(rules.Placeholders)
+	placeholderNames := slices.Compact(slices.Sorted(slices.Values(rules.Placeholders)))
 	placeholders := make(map[string]bool, len(placeholderNames))
 	for _, p := range placeholderNames {
 		placeholders[p] = false
@@ -57,7 +49,6 @@ func AssertCitedCodesExist(t TB, root string, rules CodeRules) CodeCitations {
 			t.Errorf("placeholder %s is a registered code; cite it as one", p)
 		}
 	}
-	excluded := make(map[string]bool)
 	fset := token.NewFileSet()
 	for _, rel := range files {
 		if slices.Contains(strings.Split(rel, "/"), "testdata") {
@@ -65,12 +56,6 @@ func AssertCitedCodesExist(t TB, root string, rules CodeRules) CodeCitations {
 		}
 		isGo, isMarkdown, isShell := strings.HasSuffix(rel, ".go"), isMarkdownFile(rel), strings.HasSuffix(rel, ".sh")
 		if !isGo && !isMarkdown && !isShell {
-			continue
-		}
-		if matched := matchingPatterns(rules.Exclude, rel); len(matched) > 0 {
-			for _, p := range matched {
-				excluded[p] = true
-			}
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
@@ -109,33 +94,12 @@ func AssertCitedCodesExist(t TB, root string, rules CodeRules) CodeCitations {
 			}
 		}
 	}
-	for _, p := range sortedUnique(rules.Exclude) {
-		if !excluded[p] {
-			t.Errorf("exclusion %q matches no tracked Go, Markdown or shell file", p)
-		}
-	}
 	for _, p := range placeholderNames {
 		if !placeholders[p] {
 			t.Errorf("placeholder %s is cited nowhere", p)
 		}
 	}
 	return n
-}
-
-func sortedUnique(names []string) []string {
-	return slices.Compact(slices.Sorted(slices.Values(names)))
-}
-
-// matchingPatterns returns every pattern that matches, so an exclusion shadowed by another still counts as
-// used.
-func matchingPatterns(patterns []string, rel string) []string {
-	var matched []string
-	for _, p := range patterns {
-		if ok, err := path.Match(p, rel); err == nil && ok {
-			matched = append(matched, p)
-		}
-	}
-	return matched
 }
 
 type codeCitation struct {

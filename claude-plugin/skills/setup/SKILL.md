@@ -6,7 +6,7 @@ description: >-
   a session warning reports missing tools.
 disable-model-invocation: true
 user-invocable: true
-allowed-tools: Bash
+allowed-tools: Bash(uname *) Bash(command -v *) Bash(yammm --version) Bash(jq --version)
 argument-hint: "[tool-name]"
 ---
 

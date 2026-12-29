@@ -37,10 +37,20 @@ claude --plugin-dir /absolute/path/to/yammm/claude-plugin
 
 | Event | Action |
 | ----- | ------ |
-| A session starts | Reports missing tools, and tools whose version differs from the plugin's |
+| A session starts | Tells you and Claude when `yammm` or `jq` is missing, or when the version of `yammm` is not the plugin's |
 | Claude edits a `.yammm` file | Runs `yammm validate` and gives Claude its errors and warnings. Needs `yammm` and `jq` |
 
 Neither hook blocks.
+
+## Evals
+
+`evals/` holds tasks that `claude plugin eval` runs with the plugin and without it, to measure what the plugin adds. Each run is a paid model call on your account. From the root of a yammm checkout:
+
+```bash
+claude plugin eval claude-plugin --scaffold --model haiku --allow-tools Write Edit Bash
+```
+
+A small model shows best what the plugin adds. The runs use the `yammm` that your shell finds, so run `go install ./cmd/yammm` first.
 
 ## Troubleshooting
 
