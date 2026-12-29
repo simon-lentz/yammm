@@ -86,14 +86,12 @@ func skipValue(dec *json.Decoder, key string) error {
 }
 
 const (
-	// Version 4 keys the types table by schema name, and version 3 by source path.
 	currentVersion = 4
 
 	currentHashAlgoVersion = schema.StructuralHashVersion
 )
 
-// headerWire is a .ys header. The reader reads past a member it does not declare, such as an earlier
-// writer's schema_source.
+// headerWire is a .ys header. The reader reads past a member it does not declare.
 type headerWire struct {
 	Version             int      `json:"version"`
 	SchemaName          string   `json:"schema_name"`

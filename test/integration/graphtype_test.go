@@ -25,8 +25,8 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// runSingleConstraints runs a script of testdata/single_constraints, which holds one constraint for each rule
-// where the schema now declares an element.
+// runSingleConstraints runs a script of testdata/single_constraints, which states each rule of the schema's
+// elements as a constraint of its own.
 func runSingleConstraints(t *testing.T, ctx context.Context, name string) {
 	t.Helper()
 	script, err := os.ReadFile(filepath.Join("testdata", "single_constraints", name+".cypher"))

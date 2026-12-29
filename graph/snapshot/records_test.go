@@ -125,7 +125,7 @@ func TestLoad_HoldsRecordsToTheFactsAddDerivesThemBy(t *testing.T) {
 			`a duplicate's conflict is the root at its own type and key`,
 		},
 		{
-			"a part type's duplicate under the parent v0.21.1 writes",
+			"a part type's duplicate that states a parent",
 			[][2]string{{
 				noDuplicate,
 				`"duplicates":[{"type":{Tag},"key":["t1"],"instance":{"key":["t1"],"properties":{"code":"t1"},"provenance":null},"conflict":{"type":{Tag},"key":["t1"]},"parent_type":{Order},"parent_key":["o1"],"relation":"TAGS"}]`,

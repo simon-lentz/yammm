@@ -425,7 +425,7 @@ A file that does not parse is refused and left as it is. A file that parses and 
 
 ## Versioning Policy
 
-Each release states its changes in a GitHub release note, written once at the tag. `docs/VERSIONING.md` at tag `v0.21.1` holds the notes of earlier releases.
+Each release states its changes in a GitHub release note, written once at the tag.
 
 ### Scope
 

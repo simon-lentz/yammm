@@ -1,5 +1,5 @@
 // Package diagnostic provides the structured diagnostics that schema loading, instance validation, graph
-// building and the adapters report.
+// building, snapshots and the Neo4j packages report.
 //
 // An [Issue] holds a stable [Code], a message and its location as data: a [location.Span], an instance path,
 // or both. A [Collector] gathers issues, and a [Result] is its immutable, sorted snapshot. The set of codes

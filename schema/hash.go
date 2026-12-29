@@ -258,8 +258,8 @@ func hashConstraint(h io.Writer, c Constraint) {
 
 	case TimestampConstraint:
 		writeTag(h, "c:timestamp")
-		// Hash version 4 writes a format's length here, and a Timestamp holds no format. Leaving the write
-		// out would move the hash of every schema that declares one.
+		// Hash version 4 holds this zero, so leaving it out would move the hash of every schema that declares
+		// a Timestamp.
 		writeLen(h, 0)
 
 	case DateConstraint:

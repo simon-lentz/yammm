@@ -402,7 +402,7 @@ function getServerPath(context: ExtensionContext): string | undefined {
                 continue; // File was deleted or error checking - skip
             }
 
-            // On Unix, verify execute permission (3.2)
+            // On Unix, verify execute permission
             if (process.platform !== 'win32') {
                 try {
                     fs.accessSync(candidate, fs.constants.X_OK);

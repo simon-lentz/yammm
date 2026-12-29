@@ -324,24 +324,24 @@
     {
       "name": "Typed",
       "name_span": {
-        "s": 1087,
-        "e": 1092
+        "s": 715,
+        "e": 720
       },
-      "doc": "Carries one property per Neo4j type expression the adapter can emit that\nDocument and Note do not already cover, so every expression is applied to a\nreal server and read back. A TYPE constraint is compared against the\nserver's propertyType by exact string, and the two only agree because the\nadapter spells them the way Neo4j does — a claim that is worth checking\nagainst a server rather than against the mapping that makes it.\n\nDeliberately not extending Tracked: it stays out of the inheritance and\nannotation round-trips so those keep asserting over the shapes they were\nwritten for.",
+      "doc": "Holds one property for each Neo4j type expression that Document and Note\nlack, so every expression is applied to a server and read back.\n\nIt does not extend Tracked, which keeps it out of the inheritance and\nannotation round trips.",
       "props": [
         {
           "name": "typed_id",
           "constraint": {
             "kind": "UUID",
             "span": {
-              "s": 1106,
-              "e": 1110
+              "s": 734,
+              "e": 738
             }
           },
           "primary": true,
           "span": {
-            "s": 1096,
-            "e": 1118
+            "s": 724,
+            "e": 746
           }
         },
         {
@@ -349,14 +349,14 @@
           "constraint": {
             "kind": "Integer",
             "span": {
-              "s": 1130,
-              "e": 1137
+              "s": 758,
+              "e": 765
             }
           },
           "required": true,
           "span": {
-            "s": 1120,
-            "e": 1146
+            "s": 748,
+            "e": 774
           }
         },
         {
@@ -364,14 +364,14 @@
           "constraint": {
             "kind": "Float",
             "span": {
-              "s": 1158,
-              "e": 1163
+              "s": 786,
+              "e": 791
             }
           },
           "required": true,
           "span": {
-            "s": 1148,
-            "e": 1172
+            "s": 776,
+            "e": 800
           }
         },
         {
@@ -379,14 +379,14 @@
           "constraint": {
             "kind": "Boolean",
             "span": {
-              "s": 1184,
-              "e": 1191
+              "s": 812,
+              "e": 819
             }
           },
           "required": true,
           "span": {
-            "s": 1174,
-            "e": 1200
+            "s": 802,
+            "e": 828
           }
         },
         {
@@ -398,14 +398,14 @@
               "\"final\""
             ],
             "span": {
-              "s": 1212,
-              "e": 1234
+              "s": 840,
+              "e": 862
             }
           },
           "required": true,
           "span": {
-            "s": 1202,
-            "e": 1243
+            "s": 830,
+            "e": 871
           }
         },
         {
@@ -416,14 +416,14 @@
               "\"^[a-z]+$\""
             ],
             "span": {
-              "s": 1255,
-              "e": 1274
+              "s": 883,
+              "e": 902
             }
           },
           "required": true,
           "span": {
-            "s": 1245,
-            "e": 1283
+            "s": 873,
+            "e": 911
           }
         },
         {
@@ -433,19 +433,19 @@
             "elem": {
               "kind": "String",
               "span": {
-                "s": 1304,
-                "e": 1310
+                "s": 932,
+                "e": 938
               }
             },
             "span": {
-              "s": 1299,
-              "e": 1311
+              "s": 927,
+              "e": 939
             }
           },
           "required": true,
           "span": {
-            "s": 1286,
-            "e": 1320
+            "s": 914,
+            "e": 948
           }
         },
         {
@@ -455,19 +455,19 @@
             "elem": {
               "kind": "Integer",
               "span": {
-                "s": 1340,
-                "e": 1347
+                "s": 968,
+                "e": 975
               }
             },
             "span": {
-              "s": 1335,
-              "e": 1348
+              "s": 963,
+              "e": 976
             }
           },
           "required": true,
           "span": {
-            "s": 1322,
-            "e": 1357
+            "s": 950,
+            "e": 985
           }
         },
         {
@@ -477,19 +477,19 @@
             "elem": {
               "kind": "Boolean",
               "span": {
-                "s": 1377,
-                "e": 1384
+                "s": 1005,
+                "e": 1012
               }
             },
             "span": {
-              "s": 1372,
-              "e": 1385
+              "s": 1000,
+              "e": 1013
             }
           },
           "required": true,
           "span": {
-            "s": 1359,
-            "e": 1394
+            "s": 987,
+            "e": 1022
           }
         },
         {
@@ -499,19 +499,19 @@
             "elem": {
               "kind": "Float",
               "span": {
-                "s": 1414,
-                "e": 1419
+                "s": 1042,
+                "e": 1047
               }
             },
             "span": {
-              "s": 1409,
-              "e": 1420
+              "s": 1037,
+              "e": 1048
             }
           },
           "required": true,
           "span": {
-            "s": 1396,
-            "e": 1429
+            "s": 1024,
+            "e": 1057
           }
         },
         {
@@ -521,19 +521,19 @@
             "elem": {
               "kind": "Date",
               "span": {
-                "s": 1449,
-                "e": 1453
+                "s": 1077,
+                "e": 1081
               }
             },
             "span": {
-              "s": 1444,
-              "e": 1454
+              "s": 1072,
+              "e": 1082
             }
           },
           "required": true,
           "span": {
-            "s": 1431,
-            "e": 1463
+            "s": 1059,
+            "e": 1091
           }
         },
         {
@@ -543,25 +543,25 @@
             "elem": {
               "kind": "Timestamp",
               "span": {
-                "s": 1483,
-                "e": 1492
+                "s": 1111,
+                "e": 1120
               }
             },
             "span": {
-              "s": 1478,
-              "e": 1493
+              "s": 1106,
+              "e": 1121
             }
           },
           "required": true,
           "span": {
-            "s": 1465,
-            "e": 1502
+            "s": 1093,
+            "e": 1130
           }
         }
       ],
       "span": {
-        "s": 1082,
-        "e": 1504
+        "s": 710,
+        "e": 1132
       }
     }
   ]

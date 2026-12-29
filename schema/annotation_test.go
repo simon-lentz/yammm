@@ -140,8 +140,7 @@ func TestAnnotationArgKind_String(t *testing.T) {
 		assert.Equal(t, want, k.String(), "%d", k)
 	}
 	assert.Equal(t, "AnnotationArgKind(99)", schema.AnnotationArgKind(99).String())
-	// The kinds keep the values v0.21.1 gave them, so a stored or compared kind reads the same across the
-	// release.
+	// A consumer can store a kind, so its value is fixed.
 	assert.Equal(t, schema.ArgPropertyRef, schema.AnnotationArgKind(1))
 	assert.Equal(t, schema.ArgKeyword, schema.AnnotationArgKind(2))
 }

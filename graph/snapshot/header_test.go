@@ -282,31 +282,22 @@ func TestLoad_AbsentAttestationSurvivesTheRoundTrip(t *testing.T) {
 	require.False(t, bytes.Contains(again, []byte(`"attestation"`)), "Marshal fabricated an attestation on a document that carried none: %s", again)
 }
 
-func TestMarshal_WritesNoSchemaSource(t *testing.T) {
-	t.Parallel()
-	for _, opts := range [][]snapshot.Option{nil, {snapshot.WithIndent("  ")}} {
-		data := makeSnapshotBytes(t, opts...)
-		assert.False(t, bytes.Contains(data, []byte("schema_source")), "Marshal wrote a schema_source:\n%s", data)
-	}
-}
-
-// A document an earlier writer wrote carries the member at the same version.
-func TestRead_AcceptsTheSchemaSourceAnEarlierWriterWrote(t *testing.T) {
+func TestRead_ReadsPastAHeaderMemberItDoesNotDeclare(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := loadSchema(t, "test")
 	data := makeSnapshotBytes(t)
-	legacy := editOnce(t, data, `"schema_name":"test",`, `"schema_name":"test","schema_source":"string://test.yammm",`)
-	legacy = rehashDocument(t, legacy)
+	extended := editOnce(t, data, `"schema_name":"test",`, `"schema_name":"test","undeclared":"kept",`)
+	extended = rehashDocument(t, extended)
 
-	_, err := snapshot.Unmarshal(ctx, legacy, s)
+	_, err := snapshot.Unmarshal(ctx, extended, s)
 	assert.NoError(t, err)
-	assert.NoError(t, snapshot.Verify(ctx, legacy, s))
-	_, err = snapshot.Stat(ctx, legacy)
+	assert.NoError(t, snapshot.Verify(ctx, extended, s))
+	_, err = snapshot.Stat(ctx, extended)
 	require.NoError(t, err)
-	_, err = snapshot.ReadHeader(ctx, bytes.NewReader(legacy))
+	_, err = snapshot.ReadHeader(ctx, bytes.NewReader(extended))
 	require.NoError(t, err)
-	out, err := snapshot.UpdateMetadata(ctx, legacy, replaceMetadata(nil))
+	out, err := snapshot.UpdateMetadata(ctx, extended, replaceMetadata(nil))
 	require.NoError(t, err)
-	assert.Contains(t, string(out), `,"schema_source":"string://test.yammm"},"types":`)
+	assert.Contains(t, string(out), `,"undeclared":"kept"},"types":`)
 }

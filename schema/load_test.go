@@ -5644,8 +5644,6 @@ type Base {
 `,
 }
 
-// No public entry point seals a schema carrying a dangling qualified reference, which the adapter and
-// instance layers rely on.
 func TestDanglingQualifiedReference_UnreachableThroughEveryEntryPoint(t *testing.T) {
 	t.Parallel()
 

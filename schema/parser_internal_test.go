@@ -15,7 +15,7 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// parsed parses src and returns the parser's tree and an adapter for it.
+// parsed parses src and returns the parser's tree and a schemaParser for it.
 func parsed(t *testing.T, src string) (*parse.File, *schemaParser) {
 	t.Helper()
 	id := yammmtest.Must(location.NewSourceID("test://s.yammm"))

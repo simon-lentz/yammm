@@ -716,56 +716,10 @@ func TestLoad_ARefusedImportPathIsNotLookedUp(t *testing.T) {
 	assert.Equal(t, []string{invalidUTF8}, got, strings.Join(got, "\n  "))
 }
 
-// testdata/source_text_v0210.tsv holds the issues the v0.21.0 release reported for each source. The rows
-// named in moved differ, each by a rule the row states.
-func TestLoad_ASourceWithNoRefusedTextAnswersAsV0210(t *testing.T) {
+// Each row of testdata/source_issues.tsv holds a name, a source and the issues a load reports for it.
+func TestLoad_ASourceWithNoRefusedTextDrawsItsIssues(t *testing.T) {
 	t.Parallel()
-	const (
-		noAlias   = `E_UNKNOWN_TYPE unknown type "d.K" in datatype reference: no import declared with alias "d"`
-		noFile    = `E_IMPORT_RESOLVE cannot read import "./nope": import file "nope.yammm" not found; module root <dir>, defaulted to the entry schema's directory`
-		oneValue  = "E_INVALID_CONSTRAINT enum must have at least two values (got 1)"
-		noValue   = "E_INVALID_CONSTRAINT enum must have at least two values (got 0)"
-		comma     = `E_SYNTAX unexpected token "," in a type body`
-		lossy     = `W_TIMESTAMP_LOSSY_FORMAT timestamp format "2006-01-02" cannot represent an instant: a value stored through it loses its UTC offset, its fractional second, or both`
-		badEscape = "E_SYNTAX invalid timestamp format: unquote string: invalid syntax"
-		bracket   = `E_SYNTAX unexpected token "[" in a type body`
-	)
-	// A move with every set replaces the whole of v0.21.0's answer by added.
-	type move struct {
-		gone, added []string
-		every       bool
-	}
-	moved := map[string]move{
-		// The minimum counts every value the source wrote, so a value
-		// dropped for its own fault draws its own diagnostic alone.
-		"plain: enum with a malformed escape of two": {gone: []string{oneValue}},
-		"plain: enum with a malformed escape alone":  {gone: []string{noValue}, added: []string{oneValue}},
-		"plain: enum with a repeat":                  {gone: []string{oneValue}},
-		"plain: enum with an empty value":            {gone: []string{oneValue}},
-		// An import whose path has no value still declares its alias.
-		"plain: an import with a malformed escape, used": {gone: []string{noAlias}},
-		// A relative path names the same file under every root.
-		"plain: an import that names no file": {gone: []string{noFile + "; a yammm.mod in an ancestor directory would widen resolution"}, added: []string{noFile}},
-		// Pattern takes one pattern, so the comma is a token the grammar does
-		// not match.
-		"plain: pattern of two":                            {every: true, added: []string{comma}},
-		"plain: pattern of three":                          {every: true, added: []string{comma}},
-		"plain: pattern of three, one not compiling":       {every: true, added: []string{comma}},
-		"plain: pattern of three, one a malformed escape":  {every: true, added: []string{comma}},
-		"plain: pattern of four, one not compiling":        {every: true, added: []string{comma}},
-		"surrogate: first of two":                          {every: true, added: []string{comma}},
-		"surrogate: first of three":                        {every: true, added: []string{comma}},
-		"surrogate: second of three":                       {every: true, added: []string{comma}},
-		"surrogate: third of three":                        {every: true, added: []string{comma}},
-		"surrogate: two of three":                          {every: true, added: []string{comma}},
-		"surrogate: one of three beside one not compiling": {every: true, added: []string{comma}},
-		"surrogate: one of four beside one not compiling":  {every: true, added: []string{comma}},
-		// Timestamp takes no format, so the bracket is a token the grammar
-		// does not match.
-		"plain: timestamp with a lossy layout":     {gone: []string{lossy}, added: []string{bracket}},
-		"plain: timestamp with a malformed escape": {gone: []string{badEscape}, added: []string{bracket}},
-	}
-	data, err := os.ReadFile("testdata/source_text_v0210.tsv")
+	data, err := os.ReadFile("testdata/source_issues.tsv")
 	require.NoError(t, err)
 	seen := 0
 	for line := range strings.Lines(string(data)) {
@@ -781,16 +735,6 @@ func TestLoad_ASourceWithNoRefusedTextAnswersAsV0210(t *testing.T) {
 		if joined != "" {
 			want = strings.Split(joined, "\n")
 		}
-		m := moved[name]
-		if m.every {
-			want = nil
-		}
-		for _, gone := range m.gone {
-			at := slices.Index(want, gone)
-			require.GreaterOrEqual(t, at, 0, "%s: v0.21.0 did not report %q", name, gone)
-			want = slices.Delete(want, at, at+1)
-		}
-		want = append(want, m.added...)
 		seen++
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
