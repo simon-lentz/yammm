@@ -14,10 +14,10 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
 	"github.com/simon-lentz/yammm/internal/lsp/hover"
+	"github.com/simon-lentz/yammm/internal/lsp/lsptest"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/markdown"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -45,14 +45,14 @@ func shown(h *protocol.Hover) string {
 // hoverIn is the Markdown shown at the ‸ of cursor in text, which is analysed as a document of its own.
 func hoverIn(t *testing.T, text, cursor string) string {
 	t.Helper()
-	snapshot, doc := testutil.AnalyzeText(t, text)
+	snapshot, doc := lsptest.AnalyzeText(t, text)
 	return shown(hoverAt(t, snapshot, doc, cursor))
 }
 
 // The golden holds the range and the Markdown at a name of every kind, declared and referred to.
 func TestAtPosition(t *testing.T) {
 	t.Parallel()
-	snapshot, doc := testutil.AnalyzeFile(t, filepath.Join("testdata", "catalog.yammm"))
+	snapshot, doc := lsptest.AnalyzeFile(t, filepath.Join("testdata", "catalog.yammm"))
 	require.False(t, snapshot.Schema.IsZero())
 	var out strings.Builder
 	for _, cursor := range []string{
@@ -105,7 +105,7 @@ func TestAtPosition_AnAnnotationShowsTheEntryAtItsPlacement(t *testing.T) {
 // 😀 is two UTF-16 units and four bytes.
 func TestAtPosition_ARangeCountsUTF16Units(t *testing.T) {
 	t.Parallel()
-	snapshot, doc := testutil.AnalyzeText(t, "schema \"main\"\ntype A { /* 😀 */ id String primary\n/* 😀 */ name String @index\n}\n")
+	snapshot, doc := lsptest.AnalyzeText(t, "schema \"main\"\ntype A { /* 😀 */ id String primary\n/* 😀 */ name String @index\n}\n")
 	for cursor, want := range map[string][3]uint32{"i‸d String": {1, 18, 20}, "na‸me": {2, 9, 13}, "@in‸dex": {2, 21, 27}} {
 		h := hoverAt(t, snapshot, doc, cursor)
 		require.NotNil(t, h, cursor)
@@ -166,9 +166,9 @@ func TestAtPosition_ATypeNamesItsFileUnderTheModuleRoot(t *testing.T) {
 		"`./..main.yammm`":   {dir, filepath.Join(dir, "..main.yammm")},
 		"``./ma`in.yammm``":  {dir, filepath.Join(dir, "ma`in.yammm")},
 		"`./main.yammm`":     {decomposed, filepath.Join(decomposed, "main.yammm")},
-		"`" + testutil.DocumentAt(outside, nil).ID.String() + "`": {decomposed, outside},
+		"`" + lsptest.DocumentAt(outside, nil).ID.String() + "`": {decomposed, outside},
 	} {
-		doc := testutil.DocumentAt(at.path, []byte(text))
+		doc := lsptest.DocumentAt(at.path, []byte(text))
 		snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), doc, []analysis.Document{doc}, at.root)
 		require.NoError(t, err)
 		assert.Contains(t, shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "type ‸A")), "- Source: "+want+"\n")
@@ -200,7 +200,7 @@ func TestAtPosition_WithNoModuleRoot(t *testing.T) {
 	t.Parallel()
 	const text = "schema \"main\"\ntype A {\n\tid String primary\n}\n"
 	dir := t.TempDir()
-	doc := testutil.DocumentAt(filepath.Join(dir, "main.yammm"), []byte(text))
+	doc := lsptest.DocumentAt(filepath.Join(dir, "main.yammm"), []byte(text))
 	snapshot, err := analysis.NewAnalyzer(nil).Analyze(t.Context(), doc, []analysis.Document{doc}, filepath.Join(dir, "absent"))
 	require.Error(t, err)
 	assert.Equal(t, "**schema** `main`\n", shown(hoverAt(t, snapshot, &docstate.Snapshot{Text: text}, "schema \"‸main")))

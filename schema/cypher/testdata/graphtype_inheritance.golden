@@ -1,0 +1,31 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "inherit_test__Entity",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "name",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "run_id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "source_fetched_at",
+        "TypeExpr": "ZONED DATETIME",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`inherit_test__Entity` =\u003e {`id` :: STRING NOT NULL, `name` :: STRING NOT NULL, `run_id` :: STRING NOT NULL, `source_fetched_at` :: ZONED DATETIME NOT NULL}) }"
+  }
+]

@@ -4,11 +4,10 @@ type Person {
 	person_id String primary
 }
 
-/* Each edge property kind a relationship type constraint can enforce, each
-   required, so every relationship existence and type constraint the adapter
-   emits is applied to a server and read back. Six types write FUNDS, each with
-   another type of amount, so its type constraint is a union of every type an
-   edge property maps to. */
+/* Holds an edge property of each kind, each required, so every rule of a
+   relationship's element is applied to a server and read back. Six types write
+   FUNDS, each with another type of amount, so its element states a union of
+   every type an edge property maps to. */
 type Company {
 	company_id String primary
 	--> FUNDS (_:many) Person {

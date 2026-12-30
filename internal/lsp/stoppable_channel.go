@@ -34,10 +34,6 @@ const (
 	requestCancelledCode jrpc2.Code = -32800
 )
 
-// ErrExitWithoutShutdown is what [Server.RunStdio] returns when the client sent exit before shutdown, which
-// the protocol answers with exit code 1.
-var ErrExitWithoutShutdown = errors.New("the client sent exit before shutdown")
-
 // sessionState is the protocol's lifecycle. The session is initializing from initialize's arrival until its
 // answer is written, and the gate reads no message meanwhile, so the next is judged against initialize's
 // outcome.

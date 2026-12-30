@@ -1,0 +1,372 @@
+{
+  "name": "\"library\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "imports": [
+    {
+      "path": "\"./labels_place\"",
+      "alias": "place",
+      "span": {
+        "s": 18,
+        "e": 50
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Dated",
+      "name_span": {
+        "s": 66,
+        "e": 71
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "created_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 86,
+              "e": 95
+            }
+          },
+          "span": {
+            "s": 75,
+            "e": 95
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "KEPT_AT",
+          "name_span": {
+            "s": 101,
+            "e": 108
+          },
+          "target": {
+            "qualifier": "place",
+            "name": "Town",
+            "span": {
+              "s": 109,
+              "e": 119
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 97,
+            "e": 119
+          }
+        }
+      ],
+      "span": {
+        "s": 52,
+        "e": 121
+      }
+    },
+    {
+      "name": "Unused",
+      "name_span": {
+        "s": 137,
+        "e": 143
+      },
+      "abstract": true,
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "NEVER_WRITTEN",
+          "name_span": {
+            "s": 151,
+            "e": 164
+          },
+          "target": {
+            "qualifier": "place",
+            "name": "Town",
+            "span": {
+              "s": 165,
+              "e": 175
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 147,
+            "e": 175
+          }
+        }
+      ],
+      "span": {
+        "s": 123,
+        "e": 177
+      }
+    },
+    {
+      "name": "Page",
+      "name_span": {
+        "s": 189,
+        "e": 193
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "number",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 204,
+              "e": 210
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 197,
+            "e": 218
+          }
+        }
+      ],
+      "span": {
+        "s": 179,
+        "e": 220
+      }
+    },
+    {
+      "name": "Book",
+      "name_span": {
+        "s": 227,
+        "e": 231
+      },
+      "extends": [
+        {
+          "name": "Dated",
+          "span": {
+            "s": 240,
+            "e": 245
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "isbn",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 254,
+              "e": 260
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 249,
+            "e": 268
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "HAS_PAGE",
+          "name_span": {
+            "s": 274,
+            "e": 282
+          },
+          "target": {
+            "name": "Page",
+            "span": {
+              "s": 291,
+              "e": 295
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 270,
+            "e": 295
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "SEQUEL_OF",
+          "name_span": {
+            "s": 301,
+            "e": 310
+          },
+          "target": {
+            "name": "Book",
+            "span": {
+              "s": 311,
+              "e": 315
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 297,
+            "e": 315
+          }
+        }
+      ],
+      "span": {
+        "s": 222,
+        "e": 317
+      }
+    },
+    {
+      "name": "Magazine",
+      "name_span": {
+        "s": 324,
+        "e": 332
+      },
+      "extends": [
+        {
+          "name": "Dated",
+          "span": {
+            "s": 341,
+            "e": 346
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "issn",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 355,
+              "e": 361
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 350,
+            "e": 369
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "HAS_PAGE",
+          "name_span": {
+            "s": 375,
+            "e": 383
+          },
+          "target": {
+            "name": "Page",
+            "span": {
+              "s": 391,
+              "e": 395
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 371,
+            "e": 395
+          }
+        }
+      ],
+      "span": {
+        "s": 319,
+        "e": 397
+      }
+    },
+    {
+      "name": "LabelBook",
+      "name_span": {
+        "s": 404,
+        "e": 413
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 420,
+              "e": 426
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 417,
+            "e": 434
+          }
+        }
+      ],
+      "span": {
+        "s": 399,
+        "e": 436
+      }
+    },
+    {
+      "name": "RelKeptAt",
+      "name_span": {
+        "s": 443,
+        "e": 452
+      },
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 459,
+              "e": 465
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 456,
+            "e": 473
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "assoc",
+          "name": "A_1",
+          "name_span": {
+            "s": 479,
+            "e": 482
+          },
+          "target": {
+            "name": "Book",
+            "span": {
+              "s": 483,
+              "e": 487
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 475,
+            "e": 487
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "A1",
+          "name_span": {
+            "s": 493,
+            "e": 495
+          },
+          "target": {
+            "name": "Book",
+            "span": {
+              "s": 497,
+              "e": 501
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 489,
+            "e": 501
+          }
+        }
+      ],
+      "span": {
+        "s": 438,
+        "e": 503
+      }
+    }
+  ]
+}

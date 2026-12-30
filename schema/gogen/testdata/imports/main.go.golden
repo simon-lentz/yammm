@@ -8,13 +8,51 @@ type County struct {
 	InRegion *EDGE_County_in_region_Region `json:"in_region"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *County) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"fips": v.Fips,
+	}
+	if v.InRegion != nil {
+		m["in_region"] = v.InRegion.raw()
+	}
+	return m
+}
+
 type Region struct {
 	Code RegionCode `json:"code"`
 	Name string     `json:"name"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Region) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"code": v.Code,
+		"name": v.Name,
+	}
+	return m
+}
+
 type EDGE_County_in_region_Region struct {
 	TargetCode RegionCode `json:"_target_code"`
+}
+
+func (v *EDGE_County_in_region_Region) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_code": v.TargetCode,
+	}
+	return m
 }
 
 type Graph struct {

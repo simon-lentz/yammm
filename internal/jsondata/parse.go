@@ -14,14 +14,20 @@ import (
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/diagnosticbuild"
 	"github.com/simon-lentz/yammm/internal/jsonstring"
+	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/internal/value"
 	"github.com/simon-lentz/yammm/location"
 )
 
 var byteOrderMark = []byte("\uFEFF")
+
+// Source is a document: ID places its diagnostics, and Name is the source name its elements' provenance records.
+type Source struct {
+	ID   location.SourceID
+	Name string
+}
 
 // Element is one object of a type's instance array. Refused reports that it holds a string the package doc's
 // Text section refuses, and a caller does not validate it. Its Properties are edited as that section states,
@@ -34,19 +40,14 @@ type Element struct {
 // Batch is the elements stated under one type name. Source is the first document that holds the name's array,
 // where a caller anchors a diagnostic that names no element.
 type Batch struct {
-	Source   location.SourceID
+	Source   Source
 	Elements []Element
 }
 
 // Parse reads data and returns its elements by type name. Every valid type name whose value is an array has
 // an entry, an empty one included. A cancelled context is checked once per top-level key, and returns the
 // types read so far beside a Fatal E_CONTEXT_CANCELLED. Concurrent calls are safe.
-func Parse(ctx context.Context, source location.SourceID, data []byte) (map[string]Batch, diagnostic.Result) {
-	return parseWith(ctx, source, data, newPositionTable(data))
-}
-
-// parseWith is [Parse] over the caller's position table, so a test can read what the positions cost.
-func parseWith(ctx context.Context, source location.SourceID, data []byte, positions *positionTable) (map[string]Batch, diagnostic.Result) {
+func Parse(ctx context.Context, from Source, data []byte) (map[string]Batch, diagnostic.Result) {
 	collector := diagnostic.NewCollector(diagnostic.NoLimit)
 	result := make(map[string]Batch)
 
@@ -54,9 +55,9 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 	// mark. A column must be counted over data, where a multibyte rune is one column.
 	trimmed := bytes.TrimPrefix(data, byteOrderMark)
 	pc := &parseContext{
-		source:    source,
+		source:    from,
 		src:       trimmed,
-		positions: positions,
+		positions: source.NewText(data),
 		bomLen:    len(data) - len(trimmed),
 	}
 	pc.buf = jsonc.ToJSON(trimmed)
@@ -124,7 +125,7 @@ func parseWith(ctx context.Context, source location.SourceID, data []byte, posit
 			if earlier, ok := result[typeName]; ok {
 				instances = append(earlier.Elements, instances...)
 			}
-			result[typeName] = Batch{Source: source, Elements: instances}
+			result[typeName] = Batch{Source: from, Elements: instances}
 		}
 		if !readable {
 			return result, collector.Result()
@@ -158,11 +159,11 @@ func (pc *parseContext) skipMember(dec *json.Decoder, collector *diagnostic.Coll
 
 // parseContext holds what a span needs.
 type parseContext struct {
-	source    location.SourceID
+	source    Source
 	src       []byte // data with its byte order mark trimmed
 	buf       []byte
 	bomLen    int
-	positions *positionTable
+	positions *source.Text
 
 	// scanElement's stack, reused between elements.
 	frames []nameFrame
@@ -170,8 +171,8 @@ type parseContext struct {
 
 // spanAt returns the point span at an offset into the decoder's buffer.
 func (pc *parseContext) spanAt(bufOffset int) location.Span {
-	pos := pc.positions.positionAt(bufOffset + pc.bomLen)
-	return location.Span{Source: pc.source, Start: pos, End: pos}
+	pos := pc.positions.Position(bufOffset + pc.bomLen)
+	return location.Span{Source: pc.source.ID, Start: pos, End: pos}
 }
 
 // readStart returns the offset of the first byte a successful read from bufOffset takes, past white space and
@@ -309,7 +310,7 @@ func parseArray(dec *json.Decoder, pc *parseContext, typeName string, collector 
 		result = append(result, Element{
 			Properties: obj,
 			Provenance: instance.NewProvenance(
-				pc.source.String(),
+				pc.source.Name,
 				path.Root.Key(typeName).Index(index),
 				elemSpan,
 			),
@@ -520,7 +521,7 @@ func (pc *parseContext) textFault(open, closing int) (diagnostic.Issue, bool) {
 
 // parseError creates an E_DATA_PARSE issue at span.
 func (pc *parseContext) parseError(span location.Span, msg, detail string) diagnostic.Issue {
-	return diagnostic.NewIssue(diagnostic.Error, clicode.DataParse, msg).
+	return diagnostic.NewIssue(diagnostic.Error, E_DATA_PARSE, msg).
 		WithSpan(span).
 		WithDetail(diagnostic.DetailKeyFormat, "json").
 		WithDetail(diagnostic.DetailKeyDetail, detail).
@@ -529,7 +530,7 @@ func (pc *parseContext) parseError(span location.Span, msg, detail string) diagn
 
 func typeTagError(span location.Span, typeName, fault string) diagnostic.Issue {
 	msg := fmt.Sprintf("invalid type name %s: %s", diagnostic.QuoteValue(typeName), fault)
-	return diagnostic.NewIssue(diagnostic.Error, clicode.InvalidTypeTag, msg).
+	return diagnostic.NewIssue(diagnostic.Error, E_INVALID_TYPE_TAG, msg).
 		WithSpan(span).
 		WithDetail(diagnostic.DetailKeyGot, typeName).
 		WithDetail(diagnostic.DetailKeyDetail, fault).

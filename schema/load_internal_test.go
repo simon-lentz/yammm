@@ -1,9 +1,7 @@
 package schema
 
 import (
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,45 +79,5 @@ func TestCaselessKey_MatchesAsTheCanonicalCaselessMatchDoes(t *testing.T) {
 		{"ạ́", "ạ́", true},
 	} {
 		assert.Equal(t, tt.match, caselessKey(fold, tt.a) == caselessKey(fold, tt.b), "%+q %+q", tt.a, tt.b)
-	}
-}
-
-// A source the registry already holds with other bytes is a loader fault, never the author's.
-func TestLoad_ARegistryCollisionIsAnInternalFault(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	mainPath, depPath := filepath.Join(dir, "main.yammm"), filepath.Join(dir, "dep.yammm")
-	mainContent := []byte("schema \"main\"\nimport \"./dep\" as dep\ntype A {\n id String primary\n}\n")
-	depContent := []byte("schema \"dep\"\ntype B {\n id String primary\n}\n")
-	for path, content := range map[string][]byte{mainPath: mainContent, depPath: depContent} {
-		require.NoError(t, os.WriteFile(path, content, 0o600))
-	}
-	mainID, err := location.SourceIDFromPath(mainPath)
-	require.NoError(t, err)
-	depID, err := location.SourceIDFromPath(depPath)
-	require.NoError(t, err)
-	for name, held := range map[string]location.SourceID{"the entry": mainID, "an import": depID} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			l := newLoader(newLoadConfig(nil))
-			l.setRoot(dir, diagnostic.ModuleRootDefault)
-			defer l.Close()
-			require.NoError(t, l.sources.registry.Register(held, []byte("other bytes")))
-			l.holdSource(mainID, mainPath, mainContent)
-			s, err := l.finish(l.loadSource(t.Context(), mainID))
-			assert.True(t, s.IsZero(), "a load that lost a source's bytes gave a schema")
-			require.ErrorIs(t, err, diagnostic.E_INTERNAL)
-			want := "register source " + held.String()
-			var internal []diagnostic.Issue
-			for issue := range l.collector.Result().Issues() {
-				if issue.Code() == diagnostic.E_INTERNAL {
-					internal = append(internal, issue)
-				}
-			}
-			if assert.Len(t, internal, 1, "%s", l.collector.Result()) {
-				assert.Equal(t, diagnostic.Fatal, internal[0].Severity())
-				assert.True(t, strings.HasPrefix(internal[0].Message(), want), "%q does not start %q", internal[0].Message(), want)
-			}
-		})
 	}
 }

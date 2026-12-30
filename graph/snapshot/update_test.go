@@ -22,7 +22,6 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -94,7 +93,7 @@ func TestUpdateMetadata_WritesWhatMarshalWrites(t *testing.T) {
 					t.Run(strings.Join([]string{snapName, formatName, seedName, metaName}, "/"), func(t *testing.T) {
 						t.Parallel()
 						data := mustMarshal(t, snap, append(slices.Clip(format), snapshot.WithMetadata(seed))...)
-						out, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(meta))
+						out, err := snapshot.UpdateMetadata(t.Context(), data, replaceMetadata(meta))
 						require.NoError(t, err)
 
 						loaded, err := snapshot.Unmarshal(t.Context(), data, s)
@@ -122,7 +121,7 @@ func TestUpdateMetadata_TheNewHashSealsTheBody(t *testing.T) {
 	ctx := t.Context()
 	s := loadSchema(t, "test")
 	out, err := snapshot.UpdateMetadata(ctx, makeSnapshotBytes(t, snapshot.WithMetadata(map[string]string{"k": "v"})),
-		yammmtest.ReplaceMetadata(map[string]string{"phase": "link"}))
+		replaceMetadata(map[string]string{"phase": "link"}))
 	require.NoError(t, err)
 	_, err = snapshot.Unmarshal(ctx, out, s)
 	require.NoError(t, err)
@@ -219,7 +218,7 @@ func TestUpdateMetadata_UpdatesASealedBodyItDoesNotDecode(t *testing.T) {
 	_, before := loadIssues(t, sealed, s)
 	require.Error(t, diagnostictest.Err(before), "Unmarshal accepted the fixture; it tests nothing")
 
-	out, err := snapshot.UpdateMetadata(ctx, sealed, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	out, err := snapshot.UpdateMetadata(ctx, sealed, replaceMetadata(map[string]string{"k": "v"}))
 	require.NoError(t, err)
 	_, after := loadIssues(t, out, s)
 	assert.Equal(t, errorCodes(before), errorCodes(after), "Unmarshal of the update")
@@ -252,7 +251,7 @@ func TestUpdateMetadata_KeepsEveryOtherHeaderMemberAsWritten(t *testing.T) {
 			t.Parallel()
 			doc := rehashDocument(t, []byte(stated.Replace(c.in)))
 			want := rehashDocument(t, []byte(stated.Replace(c.want)))
-			out, err := snapshot.UpdateMetadata(t.Context(), doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+			out, err := snapshot.UpdateMetadata(t.Context(), doc, replaceMetadata(map[string]string{"k": "v"}))
 			require.NoError(t, err)
 			assert.Equal(t, string(want), string(out))
 			header, err := snapshot.ReadHeader(t.Context(), bytes.NewReader(out))
@@ -325,7 +324,7 @@ func TestUpdateMetadata_UpdatesEveryShapeTheReadersAccept(t *testing.T) {
 			_, err := snapshot.Unmarshal(ctx, doc, s)
 			require.NoError(t, err, "the readers refuse the fixture")
 
-			out, err := snapshot.UpdateMetadata(ctx, doc, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
+			out, err := snapshot.UpdateMetadata(ctx, doc, replaceMetadata(map[string]string{"stage": "done"}))
 			require.NoError(t, err)
 			_, err = snapshot.Unmarshal(ctx, out, s)
 			require.NoError(t, err, "Unmarshal of the update")
@@ -357,7 +356,7 @@ func TestUpdateMetadata_IndentsAsMarshalWrote(t *testing.T) {
 			require.NoError(t, err)
 			want := mustMarshal(t, loaded, snapshot.WithIndent(indent))
 			for _, lead := range []string{"", " ", "\n"} {
-				got, err := snapshot.UpdateMetadata(t.Context(), rehashDocument(t, append([]byte(lead), data...)), yammmtest.ReplaceMetadata(nil))
+				got, err := snapshot.UpdateMetadata(t.Context(), rehashDocument(t, append([]byte(lead), data...)), replaceMetadata(nil))
 				require.NoError(t, err, "lead %q", lead)
 				if lead == "" {
 					assert.Equal(t, string(want), string(got), "UpdateMetadata differs from Marshal(Unmarshal(x))")
@@ -379,7 +378,7 @@ func TestUpdateMetadata_ConcurrentCallsShareTheirInput(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Go(func() {
-			outs[i], errs[i] = snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"worker": strconv.Itoa(i)}))
+			outs[i], errs[i] = snapshot.UpdateMetadata(ctx, data, replaceMetadata(map[string]string{"worker": strconv.Itoa(i)}))
 		})
 	}
 	wg.Wait()
@@ -403,7 +402,7 @@ func FuzzUpdateMetadata(f *testing.F) {
 		f.Add(fuzzSeed(f, opts...), "phase", "link")
 	}
 	f.Fuzz(func(t *testing.T, data []byte, metaKey, metaVal string) {
-		out, err := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{metaKey: metaVal}))
+		out, err := snapshot.UpdateMetadata(t.Context(), data, replaceMetadata(map[string]string{metaKey: metaVal}))
 		if err != nil {
 			return
 		}
@@ -436,10 +435,10 @@ func TestUpdateMetadata_WithIntegrityCheckFalseSealsAnUnverifiedBody(t *testing.
 	ctx := t.Context()
 	s := loadSchema(t, "test")
 	edited := editOnce(t, makeSnapshotBytes(t), `"Alice"`, `"Alicf"`)
-	_, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+	_, err := snapshot.UpdateMetadata(ctx, edited, replaceMetadata(map[string]string{"k": "v"}))
 	require.ErrorIs(t, err, snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "UpdateMetadata checking the hash")
 
-	out, err := snapshot.UpdateMetadata(ctx, edited, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
+	out, err := snapshot.UpdateMetadata(ctx, edited, replaceMetadata(map[string]string{"k": "v"}), snapshot.WithIntegrityCheck(false))
 	require.NoError(t, err)
 	assert.NoError(t, snapshot.Verify(ctx, out, s), "the new hash seals the edited body")
 }
@@ -455,7 +454,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 		t.Parallel()
 		data := mustMarshal(t, snap)
 
-		updated, readErr := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(nil))
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), data, replaceMetadata(nil))
 		require.NoError(t, readErr)
 
 		loaded, readErr := snapshot.Unmarshal(t.Context(), data, s)
@@ -471,7 +470,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			snapshot.WithCreatedAt(time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)))
 		require.NoError(t, readErr)
 
-		updated, readErr := snapshot.UpdateMetadata(t.Context(), stamped, yammmtest.ReplaceMetadata(nil))
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), stamped, replaceMetadata(nil))
 		require.NoError(t, readErr)
 
 		loaded, readErr := snapshot.Unmarshal(t.Context(), stamped, s)
@@ -491,7 +490,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 			snapshot.WithMetadata(map[string]string{"pipeline": "done"}))
 		require.NoError(t, readErr)
 
-		updated, readErr := snapshot.UpdateMetadata(t.Context(), withMeta, yammmtest.ReplaceMetadata(nil))
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), withMeta, replaceMetadata(nil))
 		require.NoError(t, readErr)
 		assert.False(t, bytes.Contains(updated, []byte("metadata")), "UpdateMetadata kept the input's metadata; it replaces the map wholesale")
 
@@ -507,7 +506,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 		t.Parallel()
 		for _, indent := range []string{"  ", "\t", "    "} {
 			data := mustMarshal(t, snap, snapshot.WithIndent(indent))
-			updated, readErr := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(nil))
+			updated, readErr := snapshot.UpdateMetadata(t.Context(), data, replaceMetadata(nil))
 			require.NoError(t, readErr, indent)
 			loaded, readErr := snapshot.Unmarshal(t.Context(), data, s)
 			require.NoError(t, readErr, indent)
@@ -521,7 +520,7 @@ func TestWireContract_UpdateMetadataMatchesReMarshal(t *testing.T) {
 		t.Parallel()
 		data := mustMarshal(t, snap)
 
-		updated, readErr := snapshot.UpdateMetadata(t.Context(), data, yammmtest.ReplaceMetadata(map[string]string{"pipeline": "done"}))
+		updated, readErr := snapshot.UpdateMetadata(t.Context(), data, replaceMetadata(map[string]string{"pipeline": "done"}))
 		require.NoError(t, readErr)
 		assert.Contains(t, string(updated), "metadata")
 
@@ -545,7 +544,7 @@ func TestUpdateMetadata_PreservesAnIntShapedBodyThatReMarshalHeals(t *testing.T)
 	intShaped := rehashDocument(t, editOnce(t, written, `"reading":2.0`, `"reading":2`))
 	require.Contains(t, string(intShaped), `"reading":2,`)
 
-	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, yammmtest.ReplaceMetadata(map[string]string{"stage": "done"}))
+	updated, readErr := snapshot.UpdateMetadata(ctx, intShaped, replaceMetadata(map[string]string{"stage": "done"}))
 	require.NoError(t, readErr)
 
 	loaded, readErr := snapshot.Unmarshal(ctx, intShaped, s)

@@ -6,6 +6,19 @@ type Type_geo__SerializedEntry struct {
 	Label string `json:"label"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Type_geo__SerializedEntry) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id":    v.ID,
+		"label": v.Label,
+	}
+	return m
+}
+
 type Graph struct {
 	Type_geo__SerializedEntry []*Type_geo__SerializedEntry `json:"SerializedEntry,omitempty"`
 }

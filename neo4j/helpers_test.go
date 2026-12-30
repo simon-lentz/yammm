@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j/dbtype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/graph"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
@@ -19,10 +19,18 @@ import (
 // loadFixture loads testdata/name.yammm.
 func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 	s, err := schema.Load(t.Context(), filepath.Join("testdata", name+".yammm"))
 	require.NoError(t, err)
 	return s
+}
+
+// typeID returns the identity of a type s declares.
+func typeID(t *testing.T, s schema.Schema, name string) schema.TypeID {
+	t.Helper()
+	ty, ok := s.Type(name)
+	require.True(t, ok, name)
+	return ty.ID()
 }
 
 func loadString(t *testing.T, src string) schema.Schema {
@@ -67,6 +75,7 @@ func date(text string) dbtype.Date {
 
 // sent compares driver values as the driver writes them: a time.Time with its offset and its location's name.
 var sent = cmp.Options{
+	cmpopts.EquateComparable(schema.TypeID{}),
 	cmp.Comparer(sameInstant),
 	cmp.Comparer(func(a, b dbtype.Date) bool { return sameInstant(time.Time(a), time.Time(b)) }),
 }

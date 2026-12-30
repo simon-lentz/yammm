@@ -105,6 +105,7 @@ func TestOrder(t *testing.T) {
 		{[]any{[]any{"a"}}, [][]string{{"a"}}, immutable.WrapSlice([]any{[]any{"a"}})},
 	}
 	assertLadder(t, value.Order, rungs)
+	assertHashAgrees(t, rungs)
 	for i, as := range rungs {
 		for _, a := range as {
 			for j, bs := range rungs {

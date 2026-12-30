@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -17,7 +17,7 @@ import (
 // no details. For a defaulted root it offers a wider one.
 func moduleRootClause(root, origin string) string {
 	if origin == diagnostic.ModuleRootDefault {
-		return defaultRootClause(root) + fmt.Sprintf("; a %s in an ancestor directory would widen resolution", moduleroot.Marker)
+		return defaultRootClause(root) + fmt.Sprintf("; a %s in an ancestor directory would widen resolution", module.Marker)
 	}
 	return rootClause(root, origin)
 }
@@ -30,7 +30,7 @@ func defaultRootClause(root string) string {
 func rootClause(root, origin string) string {
 	switch origin {
 	case diagnostic.ModuleRootDiscovered:
-		return fmt.Sprintf("module root %s, discovered from %s", root, strings.TrimSuffix(root, "/")+"/"+moduleroot.Marker)
+		return fmt.Sprintf("module root %s, discovered from %s", root, strings.TrimSuffix(root, "/")+"/"+module.Marker)
 	case diagnostic.ModuleRootDefault:
 		return defaultRootClause(root)
 	case diagnostic.ModuleRootExplicit:
@@ -54,12 +54,13 @@ func rootIdentity(root, origin string) string {
 	return root
 }
 
-// resolutionIssue is the one shape every import-resolution diagnostic takes.
-func resolutionIssue(code diagnostic.Code, root, origin, message string, imp *importDecl) diagnostic.Issue {
-	return resolutionIssueWith(code, root, origin, message, imp, moduleRootClause)
-}
-
-func resolutionIssueWith(code diagnostic.Code, root, origin, message string, imp *importDecl, clause func(root, origin string) string) diagnostic.Issue {
+// resolutionIssue is the one shape every import-resolution diagnostic takes. wider makes the message offer a wider
+// root, under which a relative path names the same file and any other path names another.
+func resolutionIssue(code diagnostic.Code, root, origin, message string, imp *importDecl, wider bool) diagnostic.Issue {
+	clause := rootClause
+	if wider {
+		clause = moduleRootClause
+	}
 	root = rootIdentity(root, origin)
 	return declarationDetails(diagnostic.NewIssue(diagnostic.Error, code, message+"; "+clause(root, origin)).
 		WithDetail(diagnostic.DetailKeyModuleRoot, root).
@@ -74,15 +75,15 @@ func declarationDetails(b *diagnostic.IssueBuilder, imp *importDecl) *diagnostic
 	return b
 }
 
+// importResolveIssue builds E_IMPORT_RESOLVE for a path that gives no source.
 func importResolveIssue(root, origin, message string, imp *importDecl) diagnostic.Issue {
-	return resolutionIssue(E_IMPORT_RESOLVE, root, origin, message, imp)
+	return resolutionIssue(E_IMPORT_RESOLVE, root, origin, message, imp, !module.IsRelative(imp.Path))
 }
 
-// importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text. No root takes such a path,
-// so the message offers none.
+// importPathRefusedIssue builds E_IMPORT_RESOLVE for a path refused on its text, which every root refuses.
 func importPathRefusedIssue(root, origin string, imp *importDecl, err error) diagnostic.Issue {
-	return resolutionIssueWith(E_IMPORT_RESOLVE, root, origin,
-		fmt.Sprintf("cannot resolve import %q: %v", imp.Path, err), imp, rootClause)
+	return resolutionIssue(E_IMPORT_RESOLVE, root, origin,
+		fmt.Sprintf("cannot resolve import %q: %v", imp.Path, err), imp, false)
 }
 
 func (r linkRefusal) reason() string {
@@ -95,28 +96,25 @@ func (r linkRefusal) reason() string {
 	return "a symbolic link on the path leads outside the module root"
 }
 
-// pathEscapeIssue builds E_PATH_ESCAPE. os.Root refuses a link with an absolute target, and a walk past its
-// link limit, under every root, so those messages offer no wider root.
+// pathEscapeIssue builds E_PATH_ESCAPE for a path that a link or its own text refuses. A path that is not relative
+// starts at the root, so a text that climbs leaves every root.
 func pathEscapeIssue(root, origin string, imp *importDecl, escape *pathEscapeError) diagnostic.Issue {
-	switch escape.link {
-	case linkAbsolute, linkTooMany:
-		return resolutionIssueWith(E_PATH_ESCAPE, root, origin,
-			fmt.Sprintf("import %q is refused: %s", imp.Path, escape.link.reason()), imp, rootClause)
-	case linkOutward:
+	relative := module.IsRelative(imp.Path)
+	if escape.link != 0 {
 		return resolutionIssue(E_PATH_ESCAPE, root, origin,
-			fmt.Sprintf("import %q is refused: %s", imp.Path, escape.link.reason()), imp)
+			fmt.Sprintf("import %q is refused: %s", imp.Path, escape.link.reason()), imp, escape.link == linkOutward || !relative)
 	}
 	which := "module root"
 	if origin == diagnostic.ModuleRootSynthetic {
 		which = "synthetic root"
 	}
 	return resolutionIssue(E_PATH_ESCAPE, root, origin,
-		fmt.Sprintf("import %q escapes the %s", imp.Path, which), imp)
+		fmt.Sprintf("import %q escapes the %s", imp.Path, which), imp, relative)
 }
 
 func importCycleIssue(root, origin string, imp *importDecl) diagnostic.Issue {
 	return resolutionIssue(E_IMPORT_CYCLE, root, origin,
-		fmt.Sprintf("import %q closes an import cycle", imp.Path), imp)
+		fmt.Sprintf("import %q closes an import cycle", imp.Path), imp, !module.IsRelative(imp.Path))
 }
 
 func (l *loader) loaderRoot() (root, origin string) {

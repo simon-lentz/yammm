@@ -20,7 +20,6 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/cli"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/neo4j"
@@ -264,7 +263,7 @@ func TestFailureResult(t *testing.T) {
 			assert.True(t, ok)
 			var want []diagnostic.Issue
 			for _, message := range c.want {
-				want = append(want, diagnostic.NewIssue(diagnostic.Error, clicode.CommandFailed, message).WithDetail("exit_code", c.exit).Build())
+				want = append(want, diagnostic.NewIssue(diagnostic.Error, cli.E_COMMAND_FAILED, message).WithDetail("exit_code", c.exit).Build())
 			}
 			assert.Equal(t, want, slices.Collect(result.Issues()))
 		})

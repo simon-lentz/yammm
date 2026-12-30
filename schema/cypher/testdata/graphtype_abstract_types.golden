@@ -1,0 +1,26 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "abstract_test__Widget",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "code",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "name",
+        "TypeExpr": "STRING",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`abstract_test__Widget` =\u003e {`id` :: STRING NOT NULL, `code` :: STRING NOT NULL, `name` :: STRING NOT NULL}) }"
+  }
+]

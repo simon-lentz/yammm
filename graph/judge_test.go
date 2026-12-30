@@ -393,35 +393,51 @@ func TestCheck_ACancelledJudgementKeepsTheVerdictsBeforeIt(t *testing.T) {
 	yammmtest.AssertCancelledCallsUnwrap(t, g.Check)
 }
 
-// panicsOnce panics at its at-th Err call.
+// panicsOnce panics at its at-th Err call and answers each later one with after.
 type panicsOnce struct {
 	context.Context //nolint:containedctx // a decorator holds the context it wraps
 	asked, at       int
+	after           error
 }
 
 func (c *panicsOnce) Err() error {
-	if c.asked++; c.asked == c.at {
+	c.asked++
+	switch {
+	case c.asked == c.at:
 		panic("a context defect")
+	case c.asked > c.at:
+		return c.after
 	}
 	return nil
 }
 
-// The validator recovers the defect.
+// The validator recovers the defect, and a cancellation after it does not hide it.
 func TestCheck_KeepsARecoveredDefectFatal(t *testing.T) {
 	t.Parallel()
 	_, g := grownGraph(t, vendors(vendor1), vendors(vendor2))
-	check := func(at int) (err error) {
+	check := func(at int, after error) (err error) {
 		defer func() { _ = recover() }()
-		return g.Check(&panicsOnce{Context: t.Context(), at: at})
+		return g.Check(&panicsOnce{Context: t.Context(), at: at, after: after})
 	}
-	recovered := 0
-	for at := 1; at < 60; at++ {
-		if err := check(at); errors.Is(err, diagnostic.E_INTERNAL) {
+	const defect = `merged root Account[["a1"]]: invariant evaluation panic: a context defect`
+	for after, want := range map[error][]string{
+		nil:              {defect},
+		context.Canceled: {"graph.Check cancelled: context canceled", defect},
+	} {
+		recovered := 0
+		for at := 1; at < 60; at++ {
+			err := check(at, after)
+			if !errors.Is(err, diagnostic.E_INTERNAL) {
+				continue
+			}
 			recovered++
-			is := onlyIssue(t, err, diagnostic.E_INTERNAL)
-			assert.Equal(t, diagnostic.Fatal, is.Severity())
-			assert.True(t, strings.HasPrefix(is.Message(), `merged root Account[["a1"]]: `), is.Message())
+			var got []string
+			for _, is := range sortedIssues(t, err) {
+				assert.Equal(t, diagnostic.Fatal, is.Severity())
+				got = append(got, is.Message())
+			}
+			assert.Equal(t, want, got)
 		}
+		assert.NotZero(t, recovered, "no context panic reached the validator's recovery, then %v", after)
 	}
-	assert.NotZero(t, recovered, "no context panic reached the validator's recovery")
 }

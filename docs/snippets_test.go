@@ -35,8 +35,11 @@ var constraintRows []map[string]any
 var indexRows []map[string]any
 var constraints []neo4j.RemoteConstraint
 var indexes []neo4j.RemoteIndex
+var plan neo4j.Plan
 var run func(string)
+var runInOneTransaction func([]string) error
 var tx interface{ Run(context.Context, string, map[string]any) (any, error) }
+var collect func(any, error) ([]map[string]any, error)
 var model struct {
 	SerializedSources func() map[string][]byte
 	SerializedEntry   string
@@ -51,6 +54,8 @@ var moduleRoot string
 var dir string
 var dtFieldNames map[schema.Property]string
 var p schema.Property
+var validator *instance.Validator
+var person interface{ RawProperties() map[string]any }
 type Person struct{}
 type Region struct{}
 `,

@@ -1,16 +1,11 @@
 package format
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/simon-lentz/yammm/internal/parse"
 )
-
-// ErrNotPreserved reports that formatting would have changed the source's tokens or comments. It is a defect
-// in the formatter, never in the input.
-var ErrNotPreserved = errors.New("format: output does not preserve the source")
 
 // preservesTokens is the formatter's postcondition: out carries the tokens and comment texts of src, whose
 // tokens are in, whitespace and a trailing comma before "]" or "{" set aside.

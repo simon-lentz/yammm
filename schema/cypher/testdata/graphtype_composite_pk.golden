@@ -1,0 +1,31 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "composite_test__Record",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "schema_id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "record_id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "name",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "value",
+        "TypeExpr": "FLOAT",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`composite_test__Record` =\u003e {`schema_id` :: STRING NOT NULL, `record_id` :: STRING NOT NULL, `name` :: STRING NOT NULL, `value` :: FLOAT}) }"
+  }
+]

@@ -11,8 +11,8 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/module"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -58,7 +58,7 @@ func writeBrokenImportTree(t *testing.T) (root, entry string) {
 
 func TestImportResolveProvenance_Default(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	_, entry := writeBrokenImportTree(t)
 
@@ -69,12 +69,12 @@ func TestImportResolveProvenance_Default(t *testing.T) {
 	assertProvenance(t, issue, details,
 		rootIdentity(t, filepath.Dir(entry)), diagnostic.ModuleRootDefault, "defaulted to the entry schema's directory")
 
-	assert.Contains(t, issue.Message(), moduleroot.Marker, "the remedy names the marker")
+	assert.Contains(t, issue.Message(), module.Marker, "the remedy names the marker")
 }
 
 func TestImportResolveProvenance_Discovered(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeBrokenImportTree(t)
 	writeMarker(t, root, "")
@@ -85,13 +85,13 @@ func TestImportResolveProvenance_Discovered(t *testing.T) {
 	issue, details := resolutionIssue(t, res, schema.E_IMPORT_RESOLVE)
 	id := rootIdentity(t, root)
 	assertProvenance(t, issue, details, id, diagnostic.ModuleRootDiscovered,
-		"; module root "+id+", discovered from "+id+"/"+moduleroot.Marker)
-	assert.True(t, strings.HasSuffix(issue.Message(), id+"/"+moduleroot.Marker), "message %q does not end with its marker", issue.Message())
+		"; module root "+id+", discovered from "+id+"/"+module.Marker)
+	assert.True(t, strings.HasSuffix(issue.Message(), id+"/"+module.Marker), "message %q does not end with its marker", issue.Message())
 }
 
 func TestImportResolveProvenance_Explicit(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeBrokenImportTree(t)
 
@@ -132,7 +132,7 @@ func TestImportResolveProvenance_None(t *testing.T) {
 
 func TestPathEscapeProvenance(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")
@@ -153,7 +153,7 @@ func TestPathEscapeProvenance(t *testing.T) {
 
 func TestImportCycleProvenance(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root := t.TempDir()
 	a := filepath.Join(root, "a.yammm")
@@ -166,6 +166,51 @@ func TestImportCycleProvenance(t *testing.T) {
 	})
 	issue, details := resolutionIssue(t, res, schema.E_IMPORT_CYCLE)
 	assertProvenance(t, issue, details, rootIdentity(t, root), diagnostic.ModuleRootExplicit, "given explicitly")
+}
+
+// The message offers a wider module root exactly where one ends the failure.
+func TestLoad_AWiderRootIsOfferedWhereItHelps(t *testing.T) {
+	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
+	for _, tc := range []struct {
+		importPath string
+		code       diagnostic.Code
+		helps      bool
+	}{
+		{"main", schema.E_IMPORT_CYCLE, true},
+		{"./main", schema.E_IMPORT_CYCLE, false},
+		{"dep", schema.E_IMPORT_RESOLVE, true},
+		{"./dep", schema.E_IMPORT_RESOLVE, false},
+		{"../dep", schema.E_PATH_ESCAPE, true},
+		{"sub/../../dep", schema.E_PATH_ESCAPE, false},
+		{"/dep", schema.E_PATH_ESCAPE, false},
+		{"linked", schema.E_PATH_ESCAPE, true},
+		{"./linked", schema.E_PATH_ESCAPE, false},
+	} {
+		t.Run(tc.importPath, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			entry := filepath.Join(root, "sub", "main.yammm")
+			writeHostPathFile(t, filepath.Join(root, "main.yammm"), "schema \"outer\"\n")
+			writeHostPathFile(t, filepath.Join(root, "dep.yammm"), "schema \"dep\"\n")
+			writeHostPathFile(t, filepath.Join(root, "linked.yammm"), "schema \"linked\"\n")
+			writeHostPathFile(t, entry, "schema \"main\"\n\nimport \""+tc.importPath+"\" as d\n")
+			if strings.Contains(tc.importPath, "linked") {
+				if err := os.Symlink(filepath.Join(root, "linked.yammm"), filepath.Join(root, "sub", "linked.yammm")); err != nil {
+					t.Skip("symlinks not supported: " + err.Error())
+				}
+			}
+			load := func(opts ...schema.Option) diagnostic.Result {
+				_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
+					return schema.Load(t.Context(), entry, append(opts, schema.WithWarnings(warn))...)
+				})
+				return res
+			}
+			issue, _ := resolutionIssue(t, load(), tc.code)
+			assert.Equal(t, tc.helps, strings.Contains(issue.Message(), "would widen resolution"), issue.Message())
+			assert.Equal(t, tc.helps, diagnostictest.Err(load(schema.WithModuleRoot(root))) == nil)
+		})
+	}
 }
 
 func TestDuplicateImport_DetailsNameBothDeclarations(t *testing.T) {

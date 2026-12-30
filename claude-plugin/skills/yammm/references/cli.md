@@ -132,25 +132,24 @@ yammm gen --to cypher schema.yammm > schema.cypher
 | ------ | ---- | ------- |
 | `go` | `--package` | Package name. Default: from the schema name |
 | `go` | `--initialisms JWT,OIDC` | More acronyms to write in upper case |
+| `go` | `--labels` | A constant for each Neo4j label and relationship type. Takes `--separator` and `--prefix` below |
 | `md` | `--no-class-diagram` | No Mermaid diagram |
 | `md` | `--no-class-members` | A diagram without member lines |
-| `cypher` | The five flags below | |
+| `cypher` | The three flags below | |
 
 A flag of another target exits 2.
 
 ## Neo4j
 
-`gen --to cypher` writes every constraint, then every index, one `;`-ended statement a line. It connects to nothing. These flags shape the DDL. Give `neo4j diff` the same values that built the database, or it reports false drift.
+`gen --to cypher` writes the script for a new database: the graph type, every constraint, then every index, one `;`-ended statement a line. It connects to nothing. These flags shape the DDL. Give `neo4j diff` the same values that built the database, or it reports false drift.
 
 | Flag | Default | Meaning |
 | ---- | ------- | ------- |
-| `--edition` | `enterprise` | `community` holds UNIQUE constraints only |
-| `--node-keys` | off | NODE KEY in place of UNIQUE and NOT NULL. Enterprise only |
-| `--type-constraints` | `all` | Properties that get a type constraint: `all`, `required` or `none` |
+| `--edition` | `enterprise` | `community` has no graph type: UNIQUE constraints and indexes only |
 | `--separator` | `__` | Between schema and type in a label |
 | `--prefix` | none | Before every label |
 
-A value of `--edition`, `--type-constraints`, `--to` or `lsp --log-level` is matched as written, in lower case.
+A value of `--edition`, `--to` or `lsp --log-level` is matched as written, in lower case.
 
 `neo4j diff` also takes the connection:
 
@@ -169,4 +168,17 @@ cypher-shell -f schema.cypher
 yammm neo4j diff --uri bolt://localhost:7687 schema.yammm
 ```
 
-`diff` applies nothing. It plans a drop for each undeclared constraint or index on the schema's labels, of a kind the schema can declare. When several schemas write one database, diff one schema that imports them all.
+`diff` applies nothing. With `--script` it writes the plan as a `cypher-shell` script, and still exits 1 when there is a change. Run that script to bring a database that exists to the schema:
+
+```bash
+yammm neo4j diff --script --uri bolt://localhost:7687 schema.yammm > plan.cypher
+cypher-shell --fail-fast -f plan.cypher
+```
+
+Read the script first. It drops what the schema does not declare: on the schema's labels, each uniqueness constraint, node key, constraint of one rule, and index of a kind a schema can declare; on its relationship types, each element and constraint of one rule. With `--edition community` it drops uniqueness constraints and indexes alone. It also drops each object that blocks a declared one, whatever its label or type, and each index that failed or whose vector settings changed, to create it again. When another object still holds a constraint's name at its create, the script creates that constraint under a free name. When several schemas write one database, diff one schema that imports them all.
+
+The script starts with `:use` and the database that `diff` read, which `cypher-shell -d` does not change. `cypher-shell` selects no database whose name holds a space, so `--script` refuses one. When a statement fails, repair the data and write the script again. Do not run the rest of the old script.
+
+A script cannot state an index that `diff` could not verify, so stderr names it. When it is still populating, wait and run `diff` again. When it does not report a vector setting, drop it and run `diff` again.
+
+When a property's type changes, the server refuses the script's `ALTER` while values of the old type are stored. First run that statement with both types, as `n :: INTEGER | FLOAT`, and convert the values. Then write the script again. A required property is `n :: INTEGER NOT NULL | FLOAT NOT NULL`. When the script drops a constraint that states the old type alone, as in a database from `yammm` 0.23 or earlier, run that `DROP` first in place of the statement.

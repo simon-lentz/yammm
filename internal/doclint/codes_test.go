@@ -17,7 +17,6 @@ import (
 func codeRules() doclint.CodeRules {
 	return doclint.CodeRules{
 		Codes:        []string{"E_KNOWN", "E_KNOWN_ONE", "W_KNOWN_WARNING"},
-		Exclude:      []string{"notes/*.md"},
 		Placeholders: []string{"E_EXAMPLE_CODE"},
 	}
 }
@@ -44,70 +43,23 @@ func TestAssertCitedCodesExist_ReportsEveryUnregisteredName(t *testing.T) {
 	yammmtest.Diff(t, doclint.CodeCitations{Comments: 8, Markdown: 14}, n)
 }
 
-func TestAssertCitedCodesExist_ReportsStaleRules(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		name         string
-		exclude      []string
-		placeholders []string
-		want         []string
-	}{
-		{
-			name:    "an exclusion shadowed by another is used, and one that matches only a file the gate skips is stale",
-			exclude: []string{"notes/excluded.md", "testdata/*.md", "go.mod"},
-			want: []string{
-				`exclusion "go.mod" matches no tracked Go, Markdown or shell file`,
-				`exclusion "testdata/*.md" matches no tracked Go, Markdown or shell file`,
-			},
-		},
-		{
-			name:         "a rule given twice is reported once",
-			exclude:      []string{"gone/*.md", "gone/*.md"},
-			placeholders: []string{"E_UNCITED", "E_KNOWN", "E_UNCITED", "E_KNOWN"},
-			want: []string{
-				"placeholder E_KNOWN is a registered code; cite it as one",
-				`exclusion "gone/*.md" matches no tracked Go, Markdown or shell file`,
-				"placeholder E_UNCITED is cited nowhere",
-			},
-		},
-		{
-			name:         "stale rules are reported in order",
-			exclude:      []string{"z/*.md", "a/*.md"},
-			placeholders: []string{"E_UNCITED_Z", "E_UNCITED_A"},
-			want: []string{
-				`exclusion "a/*.md" matches no tracked Go, Markdown or shell file`,
-				`exclusion "z/*.md" matches no tracked Go, Markdown or shell file`,
-				"placeholder E_UNCITED_A is cited nowhere",
-				"placeholder E_UNCITED_Z is cited nowhere",
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			rules := codeRules()
-			rules.Exclude = append(rules.Exclude, tt.exclude...)
-			rules.Placeholders = append(rules.Placeholders, tt.placeholders...)
-			r := &recorder{}
-			doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), rules)
-			var got []string
-			for _, m := range r.msgs {
-				if !strings.Contains(m, ": cites the diagnostic code ") {
-					got = append(got, m)
-				}
-			}
-			yammmtest.Diff(t, tt.want, got)
-		})
-	}
-}
-
-func TestAssertCitedCodesExist_RefusesAMalformedExclusion(t *testing.T) {
+func TestAssertCitedCodesExist_ReportsStalePlaceholders(t *testing.T) {
 	t.Parallel()
 	rules := codeRules()
-	rules.Exclude = append(rules.Exclude, "notes/[")
+	rules.Placeholders = append(rules.Placeholders, "E_UNCITED_Z", "E_KNOWN", "E_UNCITED_A", "E_UNCITED_Z", "E_KNOWN")
 	r := &recorder{}
-	n := doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), rules)
-	yammmtest.Diff(t, []string{`exclusion "notes/[" is not a valid pattern: syntax error in pattern`}, r.msgs)
-	yammmtest.Diff(t, doclint.CodeCitations{}, n)
+	doclint.AssertCitedCodesExist(r, materialize(t, "codefixture"), rules)
+	var got []string
+	for _, m := range r.msgs {
+		if !strings.Contains(m, ": cites the diagnostic code ") {
+			got = append(got, m)
+		}
+	}
+	yammmtest.Diff(t, []string{
+		"placeholder E_KNOWN is a registered code; cite it as one",
+		"placeholder E_UNCITED_A is cited nowhere",
+		"placeholder E_UNCITED_Z is cited nowhere",
+	}, got)
 }
 
 func TestAssertCitedCodesExist_ReadsTheFilesOnDisk(t *testing.T) {

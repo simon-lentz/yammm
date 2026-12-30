@@ -26,7 +26,7 @@ The language server also analyzes fenced yammm blocks inside markdown documents.
 | `yammm.lsp.serverPath` | `""` | Path to the `yammm` binary. If empty, uses the bundled binary. |
 | `yammm.lsp.logFile` | `""` | Path to a log file for the language server. If empty, logs to stderr. Useful for debugging. |
 | `yammm.lsp.logLevel` | `"info"` | Log level for the language server: `error`, `warn`, `info`, `debug`, or `trace`. |
-| `yammm.lsp.moduleRoot` | `""` | Override the module root for import resolution. If empty, uses the nearest `yammm.mod` above the file, else the file's directory. |
+| `yammm.lsp.moduleRoot` | `""` | Override the module root for import resolution. If empty, uses the directory of the nearest `yammm.mod` file (it can be empty) above the schema, else the schema's directory. |
 | `yammm.trace.server` | `"off"` | Trace communication between VS Code and the YAMMM language server: `off`, `messages`, or `verbose`. |
 
 Changing a `yammm.lsp` setting prompts to restart the language server. `yammm.trace.server` applies at once.

@@ -23,6 +23,28 @@ stderr 'invalid --package "documentation"'
 exec yammm gen --to go --initialisms JWT session.yammm
 stdout 'JWTToken'
 
+# The struct of a concrete type gives the map that validation reads.
+exec yammm gen --to go county.yammm
+stdout '^func \(v \*County\) RawProperties\(\) map\[string\]any \{$'
+! stdout 'LabelCounty'
+
+# --labels adds the labels and relationship types, composed as gen --to cypher composes them.
+exec yammm gen --to go --labels --module-root registry registry/a/b/entry.yammm
+stdout '^	LabelContract = "registry__Contract"$'
+stdout '^	LabelVendor   = "deplib__Vendor"$'
+stdout '^	RelSuppliedBy = "SUPPLIED_BY"$'
+exec yammm gen --to go --labels --prefix p_ --separator _x_ county.yammm
+stdout 'LabelCounty = "p_geo_x_County"'
+
+# --labels refuses a name that --to cypher refuses.
+! exec yammm gen --to go --labels --prefix 'a b' county.yammm
+! stdout .
+stderr 'E_NEO4J_INVALID_IDENTIFIER'
+! exec yammm gen --to go --labels trailing_underscore.yammm
+! stdout .
+stderr 'E_NEO4J_INVALID_IDENTIFIER'
+exec yammm gen --to go trailing_underscore.yammm
+
 # --module-root resolves module-style imports against a root other than the
 # schema's own directory, and embedded source keys are root-relative.
 exec yammm gen --to go --module-root registry registry/a/b/entry.yammm
@@ -76,6 +98,10 @@ stdout '### dep\.Vendor'
 # Per-target flag rejection covers the md target in both directions.
 ! exec yammm gen --to md --package foo county.yammm
 stderr 'flag --package applies only to --to go'
+! exec yammm gen --to md --labels county.yammm
+stderr 'flag --labels applies only to --to go'
+! exec yammm gen --to cypher --labels county.yammm
+stderr 'flag --labels applies only to --to go'
 ! exec yammm gen --to go --no-class-diagram county.yammm
 stderr 'flag --no-class-diagram applies only to --to md'
 ! exec yammm gen --to go --no-class-members county.yammm
@@ -87,6 +113,12 @@ schema "geo"
 type County {
 	fips String primary
 	name String required
+}
+-- trailing_underscore.yammm --
+schema "abc_"
+
+type T {
+	id String primary
 }
 -- session.yammm --
 schema "auth"

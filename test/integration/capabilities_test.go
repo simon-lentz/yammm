@@ -5,7 +5,6 @@ package integration
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/diagnostic"
 	n4j "github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
@@ -39,190 +37,25 @@ func requireEnterprise(t *testing.T, ctx context.Context) {
 	}
 }
 
-// [TestRelationshipConstraints_ExecuteAndReadBackInSync] covers the relationship kinds.
-func TestAllConstraintKindsExecute(t *testing.T) {
+// A query that leaves out a column would otherwise give a plan built from a partial reading.
+func TestParseConstraints_RefusesALiveRecordThatLacksAColumn(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
 	requireEnterprise(t, ctx)
 	dropAll(t, ctx)
 	t.Cleanup(func() { dropAll(t, ctx) })
 
-	a := newConfig(t, ctx, cypher.Config{NodeKeys: true})
-	s := loadRoundTripSchema(t)
-
-	constraints, res := a.Constraints(s)
-	require.NoError(t, res)
-	for _, c := range constraints {
-		run(t, ctx, c.Statement)
-	}
-	awaitIndexes(t, ctx)
-
-	emitted := map[cypher.ConstraintKind]bool{}
-	for _, c := range constraints {
-		emitted[c.Kind] = true
-	}
-	live := map[string]bool{}
-	for _, rec := range query(t, ctx, "SHOW CONSTRAINTS YIELD type") {
-		typ, _ := rec["type"].(string)
-		live[typ] = true
-	}
-	// A kind must be emitted before it is asserted live, or the server check passes for a kind no longer
-	// emitted.
-	for kind, want := range map[cypher.ConstraintKind]string{
-		cypher.ConstraintNotNull: "NODE_PROPERTY_EXISTENCE",
-		cypher.ConstraintType:    "NODE_PROPERTY_TYPE",
-		cypher.ConstraintNodeKey: "NODE_KEY",
+	applySchemaDDL(t, ctx, newConfig(t, ctx, cypher.Config{}), loadRelationshipSchema(t))
+	for missing, columns := range map[string]string{
+		"classification": "propertyType, enforcedLabel",
+		"propertyType":   "enforcedLabel, classification",
+		"enforcedLabel":  "propertyType, classification",
 	} {
-		if assert.True(t, emitted[kind], "the library emitted no %v constraint", kind) {
-			assert.True(t, live[want], "the library emitted %v but no %s constraint exists on the server", kind, want)
-		}
+		parsed, err := n4j.ParseConstraints(query(t, ctx,
+			"SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, "+columns))
+		require.ErrorContains(t, err, "reports no "+missing)
+		assert.Empty(t, parsed)
 	}
-	t.Logf("constraint kinds live on the server: %v", slices.Sorted(maps.Keys(live)))
-}
-
-// It runs on both editions by design: the primary key must be enforced as NODE KEY where the edition holds
-// one, and as UNIQUE on Community, whose server refuses a NODE KEY.
-func TestNodeKeyRequest_EnforcesPrimaryKeyOnEitherEdition(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	dropAll(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-
-	enterprise := isEnterprise(t, ctx)
-	a := newConfig(t, ctx, cypher.Config{NodeKeys: true})
-	s := loadRoundTripSchema(t)
-
-	var warnings []diagnostic.Issue
-	constraints, err := a.Constraints(s, cypher.WithWarnings(func(w diagnostic.Issue) { warnings = append(warnings, w) }))
-	require.NoError(t, err)
-
-	gotWarning := slices.ContainsFunc(warnings, func(w diagnostic.Issue) bool { return w.Code() == cypher.W_NEO4J_NODE_KEY_UNSUPPORTED })
-	assert.Equal(t, !enterprise, gotWarning, "only Community substitutes UNIQUE for NODE KEY; warnings %v", warnings)
-
-	wantKind := cypher.ConstraintNodeKey
-	if !enterprise {
-		wantKind = cypher.ConstraintUnique
-	}
-
-	var emittedPK int
-	for _, c := range constraints {
-		if c.Kind == wantKind {
-			emittedPK++
-		}
-		if !enterprise {
-			assert.NotEqual(t, cypher.ConstraintNodeKey, c.Kind, "Community cannot hold it: %s", c.Statement)
-		}
-		run(t, ctx, c.Statement)
-	}
-	awaitIndexes(t, ctx)
-
-	require.NotZero(t, emittedPK, "no %v constraint emitted: primary keys are unenforced", wantKind)
-
-	actual, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
-	require.NoError(t, err)
-	cd := planAgainst(t, a, s, actual, readIndexes(t, ctx)).Constraints
-	assert.Len(t, cd.Match, len(constraints), "drift %+v, create %+v, drop %+v", cd.Drift, cd.Create, cd.Drop)
-}
-
-// Community holds no TYPE constraint, so this runs on Enterprise alone.
-func TestTypeConstraint_PropertyTypeRoundTrips(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	dropAll(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-
-	a := newConfig(t, ctx, cypher.Config{})
-	s := loadRoundTripSchema(t)
-	applySchemaDDL(t, ctx, a, s)
-
-	desired, _ := a.Constraints(s)
-	var wantType int
-	for _, c := range desired {
-		if c.Kind == cypher.ConstraintType {
-			wantType++
-		}
-	}
-	require.NotZero(t, wantType, "the fixture emitted no TYPE constraints; this test would prove nothing")
-
-	records := query(t, ctx, n4j.ShowConstraints)
-	parsed, err := n4j.ParseConstraints(records)
-	require.NoError(t, err)
-	var withPropertyType int
-	for _, rc := range parsed {
-		if rc.Type == "NODE_PROPERTY_TYPE" && rc.PropertyType != "" {
-			withPropertyType++
-		}
-	}
-	assert.Equal(t, wantType, withPropertyType)
-
-	diff := planAgainst(t, a, s, parsed, readIndexes(t, ctx)).Constraints
-	for _, d := range diff.Drift {
-		t.Errorf("drift on a constraint the library itself applied: %s (%s)", d.Desired.Name, d.Reason)
-	}
-}
-
-func TestTypeConstraint_DriftIsDetected(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	dropAll(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-
-	a := newConfig(t, ctx, cypher.Config{})
-	s := loadRoundTripSchema(t)
-	desired, _ := a.Constraints(s)
-
-	var target cypher.Constraint
-	for _, c := range desired {
-		if c.Kind == cypher.ConstraintType && c.TypeExpr != "STRING" && len(c.Properties) == 1 {
-			target = c
-			break
-		}
-	}
-	if target.Name == "" {
-		t.Skip("no single-property non-STRING TYPE constraint in the fixture")
-	}
-	run(t, ctx, fmt.Sprintf(
-		"CREATE CONSTRAINT %s IF NOT EXISTS FOR (n:%s) REQUIRE n.%s IS :: STRING",
-		target.Name, target.LabelOrType, target.Properties[0],
-	))
-
-	parsed, err := n4j.ParseConstraints(query(t, ctx, n4j.ShowConstraints))
-	require.NoError(t, err)
-	diff := planAgainst(t, a, s, parsed, readIndexes(t, ctx)).Constraints
-	require.Len(t, diff.Drift, 1, "the schema declares %s and the database enforces STRING", target.TypeExpr)
-	t.Logf("drift reason: %s", diff.Drift[0].Reason)
-	assert.Contains(t, diff.Drift[0].Reason, target.TypeExpr)
-}
-
-func TestParseConstraints_RefusesALiveTypeRecordWithNoPropertyType(t *testing.T) {
-	ctx := context.Background()
-	driver(t)
-	requireEnterprise(t, ctx)
-	dropAll(t, ctx)
-	t.Cleanup(func() { dropAll(t, ctx) })
-
-	a := newConfig(t, ctx, cypher.Config{})
-	s := loadRoundTripSchema(t)
-	applySchemaDDL(t, ctx, a, s)
-
-	desired, _ := a.Constraints(s)
-	var typeConstraints []cypher.Constraint
-	for _, c := range desired {
-		if c.Kind == cypher.ConstraintType {
-			typeConstraints = append(typeConstraints, c)
-		}
-	}
-	if len(typeConstraints) == 0 {
-		t.Skip("no TYPE constraints in the fixture")
-	}
-
-	records := query(t, ctx,
-		"SHOW CONSTRAINTS YIELD name, type, entityType, labelsOrTypes, properties, createStatement")
-	parsed, err := n4j.ParseConstraints(records)
-	require.ErrorContains(t, err, "reports no propertyType")
-	assert.Empty(t, parsed)
 }
 
 // A single-label FULLTEXT is declarable, so the fulltext shape here is the multi-label form.
@@ -598,20 +431,20 @@ type Rev extends Base { rev String primary }
 `, "pk.yammm")
 	require.NoError(t, res)
 
-	for _, tc := range []struct {
-		name    string
-		nodeKey bool
-	}{
-		{"UNIQUE", false},
-		{"NODE KEY", true},
+	for _, tc := range []struct{ name, nodeKey string }{
+		{"UNIQUE", ""},
+		{"NODE KEY", "CREATE CONSTRAINT pk_doc FOR (n:pk__Doc) REQUIRE n.doc_id IS NODE KEY"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.nodeKey {
-				requireEnterprise(t, ctx)
-			}
 			dropAll(t, ctx)
-			a := newConfig(t, ctx, cypher.Config{NodeKeys: tc.nodeKey})
-			applySchemaDDL(t, ctx, a, s)
+			a := newConfig(t, ctx, cypher.Config{})
+			if tc.nodeKey == "" {
+				applySchemaDDL(t, ctx, a, s)
+			} else {
+				requireEnterprise(t, ctx)
+				run(t, ctx, tc.nodeKey)
+				applyPlan(t, ctx, liveDiff(t, ctx, a, s))
+			}
 
 			desired, _ := a.Indexes(s)
 			doc, _ := s.Type("Doc")
@@ -642,7 +475,7 @@ type Rev extends Base { rev String primary }
 			assert.Empty(t, diff.Drift)
 			if assert.Len(t, diff.Served, 1) {
 				assert.Equal(t, docLabel, diff.Served[0].Desired.Label)
-				assert.Equal(t, docLabel, diff.Served[0].Constraint.LabelOrType)
+				assert.Equal(t, docLabel, diff.Served[0].Constraint.Label)
 			}
 			require.Len(t, diff.Match, 1)
 			m := diff.Match[0]
@@ -657,15 +490,12 @@ type Rev extends Base { rev String primary }
 func TestConstraintNameCollision_BothAreEnforced(t *testing.T) {
 	ctx := context.Background()
 	driver(t)
-	requireEnterprise(t, ctx)
 	dropAll(t, ctx)
 	t.Cleanup(func() { dropAll(t, ctx) })
 
 	s, res := schema.LoadString(ctx, `schema "cc"
-type Item { item_id String primary
-            a_b String required }
-type Item_a { item_a_id String primary
-              b String required }
+type Item { a_id String primary }
+type Item_a { id String primary }
 `, "cc.yammm")
 	require.NoError(t, res)
 
@@ -685,13 +515,11 @@ type Item_a { item_a_id String primary
 	}
 	awaitIndexes(t, ctx)
 
-	live := len(query(t, ctx, "SHOW CONSTRAINTS YIELD name"))
-	assert.Equal(t, len(constraints), live)
-
-	t.Cleanup(func() { run(t, ctx, "MATCH (n:cc__Item_a) DETACH DELETE n") })
-	_, err := neo4jdriver.ExecuteQuery(ctx, driver(t),
-		"CREATE (n:cc__Item_a {item_a_id: 'x'})", nil, neo4jdriver.EagerResultTransformer)
-	require.Error(t, err, "Item_a.b is not NOT NULL-enforced")
+	t.Cleanup(func() { run(t, ctx, "MATCH (n:cc__Item|cc__Item_a) DETACH DELETE n") })
+	for _, create := range []string{"CREATE (:cc__Item {a_id: 'x'})", "CREATE (:cc__Item_a {id: 'x'})"} {
+		run(t, ctx, create)
+		require.ErrorContains(t, answer(t, ctx, create), "ConstraintValidationFailed", create)
+	}
 }
 
 func TestHandNamedFulltextIndex_IsClaimedByIdentity(t *testing.T) {
@@ -792,13 +620,13 @@ func TestMultiLabelFulltext_DoesNotBlockSingleLabelCreate(t *testing.T) {
 	diff := planAgainst(t, a, s, readConstraints(t, ctx), parsed).Indexes
 	assert.Len(t, diff.Match, 1)
 	assert.Empty(t, diff.Drop, "the multi-label index is excluded, not dropped")
-	lookups := 0
-	for _, ri := range parsed {
-		if ri.Type == "LOOKUP" {
-			lookups++
+	var left []string
+	for _, ri := range diff.Excluded {
+		if ri.Type != "LOOKUP" {
+			left = append(left, ri.Name)
 		}
 	}
-	assert.Equal(t, 1+lookups, diff.Excluded, "want the multi-label row and the LOOKUP rows counted")
+	assert.Equal(t, []string{"rt_multi_ft"}, left)
 }
 
 // IF NOT EXISTS answers for a name of its own kind alone: over the other kind's name the server refuses the

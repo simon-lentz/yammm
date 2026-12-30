@@ -1,5 +1,6 @@
 // Package schematest builds schema and instance values for the tests of several packages, each through a real
-// load and a real validator. Only test code imports it.
+// load and a real validator, and guards a test's disk loads against a stray module root. Only test code imports
+// it.
 package schematest
 
 import (

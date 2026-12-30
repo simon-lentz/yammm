@@ -43,10 +43,10 @@ var (
 
 	// E_INVALID_CONSTRAINT indicates a constraint definition the load refuses, or, at Warning, a minus sign
 	// before the unbounded marker, which has no effect.
-	E_INVALID_CONSTRAINT = parse.InvalidConstraint
+	E_INVALID_CONSTRAINT = parse.E_INVALID_CONSTRAINT
 
 	// E_INVALID_INVARIANT indicates an invariant's expression or message is invalid.
-	E_INVALID_INVARIANT = parse.InvalidInvariant
+	E_INVALID_INVARIANT = parse.E_INVALID_INVARIANT
 
 	// E_DUPLICATE_INVARIANT indicates a type declares one invariant message twice.
 	E_DUPLICATE_INVARIANT = diagnostic.NewCode("E_DUPLICATE_INVARIANT")
@@ -57,7 +57,7 @@ var (
 
 	// E_INVALID_NAME indicates a name the schema refuses: its format, a reserved spelling, or an invariant's
 	// read of a relation in a casing other than its declared name.
-	E_INVALID_NAME = parse.InvalidName
+	E_INVALID_NAME = parse.E_INVALID_NAME
 
 	// E_UPSTREAM_FAIL indicates an imported schema failed to compile.
 	E_UPSTREAM_FAIL = diagnostic.NewCode("E_UPSTREAM_FAIL")
@@ -126,7 +126,7 @@ var (
 
 // Syntax and import codes.
 var (
-	E_SYNTAX = parse.InvalidSyntax
+	E_SYNTAX = parse.E_SYNTAX
 
 	// E_IMPORT_RESOLVE indicates an import path could not be resolved.
 	E_IMPORT_RESOLVE = diagnostic.NewCode("E_IMPORT_RESOLVE")

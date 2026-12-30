@@ -1,0 +1,66 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "list_test__Entity",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "name",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "tags",
+        "TypeExpr": "LIST\u003cSTRING NOT NULL\u003e",
+        "Required": false
+      },
+      {
+        "Name": "scores",
+        "TypeExpr": "LIST\u003cINTEGER NOT NULL\u003e",
+        "Required": false
+      },
+      {
+        "Name": "active",
+        "TypeExpr": "BOOLEAN",
+        "Required": true
+      },
+      {
+        "Name": "ratios",
+        "TypeExpr": "LIST\u003cFLOAT NOT NULL\u003e",
+        "Required": false
+      },
+      {
+        "Name": "flags",
+        "TypeExpr": "LIST\u003cBOOLEAN NOT NULL\u003e",
+        "Required": false
+      },
+      {
+        "Name": "times",
+        "TypeExpr": "LIST\u003cZONED DATETIME NOT NULL\u003e",
+        "Required": false
+      },
+      {
+        "Name": "dates",
+        "TypeExpr": "LIST\u003cDATE NOT NULL\u003e",
+        "Required": false
+      },
+      {
+        "Name": "labels",
+        "TypeExpr": "LIST\u003cSTRING NOT NULL\u003e",
+        "Required": true
+      },
+      {
+        "Name": "embed",
+        "TypeExpr": "VECTOR\u003cFLOAT NOT NULL\u003e(3)",
+        "Required": true
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`list_test__Entity` =\u003e {`id` :: STRING NOT NULL, `name` :: STRING NOT NULL, `tags` :: LIST\u003cSTRING NOT NULL\u003e, `scores` :: LIST\u003cINTEGER NOT NULL\u003e, `active` :: BOOLEAN NOT NULL, `ratios` :: LIST\u003cFLOAT NOT NULL\u003e, `flags` :: LIST\u003cBOOLEAN NOT NULL\u003e, `times` :: LIST\u003cZONED DATETIME NOT NULL\u003e, `dates` :: LIST\u003cDATE NOT NULL\u003e, `labels` :: LIST\u003cSTRING NOT NULL\u003e NOT NULL, `embed` :: VECTOR\u003cFLOAT NOT NULL\u003e(3) NOT NULL}) }"
+  }
+]

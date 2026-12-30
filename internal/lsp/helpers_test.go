@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/internal/lsp"
+	"github.com/simon-lentz/yammm/internal/lsp/lsptest"
 	"github.com/simon-lentz/yammm/internal/lsp/lsputil"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/internal/lsp/workspace"
 )
 
@@ -174,7 +174,7 @@ func (w *wire) codes(t *testing.T, bodies ...string) []string {
 // editor is a client of the features, whose session is initialized. It records the diagnostics it is sent.
 type editor struct {
 	*session
-	testutil.NotificationCollector
+	lsptest.NotificationCollector
 	client *jrpc2.Client
 }
 

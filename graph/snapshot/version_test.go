@@ -42,11 +42,11 @@ func TestReaders_RefuseEveryVersionButTheOneWritten(t *testing.T) {
 	}
 }
 
-// A version 1 document's body has another shape, and the version alone refuses it.
-func TestUnmarshal_RefusesAnOldShapeForItsVersionAlone(t *testing.T) {
+// The body breaks the format's shape too, and the version alone refuses it.
+func TestUnmarshal_RefusesAnotherShapeForItsVersionAlone(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "test")
-	doc := fmt.Sprintf(`{"yammm_snapshot":{"version":1,"schema_name":"test","schema_source":"test://test.yammm","schema_hash":%q,"schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":["Person"],"instances":{"Person":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]},"diagnostics":{"duplicates":[],"unresolved":[{"source_type":"Person","source_key":["p1"],"relation":"EMPLOYER","target_type":"Company","target_key":["c99"],"required":true,"reason":"target_missing"}]}}`, schema.StructuralHash(s))
+	doc := fmt.Sprintf(`{"yammm_snapshot":{"version":1,"schema_name":"test","schema_hash":%q,"schema_hash_algorithm":1,"integrity_hash":"","features":[]},"types":["Person"],"instances":{"Person":[{"key":["p1"],"properties":{"id":"p1","name":"Alice"},"provenance":null}]},"diagnostics":{"duplicates":[],"unresolved":[{"source_type":"Person","source_key":["p1"],"relation":"EMPLOYER","target_type":"Company","target_key":["c99"],"required":true,"reason":"target_missing"}]}}`, schema.StructuralHash(s))
 	loaded, res := loadIssues(t, doc, s)
 	assert.True(t, loaded.IsZero(), "a refused document yields no snapshot")
 	assertOnlyUnsupportedVersion(t, res, 1, "Unmarshal")

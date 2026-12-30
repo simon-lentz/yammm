@@ -27,9 +27,9 @@ import (
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/expr"
 	"github.com/simon-lentz/yammm/internal/hostpath"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
 	"github.com/simon-lentz/yammm/internal/raceskip"
-	"github.com/simon-lentz/yammm/internal/source"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -1068,7 +1068,7 @@ func TestLoad_ALinkIsJudgedOnTheWalkTheRootTakes(t *testing.T) {
 	link(filepath.Join("..", "elsewhere"), filepath.Join(cleaned, "l"))
 	link(dep, filepath.Join(cleaned, "x.yammm"))
 	t.Run("a path the root opens cleaned", func(t *testing.T) {
-		requireOneEscape(t, load(t, cleaned, "l/../x"), "l/../x", linkRefusal, false)
+		requireOneEscape(t, load(t, cleaned, "l/../x"), "l/../x", linkRefusal, true)
 	})
 	// A chain of n links whose first leads out of its root: l.yammm to ../cN/h1.yammm, each hK.yammm to the
 	// next, the last to a file.
@@ -1760,7 +1760,7 @@ func TestModuleRoot_Recorded(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(soloSchema), 0o600))
 		// A marker in the entry file's own directory makes this assertion independent of whatever sits above
 		// the temp root.
-		require.NoError(t, os.WriteFile(filepath.Join(dir, moduleroot.Marker), nil, 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, module.Marker), nil, 0o600))
 		s, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
 			return schema.Load(ctx, path, schema.WithWarnings(warn))
 		})
@@ -2207,7 +2207,7 @@ func TestHostPath_MalformedMarkerDetailIsTheRootsIdentity(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			root := filepath.Join(t.TempDir(), row.dir)
-			writeHostPathFile(t, filepath.Join(root, moduleroot.Marker), "module example.com/thing\n")
+			writeHostPathFile(t, filepath.Join(root, module.Marker), "module example.com/thing\n")
 			entry := filepath.Join(root, "main.yammm")
 			writeHostPathFile(t, entry, mainTypeSchema)
 
@@ -2542,14 +2542,20 @@ func TestLoad_AnImportIsReadAsTheEntryIsRead(t *testing.T) {
 // under two names.
 func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
 	probe := t.TempDir()
 	writeHostPathFile(t, filepath.Join(probe, "x.yammm"), "")
 	if _, err := os.Stat(filepath.Join(probe, "X.yammm")); err != nil {
 		t.Skip("the filesystem is case-sensitive, so no other spelling finds a file")
 	}
-	for name, c := range map[string]struct{ path, typed, disk string }{
-		"a file":      {"./Common", "Common.yammm", "common.yammm"},
-		"a directory": {"./Lib/common", "Lib", "lib"},
+	for name, c := range map[string]struct {
+		path, typed, disk string
+		wider             bool // whether another module root can give the path another file
+	}{
+		"a file":                  {"./Common", "Common.yammm", "common.yammm", false},
+		"a directory":             {"./Lib/common", "Lib", "lib", false},
+		"a file from the root":    {"Common", "Common.yammm", "common.yammm", true},
+		"a directory in the root": {"Lib/common", "Lib", "lib", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2567,6 +2573,7 @@ func TestLoad_AnImportSpelledOtherThanTheDiskIsRefused(t *testing.T) {
 			for issue := range res.Issues() {
 				assert.Equal(t, 4, issue.Span().Start.Line)
 				assert.Contains(t, issue.Message(), want)
+				assert.Equal(t, c.wider, strings.Contains(issue.Message(), "would widen resolution"), issue.Message())
 			}
 		})
 	}
@@ -2682,16 +2689,106 @@ func TestLoad_AnImportIsJudgedOnTheElementsItSpells(t *testing.T) {
 	})
 }
 
+// An identity is in NFC, so two files of one NFC form are one source, and the load holds the first it reads.
+func TestLoad_AnImportOfASecondFileOfOneIdentityIsRefused(t *testing.T) {
+	t.Parallel()
+	const composed, decomposed = "caf\u00e9", "cafe\u0301"
+	held := func(typ string) string {
+		return "schema \"" + typ + "\"\n\ntype " + typ + " {\n\tid String primary\n}\n"
+	}
+	for name, c := range map[string]struct {
+		files        map[string]string
+		names, holds string    // the two files of the refusal, or none for a load that succeeds
+		apart        [2]string // the names that the filesystem must hold as two files
+	}{
+		"both in one file": {map[string]string{
+			"main.yammm":          importerOf("main", [2]string{"./" + composed, "First"}, [2]string{"./" + decomposed, "Second"}),
+			composed + ".yammm":   held("First"),
+			decomposed + ".yammm": held("Second"),
+		}, decomposed + ".yammm", composed + ".yammm", [2]string{composed, decomposed}},
+		"an ASCII name": {map[string]string{
+			"main.yammm":   importerOf("main", [2]string{"./K", "First"}, [2]string{"./\u212a", "Second"}),
+			"K.yammm":      held("First"),
+			"\u212a.yammm": held("Second"),
+		}, "\u212a.yammm", "K.yammm", [2]string{"K", "\u212a"}},
+		"the second from another file": {map[string]string{
+			"main.yammm":          importerOf("main", [2]string{"./" + decomposed, "Second"}, [2]string{"./mid", "Sitemid"}),
+			"mid.yammm":           importerOf("mid", [2]string{"./" + composed, "First"}),
+			composed + ".yammm":   held("First"),
+			decomposed + ".yammm": held("Second"),
+		}, composed + ".yammm", decomposed + ".yammm", [2]string{composed, decomposed}},
+		"two directories": {map[string]string{
+			"main.yammm":            importerOf("main", [2]string{"./" + composed + "/x", "First"}, [2]string{"./" + decomposed + "/x", "Second"}),
+			composed + "/x.yammm":   held("First"),
+			decomposed + "/x.yammm": held("Second"),
+		}, decomposed + "/x.yammm", composed + "/x.yammm", [2]string{composed, decomposed}},
+		"through a link": {map[string]string{
+			"main.yammm":            importerOf("main", [2]string{"./" + composed + "/x", "First"}, [2]string{"./link/x", "Second"}),
+			composed + "/x.yammm":   held("First"),
+			decomposed + "/x.yammm": held("Second"),
+			"link->":                decomposed,
+		}, decomposed + "/x.yammm", composed + "/x.yammm", [2]string{composed, decomposed}},
+		"a second name that names no file": {map[string]string{
+			"main.yammm":        importerOf("main", [2]string{"./" + composed, "First"}, [2]string{"./mid", "Sitemid"}),
+			"mid.yammm":         importerOf("mid", [2]string{"./" + decomposed, "First"}),
+			composed + ".yammm": held("First"),
+		}, decomposed + ".yammm", composed + ".yammm", [2]string{composed, decomposed}},
+		"one of the two alone": {map[string]string{
+			"main.yammm":          importerOf("main", [2]string{"./" + decomposed, "Second"}),
+			composed + ".yammm":   held("First"),
+			decomposed + ".yammm": held("Second"),
+		}, "", "", [2]string{composed, decomposed}},
+		"two names that differ by case": {map[string]string{
+			"main.yammm": importerOf("main", [2]string{"./K", "First"}, [2]string{"./k", "Second"}),
+			"K.yammm":    held("First"),
+			"k.yammm":    held("Second"),
+		}, "", "", [2]string{"K", "k"}},
+		"a ligature and its letters": {map[string]string{
+			"main.yammm":   importerOf("main", [2]string{"./fi", "First"}, [2]string{"./\ufb01", "Second"}),
+			"fi.yammm":     held("First"),
+			"\ufb01.yammm": held("Second"),
+		}, "", "", [2]string{"fi", "\ufb01"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for _, probe := range c.apart {
+				writeHostPathFile(t, filepath.Join(dir, probe), probe)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != len(c.apart) {
+				t.Skipf("the filesystem holds the two names as one: %v, %v", entries, err)
+			}
+			dir = sandboxTree(t, c.files)
+			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
+				return schema.Load(t.Context(), filepath.Join(dir, "main.yammm"), schema.WithWarnings(warn))
+			})
+			if c.names == "" {
+				wantCounts(t, res, nil)
+				return
+			}
+			assert.Equal(t, 1, codeCounts(res)[schema.E_IMPORT_RESOLVE], "%v", res)
+			for issue := range res.Issues() {
+				if issue.Code() != schema.E_IMPORT_RESOLVE {
+					continue
+				}
+				quoted := func(name string) string { return strconv.QuoteToASCII(filepath.Join(dir, filepath.FromSlash(name))) }
+				assert.Contains(t, issue.Message(), "it names "+quoted(c.names)+", and the load holds "+quoted(c.holds))
+				assert.NotContains(t, issue.Message(), "would widen resolution")
+			}
+		})
+	}
+}
+
 func writeMarker(t *testing.T, dir, content string) {
 	t.Helper()
-	path := filepath.Join(dir, moduleroot.Marker)
+	path := filepath.Join(dir, module.Marker)
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600), path)
 }
 
 // The import reaches outside the entry directory, so without discovery this load fails.
 func TestLoad_DiscoversMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeModuleTree(t)
 	writeMarker(t, root, "# project root\n")
@@ -2704,7 +2801,7 @@ func TestLoad_DiscoversMarker(t *testing.T) {
 // The entry directory is the module root when no marker stands above it.
 func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "solo.yammm")
@@ -2718,7 +2815,7 @@ func TestLoad_NoMarkerKeepsTheEntryDirectory(t *testing.T) {
 // The severity is Error, not Fatal: the marker is user content that its author corrects.
 func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeModuleTree(t)
 	writeMarker(t, root, "module example.com/thing\n")
@@ -2749,7 +2846,7 @@ func TestLoad_MalformedMarkerFailsTheLoad(t *testing.T) {
 // broken one included.
 func TestLoad_ExplicitRootDoesNotReadTheMarker(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root, entry := writeModuleTree(t)
 	writeMarker(t, root, "definitely not a comment\n")
@@ -2780,7 +2877,7 @@ const backslashRule = "an import path separates its segments with / and holds no
 // A backslash reaches the path only through an escape, so every row writes one.
 func TestImportPath_BackslashIsRefused(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct {
 		name       string
@@ -2825,7 +2922,7 @@ func TestImportPath_BackslashRefusalIsLoadBearing(t *testing.T) {
 		t.Skip("a backslash is a path separator on Windows, so a\\b.yammm is not one file name")
 	}
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, `a\b.yammm`),
@@ -2881,7 +2978,7 @@ func writeImportRows(t *testing.T, root string, names ...string) {
 // The dotfile or the sibling file the extension rule would reach is present.
 func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct{ name, entry, importPath string }{
 		{"empty", "main.yammm", ""},
@@ -2919,7 +3016,7 @@ func TestImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 // The path ends in no file name, so it is refused whatever the disk holds beside it.
 func TestImportPath_ATrailingSeparatorNamesNoFile(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	for _, importPath := range []string{"sub/b/", "sub/b//", "sub/b.yammm/", "./sub/b/", "./sub/b//", "./sub/b.yammm/"} {
 		t.Run(importPath, func(t *testing.T) {
@@ -2972,7 +3069,7 @@ func TestLoadSources_APathOfSeparatorsBindsNoSourceKey(t *testing.T) {
 // root.
 func TestImportPath_SpellingTheRootEscapes(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	rows := []struct{ name, importPath string }{
 		{"the root", "../z"},
@@ -3020,7 +3117,7 @@ func TestSyntheticImportPath_APathNamingNoFileIsRefused(t *testing.T) {
 // Windows answers the open as a missing path, so the loader judges the first element above it that exists.
 func TestImportPath_UnderARegularFileIsNotADirectory(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	for _, importPath := range []string{"./plain/dep", "plain/dep", "./plain/deeper/dep"} {
 		t.Run(importPath, func(t *testing.T) {
@@ -3140,7 +3237,7 @@ var elementRuleRows = []struct {
 
 func TestImportPath_TheWindowsElementRuleHoldsOnEveryHost(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 	for _, row := range elementRuleRows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
@@ -3195,8 +3292,8 @@ const mainImportHead = "schema \"main\"\n\nimport \""
 // No root takes a path refused on its text, so a defaulted root's message offers no wider one.
 func TestImportPath_ARefusedPathDerivesNoAlias(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
-	for _, pair := range [][2]string{{"./x/nul", "./y/nul"}, {"./a:x/lib", "./b:x/lib"}, {"./x./lib", "./y./lib"}, {"./nul", "./nul"}} {
+	schematest.RequireNoModuleRoot(t)
+	for _, pair := range [][2]string{{"./x/nul", "./y/nul"}, {"./a:x/lib", "./b:x/lib"}, {"./x./lib", "./y./lib"}, {"./nul", "./nul"}, {"x/nul", "y/nul"}, {"a:x/lib", "b:x/lib"}} {
 		t.Run(pair[0], func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -3244,7 +3341,7 @@ func TestImportPath_ANameLongerThanTheHostAllowsNamesNoFile(t *testing.T) {
 func TestImportPath_AReferenceThroughARefusedPathsAliasDefers(t *testing.T) {
 	t.Parallel()
 	const aExtendsMissing = "type A extends nul.Missing {\n\tid String primary\n}\n"
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 	codes := func(res diagnostic.Result) map[diagnostic.Code]int {
 		got := make(map[diagnostic.Code]int)
 		for issue := range res.Issues() {
@@ -3623,7 +3720,7 @@ func sortIssueSites(sites []issueSite) {
 func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 	t.Parallel()
 	const aAHead = "schema \"a\"\n\nimport \"./b\" as b\n\ntype A {\n\tid String primary\n\t--> USES (one) b.B\n}\n"
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 
 	type site struct {
 		code diagnostic.Code
@@ -3693,7 +3790,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 			}
 
 			_, res := diagnostictest.Capture(t, func(warn func(diagnostic.Issue)) (schema.Schema, error) {
-				return schema.Load(t.Context(), filepath.Join(root, row.entry), schema.WithModuleRoot(root), schema.WithWarnings(warn))
+				return schema.Load(t.Context(), filepath.Join(root, row.entry), schema.WithWarnings(warn))
 			})
 
 			fileID := func(name string) location.SourceID {
@@ -3711,6 +3808,7 @@ func TestImportCycle_ReportedOnTheClosingImport(t *testing.T) {
 				if issue.Code() != schema.E_IMPORT_CYCLE {
 					continue
 				}
+				assert.NotContains(t, issue.Message(), "would widen")
 				for name := range row.files {
 					assert.NotContains(t, issue.Message(), name, "E_IMPORT_CYCLE names a source file")
 				}
@@ -4351,7 +4449,7 @@ func TestSyntheticImportKey_IsTheLoadersLookup(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := source.SyntheticImportKey(tc.importer, tc.imp)
+			got, err := module.SyntheticImportKey(tc.importer, tc.imp)
 			if tc.want == "" {
 				require.Error(t, err, "SyntheticImportKey = %q, want an error", got)
 			} else {
@@ -5075,7 +5173,7 @@ func TestSyntheticIdentity_EveryDoorRefusesACharacterThatDoesNotPrint(t *testing
 		require.Error(t, diagnostictest.Err(res), "LoadString name %q", bad)
 		assert.Contains(t, firstError(res), doesNotPrint, "LoadString name %q", bad)
 		// A control character is refused on the import path's text, before the key it would make is judged.
-		_, err := source.SyntheticImportKey("main.yammm", "./a"+bad+"b")
+		_, err := module.SyntheticImportKey("main.yammm", "./a"+bad+"b")
 		if first, _ := utf8.DecodeRuneInString(bad); unicode.IsControl(first) {
 			require.ErrorContains(t, err, "control character", "SyntheticImportKey %q", bad)
 		} else {
@@ -5546,8 +5644,6 @@ type Base {
 `,
 }
 
-// No public entry point seals a schema carrying a dangling qualified reference, which the adapter and
-// instance layers rely on.
 func TestDanglingQualifiedReference_UnreachableThroughEveryEntryPoint(t *testing.T) {
 	t.Parallel()
 

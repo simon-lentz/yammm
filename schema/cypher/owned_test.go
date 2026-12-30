@@ -22,15 +22,15 @@ func TestOwnership_HoldsEveryEmittedLabelAndType(t *testing.T) {
 				assert.Equal(t, idx.Label, got, "%s: an index on an unowned label", fixture)
 				assert.True(t, strings.HasPrefix(idx.Label, c.LabelPrefix+"index_test"+c.LabelSeparator), idx.Label)
 			}
-			constraints, _ := constraintsOf(t, c, s)
-			assert.NotEmpty(t, constraints)
-			for _, con := range constraints {
-				entity := "NODE"
-				if con.Kind.OnRelationship() {
-					entity = "RELATIONSHIP"
-				}
-				got, _ := owned.Lookup(entity, []string{con.LabelOrType})
-				assert.Equal(t, con.LabelOrType, got, "%s: a %s constraint on an unowned name", fixture, con.Kind)
+			elements, _ := graphTypeOf(t, c, s)
+			assert.NotEmpty(t, elements)
+			for _, e := range elements {
+				got, _ := owned.Lookup(e.EntityType, []string{e.LabelOrType})
+				assert.Equal(t, e.LabelOrType, got, "%s: a %s element on an unowned name", fixture, e.EntityType)
+			}
+			for _, con := range constraintsOf(t, c, s) {
+				got, _ := owned.Lookup("NODE", []string{con.Label})
+				assert.Equal(t, con.Label, got, "%s: a constraint on an unowned label", fixture)
 			}
 		}
 	}

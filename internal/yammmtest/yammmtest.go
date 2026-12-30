@@ -11,7 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/*.golden files with current output")
+var update = flag.Bool("update", false, "rewrite the golden files with current output")
 
 // Update reports whether the test binary was invoked with -update, so another regeneration mechanism can
 // share the flag.
@@ -21,7 +21,12 @@ func Update() bool { return *update }
 // rewriting the file when -update is set. A mismatch reports a (-want +got) diff.
 func Golden(tb testing.TB, name string, got []byte) {
 	tb.Helper()
-	path := filepath.Join("testdata", name+".golden")
+	GoldenFile(tb, filepath.Join("testdata", name+".golden"), got)
+}
+
+// GoldenFile is [Golden] for the file at path, for a golden that a test package compiles.
+func GoldenFile(tb testing.TB, path string, got []byte) {
+	tb.Helper()
 	if *update {
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			tb.Fatalf("yammmtest.Golden: create %s: %v", filepath.Dir(path), err)
@@ -38,7 +43,7 @@ func Golden(tb testing.TB, name string, got []byte) {
 		return
 	}
 	if d := cmp.Diff(string(want), string(got)); d != "" {
-		tb.Errorf("yammmtest.Golden: %s mismatch (-want +got):\n%s", name, d)
+		tb.Errorf("yammmtest.Golden: %s mismatch (-want +got):\n%s", path, d)
 	}
 }
 

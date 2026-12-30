@@ -19,8 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/simon-lentz/yammm/internal/moduleroot"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
@@ -34,13 +33,13 @@ var fixtures = []string{
 	"shared_edge", "temporal", "temporal_edge", "temporal_list",
 	"imports/collision_main", "imports/contested_main", "imports/diamond_main", "imports/entry_shadow_main",
 	"imports/inherit_main", "imports/main", "imports/qualified_name_main", "imports/rel_main",
-	"imports/tagform_collision_main", "imports/temporal_main", "modroot/entry",
+	"imports/tagform_collision_main", "imports/temporal_main", "labels", "library", "modroot/entry",
 }
 
 // loadFixture loads testdata/name.yammm. The entry of modroot lies below its module root.
 func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 	if name == "modroot/entry" {
 		root := filepath.Join("testdata", "modroot")
 		s, err := schema.Load(t.Context(), filepath.Join(root, "a", "b", "entry.yammm"), schema.WithModuleRoot(root))
@@ -126,14 +125,15 @@ func assertOutline(t *testing.T, s schema.Schema, want string, opts ...gogen.Opt
 }
 
 // outline writes each import, type, constant and method of src on a line, in file order, and a struct's field as its name,
-// its type and its json tag. It leaves out Graph, the embedded store and the Date codec's helpers.
+// its type and its json tag. It leaves out Graph, the embedded store, the Date codec's helpers and the methods that
+// return a property map.
 func outline(t *testing.T, src []byte) string {
 	t.Helper()
 	var lines []string
 	for _, decl := range parseGenerated(t, src).Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			if d.Recv != nil {
+			if d.Recv != nil && d.Name.Name != "RawProperties" && d.Name.Name != "raw" {
 				lines = append(lines, fmt.Sprintf("func (%s) %s", types.ExprString(d.Recv.List[0].Type), d.Name))
 			}
 		case *ast.GenDecl:
@@ -153,8 +153,11 @@ func outlineOf(t *testing.T, spec ast.Spec) string {
 	case *ast.ImportSpec:
 		return "import " + s.Path.Value
 	case *ast.ValueSpec:
-		if s.Type == nil || s.Names[0].Name == "serializedSources" {
+		if name := s.Names[0].Name; name == "serializedSources" || name == "SerializedEntry" || name == "SchemaHash" {
 			return ""
+		}
+		if s.Type == nil {
+			return fmt.Sprintf("const %s = %s", s.Names[0], types.ExprString(s.Values[0]))
 		}
 		return fmt.Sprintf("const %s %s = %s", s.Names[0], types.ExprString(s.Type), types.ExprString(s.Values[0]))
 	case *ast.TypeSpec:

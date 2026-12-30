@@ -66,7 +66,7 @@ func TestParse_ExpressionNestsAtMostMaxNestingLevels(t *testing.T) {
 			src := invariant(e)
 			_, issues := parseString(src)
 			require.Equal(t, []string{expressionTooDeep}, messages(issues))
-			assert.Equal(t, parse.InvalidSyntax, issues[0].Code())
+			assert.Equal(t, parse.E_SYNTAX, issues[0].Code())
 			assert.Equal(t, shape.refusedAt(e), issues[0].Span().Start.Offset-strings.Index(src, e))
 		})
 	}

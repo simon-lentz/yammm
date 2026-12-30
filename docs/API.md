@@ -8,7 +8,7 @@ A call that can fail returns `(T, error)`, or an `error` alone when it has no va
 
 **A failure is a `*diagnostic.ResultError`.** A call that judges its input returns every Fatal and Error issue it drew as one `*diagnostic.ResultError`. Any other failure is a plain error with no diagnostic code, such as:
 
-- an option the call does not take, or an option, a `cypher.Edition` or a `cypher.TypeConstraints` outside its domain
+- an option the call does not take, or an option or a `cypher.Edition` outside its domain
 - a value or a snapshot that `neo4j` refuses, such as `neo4j.ErrUnrepresentable`
 - a failure of a call that draws no issues, such as `neo4j.CoerceParams`
 
@@ -71,7 +71,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 | `UUID` | `string` or `uuid.UUID` | lower-case hyphenated text | that text | `string` |
 | `Timestamp` | RFC 3339 text or `time.Time` | RFC 3339 text with its fraction and offset | `ZONED DATETIME` at that offset | `time.Time` |
 | `Date` | `2006-01-02` text or `time.Time` | `2006-01-02` text | `DATE` | a generated `Date` |
-| `Vector` | a slice of numbers | a list of `float64` | `[]float64` | `[]float64` |
+| `Vector` | a slice of numbers | a list of `float64` | `VECTOR` of 64-bit floats | `[]float64` |
 | `List` | a slice | a list of stored elements | a typed slice | a slice |
 
 - A named type over a string, a bool or a number is read as its base value.
@@ -82,6 +82,7 @@ Both reads pass through any number of `%w` tags and through `errors.Join`.
 - **Absent is not empty.** nil, a nil slice, a nil map and a nil `immutable` container are read as a member left out. `[]any{}` is an empty list.
 - Every primary-key kind stores text, so each component of a key in a `.ys` document is a string.
 - A `List` whose element is a `List` or a `Vector` passes the validator and the `.ys` format. `schema/cypher` and `neo4j` refuse it, since Neo4j has no nested collection type.
+- `schema/cypher` and `neo4j` also refuse a `Vector` past 4,096 numbers, the most that Neo4j stores.
 - `neo4j` refuses a `Timestamp` at a UTC offset past 18 hours, which the validator accepts.
 
 ## Loading Schemas
@@ -134,7 +135,7 @@ A `.ys` document names a type by schema name and type name, not by path. So it r
 
 ## Instance Validation
 
-Package `instance` turns Go data into validated instances. A `RawInstance` holds one `map[string]any`, keyed by property name and by relation name in lower case. The map can come from decoded JSON, from your own code, or from `instance.BuilderFor`, which checks names as you add them.
+Package `instance` turns Go data into validated instances. A `RawInstance` holds one `map[string]any`, keyed by property name and by relation name in lower case. The map can come from JSON decoded with `UseNumber`, from your own code, or from `instance.BuilderFor`, which checks names as you add them.
 
 ```go
 v := instance.NewValidator(s)
@@ -151,14 +152,7 @@ if err != nil {
 
 The validator judges one instance at a time: its names, values, invariants and composed children. It does not look for an association's target. The graph does that.
 
-A data document, as `yammm check` reads it, is an object that maps each type name to an array of instances:
-
-```json
-{
-  "Person": [{ "id": "p1", "name": "Alice" }],
-  "Car": [{ "vin": "ABC123", "owner": { "_target_id": "p1" } }]
-}
-```
+The [README](../README.md#cli) shows the JSON document that `yammm check` reads.
 
 ## Graph Construction
 
@@ -257,21 +251,38 @@ if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 }
 ```
 
+A `Result` logs as its counts, the count of each code and at most five messages, the most severe first. So a call that draws thousands of warnings logs one short record:
+
+```go
+warnings := diagnostic.NewCollector(100)
+s, err := schema.Load(ctx, "schema.yammm", schema.WithWarnings(warnings.Collect))
+if r := warnings.Result(); r.HasWarnings() {
+    logger.Warn("load", slog.Any("diagnostic", r))
+}
+```
+
 Package `location` defines the source identities, positions and spans that issues hold. Package `instance/path` builds and formats the paths. Package `immutable` defines the containers that instances and snapshots return.
 
 ## Neo4j DDL and Mapping
 
-Package `schema/cypher` maps a schema to Neo4j: the label of each type, and the constraint and index statements. It returns Cypher text and imports no driver.
+Package `schema/cypher` maps a schema to Neo4j: the label of each type, and the statements for the graph type, the constraints and the indexes. It returns Cypher text and imports no driver.
 
 ```go
-c := cypher.Config{Edition: cypher.Community, LabelPrefix: "app_"}
-constraints, err := c.Constraints(s, cypher.WithWarnings(onWarning))
+c := cypher.Config{LabelPrefix: "app_"}
+elements, err := c.GraphType(s, cypher.WithWarnings(onWarning)) // none on cypher.Community
+if err != nil {
+    return fmt.Errorf("graph type: %w", err)
+}
+constraints, err := c.Constraints(s)
 if err != nil {
     return fmt.Errorf("constraints: %w", err)
 }
 indexes, err := c.Indexes(s)
 if err != nil {
     return fmt.Errorf("indexes: %w", err)
+}
+for _, e := range elements { // in this order
+    run(e.Statement)
 }
 for _, k := range constraints { // every constraint before any index
     run(k.Statement)
@@ -281,13 +292,15 @@ for _, ix := range indexes {
 }
 ```
 
-Pass one `cypher.Config` to the DDL, the write path and the diff. Under another label setting, the diff does not recognise the database's objects and a write creates new nodes.
+These statements provision a new database. For one that holds a graph type or constraints, run the plan of `neo4j.Diff`.
 
-Pass one schema that describes the whole database. A relationship type carries no schema name, so two schemas that declare one relation name share its constraints. When several schemas write a database, pass a schema that imports all of them.
+Pass one `cypher.Config` to the DDL, the write path and the diff. Under another label setting, a write creates new nodes, and a plan changes the ends of your relationship types to the new labels.
+
+Pass one schema that describes the whole database. A relationship type carries no schema name, so two schemas that declare one relation name share its element. When several schemas write a database, pass a schema that imports all of them.
 
 ## Neo4j Write Path and Diff
 
-Package `neo4j` builds the queries that write a snapshot, and plans the changes that bring a database's constraints and indexes to a schema. It opens no connection. The caller runs each statement with its own driver.
+Package `neo4j` builds the queries that write a snapshot, and plans the changes that bring a database's graph type, constraints and indexes to a schema. It opens no connection. The caller runs each statement with its own driver.
 
 ```go
 nodes, err := neo4j.NodeQueries(ctx, c, snap)
@@ -302,11 +315,23 @@ for _, q := range nodes { // in this order, in one transaction
     tx.Run(ctx, q.Statement, q.Params)
 }
 for _, q := range edges {
-    tx.Run(ctx, q.Statement, q.Params)
+    records, err := collect(tx.Run(ctx, q.Statement, q.Params)) // each from Record.AsMap()
+    if err != nil {
+        return fmt.Errorf("%s edges: %w", q.RelationType, err)
+    }
+    result, err := q.ParseResult(records)
+    if err != nil {
+        return fmt.Errorf("%s edges: %w", q.RelationType, err)
+    }
+    fmt.Println(q.RelationType, result.Written, result.Missing, result.Refused)
 }
 ```
 
 A write adds and updates. It deletes nothing except the composed children of the roots it writes, which it replaces. The package doc's Write Surface section states how to detect a row that matched nothing.
+
+An edge query draws no error for an edge that it does not write, so read each result. `Missing` counts the edges with an end that is not stored. `Refused` holds the edges that would give their source a second target of a `(one)` association. The package doc's Edge Results section states how to move such a source.
+
+`neo4j.UnresolvedEdgeQueries` writes the edges whose target is in another snapshot. Run its queries after the nodes of that snapshot. `neo4j.CardinalityQuery` returns the statement that counts the sources with more than one edge of a `(one)` association, for a database that other programs write too.
 
 When you write your own Cypher, pass its parameters through `neo4j.CoerceParams`, keys included. A `Date` key sent as a string matches no stored `DATE`, so a `MERGE` creates a second node.
 
@@ -325,19 +350,25 @@ if err != nil {
 }
 ```
 
-### Constraint and Index Diffing
+### Diffing and Applying a Plan
 
 ```go
 plan, err := neo4j.Diff(c, s, constraints, indexes, neo4j.WithWarnings(onWarning))
 if err != nil {
     return fmt.Errorf("diff: %w", err)
 }
-cs, ix := plan.Constraints, plan.Indexes
-inSync := len(cs.Drift)+len(cs.Create)+len(cs.Drop) == 0 &&
+gt, cs, ix := plan.GraphType, plan.Constraints, plan.Indexes
+inSync := len(gt.Drift)+len(gt.Create)+len(gt.Drop) == 0 &&
+    len(cs.Drift)+len(cs.Create)+len(cs.Drop) == 0 &&
     len(ix.Drift)+len(ix.Create)+len(ix.Drop)+len(ix.Unverified) == 0
+for _, statements := range plan.Transactions() {
+    if err := runInOneTransaction(statements); err != nil {
+        return fmt.Errorf("apply: %w", err)
+    }
+}
 ```
 
-Apply a plan whole, in the order of the package doc's Applying a Plan section: every drop, then every constraint, then every index. Each side can need a drop on the other side, so half a plan may not converge.
+Apply a plan whole, since each part can need a drop in another. When a transaction fails, make the plan again. The package doc's Applying a Plan section states what the data must hold first, and how to change a property's type or rename a type.
 
 ## Go Source Generation
 
@@ -357,7 +388,15 @@ s, err := schema.LoadSourcesWithEntry(ctx,
 
 `model.SchemaHash` is the schema's structural hash, so it does not change with an annotation or a comment. A test that compares hashes cannot see all stale code. Regenerate the file and compare its bytes.
 
-The validator takes a generated struct only as decoded JSON. In a hand-built map, pass a generated `Date` as its `.Time`.
+The struct of a concrete type has a `RawProperties` method, whose map the validator reads. So a program that builds its instances in Go encodes no JSON:
+
+```go
+valid, err := validator.ValidateOne(ctx, "Person", instance.RawInstance{Properties: person.RawProperties()})
+```
+
+The validator refuses the struct itself. In a hand-built map, pass a generated `Date` as its `.Time`.
+
+`gogen.WithLabels(c.Label)` adds a constant for each Neo4j label and relationship type, such as `LabelPerson` and `RelWorksAt`. `c` is the `cypher.Config` that the graph is written with.
 
 ## Markdown Documentation Generation
 
@@ -386,17 +425,27 @@ A file that does not parse is refused and left as it is. A file that parses and 
 
 ## Versioning Policy
 
-Each release states its changes in a GitHub release note, written once at the tag. `docs/VERSIONING.md` at tag `v0.21.1` holds the notes of earlier releases.
+Each release states its changes in a GitHub release note, written once at the tag.
 
 ### Scope
 
-One semver tag covers five surfaces. Each has its own rules for a version bump:
+One semver tag covers seven surfaces. Each has its own rules for a version bump:
 
-1. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`.
-2. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `graph/snapshot` reads. The header states the format's own version, currently `4`.
-3. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
-4. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
-5. **Command line**: the `yammm` command's commands, operands, flags and exit codes, and the documents it writes.
+1. **Schema language**: which schemas load, and which data is valid under each, as [SPEC.md](SPEC.md) states them.
+2. **Go API**: every exported name, struct field and option, its signature and its documented behavior, in each package of the module outside `internal/`. A diagnostic code, a detail key and the failure that SPEC.md gives a code are part of it.
+3. **`.ys` wire format**: the documents that `snapshot.Marshal` and `snapshot.UpdateMetadata` write, and that every read call of `graph/snapshot` reads. The header states the format's own version, currently `4`.
+4. **Neo4j graph**: the labels, keys, stored types, constraints and indexes that `schema/cypher` and `neo4j` give a schema under a `cypher.Config`.
+5. **Generated Go**: the source that `gogen.Marshal` emits for a schema and options.
+6. **Emitted Markdown**: the document that `markdown.Marshal` emits for a schema and options.
+7. **Command line**: the `yammm` command's commands, operands, flags, environment variables and exit codes, the codes that it alone reports, and the documents it writes.
+
+A change is Breaking when it needs a major release after `v1.0.0`. Each release note names its Breaking changes, before `v1.0.0` too.
+
+### Supported versions
+
+`go.mod` states the oldest Go version, and the package doc of `schema/cypher` states the oldest Neo4j server. A minor release can raise either, before and after `v1.0.0`. A patch release can raise only the patch number of the Go version.
+
+The effects of such a raise are not Breaking. The release note names the raise and each effect, such as newer Unicode tables behind a `Pattern`.
 
 ### Pre-1.0 policy (current)
 
@@ -412,10 +461,9 @@ A minor release may make these changes:
   - implements an interface that gains the method
   - depends on how a type prints or encodes, when the type gains a `String` or a `MarshalJSON` method
 - **Subtractive and breaking API changes**: the removal of an exported name, or a break of its signature, name or type. All of these conditions hold:
-  - No known consumer refers to the name. Or each one that does pins an older release, and its migration is tracked as that consumer's backlog item.
-  - The release note documents the change.
+  - No known consumer depends on what changes. Or each one that does pins an older release, and its migration is tracked as that consumer's backlog item.
   - The release note lists every removed, renamed and re-signed name.
-- **Behavior tightenings**: a correctness-preserving narrowing, such as a call that returned an error and now does nothing for input equivalent to the stored state. The release note states the contract change.
+- **Behavior changes**: an unchanged name that no longer does what its doc stated, such as a call that refuses more input or a `String` method that writes another text. The release note states the old behavior and the new one.
 - **Wire-format additions**: a new optional header or instance field, written under `omitempty`, whose absence in an older reader loses no data silently. An older reader skips the field, `snapshot.UpdateMetadata` keeps a header field it does not know, and a newer reader reads a missing one as its zero value. A new `features` entry or a new top-level key is not an addition, since older readers refuse it.
 - **Wire-format narrowings**: a refusal of a record that an earlier release wrote at the same version, where a read would lose the record silently. The release note names the record.
 - **Wire-format version bumps**, under the next section's rules.
@@ -440,6 +488,47 @@ A patch release may make these changes:
 
 A patch release never removes or renames an exported name, changes a signature, tightens documented behavior or changes the wire format. Each of those needs at least a minor release.
 
+### Schema-language surface
+
+#### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
+
+- A refusal of a schema that loaded, unless SPEC.md at the last tag refused it. A new reserved word is such a refusal.
+- A change to which data is valid under an unchanged schema, or to the value that validation stores. A correction (below) is not one.
+- A change to the structural hash of an unchanged schema. It raises `schema.StructuralHashVersion`, and each call that reads a `.ys` document's body refuses one of another hash version.
+
+#### Additive / behavioral (minor or patch, release-noted)
+
+- A schema that was refused now loads, through new syntax, a new data type, a new built-in function, a new annotation or a raised limit. Each is a minor release.
+- A new data type reserves no name. In a schema that declares a type of that name, the declaration keeps its meaning.
+- A correction that makes yammm do what SPEC.md at the last tag states. The release note names the schemas or the data that it affects. A correction that refuses what was accepted is a minor release.
+
+#### Explicitly uncommitted
+
+- How many issues one refused schema or value draws, beyond at least one failure.
+
+### Neo4j-graph surface (`schema/cypher`, `neo4j`)
+
+These rules hold for an unchanged schema and `cypher.Config`, since a database outlives the release that wrote it. For a Breaking change, the release note states how to move a database that holds the old form.
+
+#### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
+
+- A change to a label, a relationship type or a property key.
+- A change to the Neo4j type or the value that a write stores.
+- A change to the form of a part node's `_composed_key`.
+- A change to what a write removes, replaces or keeps.
+- A refusal of a schema or a value that the last release wrote.
+- An element of the graph type, a constraint or an index that is added, removed or given another rule. `yammm neo4j diff` then exits 1 for a database that was in sync.
+
+#### Additive / behavioral (minor or patch, release-noted)
+
+- A constraint or an index that is renamed. `neo4j.Diff` pairs by definition, so its plan for a database that holds the old name is empty.
+- A new kind of constraint or index that a schema can declare. It is a minor release. `neo4j.Diff` can then list an undeclared object of that kind as a `Drop`, where it listed the object in `Excluded`.
+
+#### Explicitly uncommitted
+
+- The text of a statement, beyond its parameters, the columns it returns and its effect on the database.
+- How a write divides its rows among queries, beyond the order that the package doc of `neo4j` states and the chunk options.
+
 ### Generated-output surface (`schema/gogen`)
 
 Generated Go is byte-identical when all of these are unchanged: the schema and the name it is loaded under, the options, the module root, the yammm version and the Go release that builds the generator.
@@ -448,8 +537,8 @@ The module root is an input because the keys of `SerializedSources` and `Seriali
 
 #### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
 
-- A renamed or removed package clause or exported identifier for an unchanged schema. The identifiers are the names of structs, fields, data types, enums and their constants, `EDGE_` structs and `Graph` fields, and `SerializedSources`, `SerializedEntry` and `SchemaHash`.
-- A change to the type mapping, the pointer rules for optional fields, the JSON tags, or the `_target_` fields of `EDGE_` structs.
+- A renamed or removed package clause or exported identifier for an unchanged schema. The identifiers are the names of structs, fields, data types, enums and their constants, `EDGE_` structs and `Graph` fields, the constants of `WithLabels`, the method `RawProperties`, and `SerializedSources`, `SerializedEntry` and `SchemaHash`.
+- A change to the type mapping, the pointer rules for optional fields, the JSON tags, the `_target_` fields of `EDGE_` structs, or the map that `RawProperties` returns.
 - A change to how the embedded sources load again, through `LoadSourcesWithEntry` under `WithSyntheticRoot`, or to the meaning of `SchemaHash`.
 
 #### Additive / behavioral (minor or patch, release-noted)
@@ -495,24 +584,27 @@ The golden files under `schema/markdown/testdata/` are this contract in executab
 
 ### Command-line surface (`cmd/yammm`)
 
-A payload another surface produces, such as `gen`'s output or a saved `.ys` file, follows that surface's rules. `fmt`'s output follows the formatter.
+A payload another surface produces, such as `gen`'s output or a saved `.ys` file, follows that surface's rules.
 
 #### Breaking (major post-1.0; pre-1.0 minor under the standard subtractive rules)
 
-- The removal or rename of a command, a flag or a flag's value, a change to a command's operands, or a changed flag default.
-- A change to the exit code of an unchanged invocation.
-- A change to the shape of the `--json` document or of `snapshot info --json`.
+- The removal or rename of a command, a flag, a flag's value or an environment variable, a change to a command's operands, or a changed flag default.
+- A change to the exit code of an unchanged invocation, unless this policy allows the cause in a minor or a patch release.
+- A change to the shape of the `--json` document, of `snapshot info --json` or of the list that `fmt -l` writes.
 
 #### Additive / behavioral (minor or patch, release-noted)
 
 - New commands, flags and flag values.
+- A JSON report on stdout under `--json`, from a command that wrote none.
+- A change to the layout that `fmt` writes. It is a minor release, unless it corrects a departure from [Formatting](#formatting).
 - A refusal, with exit 2, of an invocation that did something it should not. The release note names it.
 - A new warning on a schema or a data file that drew none. A clean run is silent, so the release note states it.
 
 #### Explicitly uncommitted
 
-- The text of a message, of help and of rendered diagnostics.
+- The text of a message, of help, of rendered diagnostics and of the report that `neo4j diff` writes.
 - The order of issues, beyond deterministic for one yammm version.
+- What `yammm lsp` offers an editor beyond diagnostics and formatting, such as completions and hovers.
 
 The golden file `internal/cli/root/testdata/command_tree.golden` is this contract in executable form, for the commands, operands, flags and values.
 
@@ -524,14 +616,16 @@ After `v1.0.0`, yammm commits to a stricter contract.
 
 Each of these changes needs a major release:
 
+- A change that a surface's section above calls Breaking.
 - The removal of an exported name.
 - A change to an exported name's signature: parameter types, return types or method set.
-- A tightened contract that changes observable behavior. Examples are an error that becomes silent, a nil return that becomes non-nil, and a success with other side effects.
+- A change to documented behavior that a caller can rely on. Examples are an error that becomes silent, a nil return that becomes non-nil, and a success with other side effects.
 - A bump of the `.ys` wire-format version.
 - A new required field or option, or any other change that makes consumers update call sites.
 
 #### Minor releases (`vN.X.Y → vN.X+1.0`)
 
+- A change that a surface's section above calls additive.
 - New exported names.
 - New options whose default is the existing behavior.
 - New wire-format fields under `omitempty` that cause no silent data loss in an older reader.

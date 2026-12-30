@@ -2,6 +2,7 @@ package lsputil
 
 import (
 	"bytes"
+	"fmt"
 
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/location"
@@ -16,53 +17,66 @@ var fileSignature = []byte("\xef\xbb\xbf")
 // leading mark, so line 1 of such a file is counted from the byte after it, and reads each maximal subpart of
 // invalid UTF-8 as one U+FFFD.
 type Texts struct {
-	registry *source.Registry
-	// undecoded holds the length of the mark of each file that starts with one.
-	undecoded map[location.SourceID]int
+	held map[location.SourceID]heldText
 }
 
-func NewTexts() *Texts {
-	return &Texts{
-		registry:  source.NewRegistry(),
-		undecoded: make(map[location.SourceID]int),
-	}
+type heldText struct {
+	*source.Text
+	content []byte
+	// undecoded is the length of the mark a file starts with, and 0 for text the client sent.
+	undecoded int
 }
 
-// Register adds text the client sent. It refuses a source registered before with different content.
-func (t *Texts) Register(id location.SourceID, content []byte) error {
-	return t.registry.Register(id, content) //nolint:wrapcheck // the registry's error names the source
-}
+func NewTexts() *Texts { return &Texts{held: make(map[location.SourceID]heldText)} }
+
+// Register adds text the client sent, which the caller must not change after. It refuses a source registered
+// before with different content.
+func (t *Texts) Register(id location.SourceID, content []byte) error { return t.hold(id, content, 0) }
 
 // RegisterFile is [Texts.Register] for content the server read from a file. A source already registered keeps
 // the origin it was registered with.
 func (t *Texts) RegisterFile(id location.SourceID, content []byte) error {
-	known := t.registry.Has(id)
-	if err := t.registry.Register(id, content); err != nil {
-		return err //nolint:wrapcheck // the registry's error names the source
+	if bytes.HasPrefix(content, fileSignature) {
+		return t.hold(id, content, len(fileSignature))
 	}
-	if !known && bytes.HasPrefix(content, fileSignature) {
-		t.undecoded[id] = len(fileSignature)
+	return t.hold(id, content, 0)
+}
+
+func (t *Texts) hold(id location.SourceID, content []byte, undecoded int) error {
+	if held, ok := t.held[id]; ok {
+		if !bytes.Equal(held.content, content) {
+			return fmt.Errorf("different content registered for %q", id)
+		}
+		return nil
 	}
+	t.held[id] = heldText{Text: source.NewText(content), content: content, undecoded: undecoded}
 	return nil
 }
 
+// ContentBySource returns the content held for id, which the caller must not change.
 func (t *Texts) ContentBySource(id location.SourceID) ([]byte, bool) {
-	return t.registry.ContentBySource(id)
+	held, ok := t.held[id]
+	return held.content, ok
 }
 
 func (t *Texts) PositionAt(id location.SourceID, byteOffset int) location.Position {
-	return t.registry.PositionAt(id, byteOffset)
+	held, ok := t.held[id]
+	if !ok {
+		return location.Position{}
+	}
+	return held.Position(byteOffset)
 }
 
 // characterOrigin returns the byte offset the client counts a 1-based line's characters from: the line's
 // start, or the byte after a file's leading mark on line 1.
 func (t *Texts) characterOrigin(id location.SourceID, line int) (int, bool) {
-	start, ok := t.registry.LineStartByte(id, line)
+	held, ok := t.held[id]
 	if !ok {
 		return 0, false
 	}
-	if line == 1 {
-		start += t.undecoded[id]
+	start, ok := held.LineStart(line)
+	if ok && line == 1 {
+		start += held.undecoded
 	}
-	return start, true
+	return start, ok
 }

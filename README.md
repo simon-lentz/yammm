@@ -4,7 +4,7 @@
 [![Go Version](https://img.shields.io/badge/go-1.27.5+-blue.svg)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-YAMMM is a Go library for defining schemas in a small DSL (`.yammm` files) and validating Go data against them at runtime. It provides post-validation services including graph traversal and integrity checking.
+YAMMM is a schema language for graph data: typed records with keys, references and rules. The `yammm` command checks JSON data against a schema, saves it as a graph snapshot, and generates Go, Markdown and Neo4j DDL. The Go library does the same in a program, and builds the queries that write a graph to Neo4j.
 
 > **About the name** — YAMMM stands for *Yet Another Meta-Meta Model*, in the modeling-stack sense: your data is the model, the schema that describes it is the metamodel, and the language schemas are written in sits one tier above that. The third *m* is not a typo.
 
@@ -27,10 +27,11 @@ YAMMM is a Go library for defining schemas in a small DSL (`.yammm` files) and v
 ## Installation
 
 ```bash
-go get github.com/simon-lentz/yammm
+go install github.com/simon-lentz/yammm/cmd/yammm@latest # the yammm command
+go get github.com/simon-lentz/yammm                      # the Go library
 ```
 
-Requires Go 1.27.5 or later.
+Requires Go 1.27.5 or later. Without Go, download the command for macOS, Linux or Windows from the [latest release](https://github.com/simon-lentz/yammm/releases/latest).
 
 ## Quick Start
 
@@ -124,9 +125,207 @@ func main() {
 }
 ```
 
+Run it in a Go module:
+
+```bash
+go mod tidy
+go run .
+```
+
+[docs/API.md](docs/API.md) is the guide to the Go packages, with an example of each step.
+
+## Schema Language
+
+[docs/SPEC.md](docs/SPEC.md) is the full reference. It adds inheritance, edge properties and doc comments to what is below. A block with no `schema "Name"` line is part of a schema that has one.
+
+### Types and Properties
+
+```yammm
+type Person {
+    id UUID primary              // primary key (implicitly required)
+    name String[1, 100] required // required with length constraint
+    email String                 // optional
+    age Integer[0, 150]          // optional with bounds
+}
+```
+
+### Relationships
+
+Associations reference independent entities:
+
+```yammm
+type Car {
+    vin String primary
+
+    --> OWNER (one) Person              // required, single
+    --> DRIVER Person                   // optional, single
+    --> MECHANICS (many) Person         // optional, multiple
+}
+```
+
+Compositions embed owned entities:
+
+```yammm
+part type Wheel {
+    position Enum["FL", "FR", "RL", "RR"] required
+}
+
+type Car {
+    vin String primary
+    *-> WHEELS (one:many) Wheel         // required, at least one
+}
+```
+
+### Invariants
+
+Invariants are constraint expressions evaluated at validation time:
+
+```yammm
+type Person {
+    id UUID primary
+    name String required
+    startDate Date required
+    endDate Date
+
+    ! "end date must be after start date" endDate == nil || endDate > startDate
+    ! "name cannot be empty" name -> Len > 0
+}
+```
+
+### Annotations
+
+Annotations attach validated, store-agnostic metadata for the generators and the write path to read: `schema/cypher` turns the index annotations into DDL, and `neo4j` splits a write on `@writeOnce`. They do not change which instance data is valid, and they are excluded from the structural hash, so adding one never invalidates a persisted snapshot.
+
+```yammm
+type Document {
+    content_hash String      primary
+    state        String      @index
+    title        String      @fulltext
+    published_on Date
+    embedding    Vector[768] @vector(cosine)
+    first_seen   Timestamp   @writeOnce
+
+    @@index(state, published_on)
+    @@fulltext(title, state)
+}
+```
+
+| Annotation | Placement | Meaning |
+| ---------- | --------- | ------- |
+| `@index` | property | Single-property range index on a scalar |
+| `@@index(a, b, …)` | type | Composite range index; argument order is significant |
+| `@vector(cosine\|euclidean)` | property | ANN vector index on a `Vector[N]` property |
+| `@fulltext` | property | Single-property fulltext index on a text property (`String`, `Pattern`, `Enum`) |
+| `@@fulltext(a, b, …)` | type | Fulltext index scored across the referenced text properties |
+| `@writeOnce` | property | Set on node creation, never rewritten |
+
+`yammm gen --to cypher <schema>` emits the graph type, constraint and index DDL; `yammm neo4j diff` compares it against a live database. See [SPEC.md](docs/SPEC.md#annotations) for eligibility rules and diagnostics.
+
+### Data Types
+
+| Type | Description |
+| ---- | ----------- |
+| `Integer[min, max]` | Signed integer with optional bounds |
+| `Float[min, max]` | Floating-point with optional bounds |
+| `Boolean` | True/false |
+| `String[minLen, maxLen]` | UTF-8 string with optional length bounds |
+| `Enum["a", "b", ...]` | Fixed set of string values |
+| `Pattern["regex"]` | String matching a regular expression |
+| `Timestamp` | Date-time in RFC 3339 |
+| `Date` | Date without time component |
+| `UUID` | Universally unique identifier |
+| `Vector[dimensions]` | Fixed-dimension numeric vector |
+| `List<T>[min, max]` | Ordered collection of typed values with optional length bounds |
+
+Use `_` for unbounded limits: `Integer[0, _]` means non-negative.
+
+### Imports
+
+The file `common.yammm`:
+
+```yammm
+schema "Common"
+
+type Color = Enum["red", "green"]
+```
+
+A schema beside it:
+
+```yammm
+schema "Main"
+
+import "./common" as common
+
+type Product {
+    id UUID primary
+    color common.Color required
+}
+```
+
+## CLI
+
+The `yammm` binary ([`cmd/yammm/`](cmd/yammm/)) provides commands for working with schemas and data:
+
+```bash
+yammm validate <schema>                                  # validate a schema, report diagnostics
+yammm fmt [-l] [-w] <schema>...                          # canonical formatting (stdout; -l lists files that differ, -w rewrites)
+yammm check <schema> <data...>                           # validate JSON data files, read as one document
+yammm gen --to go <schema>                               # generate Go source from a schema
+yammm gen --to md <schema>                               # generate Markdown docs with a Mermaid class diagram
+yammm gen --to cypher <schema>                           # generate one Neo4j script: graph type, constraints, indexes
+yammm snapshot save <schema> <data...> -o <file.ys>      # build graph, persist
+yammm snapshot save <schema> <data...> --into <file.ys>  # add new records to a saved snapshot
+yammm snapshot info <file.ys>                            # metadata + stats
+yammm snapshot verify <schema> <file.ys>                 # check the file, and that the schema has the rules it was saved under
+yammm snapshot update-metadata --set k=v <file.ys>       # rewrite metadata keys in place (--set/--unset)
+yammm neo4j diff <schema>                                # compare a live database with the schema (--script writes the plan)
+```
+
+The script and the diff need Neo4j 2026.11 or later, in the Enterprise edition unless `--edition community` is given. No command writes data to Neo4j. The Go package `neo4j` builds the queries that do.
+
+A data file is a JSON object that maps each type name to an array of instances:
+
+```json
+{
+  "Person": [{ "id": "550e8400-e29b-41d4-a716-446655440000", "name": "Alice" }],
+  "Car": [
+    {
+      "vin": "1HGCM82633A004352",
+      "model": "Accord",
+      "year": 2003,
+      "owner": { "_target_id": "550e8400-e29b-41d4-a716-446655440000" }
+    }
+  ]
+}
+```
+
+A relation takes its name in lower case, and `_target_id` names the target by its key property `id`. A `(one)` association is an object, and a `(many)` association and every composition is an array. A type of an imported schema takes its alias, as in `common.Person`.
+
+Diagnostics go to **stderr**, at every severity, and stdout holds a command's own output. `yammm snapshot info --dir` reports each file's errors in that output. `yammm validate` exits `0` for a schema that draws only warnings.
+
+## Go Library
+
+### Key Packages
+
+| Package | Purpose |
+| ------- | ------- |
+| `schema` | Type system, constraints, and schema loading |
+| `instance` | Instance validation and constraint checking |
+| `graph` | Instance graph construction and integrity checking |
+| `graph/snapshot` | Graph persistence as `.ys` files; its package doc lists what it does |
+| `diagnostic` | Structured diagnostics with stable error codes |
+| `location` | Source identities, positions and spans |
+| `instance/path` | Paths into instance data, as issues hold them |
+| `immutable` | Immutable data structures for validated output |
+| `schema/cypher` | The Neo4j mapping of a schema: labels, and the graph type, constraint and index DDL |
+| `neo4j` | Neo4j write queries, parameter coercion, introspection and the drift diff |
+| `schema/gogen` | Go source generation from a schema; its package doc lists what it emits |
+| `schema/markdown` | Markdown + Mermaid documentation generation from a schema |
+| `graph/snapshot/snapshottest` | Snapshot fixtures for tests |
+
 ### Assemble Batches
 
-One validator and one graph serve every worker, since both are safe for concurrent use. Each call returns its own error. At the end of the batch, wait for the workers, then check the graph and take its snapshot:
+One validator and one graph serve every worker, since both are safe for concurrent use. Each call returns its own error. At the end of the batch, check the graph and take its snapshot:
 
 ```go
 v := instance.NewValidator(s)
@@ -167,172 +366,7 @@ raw, err := b.
     Build()
 ```
 
-## Architecture
-
-The module's packages, by role:
-
-```text
-Primary API              : schema, instance, graph, graph/snapshot
-Foundation               : location, instance/path, diagnostic, immutable
-Neo4j write path         : neo4j
-Generator                : schema/cypher, schema/gogen, schema/markdown
-CLI                      : cmd/yammm
-Test helpers             : graph/snapshot/snapshottest
-Internal                 : internal/* (no compatibility guarantees), the formatter and the language server among them
-```
-
-### Key Packages
-
-| Package | Purpose |
-| ------- | ------- |
-| `schema` | Type system, constraints, and schema loading |
-| `instance` | Instance validation and constraint checking |
-| `graph` | Instance graph construction and integrity checking |
-| `graph/snapshot` | Graph persistence as `.ys` files; its package doc lists what it does |
-| `diagnostic` | Structured diagnostics with stable error codes |
-| `location` | Source identities, positions and spans |
-| `instance/path` | Paths into instance data, as issues hold them |
-| `immutable` | Immutable data structures for validated output |
-| `schema/cypher` | The Neo4j mapping of a schema: labels, constraint and index DDL |
-| `neo4j` | Neo4j write queries, parameter coercion, introspection and the drift diff |
-| `schema/gogen` | Go source generation from a schema; its package doc lists what it emits |
-| `schema/markdown` | Markdown + Mermaid documentation generation from a schema |
-| `graph/snapshot/snapshottest` | Snapshot fixtures for tests |
-
-### Entry Point Pattern
-
-A call that can fail returns `(T, error)`, or an `error` alone when it has no value.
-
-- A call that judges its input returns its failures as one `*diagnostic.ResultError`. Read it with `errors.AsType[*diagnostic.ResultError](err)`, and test it by code with `errors.Is(err, schema.E_IMPORT_CYCLE)`.
-- A warning is never in the error. A call that can draw one takes a `WithWarnings(func(diagnostic.Issue))` option.
-
-[docs/API.md](docs/API.md#error-handling-conventions) states the conventions in full.
-
-## Schema Language
-
-### Types and Properties
-
-```yammm
-type Person {
-    id UUID primary              // primary key (implicitly required)
-    name String[1, 100] required // required with length constraint
-    email String                 // optional
-    age Integer[0, 150]          // optional with bounds
-}
-```
-
-### Relationships
-
-Associations reference independent entities:
-
-```yammm
-type Person {
-    id UUID primary              // primary key (implicitly required)
-    name String[1, 100] required // required with length constraint
-    email String                 // optional
-    age Integer[0, 150]          // optional with bounds
-}
-
-type Car {
-    vin String primary
-    owner_name String required
-    mechanic_name List<String>
-
-    --> OWNER (one) Person              // required, single
-    --> MECHANICS (many) Person         // optional, multiple
-}
-```
-
-Compositions embed owned entities:
-
-```yammm
-part type Wheel {
-    position Enum["FL", "FR", "RL", "RR"] required
-}
-
-type Car {
-    vin String primary
-    *-> WHEELS (one:many) Wheel         // required, at least one
-}
-```
-
-### Invariants
-
-Invariants are constraint expressions evaluated at validation time:
-
-```yammm
-type Person {
-    id UUID primary
-    name String required
-    startDate Date required
-    endDate Date required
-
-    ! "end date must be after start date" endDate > startDate
-    ! "name cannot be empty" name -> Len > 0
-}
-```
-
-### Annotations
-
-Annotations attach validated, store-agnostic metadata for the generators and the write path to read: `schema/cypher` turns the index annotations into DDL, and `neo4j` splits a write on `@writeOnce`. They do not change which instance data is valid, and they are excluded from the structural hash, so adding one never invalidates a persisted snapshot.
-
-```yammm
-type Document {
-    content_hash String      primary
-    state        String      @index
-    title        String      @fulltext
-    published_on Date
-    embedding    Vector[768] @vector(cosine)
-    first_seen   Timestamp   @writeOnce
-
-    @@index(state, published_on)
-    @@fulltext(title, state)
-}
-```
-
-| Annotation | Placement | Meaning |
-| ---------- | --------- | ------- |
-| `@index` | property | Single-property range index on a scalar |
-| `@@index(a, b, …)` | type | Composite range index; argument order is significant |
-| `@vector(cosine\|euclidean)` | property | ANN vector index on a `Vector[N]` property |
-| `@fulltext` | property | Single-property fulltext index on a text property (`String`, `Pattern`, `Enum`) |
-| `@@fulltext(a, b, …)` | type | Fulltext index scored across the referenced text properties |
-| `@writeOnce` | property | Set on node creation, never rewritten |
-
-`yammm gen --to cypher <schema>` emits the constraint and index DDL; `yammm neo4j diff` compares it against a live database. See [SPEC.md](docs/SPEC.md#annotations) for eligibility rules and diagnostics.
-
-### Data Types
-
-| Type | Description |
-| ---- | ----------- |
-| `Integer[min, max]` | Signed integer with optional bounds |
-| `Float[min, max]` | Floating-point with optional bounds |
-| `Boolean` | True/false |
-| `String[minLen, maxLen]` | UTF-8 string with optional length bounds |
-| `Enum["a", "b", ...]` | Fixed set of string values |
-| `Pattern["regex"]` | String matching a regular expression |
-| `Timestamp` | Date-time in RFC 3339 |
-| `Date` | Date without time component |
-| `UUID` | Universally unique identifier |
-| `Vector[dimensions]` | Fixed-dimension numeric vector |
-| `List<T>[min, max]` | Ordered collection of typed values with optional length bounds |
-
-Use `_` for unbounded limits: `Integer[0, _]` means non-negative.
-
-### Imports
-
-```yammm
-schema "Main"
-
-import "./common" as common
-
-type Product {
-    id UUID primary
-    color common.Color required
-}
-```
-
-## Diagnostics
+### Diagnostics
 
 The `diagnostic` package provides structured diagnostics with stable error codes:
 
@@ -345,27 +379,6 @@ if re, ok := errors.AsType[*diagnostic.ResultError](err); ok {
 ```
 
 Diagnostic codes are stable identifiers for programmatic matching such as `E_TYPE_MISMATCH`, `E_MISSING_REQUIRED` and `E_INVARIANT_FAIL`.
-
-## CLI
-
-The `yammm` binary ([`cmd/yammm/`](cmd/yammm/)) provides commands for working with schemas and data:
-
-```bash
-yammm validate <schema>                                  # validate a schema, report diagnostics
-yammm fmt [-l] [-w] <schema>...                          # canonical formatting (stdout; -l lists files that differ, -w rewrites)
-yammm check <schema> <data...>                           # validate JSON data files, read as one document
-yammm gen --to go <schema>                               # generate Go source from a schema
-yammm gen --to md <schema>                               # generate Markdown docs with a Mermaid class diagram
-yammm gen --to cypher <schema>                           # generate one Neo4j script: constraints, then indexes
-yammm snapshot save <schema> <data...> -o <file.ys>      # build graph, persist
-yammm snapshot save <schema> <data...> --into <file.ys>  # merge into an existing snapshot
-yammm snapshot info <file.ys>                            # metadata + stats
-yammm snapshot verify <schema> <file.ys>                 # schema-compatibility check
-yammm snapshot update-metadata --set k=v <file.ys>       # rewrite metadata keys in place (--set/--unset)
-yammm neo4j diff <schema>                                # compare schema constraints and indexes against a live database
-```
-
-Diagnostics go to **stderr**, at every severity, and stdout holds a command's own output. `yammm snapshot info --dir` reports each file's errors in that output. `yammm validate` exits `0` for a schema that draws only warnings.
 
 ## IDE Support
 
@@ -384,7 +397,8 @@ Install the [VS Code extension](https://marketplace.visualstudio.com/items?itemN
 
 - **[Go Reference](https://pkg.go.dev/github.com/simon-lentz/yammm)**: API documentation on pkg.go.dev
 - **[Language Specification](docs/SPEC.md)**: DSL reference — grammar, types, expressions, constraints, and diagnostic codes
-- **[Library API Reference](docs/API.md)**: Go library reference and versioning policy
+- **[Library API Reference](docs/API.md)**: the guide to the Go packages, and the versioning policy
+- **[What yammm does not do](docs/SCOPE.md)**: the limits, and what is left to you or to another tool
 
 ## License
 

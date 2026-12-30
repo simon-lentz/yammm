@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: rules-over-optional-fields
+context:
+  scaffold_script: fixture.sh

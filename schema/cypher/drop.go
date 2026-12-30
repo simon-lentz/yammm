@@ -11,16 +11,6 @@ func DropIndexStatement(name string) string {
 	return dropStatement("INDEX", name)
 }
 
-// DropStatement returns the Cypher that removes this constraint.
-func (c Constraint) DropStatement() string {
-	return DropConstraintStatement(c.Name)
-}
-
-// DropStatement returns the Cypher that removes this index.
-func (i Index) DropStatement() string {
-	return DropIndexStatement(i.Name)
-}
-
 func dropStatement(kind, name string) string {
 	return "DROP " + kind + " " + QuoteIdentifier(name) + " IF EXISTS"
 }

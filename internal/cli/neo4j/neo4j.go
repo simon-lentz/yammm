@@ -1,3 +1,4 @@
+// Package neo4j is the yammm neo4j command, whose diff subcommand reads a database.
 package neo4j
 
 import (

@@ -28,6 +28,7 @@ type config struct {
 	packageName    string
 	packageNameSet bool     // a WithPackageName value, the empty one included
 	initialisms    []string // extra acronyms to upper-case, merged with the default set
+	label          func(schema.Type) string
 }
 
 // WithPackageName overrides the package name [Marshal] derives from the schema name. [Marshal] refuses a name
@@ -55,6 +56,14 @@ func CheckPackageName(name string) error {
 func WithInitialisms(names ...string) Option {
 	names = slices.Clone(names)
 	return func(c *config) { c.initialisms = names }
+}
+
+// WithLabels adds a constant for the label of each type that is not abstract, the text that label returns for it, and
+// one for each relationship type, the relation's name. Pass the method value Label of a
+// [github.com/simon-lentz/yammm/schema/cypher.Config], and judge the names with its CheckIdentifiers, since
+// [Marshal] judges none. Without the option, and with a nil label, no such constant is written.
+func WithLabels(label func(schema.Type) string) Option {
+	return func(c *config) { c.label = label }
 }
 
 // CheckInitialism returns an error marked [ErrInvalidInitialism] for an acronym that is empty or holds a rune
@@ -139,6 +148,7 @@ func newGenerator(s schema.Schema, opts ...Option) (*generator, error) {
 		keys:     keys,
 		buf:      &bytes.Buffer{},
 		dtFields: map[schema.Property]string{},
+		label:    cfg.label,
 	}, nil
 }
 
@@ -173,6 +183,9 @@ type generator struct {
 	needsTime  bool                       // set when a Timestamp is emitted, at a position or as a datatype
 	needsDate  bool                       // set when a position emits the Date type
 	dateCodec  bool                       // set when a datatype over a Date is emitted
+	rawLists   bool                       // set when a method calls rawList
+	label      func(schema.Type) string   // nil without [WithLabels]
+	written    graphNames                 // empty without [WithLabels]
 	edges      []edgeRec                  // one per declared association
 	dtFields   map[schema.Property]string // declared property -> the Go name of the DataType it names, or ""
 }
@@ -185,7 +198,10 @@ type edgeRec struct {
 
 func (g *generator) nameDeclarations() {
 	g.collectEdges()
-	g.names = buildNameTable(g.schema, g.inits, g.edges)
+	if g.label != nil {
+		g.written = graphNamesOf(g.closureTypes())
+	}
+	g.names = buildNameTable(g.schema, g.inits, g.edges, g.written)
 	g.nameDataTypeFields()
 }
 
@@ -196,6 +212,7 @@ func (g *generator) emit() ([]byte, error) {
 	g.emitTypes()
 	g.emitEdgeStructs()
 	g.emitGraph()
+	g.emitLabels()
 	if err := g.emitSerializedModel(); err != nil {
 		return nil, err
 	}
@@ -216,6 +233,9 @@ func (g *generator) emit() ([]byte, error) {
 	}
 	if g.needsDate {
 		writeDateDecl(&out, dateGoName)
+	}
+	if g.rawLists {
+		out.WriteString(rawListHelper)
 	}
 	out.Write(g.buf.Bytes())
 

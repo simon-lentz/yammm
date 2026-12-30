@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
 	"github.com/simon-lentz/yammm/location"
 )
@@ -61,16 +60,6 @@ func Source(src []byte) ([]byte, error) {
 	}
 	return []byte(out), nil
 }
-
-// SyntaxError is [Source]'s error for a source that does not parse. Issue is the parser's first diagnostic
-// for text the grammar does not match or an escape the language does not have, and it names no source. Its
-// line and column are positions in the text Source was given. Its byte offset counts each CRLF and each lone
-// CR of that text as one byte.
-type SyntaxError struct {
-	Issue diagnostic.Issue
-}
-
-func (e *SyntaxError) Error() string { return "parse failed: " + e.Issue.Message() }
 
 func rewrite(ls []line) (string, error) {
 	ls = collapseBlankLines(ls)

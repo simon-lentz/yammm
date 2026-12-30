@@ -54,7 +54,8 @@ func TestWithDiagnostics_APanicIsAnInternalFailure(t *testing.T) {
 		message, stack, _ := strings.Cut(stderr.String(), "\n")
 		assert.Equal(t, "error[E_INTERNAL]: internal error: index \u241b[31mout of range", message)
 		assert.True(t, strings.HasPrefix(stack, "goroutine "), stack)
-		assert.Equal(t, 1, strings.Count(stack, "[running]:"), stack)
+		// The runtime writes "[running (scan)]" while the garbage collector scans the goroutine.
+		assert.Equal(t, 1, strings.Count(stack, "[running"), stack)
 		assert.False(t, strings.HasSuffix(stack, "\n\n"), "%q", stack)
 	})
 

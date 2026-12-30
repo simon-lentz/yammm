@@ -62,7 +62,7 @@ func TestSnapshot_ACancelledCallReadsAsTheContextsError(t *testing.T) {
 			return err
 		},
 		"UpdateMetadata": func(ctx context.Context) error {
-			_, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+			_, err := snapshot.UpdateMetadata(ctx, data, replaceMetadata(map[string]string{"k": "v"}))
 			return err
 		},
 		"ScanDir": func(ctx context.Context) error {
@@ -210,7 +210,7 @@ func TestCalls_NameTheNilOrZeroArgumentTheyPanicOn(t *testing.T) {
 		"snapshot.Unmarshal: nil context":      func() { _, _ = snapshot.Unmarshal(nilCtx, doc, s) },
 		"snapshot.Verify: nil context":         func() { _ = snapshot.Verify(nilCtx, doc, s) },
 		"snapshot.Marshal: nil context":        func() { _, _ = snapshot.Marshal(nilCtx, loaded) },
-		"snapshot.UpdateMetadata: nil context": func() { _, _ = snapshot.UpdateMetadata(nilCtx, doc, yammmtest.ReplaceMetadata(nil)) },
+		"snapshot.UpdateMetadata: nil context": func() { _, _ = snapshot.UpdateMetadata(nilCtx, doc, replaceMetadata(nil)) },
 		"snapshot.UpdateMetadata: nil edit":    func() { _, _ = snapshot.UpdateMetadata(t.Context(), nil, nil) },
 		"snapshot.Stat: nil context":           func() { _, _ = snapshot.Stat(nilCtx, doc) },
 		"snapshot.ReadHeader: nil context":     func() { _, _ = snapshot.ReadHeader(nilCtx, bytes.NewReader(doc)) },

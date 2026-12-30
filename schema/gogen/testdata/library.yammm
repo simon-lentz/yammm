@@ -1,0 +1,78 @@
+schema "library"
+
+type Day       = Date
+type Stamp     = Timestamp
+type Genre     = Enum["fiction", "history"]
+type Closed    = List<Date>
+type Audits    = List<Stamp>
+type Years     = List<Closed>
+type Embedding = Vector[2]
+
+abstract type Dated {
+	created_at Timestamp required
+	closed_on  Date
+}
+
+part type Page {
+	number Integer required
+	read   List<Day>
+}
+
+part type Chapter {
+	title   String primary
+	revised Stamp
+	*-> HAS_PAGE (many) Page
+}
+
+type Branch {
+	opened Day primary
+	at     Stamp primary
+	town   String primary
+}
+
+type Book extends Dated {
+	id             String primary
+	pages          Integer required
+	price          Float required
+	lent           Boolean required
+	genre          Genre required
+	state          Enum["new", "worn"] required
+	bought         Day required
+	audited        Stamp required
+	tags           List<String> required
+	weight         Integer
+	score          Float
+	signed         Boolean
+	serial         UUID
+	second         Genre
+	cover          Enum["hard", "soft"]
+	sold           Day
+	checked        Stamp
+	seen_at        Timestamp
+	notes          List<String>
+	moods          List<Enum["dark", "light"]>
+	genres         List<Genre>
+	embedding      Embedding
+	position       Vector[2]
+	closed         Closed
+	audits         Audits
+	years          Years
+	loans          List<Date>
+	returns        List<Day>
+	reads          List<Timestamp>
+	stamps         List<Stamp>
+	grid           List<List<Date>>
+	groups         List<Closed>
+	raw_properties String
+	*-> HAS_CHAPTER (many) Chapter
+	*-> HAS_COVER   (one) Page
+	--> HELD_BY     (one) Branch {
+		since Day required
+		until Date
+		shelf Enum["a", "b"]
+	}
+	--> SEQUEL_OF Book
+	--> CITES     (many) Book {
+		noted Stamp
+	}
+}

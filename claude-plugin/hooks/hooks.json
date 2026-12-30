@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/validate-yammm.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/validate-yammm.sh\"",
             "timeout": 10,
             "statusMessage": "Validating schema..."
           }
@@ -15,10 +15,11 @@
     ],
     "SessionStart": [
       {
+        "matcher": "startup|resume|clear",
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/check-env.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/check-env.sh\"",
             "timeout": 5
           }
         ]

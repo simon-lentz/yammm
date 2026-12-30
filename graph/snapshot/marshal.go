@@ -43,10 +43,7 @@ func Marshal(ctx context.Context, snap graph.Snapshot, opts ...Option) ([]byte, 
 
 	groups, err := marshalInstances(ctx, view, s, tt)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, cancelled(ctxErr)
-		}
-		return nil, marshalFatalErr("instances", err)
+		return nil, err
 	}
 
 	diagsWire, err := marshalDiagnostics(view, s, tt)
@@ -170,17 +167,17 @@ func marshalInstances(ctx context.Context, view *writerView, s schema.Schema, tt
 	groups := make([]instanceGroupWire, 0, len(view.groups))
 	for _, group := range view.groups {
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("marshalling instances: %w", err)
+			return nil, cancelled(err)
 		}
 		row, err := tt.rowRef(group.id, "instance type")
 		if err != nil {
-			return nil, err
+			return nil, marshalFatalErr("instances", err)
 		}
 		items := make([]instWire, 0, len(group.instances))
 		for _, inst := range group.instances {
 			w, err := marshalInstance(inst, view.snap, s, tt, false)
 			if err != nil {
-				return nil, err
+				return nil, marshalFatalErr("instances", err)
 			}
 			items = append(items, w)
 		}

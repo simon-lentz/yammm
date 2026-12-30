@@ -135,8 +135,7 @@ func keyArity(t schema.Type) int {
 }
 
 // wireComponentAgrees reports whether a stored key component and its property hold one value in the form c
-// stores, as graph's keyComponentAgrees decides it. An integer and a float never agree, though 1 and 1.0
-// render alike.
+// stores. An integer and a float never agree, though 1 and 1.0 render alike.
 func wireComponentAgrees(component, property any, c schema.Constraint) bool {
 	x, y := readScalar(component), readScalar(property)
 	if xs, ok := x.(string); ok {

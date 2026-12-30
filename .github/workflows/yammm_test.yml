@@ -169,7 +169,7 @@ jobs:
             sudo softwareupdate --install-rosetta --agree-to-license
             GOARCH=amd64 go test -count=1 -timeout=5m ./internal/hostpath ./location
           fi
-  # A job of its own, since inside the Linux host job it made that job the longest. With no cache entry it has run
+  # A job of its own, since with it the Linux host job would be the longest. With no cache entry it has run
   # for up to 674 s.
   cross-vet:
     name: Vet every target

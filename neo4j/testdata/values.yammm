@@ -31,6 +31,7 @@ type Value {
 	matrix List<List<Integer>>
 	rows   List<Codes>
 	grid   List<Vector[2]>
+	wide   Vector[4097]
 
 	--> LINK (_:many) Value {
 		when  Timestamp

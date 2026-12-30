@@ -105,7 +105,8 @@ func TestCheckHelp_StatesWhatItResolves(t *testing.T) {
 		"check <schema.yammm> <data-file> [data-file...]",
 		"every required association's target",
 		"Several data files are one document, as snapshot save reads them.",
-		"A target the data holds but refuses is reported by its own refusal, not as missing.",
+		"A missing target of an optional association is not reported.",
+		`such as {"Person": [{"id": "p1"}]}`,
 	} {
 		assert.Contains(t, help, want)
 	}

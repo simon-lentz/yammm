@@ -6,14 +6,33 @@ import (
 	"time"
 )
 
-// marshalDate renders t as a JSON string in the form YYYY-MM-DD. It refuses a
-// year outside 0 to 9999, which Format writes in a form unmarshalDate refuses.
-func marshalDate(t time.Time) ([]byte, error) {
+// appendDateText appends t to b in the form YYYY-MM-DD. It refuses a year outside
+// 0 to 9999, which Format writes in another form.
+func appendDateText(b []byte, t time.Time) ([]byte, error) {
 	s := t.Format(time.DateOnly)
 	if _, err := time.Parse(time.DateOnly, s); err != nil {
 		return nil, err
 	}
-	return json.Marshal(s)
+	return append(b, s...), nil
+}
+
+// unmarshalDateText parses text in the form YYYY-MM-DD into *dst.
+func unmarshalDateText(text []byte, dst *time.Time) error {
+	t, err := time.Parse(time.DateOnly, string(text))
+	if err != nil {
+		return err
+	}
+	*dst = t
+	return nil
+}
+
+// marshalDate renders t as a JSON string holding the text of appendDateText.
+func marshalDate(t time.Time) ([]byte, error) {
+	text, err := appendDateText(nil, t)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(string(text))
 }
 
 // unmarshalDate parses a JSON string in the form YYYY-MM-DD into *dst. A JSON
@@ -26,41 +45,87 @@ func unmarshalDate(b []byte, dst *time.Time) error {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return err
 	}
-	t, err := time.Parse(time.DateOnly, s)
-	if err != nil {
-		return err
-	}
-	*dst = t
-	return nil
+	return unmarshalDateText([]byte(s), dst)
 }
 
-// Date is exchanged as a JSON string in the form YYYY-MM-DD.
+// Date reads and writes YYYY-MM-DD in its JSON and text methods.
 type Date struct{ time.Time }
 
 func (v Date) MarshalJSON() ([]byte, error) { return marshalDate(v.Time) }
 
 func (v *Date) UnmarshalJSON(b []byte) error { return unmarshalDate(b, &v.Time) }
 
-// Day is exchanged as a JSON string in the form YYYY-MM-DD.
+func (v Date) AppendText(b []byte) ([]byte, error) { return appendDateText(b, v.Time) }
+
+func (v Date) MarshalText() ([]byte, error) { return appendDateText(nil, v.Time) }
+
+func (v *Date) UnmarshalText(b []byte) error { return unmarshalDateText(b, &v.Time) }
+
+// rawList returns raw of each element of list, and nil for a nil list.
+func rawList[T, R any](list []T, raw func(T) R) []any {
+	if list == nil {
+		return nil
+	}
+	out := make([]any, len(list))
+	for i, e := range list {
+		out[i] = raw(e)
+	}
+	return out
+}
+
+// Day reads and writes YYYY-MM-DD in its JSON and text methods.
 type Day struct{ time.Time }
 
 func (v Day) MarshalJSON() ([]byte, error) { return marshalDate(v.Time) }
 
 func (v *Day) UnmarshalJSON(b []byte) error { return unmarshalDate(b, &v.Time) }
 
+func (v Day) AppendText(b []byte) ([]byte, error) { return appendDateText(b, v.Time) }
+
+func (v Day) MarshalText() ([]byte, error) { return appendDateText(nil, v.Time) }
+
+func (v *Day) UnmarshalText(b []byte) error { return unmarshalDateText(b, &v.Time) }
+
 type Stamp struct{ time.Time }
 
 type Days []Date
 
+func (v Days) raw() []any { return rawList[Date, any](v, func(e Date) any { return e.Time }) }
+
 type Dates []Day
 
+func (v Dates) raw() []any { return rawList[Day, any](v, func(e Day) any { return e.Time }) }
+
 type Stamps []Stamp
+
+func (v Stamps) raw() []any { return rawList[Stamp, any](v, func(e Stamp) any { return e.Time }) }
 
 type Calendar struct {
 	ID     string    `json:"id"`
 	Days   Days      `json:"days,omitzero"`
 	Grid   [][]Day   `json:"grid,omitzero"`
 	Shifts [][]Stamp `json:"shifts,omitzero"`
+}
+
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Calendar) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.Days != nil {
+		m["days"] = v.Days.raw()
+	}
+	if v.Grid != nil {
+		m["grid"] = rawList[[]Day, any](v.Grid, func(e []Day) any { return rawList[Day, any](e, func(e Day) any { return e.Time }) })
+	}
+	if v.Shifts != nil {
+		m["shifts"] = rawList[[]Stamp, any](v.Shifts, func(e []Stamp) any { return rawList[Stamp, any](e, func(e Stamp) any { return e.Time }) })
+	}
+	return m
 }
 
 type Graph struct {

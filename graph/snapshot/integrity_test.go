@@ -14,7 +14,6 @@ import (
 	"github.com/simon-lentz/yammm/graph/snapshot"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/schematest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -143,7 +142,7 @@ type T {
 			require.NoError(t, err, "Stat")
 			edited := []byte(strings.ReplaceAll(string(data), `"written"`, `"changed"`))
 			require.ErrorIs(t, snapshot.Verify(t.Context(), edited, s), snapshot.E_SNAPSHOT_INTEGRITY_MISMATCH, "Verify of an edited document")
-			updated, res := updateIssues(t, data, yammmtest.ReplaceMetadata(map[string]string{"integrity_hash": "y"}))
+			updated, res := updateIssues(t, data, replaceMetadata(map[string]string{"integrity_hash": "y"}))
 			require.NoError(t, diagnostictest.Err(res), "UpdateMetadata")
 			require.NoError(t, snapshot.Verify(t.Context(), updated, s), "Verify after UpdateMetadata")
 		})

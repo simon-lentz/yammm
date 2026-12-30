@@ -50,17 +50,16 @@
 // full stop, a question mark or an exclamation mark ends a sentence where white space follows it, so an
 // abbreviation ends one too. Each paragraph, heading and list item also ends one.
 //
-// It does not read package docs, the code blocks of a doc comment, directives, an Example's output, generated
-// files, or a directory the doc link gate skips by its name, such as testdata.
+// It does not read package docs, the code blocks of a doc comment, directives, an Example function's output,
+// generated files, or a directory the doc link gate skips by its name, such as testdata.
 //
 // # Code names
 //
 // [AssertCitedCodesExist] reads the diagnostic code names in tracked Go comments, in Markdown files, and in
-// the lines of a shell script that open on "#", outside testdata and the caller's exclusions. A code name is
-// an E_ or W_ word in capitals, or the capitals that open a longer word, as in E_TYPE_MISMATCHes. A name that
-// ends in an underscore and is followed by an asterisk, as in E_SNAPSHOT_*, cites a family and must be the
-// prefix of a code. It does not read a Go string literal, nor a shell comment that follows a command on its
-// line.
+// the lines of a shell script that open on "#", outside testdata. A code name is an E_ or W_ word in capitals,
+// or the capitals that open a longer word, as in E_TYPE_MISMATCHes. A name that ends in an underscore and is
+// followed by an asterisk, as in E_SNAPSHOT_*, cites a family and must be the prefix of a code. It does not
+// read a Go string literal, nor a shell comment that follows a command on its line.
 //
 // # Invocations
 //
@@ -94,6 +93,29 @@
 // A name that the snippet neither declares nor imports is looked up in the caller's [SnippetRules], then as a
 // public package of the module. An unused variable is no fault, since a snippet can stop before it uses what it
 // makes. Nothing runs, so the gate cannot see a false claim about what a call returns.
+//
+// # Examples
+//
+// [ReadExamples] reads the fenced yammm blocks of Markdown files. The fence tag declares a block's genre, and
+// the genre decides which gate judges it:
+//
+//   - [TagYammm] and [TagSnippet] mark illustrative but real code, most of it fragments, for
+//     [AssertExamplesParse] and [AssertExamplesDrawTheirCodes].
+//   - [TagSchema] marks a complete model, which [AssertExamplesLoad] judges too.
+//   - [TagInvalid] marks a deliberately wrong example, for [AssertInvalidExamplesFail] alone. A block names a
+//     code and not a cause, so one that names E_SYNTAX cannot say which syntax error it teaches.
+//   - Any other tag, such as text, go or bash, is not read. Grammar metasyntax belongs under text.
+//
+// No gate validates an instance, so a code that only instance validation reports, such as E_INVARIANT_FAIL,
+// belongs in the prose around the block.
+//
+// A fragment is not a schema, so [Example.WrapForParsing] and [Example.WrapForLoading] supply the context it
+// leaves implicit.
+//
+// A block loads as the entry of an in-memory module under a synthetic root. A file the block imports is given
+// as an empty schema, so the block draws the errors of its own lines alone, and a reference through the
+// import's alias is E_UNKNOWN_TYPE. An import whose path the loader refuses gets no stand-in and draws the
+// loader's refusal.
 //
 // # Qualified names
 //

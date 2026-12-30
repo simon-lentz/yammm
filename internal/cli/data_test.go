@@ -19,6 +19,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -114,6 +115,7 @@ func TestDataFile_IsReadAsJSONWhateverItsName(t *testing.T) {
 // The type's array is empty, holds only refused elements, or follows an earlier file's refused elements.
 func TestDataFile_ATypeIssueStandsAtTheRootOfTheFirstFileThatStatesTheType(t *testing.T) {
 	t.Parallel()
+	schematest.RequireNoModuleRoot(t)
 	unknown := clitest.Issue{Severity: "error", Code: "E_INSTANCE_TYPE_NOT_FOUND", Message: `type "Nope" not found`}
 	abstract := clitest.Issue{Severity: "error", Code: "E_ABSTRACT_TYPE", Message: `cannot instantiate abstract type "Base"`}
 	for _, c := range []struct {
@@ -129,13 +131,17 @@ func TestDataFile_ATypeIssueStandsAtTheRootOfTheFirstFileThatStatesTheType(t *te
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			args := []string{"check", "--json", shadowedSchema}
-			for _, content := range c.files {
-				args = append(args, clitest.WriteFile(t, "data.json", content))
+			schema := clitest.CopyFile(t, shadowedSchema)
+			args := []string{"check", "--json", schema}
+			for i, content := range c.files {
+				data := filepath.Join(filepath.Dir(schema), fmt.Sprintf("data%d.json", i))
+				require.NoError(t, os.WriteFile(data, []byte(content), 0o600))
+				args = append(args, data)
 			}
 			first, err := location.SourceIDFromPath(args[3])
 			require.NoError(t, err)
-			c.want.SourceName, c.want.Path = first.String(), "$"
+			c.want.Span = &clitest.Span{Source: first.String()}
+			c.want.SourceName, c.want.Path = "data0.json", "$"
 
 			var got []clitest.Issue
 			for _, i := range clitest.Run(t, args...).Issues(t) {

@@ -1,6 +1,7 @@
 package value_test
 
 import (
+	"hash/maphash"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,7 @@ func TestEqual(t *testing.T) {
 		{[]any{nil}, [][]any{nil}},
 		{int64(1), 1.0, uint8(1)},
 	}
+	assertHashAgrees(t, groups)
 	for i, as := range groups {
 		for _, a := range as {
 			for j, bs := range groups {
@@ -43,6 +45,27 @@ func TestEqual(t *testing.T) {
 			}
 		}
 	}
+}
+
+// assertHashAgrees checks that the values of a group share a hash, and that most groups have one of their own.
+func assertHashAgrees(t *testing.T, groups [][]any) {
+	t.Helper()
+	seed := maphash.MakeSeed()
+	hash := func(v any) uint64 {
+		var h maphash.Hash
+		h.SetSeed(seed)
+		value.Hash(&h, v)
+		return h.Sum64()
+	}
+	distinct := map[uint64]bool{}
+	for _, group := range groups {
+		want := hash(group[0])
+		distinct[want] = true
+		for _, v := range group[1:] {
+			assert.Equal(t, want, hash(v), "%#v and %#v are equal", group[0], v)
+		}
+	}
+	assert.Greater(t, len(distinct), len(groups)*3/4)
 }
 
 // A value of no form equals nothing, itself included, and a map is read when its keys are strings.

@@ -1,11 +1,9 @@
 package neo4j
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"time"
@@ -49,13 +47,6 @@ type NodeQuery struct {
 	Statement string
 	Params    map[string]any // "rows" holds a []map[string]any
 	Kind      NodeQueryKind
-}
-
-// EdgeQuery is an UNWIND-based batch relationship merge that [EdgeQueries] returns.
-type EdgeQuery struct {
-	Statement    string
-	Params       map[string]any // "rows" holds a []map[string]any
-	RelationType string
 }
 
 // Option configures a call of this package. A call refuses an option its doc does not name, with an error
@@ -143,7 +134,7 @@ func WithNodeChunkSize(size int) Option {
 }
 
 // WithEdgeChunkSize sets how many edges one UNWIND batch holds, 1 or more; the default is 5000. Only
-// [EdgeQueries] takes it.
+// [EdgeQueries] and [UnresolvedEdgeQueries] take it.
 func WithEdgeChunkSize(size int) Option {
 	return func(c *config) {
 		c.given = append(c.given, optEdgeChunkSize)
@@ -151,8 +142,8 @@ func WithEdgeChunkSize(size int) Option {
 	}
 }
 
-// WithWarnings sets fn to receive every issue below failure severity that [Diff] draws: the constraint
-// generation's warnings. fn is called as each is found, on the goroutine that made the call and before it
+// WithWarnings sets fn to receive every issue below failure severity that [Diff] draws: the warnings of
+// [cypher.Config.GraphType]. fn is called as each is found, on the goroutine that made the call and before it
 // returns, and no such issue is ever in the call's error. Without the option, and with a nil fn, such issues
 // are discarded. Only [Diff] takes it.
 func WithWarnings(fn func(diagnostic.Issue)) Option {
@@ -224,7 +215,7 @@ func NodeQueries(
 		}
 
 		stmt := buildBatchNodeMergeQuery(nodeShape.label, nodeShape.primaryKeys, writeOnce)
-		for _, chunk := range chunkSlice(rows, cfg.nodeChunkSize) {
+		for chunk := range slices.Chunk(rows, cfg.nodeChunkSize) {
 			queries = append(queries, NodeQuery{
 				Statement: stmt,
 				Params:    map[string]any{"rows": chunk},
@@ -238,110 +229,6 @@ func NodeQueries(
 		return nil, err
 	}
 	queries = append(queries, composed...)
-
-	return queries, nil
-}
-
-// EdgeQueries returns the batched MERGE queries for snap's edges, one for each chunk of each source type
-// and relation. It takes [WithEdgeChunkSize], and refuses a zero snapshot with [ErrZeroSnapshot]
-// and a value Neo4j cannot store with [ErrUnrepresentable].
-func EdgeQueries(
-	ctx context.Context,
-	c cypher.Config,
-	snap graph.Snapshot,
-	opts ...Option,
-) ([]EdgeQuery, error) {
-	if ctx == nil {
-		panic("neo4j.EdgeQueries: nil context")
-	}
-	cfg := newConfig(opts)
-	if err := cfg.refuse("EdgeQueries", optEdgeChunkSize); err != nil {
-		return nil, err
-	}
-	if err := checkConfig("EdgeQueries", c); err != nil {
-		return nil, err
-	}
-
-	shapes, err := writeShape(c, snap)
-	if err != nil {
-		return nil, err
-	}
-
-	groups := groupEdgesBySignature(snap.Edges())
-	sigs := slices.SortedFunc(maps.Keys(groups), func(a, b edgeSignature) int {
-		return cmp.Or(a.sourceType.Compare(b.sourceType), cmp.Compare(a.relType, b.relType))
-	})
-
-	var queries []EdgeQuery
-
-	for _, sig := range sigs {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("batch edge queries: %w", err)
-		}
-		sigEdges := groups[sig]
-
-		// By identity, since an imported type's name is in no table of the entry schema.
-		srcType, _ := snap.Schema().TypeByID(sig.sourceType)
-		rel, _ := srcType.Relation(sig.relType)
-
-		srcShape := shapes.types[sig.sourceType]
-		tgtShape := shapes.types[rel.TargetID()]
-
-		hasProps := slices.ContainsFunc(sigEdges, graph.Edge.HasProperties)
-
-		// One coercion per distinct endpoint, since a hub node ends many edges.
-		sources, targets := make(map[string]map[string]any), make(map[string]map[string]any)
-		endpointKeys := func(cache map[string]map[string]any, inst graph.Instance, shape *nodeShape, prefix, where string) (map[string]any, error) {
-			id := inst.PrimaryKey().String()
-			if cached, ok := cache[id]; ok {
-				return cached, nil
-			}
-			keys, err := keyRow(inst.Properties(), shape, prefix, where)
-			if err != nil {
-				return nil, err
-			}
-			cache[id] = keys
-			return keys, nil
-		}
-		srcWhere := fmt.Sprintf("source type %q", schema.TagForm(snap.Schema(), sig.sourceType))
-		tgtWhere := fmt.Sprintf("target type %q", schema.TagForm(snap.Schema(), rel.TargetID()))
-
-		var rows []map[string]any
-		for _, edge := range sigEdges {
-			srcKeys, err := endpointKeys(sources, edge.Source(), &srcShape, RelFromRowPrefix, srcWhere)
-			if err != nil {
-				return nil, err
-			}
-			tgtKeys, err := endpointKeys(targets, edge.Target(), &tgtShape, RelToRowPrefix, tgtWhere)
-			if err != nil {
-				return nil, err
-			}
-
-			row := make(map[string]any, len(srcKeys)+len(tgtKeys)+1)
-			maps.Copy(row, srcKeys)
-			maps.Copy(row, tgtKeys)
-			if hasProps {
-				if row["rel_props"], err = driverProps(edge.Properties(), rel.Property); err != nil {
-					return nil, fmt.Errorf("relation %q: %w", sig.relType, err)
-				}
-			}
-			rows = append(rows, row)
-		}
-
-		stmt := BuildBatchRelationshipMergeQuery(
-			srcShape.label, srcShape.primaryKeys,
-			sig.relType,
-			tgtShape.label, tgtShape.primaryKeys,
-			hasProps,
-		)
-		for _, chunk := range chunkSlice(rows, cfg.edgeChunkSize) {
-			queries = append(queries, EdgeQuery{
-				Statement:    stmt,
-				Params:       map[string]any{"rows": chunk},
-				RelationType: sig.relType,
-			})
-		}
-	}
 
 	return queries, nil
 }
@@ -365,32 +252,36 @@ func driverProps(props immutable.Properties, property func(name string) (schema.
 // driverValue returns v, a value a snapshot holds at c, as the driver's value. No snapshot holds a null.
 func driverValue(v any, c schema.Constraint) (any, error) {
 	// A property type Neo4j cannot store is refused first, so no element's own fault takes its place.
-	if err := nestedCollection(c); err != nil {
+	if err := unstorable(c); err != nil {
 		return nil, markUnrepresentable(err)
 	}
 	return coerceValue(c, v)
 }
 
-// nestedCollection returns an error wrapping [ErrUnsupportedListElem] when c is a List whose element is
-// itself a collection, and nil otherwise.
-func nestedCollection(c schema.Constraint) error {
-	// Only a List can nest. Any other constraint's refusal is the coercion's.
-	if _, ok := schema.ResolveAlias(c).(schema.ListConstraint); !ok {
-		return nil
-	}
-	if _, err := cypher.PropertyType(c); err != nil {
+// unstorable returns the refusal of a property type Neo4j cannot store, and nil for any other. A nested
+// collection's wraps [ErrUnsupportedListElem].
+func unstorable(c schema.Constraint) error {
+	_, err := cypher.PropertyType(c)
+	if err != nil && schema.ResolveAlias(c).Kind() == schema.ConstraintList {
 		return fmt.Errorf("%w: %w", ErrUnsupportedListElem, err)
 	}
-	return nil
+	return err //nolint:wrapcheck // the message is the refusal, and the caller names the property or the param
 }
 
-// coerceSlice converts raw, a list in the form the validator stores, to the typed slice Neo4j requires at c,
-// which [nestedCollection] accepts. A list under a scalar constraint is an error.
+// coerceSlice converts raw, a list in the form the validator stores, to the driver's value at c, which
+// [unstorable] accepts. A list under a scalar constraint is an error.
 func coerceSlice(raw []any, c schema.Constraint) (any, error) {
-	c = schema.ResolveAlias(c)
-	// A judged constraint's List holds an element, so no element means a scalar.
-	elem := schema.ResolveAlias(elementConstraint(c))
-	if elem == nil {
+	var elem schema.Constraint
+	switch c := schema.ResolveAlias(c).(type) {
+	case schema.VectorConstraint:
+		elems, err := elements[float64](raw, schema.FloatConstraint{})
+		if err != nil {
+			return nil, err
+		}
+		return vectorForm(elems, c)
+	case schema.ListConstraint:
+		elem = schema.ResolveAlias(c.Element())
+	default:
 		return nil, fmt.Errorf("cannot coerce a list value against a scalar %s constraint", c.Kind())
 	}
 	//exhaustive:enforce
@@ -412,8 +303,17 @@ func coerceSlice(raw []any, c schema.Constraint) (any, error) {
 	return nil, fmt.Errorf("coerceSlice: unhandled element kind %v", elem.Kind())
 }
 
+// vectorForm returns elems as the driver's value at c. The dimension is part of the type that Neo4j stores, so
+// elems of another count are no value of it.
+func vectorForm(elems []float64, c schema.VectorConstraint) (any, error) {
+	if len(elems) != c.Dimension() {
+		return nil, fmt.Errorf("vector has %d elements, expected %d", len(elems), c.Dimension())
+	}
+	return dbtype.Vector[float64]{Elems: elems}, nil
+}
+
 // elements returns raw as the []T the driver sends. T is the Go type [scalarForm] returns at elem's kind.
-func elements[T any](raw []any, elem schema.Constraint) (any, error) {
+func elements[T any](raw []any, elem schema.Constraint) ([]T, error) {
 	out := make([]T, len(raw))
 	for i, v := range raw {
 		cv, err := scalarForm(elem, v)
@@ -452,30 +352,4 @@ func removeKeys(props map[string]any, keys []string) map[string]any {
 		delete(result, k)
 	}
 	return result
-}
-
-func chunkSlice[T any](items []T, size int) [][]T {
-	var chunks [][]T
-	for chunk := range slices.Chunk(items, size) {
-		// Clipped, so a caller that appends to one chunk's $rows does not overwrite the next chunk's first
-		// row.
-		chunks = append(chunks, slices.Clip(chunk))
-	}
-	return chunks
-}
-
-// edgeSignature identifies the edges one statement merges. The source is an identity, since two schemas can
-// share a type name, and the relation fixes the target.
-type edgeSignature struct {
-	sourceType schema.TypeID
-	relType    string
-}
-
-func groupEdgesBySignature(edges iter.Seq[graph.Edge]) map[edgeSignature][]graph.Edge {
-	groups := make(map[edgeSignature][]graph.Edge)
-	for edge := range edges {
-		sig := edgeSignature{sourceType: edge.Source().TypeID(), relType: edge.Relation()}
-		groups[sig] = append(groups[sig], edge)
-	}
-	return groups
 }

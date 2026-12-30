@@ -405,6 +405,7 @@ import "./common/types" as common   // explicit alias
 - `.yammm` is appended to a path that does not end in it.
 - The path names a file. An empty path, a path that ends in `/`, and a path whose last segment is `.` or `..` draw `E_IMPORT_RESOLVE`.
 - Each element of the path is spelled as the disk spells it, even where the filesystem ignores case or Unicode normalization. `./Common` for `common.yammm` draws `E_IMPORT_RESOLVE`. The importing file's own directory is not judged.
+- Two files whose paths differ in Unicode normalization alone are one source, so a load takes one of them. An import that reaches the other draws `E_IMPORT_RESOLVE`.
 - A directory that holds such an element and that the load cannot list draws the Fatal `E_LOAD_IO_FAILURE` at the declaration. The report names the directory, or the file when the read of the file fails first.
 
 **The module root** of a schema file on disk is the first of these:
@@ -423,13 +424,13 @@ A marker file holds at most 64 KiB, and only blank lines and comment lines. A bl
 
 | Import path | Report |
 | ----------- | ------ |
-| Its text, extension included, climbs above the root, even when it comes back in by the root's name: `../z/dep` or `../z` from the root directory `z` | `E_PATH_ESCAPE`, offering a wider root |
+| Its text, extension included, climbs above the root, even when it comes back in by the root's name: `../z/dep` or `../z` from the root directory `z` | `E_PATH_ESCAPE` |
 | An absolute symlink is among its first 8 links, wherever the link points | `E_PATH_ESCAPE` |
 | A symlink among the walk's first 255 links leads outside the root, and the walk meets a ninth link | `E_PATH_ESCAPE` |
-| Any other relative symlink leads outside the root, even when its target comes back in by the root's name | `E_PATH_ESCAPE`, offering a wider root |
+| Any other relative symlink leads outside the root, even when its target comes back in by the root's name | `E_PATH_ESCAPE` |
 | The walk meets more than 8 links and stays under the root for its first 255 links | Fatal `E_LOAD_IO_FAILURE` |
 
-The message offers a wider root only when the root defaulted to the schema file's own directory.
+When the root defaulted to the schema file's own directory, the message of an import that fails offers a wider root where one can help. A relative path names the same file under every root. So its message offers one only where the path's text climbs above the root, or a relative symlink leads outside it. Any other path names another file under a wider root. So its message offers one, unless the path's own text is what is refused.
 
 A load under `schema.WithSyntheticRoot` reads no disk. An import is looked up only among the sources the caller passed, and a relative import resolves as text against the importing source's key. An import whose key is absolute, such as `/dep`, or climbs above the root is `E_PATH_ESCAPE`. A source key can climb above it.
 
@@ -976,6 +977,8 @@ coordinates Vector[3]       // 3D coordinates
 
 Validation accepts a Go slice of numbers, a named type included, or an `immutable.Slice` of numbers. Each element is stored as a `float64`. It refuses a Go array, a pointer to a slice, and a `NaN`, infinite or non-numeric element. A nil slice holds no value.
 
+**Neo4j portability.** Neo4j stores at most 4,096 numbers in a vector. A longer `Vector` is valid yammm. For one, `yammm gen --to cypher` reports `E_NEO4J_UNSUPPORTED_TYPE` and emits nothing for the whole schema, and the `neo4j` write path refuses each value.
+
 #### List
 
 An ordered collection of values of one type:
@@ -1006,7 +1009,7 @@ A `List` nests at most 1,000 levels. A deeper one written in one type is `E_SYNT
 
 **Neo4j portability.** Neo4j has no nested collection type. A list whose *element* is itself a collection (`List<List<T>>`, `List<Vector[N]>`, or a list of a list-typed alias) is valid yammm, with these limits:
 
-- `yammm gen --to cypher` refuses the property with `E_NEO4J_UNSUPPORTED_TYPE`, under `--type-constraints none` too, and emits **nothing for the whole schema**.
+- `yammm gen --to cypher` refuses the property with `E_NEO4J_UNSUPPORTED_TYPE` on either edition, and emits **nothing for the whole schema**.
 - It judges the property on each concrete type and part type that declares or inherits it. One declared on an abstract type that no such type extends draws nothing.
 - When a name breaks the identifier rule of `cypher.Config.CheckIdentifiers`, it reports `E_NEO4J_INVALID_IDENTIFIER` instead.
 - The `neo4j` write path refuses a value of such a property, an empty list included.
@@ -1104,10 +1107,11 @@ type Car {
 
 The target must be a concrete type, not an abstract type or a `part` type. A `part` type cannot declare or inherit an association. Both draw `E_INVALID_ASSOCIATION_TARGET`. An inherited association draws it once, on the first part type in the chain that inherits an association of its field.
 
-**Neo4j portability.** In a Neo4j database, every association and composition of one name is one relationship type, whatever type declares it. `yammm gen --to cypher` derives that type's constraints from every relation of the name on the non-abstract types of the import closure:
+**Neo4j portability.** In a Neo4j database, every association and composition of one name is one relationship type, whatever type declares it. `yammm gen --to cypher` derives that type's rules from every relation of the name on the non-abstract types of the import closure:
 
-- An edge property draws an existence constraint only when every one of those relations declares it `required`. A composition holds no edge property. When one relation requires the property and another does not, `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` says so.
-- An edge property draws a type constraint as a node property does. It admits the union of the Neo4j types that the declarations map to, as `STRING | INTEGER`. An `Enum` and a `String` are both `STRING`.
+- Each edge must leave a node of the source type, and reach one of the target type. When those relations have several types at an end, the database accepts any node there.
+- An edge property is required only when every one of those relations declares it `required`. A composition holds no edge property. When one relation requires the property and another does not, `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` says so.
+- An edge property has the union of the Neo4j types that the declarations map to, as `STRING | INTEGER`. An `Enum` and a `String` are both `STRING`.
 
 ### Compositions
 
@@ -1258,7 +1262,7 @@ An annotation that begins a line belongs to the property **above** it, because w
 | `@vector(similarity)` | property | exactly one keyword: `cosine` or `euclidean` | a `Vector[N]` property of at most 4,096 dimensions | vector (approximate-nearest-neighbour) index |
 | `@fulltext` | property | none | a text property (String, Pattern, Enum), primary keys included | single-property fulltext index |
 | `@@fulltext(p1, p2, …)` | type | one or more property references, ordered, no duplicates | each reference a text property of the type (own or inherited); primary-key members allowed | fulltext index over the referenced properties (order significant) |
-| `@writeOnce` | property | none | any non-primary-key property of a non-`part` type | marks the property immutable after node creation |
+| `@writeOnce` | property | none | any non-primary-key property of a non-`part` type | yammm's Neo4j writes set the property only when they create the node |
 
 **Redundant indexes.** The uniqueness constraint on a primary key already backs an index over the key's properties in key order. So `@index` on a key of one property, and an `@@index` whose references are the key's properties in key order, are refused as redundant (`E_INVALID_ANNOTATION_TARGET`). An index on some of a composite key's properties, or on all of them in another order, is not redundant.
 
@@ -2004,11 +2008,10 @@ Codes are stable identifiers for programmatic matching. [API.md](API.md#diagnost
 **Neo4j** — Neo4j mapping, diff and write errors:
 
 - `E_NEO4J_INVALID_IDENTIFIER` — a label setting or a schema name composes no label, or a label, relationship type or property key holds more than 16,383 characters
-- `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector
-- `W_NEO4J_NODE_KEY_UNSUPPORTED` (Warning) — NODE KEY is unavailable on this edition
-- `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — a constraint was omitted because the edition does not support it
-- `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so its existence constraint is omitted
-- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name or no type, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a property type constraint that reports no property type
+- `E_NEO4J_UNSUPPORTED_TYPE` — a list whose element is a list or a vector, or a vector past 4,096 numbers
+- `W_NEO4J_EDITION_CONSTRAINT_OMITTED` (Warning) — the graph type was omitted, since the edition has none
+- `W_NEO4J_EDGE_PROPERTY_NOT_NULL_OMITTED` (Warning) — an edge property one relation requires is optional or absent on another that writes its relationship type, so the relationship type does not require it
+- `E_NEO4J_INVALID_REMOTE_OBJECT` — `neo4j.Diff` was given a remote row it cannot plan from: a constraint or an index with no name or no type, two rows of one kind under one name, a row whose entity type is not NODE or RELATIONSHIP, or a constraint that lacks a value the server reports for each of its kind, such as its label or its classification
 
 ## File Extension and Conventions
 

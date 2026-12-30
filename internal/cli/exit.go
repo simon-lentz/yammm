@@ -11,7 +11,6 @@ import (
 	"github.com/simon-lentz/yammm/schema"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/termtext"
 	"github.com/simon-lentz/yammm/neo4j"
 )
@@ -123,7 +122,7 @@ func Exit(code int) error {
 }
 
 // ExitBecause is [Exit] for an exit code the command's diagnostics do not earn. Under --json
-// [DiagnosticSink.Close] states reason as the [clicode.CommandFailed] issue that carries the code. Text
+// [DiagnosticSink.Close] states reason as the [E_COMMAND_FAILED] issue that carries the code. Text
 // output prints nothing for it.
 func ExitBecause(code int, reason string) error {
 	err := Exit(code)
@@ -133,7 +132,7 @@ func ExitBecause(code int, reason string) error {
 	return err
 }
 
-// unaccountedExit returns the [clicode.CommandFailed] issue for a failing exit the document's issues do not
+// unaccountedExit returns the [E_COMMAND_FAILED] issue for a failing exit the document's issues do not
 // earn.
 func unaccountedExit(err error) diagnostic.Result {
 	code := ExitForError(err)
@@ -142,7 +141,7 @@ func unaccountedExit(err error) diagnostic.Result {
 		msg = e.reason
 	}
 	c := diagnostic.NewCollector(diagnostic.NoLimit)
-	c.Collect(diagnostic.NewIssue(diagnostic.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, strconv.Itoa(code)).Build())
+	c.Collect(diagnostic.NewIssue(diagnostic.Error, E_COMMAND_FAILED, msg).WithDetail(DetailKeyExitCode, strconv.Itoa(code)).Build())
 	return c.Result()
 }
 
@@ -235,7 +234,7 @@ func (j joined) Error() string {
 
 func (j joined) Unwrap() []error { return j }
 
-// FailureResult returns err's failures as one [clicode.CommandFailed] Error per message, each carrying the
+// FailureResult returns err's failures as one [E_COMMAND_FAILED] Error per message, each carrying the
 // process exit code as its exit_code detail. It returns false when err is nil or a bare exit signal.
 func FailureResult(err error) (diagnostic.Result, bool) {
 	msgs := failureMessages(err)
@@ -245,7 +244,7 @@ func FailureResult(err error) (diagnostic.Result, bool) {
 	code := strconv.Itoa(ExitForError(err))
 	c := diagnostic.NewCollector(diagnostic.NoLimit)
 	for _, msg := range msgs {
-		c.Collect(diagnostic.NewIssue(diagnostic.Error, clicode.CommandFailed, msg).WithDetail(clicode.DetailKeyExitCode, code).Build())
+		c.Collect(diagnostic.NewIssue(diagnostic.Error, E_COMMAND_FAILED, msg).WithDetail(DetailKeyExitCode, code).Build())
 	}
 	return c.Result(), true
 }

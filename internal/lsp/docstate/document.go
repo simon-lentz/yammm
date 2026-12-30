@@ -1,3 +1,4 @@
+// Package docstate holds the text of the open documents.
 package docstate
 
 // Document is an open document in the workspace. It holds no identity: each analysis resolves its URI again,

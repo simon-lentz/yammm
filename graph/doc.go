@@ -60,6 +60,44 @@
 // child has no address: a part instance is found through its parent. Its key, where its type declares one,
 // only tells siblings apart.
 //
+// # Merge on a Duplicate Key
+//
+// When the graph already holds a root of the instance's type at its primary key, [Graph.AddOrMerge] gives the
+// incoming association records to the held root. The held root's properties and provenance stand, and no
+// [Duplicate] is recorded.
+//
+//   - A record naming a target the held root already names under that association, by an edge or an
+//     unresolved record, adds nothing.
+//   - A record that would leave the held root two targets under a (one) association refuses the whole merge,
+//     with an E_GRAPH_CARDINALITY for each such association.
+//   - Every other record naming a target installs on the held root, with the incoming edge properties. It
+//     retires the held root's "absent" or "empty" record under that association.
+//   - An incoming "absent" or "empty" record adds nothing.
+//
+// An incoming instance with composed children is refused as [Graph.Add] refuses a duplicate.
+//
+// A validator judges each listing alone, so a merge can grow a root past an invariant no listing breaks: two
+// listings of one vendor each pass `VENDORS -> Len <= 1`, and the root holds two. [Graph.Check] judges each
+// such root.
+//
+// # Ordering Guarantees
+//
+// Every collection accessor of [Snapshot] yields sorted output, and no caller pre-sorts.
+//
+//   - [Snapshot.Types]: by schema name, then type name, as every arm below that names a type compares it. A
+//     [schema.TypeID] holds a source path, so an order by it would move with the directory.
+//   - [Snapshot.InstancesOf]: by primary key string
+//   - [Snapshot.Instances]: by type, then primary key string
+//   - [Snapshot.Edges] and [Snapshot.Unresolved]: (sourceType, sourceKey, relation, targetType, targetKey),
+//     which no two edges and no two records share
+//   - [Snapshot.EdgesFrom]: the order of [Snapshot.Edges], over one source
+//   - [Snapshot.Duplicates]: (type, primaryKey, rejected instance's properties, rejected instance's
+//     provenance)
+//
+// Two property sets tie only when a snapshot writes them the same. A number ranks by the exact value of the
+// text a snapshot writes for it, then by that text, so 1 sorts before 1.0 and -0.0 before 0. A nil list or
+// map ranks as null. A provenance ranks by its source name, its path and its span.
+//
 // # Structural facts
 //
 // [Graph.Add] never builds a snapshot that breaks the facts below, and the snapshot package's reader refuses
@@ -100,42 +138,4 @@
 // float64 holds), or a list or a string-keyed map of those.
 // [github.com/simon-lentz/yammm/graph/snapshot.Marshal] writes every one. A data writer can still refuse one,
 // as the neo4j package does.
-//
-// # Merge on a Duplicate Key
-//
-// When the graph already holds a root of the instance's type at its primary key, [Graph.AddOrMerge] gives the
-// incoming association records to the held root. The held root's properties and provenance stand, and no
-// [Duplicate] is recorded.
-//
-//   - A record naming a target the held root already names under that association, by an edge or an
-//     unresolved record, adds nothing.
-//   - A record that would leave the held root two targets under a (one) association refuses the whole merge,
-//     with an E_GRAPH_CARDINALITY for each such association.
-//   - Every other record naming a target installs on the held root, with the incoming edge properties. It
-//     retires the held root's "absent" or "empty" record under that association.
-//   - An incoming "absent" or "empty" record adds nothing.
-//
-// An incoming instance with composed children is refused as [Graph.Add] refuses a duplicate.
-//
-// A validator judges each listing alone, so a merge can grow a root past an invariant no listing breaks: two
-// listings of one vendor each pass `VENDORS -> Len <= 1`, and the root holds two. [Graph.Check] judges each
-// such root.
-//
-// # Ordering Guarantees
-//
-// Every collection accessor of [Snapshot] yields sorted output, and no caller pre-sorts.
-//
-//   - [Snapshot.Types]: by schema name, then type name, as every arm below that names a type compares it. A
-//     [schema.TypeID] holds a source path, so an order by it would move with the directory.
-//   - [Snapshot.InstancesOf]: by primary key string
-//   - [Snapshot.Instances]: by type, then primary key string
-//   - [Snapshot.Edges] and [Snapshot.Unresolved]: (sourceType, sourceKey, relation, targetType, targetKey),
-//     which no two edges and no two records share
-//   - [Snapshot.EdgesFrom]: the order of [Snapshot.Edges], over one source
-//   - [Snapshot.Duplicates]: (type, primaryKey, rejected instance's properties, rejected instance's
-//     provenance)
-//
-// Two property sets tie only when a snapshot writes them the same. A number ranks by the exact value of the
-// text a snapshot writes for it, then by that text, so 1 sorts before 1.0 and -0.0 before 0. A nil list or
-// map ranks as null. A provenance ranks by its source name, its path and its span.
 package graph

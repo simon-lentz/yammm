@@ -1,3 +1,4 @@
+// Package snapshot is the yammm snapshot command: save, info, verify and update-metadata.
 package snapshot
 
 import (

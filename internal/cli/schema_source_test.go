@@ -13,7 +13,8 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/cli"
 	"github.com/simon-lentz/yammm/internal/cli/clitest"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
+	"github.com/simon-lentz/yammm/internal/module"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
@@ -37,7 +38,7 @@ func TestLoadSchema_AFailedLoadShowsItsExcerpt(t *testing.T) {
 // A location is relative to the directory the module root names, whatever links or case the typed paths hold.
 func TestLoadSchema_LocationsAreRelativeToTheModuleRoot(t *testing.T) {
 	t.Parallel()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 	content, err := os.ReadFile("testdata/invalid.yammm")
 	require.NoError(t, err)
 	validate := []string{"validate"}
@@ -95,7 +96,7 @@ func TestLoadSchema_LocationsAreRelativeToTheModuleRoot(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o750))
 			require.NoError(t, os.WriteFile(file, content, 0o600))
 			if c.marker != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(base, c.marker, moduleroot.Marker), nil, 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(base, c.marker, module.Marker), nil, 0o600))
 			}
 			if c.link != "" {
 				if err := os.Symlink(filepath.FromSlash(c.target), filepath.Join(base, c.link)); err != nil {

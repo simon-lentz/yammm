@@ -19,7 +19,7 @@ func NewEvaluator() *Evaluator {
 }
 
 // EvaluateBool returns the expression's boolean value under scope. Nil reads as false, and any other value is
-// an error. Cancellation is the caller's to check between evaluations.
+// an error. It returns ctx's error when ctx ends it.
 func (e *Evaluator) EvaluateBool(ctx context.Context, expression expr.Expression, scope *Scope) (bool, error) {
 	result, err := e.evaluate(ctx, expression, scope)
 	if err != nil {
@@ -47,6 +47,10 @@ func (e *Evaluator) evaluate(ctx context.Context, expression expr.Expression, sc
 }
 
 func (e *Evaluator) evalSExpr(ctx context.Context, sexpr expr.SExpr, scope *Scope) (any, error) {
+	// A lambda's body passes here for each element.
+	if err := ctx.Err(); err != nil {
+		return nil, err //nolint:wrapcheck // the caller reports the context's own error
+	}
 	op := sexpr.Op()
 	children := sexpr.Children()
 

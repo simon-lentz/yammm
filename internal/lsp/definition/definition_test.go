@@ -13,8 +13,8 @@ import (
 	"github.com/simon-lentz/yammm/internal/lsp/analysis"
 	"github.com/simon-lentz/yammm/internal/lsp/definition"
 	"github.com/simon-lentz/yammm/internal/lsp/docstate"
+	"github.com/simon-lentz/yammm/internal/lsp/lsptest"
 	"github.com/simon-lentz/yammm/internal/lsp/protocol"
-	"github.com/simon-lentz/yammm/internal/lsp/testutil"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -42,7 +42,7 @@ func written(loc *protocol.Location) string {
 // parts.yammm holds a rune of two UTF-16 units before each name the fixture reaches in it.
 func TestAtPosition(t *testing.T) {
 	t.Parallel()
-	snapshot, doc := testutil.AnalyzeFile(t, filepath.Join("testdata", "main.yammm"))
+	snapshot, doc := lsptest.AnalyzeFile(t, filepath.Join("testdata", "main.yammm"))
 	require.False(t, snapshot.Schema.IsZero())
 	const wheel = "parts.yammm 6:14-6:19"
 	for cursor, want := range map[string]string{
@@ -74,7 +74,7 @@ func TestAtPosition(t *testing.T) {
 
 func TestAtPosition_OfWhatDoesNotResolve(t *testing.T) {
 	t.Parallel()
-	snapshot, doc := testutil.AnalyzeText(t, "schema \"main\"\nimport \"./gone\" as gone\ntype A extends gone.B {\n\tid Missing primary\n}\n")
+	snapshot, doc := lsptest.AnalyzeText(t, "schema \"main\"\nimport \"./gone\" as gone\ntype A extends gone.B {\n\tid Missing primary\n}\n")
 	for _, cursor := range []string{"as go¦ne", "gone.¦B", "Mis¦sing"} {
 		assert.Nil(t, definitionAt(t, snapshot, doc, cursor), cursor)
 	}
@@ -86,9 +86,9 @@ func TestAtPosition_OfWhatDoesNotResolve(t *testing.T) {
 func TestAtPosition_AnOpenImportIsNamedByItsDocument(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join("testdata", "main.yammm")
-	_, doc := testutil.AnalyzeFile(t, path)
-	main := testutil.DocumentAt(path, []byte(doc.Text))
-	parts := testutil.DocumentAt(filepath.Join("testdata", "parts.yammm"), []byte("schema \"parts\" type Wheel { id String primary }"))
+	_, doc := lsptest.AnalyzeFile(t, path)
+	main := lsptest.DocumentAt(path, []byte(doc.Text))
+	parts := lsptest.DocumentAt(filepath.Join("testdata", "parts.yammm"), []byte("schema \"parts\" type Wheel { id String primary }"))
 	parts.URI = "file:///client/parts.yammm"
 	snapshot, err := analysis.NewAnalyzer(slog.New(slog.DiscardHandler)).
 		Analyze(t.Context(), main, []analysis.Document{main, parts}, filepath.Dir(main.Key))

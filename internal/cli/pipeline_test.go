@@ -4,7 +4,6 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -53,30 +52,6 @@ func TestDataCommands_KeepAFilesFindingsWhenALaterFileCannotBeRead(t *testing.T)
 			assert.Equal(t, cli.ExitRuntime, r.Code)
 			assert.Equal(t, []string{"E_DATA_PARSE", "E_COMMAND_FAILED"}, clitest.Codes(r.Issues(t)), r.Stderr)
 		})
-	}
-}
-
-func TestDataCommands_RefuseTheFlagsOfAnotherFormat(t *testing.T) {
-	t.Parallel()
-	for name, args := range dataCommands(t, "testdata/valid.yammm", "testdata/data.json") {
-		for _, flag := range []string{"--from=json", "--type=Person", "--type-column=kind"} {
-			t.Run(name+" "+flag, func(t *testing.T) {
-				t.Parallel()
-				r := clitest.Run(t, append(slices.Clip(args), flag)...)
-				assert.Equal(t, cli.ExitUsage, r.Code, r.Stderr)
-			})
-		}
-	}
-}
-
-func TestDataCommands_HelpNamesNoOtherFormat(t *testing.T) {
-	t.Parallel()
-	for _, command := range []string{"check --help", "snapshot save --help", "--help"} {
-		r := clitest.Run(t, strings.Fields(command)...)
-		require.Equal(t, cli.ExitOK, r.Code, r.Stderr)
-		for _, word := range []string{"csv", "tsv", "--from", "--type", "--output-dir"} {
-			assert.NotContains(t, strings.ToLower(r.Stdout), word, command)
-		}
 	}
 }
 

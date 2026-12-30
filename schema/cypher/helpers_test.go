@@ -8,8 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/moduleroot"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
+	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/schema"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
@@ -17,7 +16,7 @@ import (
 // loadFixture loads testdata/name.yammm.
 func loadFixture(t *testing.T, name string) schema.Schema {
 	t.Helper()
-	yammmtest.RequireNoModuleRoot(t, moduleroot.Find)
+	schematest.RequireNoModuleRoot(t)
 	s, err := schema.Load(t.Context(), filepath.Join("testdata", name+".yammm"))
 	require.NoError(t, err)
 	return s
@@ -30,13 +29,20 @@ func loadString(t *testing.T, src string) schema.Schema {
 	return s
 }
 
-// constraintsOf returns the constraints c emits for s and the warnings it draws. A refusal fails t.
-func constraintsOf(t *testing.T, c cypher.Config, s schema.Schema) ([]cypher.Constraint, []diagnostic.Issue) {
+// graphTypeOf returns the elements c emits for s and the warnings it draws. A refusal fails t.
+func graphTypeOf(t *testing.T, c cypher.Config, s schema.Schema) ([]cypher.Element, []diagnostic.Issue) {
 	t.Helper()
 	var warnings []diagnostic.Issue
-	constraints, err := c.Constraints(s, cypher.WithWarnings(func(is diagnostic.Issue) { warnings = append(warnings, is) }))
+	elements, err := c.GraphType(s, cypher.WithWarnings(func(is diagnostic.Issue) { warnings = append(warnings, is) }))
 	require.NoError(t, err)
-	return constraints, warnings
+	return elements, warnings
+}
+
+func constraintsOf(t *testing.T, c cypher.Config, s schema.Schema) []cypher.Constraint {
+	t.Helper()
+	constraints, err := c.Constraints(s)
+	require.NoError(t, err)
+	return constraints
 }
 
 func indexesOf(t *testing.T, c cypher.Config, s schema.Schema) []cypher.Index {
@@ -46,23 +52,15 @@ func indexesOf(t *testing.T, c cypher.Config, s schema.Schema) []cypher.Index {
 	return indexes
 }
 
-// requirements returns what follows REQUIRE in the statement of each node constraint.
-func requirements(constraints []cypher.Constraint) []string {
+// patterns returns the pattern that the statement of each element on entityType adds.
+func patterns(t *testing.T, elements []cypher.Element, entityType string) []string {
+	t.Helper()
 	var out []string
-	for _, c := range constraints {
-		if !c.Kind.OnRelationship() {
-			_, require, _ := strings.Cut(c.Statement, "REQUIRE ")
-			out = append(out, require)
-		}
-	}
-	return out
-}
-
-func relationshipStatements(constraints []cypher.Constraint) []string {
-	var out []string
-	for _, c := range constraints {
-		if c.Kind.OnRelationship() {
-			out = append(out, c.Statement)
+	for _, e := range elements {
+		if e.EntityType == entityType {
+			pattern, ok := strings.CutPrefix(e.Statement, "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { ")
+			require.True(t, ok, e.Statement)
+			out = append(out, strings.TrimSuffix(pattern, " }"))
 		}
 	}
 	return out

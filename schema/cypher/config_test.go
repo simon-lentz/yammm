@@ -13,7 +13,7 @@ import (
 
 func TestConfig_TheZeroValueIsTheDefaultMapping(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, cypher.Config{Edition: cypher.Enterprise, TypeConstraints: cypher.AllProperties}, cypher.Config{})
+	assert.Equal(t, cypher.Config{Edition: cypher.Enterprise}, cypher.Config{})
 }
 
 func TestConfigEnums_RenderTheirWords(t *testing.T) {
@@ -21,10 +21,6 @@ func TestConfigEnums_RenderTheirWords(t *testing.T) {
 	assert.Equal(t, "enterprise", cypher.Enterprise.String())
 	assert.Equal(t, "community", cypher.Community.String())
 	assert.Equal(t, "Edition(2)", cypher.Edition(2).String())
-	assert.Equal(t, "all", cypher.AllProperties.String())
-	assert.Equal(t, "required", cypher.RequiredProperties.String())
-	assert.Equal(t, "none", cypher.NoProperties.String())
-	assert.Equal(t, "TypeConstraints(3)", cypher.TypeConstraints(3).String())
 }
 
 // The edition's refusal comes first, and before any label's.
@@ -36,13 +32,14 @@ func TestConfig_RefusesAFieldOutsideItsDomain(t *testing.T) {
 		want   string
 	}{
 		{cypher.Config{Edition: 2}, "Config.Edition is Edition(2): want Enterprise or Community"},
-		{cypher.Config{Edition: 255, TypeConstraints: 3}, "Config.Edition is Edition(255): want Enterprise or Community"},
+		{cypher.Config{Edition: 255}, "Config.Edition is Edition(255): want Enterprise or Community"},
 		{cypher.Config{Edition: 9, LabelPrefix: "\xff"}, "Config.Edition is Edition(9): want Enterprise or Community"},
-		{cypher.Config{TypeConstraints: 3}, "Config.TypeConstraints is TypeConstraints(3): want AllProperties, RequiredProperties or NoProperties"},
 	} {
+		_, graphType := tc.config.GraphType(s)
 		_, constraints := tc.config.Constraints(s)
 		_, indexes := tc.config.Indexes(s)
 		for prefix, err := range map[string]error{
+			"cypher.Config.GraphType: ":   graphType,
 			"cypher.Config.Constraints: ": constraints,
 			"cypher.Config.Indexes: ":     indexes,
 			"":                            tc.config.Check(),
@@ -53,9 +50,7 @@ func TestConfig_RefusesAFieldOutsideItsDomain(t *testing.T) {
 		}
 	}
 	for _, e := range []cypher.Edition{cypher.Enterprise, cypher.Community} {
-		for _, tc := range []cypher.TypeConstraints{cypher.AllProperties, cypher.RequiredProperties, cypher.NoProperties} {
-			assert.NoError(t, cypher.Config{Edition: e, TypeConstraints: tc}.Check(), "%v, %v", e, tc)
-		}
+		assert.NoError(t, cypher.Config{Edition: e}.Check(), "%v", e)
 	}
 }
 
@@ -64,6 +59,7 @@ func TestConfig_PanicsOnAZeroSchema(t *testing.T) {
 	t.Parallel()
 	c := cypher.Config{LabelPrefix: "9"}
 	for want, call := range map[string]func(){
+		"cypher.Config.GraphType: zero Schema":        func() { _, _ = c.GraphType(schema.Schema{}) },
 		"cypher.Config.Constraints: zero Schema":      func() { _, _ = c.Constraints(schema.Schema{}) },
 		"cypher.Config.Indexes: zero Schema":          func() { _, _ = c.Indexes(schema.Schema{}) },
 		"cypher.Config.CheckIdentifiers: zero Schema": func() { _ = c.CheckIdentifiers(schema.Schema{}) },

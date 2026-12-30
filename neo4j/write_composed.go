@@ -113,7 +113,7 @@ func composedQueries(
 	s := snap.Schema()
 	var queries []NodeQuery
 	add := func(kind NodeQueryKind, stmt string, rows []map[string]any) {
-		for _, chunk := range chunkSlice(rows, chunkSize) {
+		for chunk := range slices.Chunk(rows, chunkSize) {
 			queries = append(queries, NodeQuery{Statement: stmt, Params: map[string]any{"rows": chunk}, Kind: kind})
 		}
 	}

@@ -26,10 +26,7 @@ A command that succeeds prints its payload and its diagnostics, and nothing else
 Global flags:
   --json      Write diagnostics as one JSON document on stderr, a clean run
               included, and write "snapshot info"'s payload as JSON on
-              stdout. A "help", "completion" or --version that succeeds
-              writes no document, "lsp" refuses the flag, and a second
-              interrupt or termination signal ends the process at once,
-              with no document.
+              stdout.
   --no-color  Disable ANSI color in diagnostic output.
 
 yammm --version prints the version.`,

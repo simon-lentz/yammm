@@ -82,7 +82,7 @@ func (s *DiagnosticSink) Flush() {
 
 // Close writes everything not yet written and returns the error the process reports, joined with a failed
 // write of standard output. Under [FormatJSON] it writes one document, a clean run included, and states a
-// failure or an exit the results do not earn as a [clicode.CommandFailed] issue. It then returns a bare exit
+// failure or an exit the results do not earn as an [E_COMMAND_FAILED] issue. It then returns a bare exit
 // signal, so nothing prints beside the document, and exits 3 when the document's write fails. A second call
 // writes nothing and returns err unchanged.
 func (s *DiagnosticSink) Close(err error) error {

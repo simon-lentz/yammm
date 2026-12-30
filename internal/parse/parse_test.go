@@ -1142,8 +1142,8 @@ func spansIn(v reflect.Value) []location.Span {
 	return out
 }
 
-// Every other position of the module comes from the source registry, and Parse has its own rune count.
-func TestParse_EachSpanIsInTheSourceWhereTheRegistryPlacesIt(t *testing.T) {
+// A span's offsets must be those of the bytes passed in, a mark included.
+func TestParse_EachSpanIsWhereTheSourcePlacesIt(t *testing.T) {
 	t.Parallel()
 	const everyNode = "schema \"s\"\nimport \"a.yammm\" as al\ntype C = Pattern[\"^a$\"]\ntype T extends A, al.B {\n" +
 		"\tid String primary @a(1, \"x\") @b\n\tx al.Thing\n\ty List<String>[1, 2]\n\te Enum[\"café\", \"thé\"] required\n" +
@@ -1168,8 +1168,7 @@ func TestParse_EachSpanIsInTheSourceWhereTheRegistryPlacesIt(t *testing.T) {
 		inType("x"), inType("! \"m\""), inType("n Integer["), inType("v Vector["), inType("l List<"), inType("--> R"), inType("--> R B /"),
 	} {
 		file, issues := parseString(src)
-		registry := source.NewRegistry()
-		require.NoError(t, registry.Register(yammmtest.Must(location.NewSourceID("s.yammm")), []byte(src)))
+		text := source.NewText([]byte(src))
 		spans := spansIn(reflect.ValueOf(file))
 		for _, iss := range issues {
 			spans = append(spans, iss.Span())
@@ -1180,8 +1179,8 @@ func TestParse_EachSpanIsInTheSourceWhereTheRegistryPlacesIt(t *testing.T) {
 			}
 			require.LessOrEqual(t, span.Start.Offset, span.End.Offset, "%q", src)
 			require.LessOrEqual(t, span.End.Offset, len(src), "%q", src)
-			require.Equal(t, registry.PositionAt(span.Source, span.Start.Offset), span.Start, "%q", src)
-			require.Equal(t, registry.PositionAt(span.Source, span.End.Offset), span.End, "%q", src)
+			require.Equal(t, text.Position(span.Start.Offset), span.Start, "%q", src)
+			require.Equal(t, text.Position(span.End.Offset), span.End, "%q", src)
 		}
 	}
 }

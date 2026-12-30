@@ -84,8 +84,7 @@
 // This package reads only the version it writes, version 4. It refuses any other with
 // [E_SNAPSHOT_UNSUPPORTED_VERSION] and does not migrate it. A type is stated by its schema's name and
 // its own, and not by a source path, so a document reads against the same schema loaded from another
-// directory. A version 4 document of an earlier release can hold a duplicate record that names a parent.
-// [Unmarshal], [Verify] and [Stat] refuse it with [E_SNAPSHOT_MALFORMED].
+// directory.
 //
 // # Concurrency
 //

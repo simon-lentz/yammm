@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,19 +16,22 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcneo4j "github.com/testcontainers/testcontainers-go/modules/neo4j"
 
+	n4j "github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
 // defaultImage is pinned, so a suite failure follows a code change and not a registry's. It is Enterprise,
-// since NOT NULL, TYPE and NODE KEY constraints are Enterprise-only.
+// since no other edition has a graph type.
 const defaultImage = "neo4j:2026.11.0-enterprise"
 
 const adminPassword = "yammm-integration"
 
 // shared is the one container every test in this package uses, since starting Neo4j costs tens of seconds.
 var shared struct {
-	driver  neo4jdriver.Driver
-	cleanup func()
+	container *tcneo4j.Neo4jContainer
+	uri       string
+	driver    neo4jdriver.Driver
+	cleanup   func()
 }
 
 func TestMain(m *testing.M) {
@@ -95,7 +99,7 @@ func start() error {
 		return fmt.Errorf("cannot reach %s: %w", uri, err)
 	}
 
-	shared.driver = driver
+	shared.container, shared.uri, shared.driver = container, uri, driver
 	return nil
 }
 
@@ -154,9 +158,10 @@ func query(t *testing.T, ctx context.Context, stmt string) []map[string]any {
 	return records
 }
 
-// dropAll removes every constraint and index in the database, LOOKUP indexes excepted.
+// dropAll removes the graph type and every constraint and index in the database, LOOKUP indexes excepted.
 func dropAll(t *testing.T, ctx context.Context) {
 	t.Helper()
+	dropElements(t, ctx)
 	for _, show := range []string{"SHOW CONSTRAINTS YIELD name", "SHOW INDEXES YIELD name, type"} {
 		for _, rec := range query(t, ctx, show) {
 			name, _ := rec["name"].(string)
@@ -175,6 +180,16 @@ func dropAll(t *testing.T, ctx context.Context) {
 				neo4jdriver.EagerResultTransformer)
 			require.NoError(t, err, drop)
 		}
+	}
+}
+
+// dropElements empties the graph type. A node's element goes last, since a relationship's can name it.
+func dropElements(t *testing.T, ctx context.Context) {
+	t.Helper()
+	elements := n4j.RemoteElements(readConstraints(t, ctx))
+	slices.Reverse(elements)
+	for _, e := range elements {
+		run(t, ctx, cypher.DropElementStatement(e.EntityType, e.LabelOrType))
 	}
 }
 

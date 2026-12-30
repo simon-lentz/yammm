@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/simon-lentz/yammm/diagnostic"
-	"github.com/simon-lentz/yammm/internal/clicode"
+	"github.com/simon-lentz/yammm/internal/jsondata"
 )
 
 const (
@@ -38,7 +38,7 @@ func tagFault(t *testing.T, tag string) string {
 		return ""
 	}
 	require.Len(t, issues, 1, describe(result))
-	require.Equal(t, clicode.InvalidTypeTag, issues[0].Code(), issues[0].Message())
+	require.Equal(t, jsondata.E_INVALID_TYPE_TAG, issues[0].Code(), issues[0].Message())
 	for _, d := range issues[0].Details() {
 		if d.Key == diagnostic.DetailKeyDetail {
 			return d.Value
@@ -132,7 +132,7 @@ func TestParse_ARefusedTypeNameStatesTheReason(t *testing.T) {
 	issues := slices.Collect(result.Errors())
 	require.Len(t, issues, 1)
 	issue := issues[0]
-	require.Equal(t, clicode.InvalidTypeTag, issue.Code(), issue.Message())
+	require.Equal(t, jsondata.E_INVALID_TYPE_TAG, issue.Code(), issue.Message())
 	assert.Equal(t, `invalid type name "person": `+mustStartUpper, issue.Message())
 	assert.Equal(t, []diagnostic.Detail{{Key: diagnostic.DetailKeyGot, Value: "person"}, {Key: diagnostic.DetailKeyDetail, Value: mustStartUpper}}, issue.Details())
 }

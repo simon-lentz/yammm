@@ -30,15 +30,15 @@ type IndexDiff struct {
 	Unverified []IndexUnverified
 
 	// Served contains the desired RANGE indexes over the same label and properties, in the same order, as a
-	// desired UNIQUE or NODE KEY constraint that pairing leaves to be created, or pairs with a database
-	// constraint in that order whose backing index is online or unlisted. The plan creates no such index,
-	// since the server takes its create as a no-op once the constraint exists and refuses the constraint once
-	// the index exists.
+	// desired constraint that pairing leaves to be created, or pairs with a database constraint in that order
+	// whose backing index is online or unlisted. The plan creates no such index, since the server takes its
+	// create as a no-op once the constraint exists and refuses the constraint once the index exists.
 	Served []IndexServed
 
-	// Excluded counts the remote indexes the plan leaves alone: each is on a label the schema does not own,
-	// or [RemoteIndex.Declarable] refuses it. [ConstraintDiff.Excluded] says how to report the count.
-	Excluded int
+	// Excluded contains the remote indexes the plan leaves alone, in name order: each is on a label the schema
+	// does not own, or [RemoteIndex.Declarable] refuses it, as it refuses the backing index of a constraint.
+	// [ConstraintDiff.Excluded] says what to report of them.
+	Excluded []RemoteIndex
 }
 
 // IndexServed pairs a desired index with the desired constraint whose backing index realises it.
@@ -114,16 +114,6 @@ func pairIndexes(desired []cypher.Index, actual []RemoteIndex, owned *cypher.Own
 		cp := &side.plans[p.Desired]
 		cp.realisation, cp.at, cp.realised, cp.state = &ri, p.Actual.at, indexTarget(ri), planMatch
 
-		// The database holds the name and each create carries IF NOT EXISTS, so a create alone would do
-		// nothing.
-		if p.byName {
-			cp.state = planDrift
-			cp.ownCause = fmt.Sprintf("index %q exists with a different definition: schema %s, database %s",
-				ri.Name, describeShape(d.Properties, d.Kind.String()),
-				describeShape(ri.Properties, ri.Type))
-			continue
-		}
-
 		// A reported setting that disagrees is definite, so it outranks a setting or state that is not known
 		// yet.
 		if reason, drifted := vectorDrift(d, ri); drifted {
@@ -153,7 +143,7 @@ func (side indexSide) serveFromBackingIndexes(f indexBlockerFinder) {
 	}
 }
 
-// result files every settled plan and counts each remote row that no bucket and no removed target holds. An
+// result files every settled plan, and excludes each remote row that no bucket and no removed target holds. An
 // orphan a drift names is no Drop.
 func (side indexSide) result(blocking, removed map[string]struct{}) IndexDiff {
 	var r IndexDiff
@@ -187,7 +177,7 @@ func (side indexSide) result(blocking, removed map[string]struct{}) IndexDiff {
 	}
 	for at, ri := range side.actual {
 		if _, gone := removed[indexTarget(ri)]; !accounted[at] && !gone {
-			r.Excluded++
+			r.Excluded = append(r.Excluded, ri)
 		}
 	}
 	return r
@@ -222,10 +212,6 @@ func indexStateProblem(ri RemoteIndex) (reason string, actionable bool) {
 		ri.Name, ri.State), true
 }
 
-func describeShape(props []string, remoteType string) string {
-	return remoteType + "(" + strings.Join(props, ", ") + ")"
-}
-
 func desiredIndexKey(d cypher.Index) string {
 	return definitionKey(d.Label, d.Kind.String(), d.Properties)
 }
@@ -255,7 +241,7 @@ func (ri RemoteIndex) Declarable() bool {
 	if len(ri.LabelsOrTypes) > 1 {
 		return false
 	}
-	if !strings.EqualFold(ri.EntityType, "NODE") {
+	if !strings.EqualFold(ri.EntityType, cypher.EntityNode) {
 		return false
 	}
 	return DeclarableIndexType(ri.Type)
@@ -301,7 +287,7 @@ func vectorDrift(d cypher.Index, ri RemoteIndex) (string, bool) {
 // describeLabels renders every label or relationship type of a remote object, joined as Neo4j's own syntax
 // joins them.
 func describeLabels(entityType string, labelsOrTypes []string) string {
-	if strings.EqualFold(entityType, "RELATIONSHIP") {
+	if strings.EqualFold(entityType, cypher.EntityRelationship) {
 		if len(labelsOrTypes) == 0 {
 			return "no relationship type"
 		}
@@ -311,6 +297,16 @@ func describeLabels(entityType string, labelsOrTypes []string) string {
 		return "no label"
 	}
 	return strings.Join(labelsOrTypes, "|")
+}
+
+// describeCovered renders a remote object's labels and its properties, as in app__Doc(title, body). A LOOKUP index
+// has none.
+func describeCovered(entityType string, labelsOrTypes, properties []string) string {
+	covered := describeLabels(entityType, labelsOrTypes)
+	if len(properties) > 0 {
+		covered += "(" + strings.Join(properties, ", ") + ")"
+	}
+	return covered
 }
 
 // indexBlockerFinder indexes every remote object that can block a desired index's create. An object blocks by
@@ -336,7 +332,7 @@ func newIndexBlockerFinder(actual []RemoteIndex, constraints []RemoteConstraint,
 		f.byName[ri.Name] = i
 		// The server creates a declaration beside a relationship index or a multi-label one over its
 		// properties. A LOOKUP index names no label.
-		if !strings.EqualFold(ri.EntityType, "NODE") || len(ri.LabelsOrTypes) != 1 {
+		if !strings.EqualFold(ri.EntityType, cypher.EntityNode) || len(ri.LabelsOrTypes) != 1 {
 			continue
 		}
 		def := definitionKey(ri.LabelsOrTypes[0], strings.ToUpper(ri.Type), ri.Properties)
@@ -362,7 +358,7 @@ func (f indexBlockerFinder) backingFor(key string) (int, bool) {
 func (f indexBlockerFinder) blockers(d cypher.Index) []blocker {
 	var out []blocker
 	if at, held := f.byName[d.Name]; held {
-		out = append(out, blocker{index: &f.actual[at], target: indexTarget(f.actual[at]), why: indexNameHeld(f.actual[at], "index", f.claimed)})
+		out = append(out, blocker{index: &f.actual[at], target: indexTarget(f.actual[at]), why: indexNameHeld(f.actual[at], f.claimed)})
 	}
 	for _, at := range f.byDefinition[desiredIndexKey(d)] {
 		if ri := &f.actual[at]; ri.OwningConstraint == "" {
@@ -370,7 +366,7 @@ func (f indexBlockerFinder) blockers(d cypher.Index) []blocker {
 		}
 	}
 	if rc, held := f.constraintByName[d.Name]; held {
-		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: constraintNameHeld(rc, "index", f.claimed)})
+		out = append(out, blocker{constraint: &rc, target: constraintTarget(rc), why: constraintNameHeld(rc, f.claimed)})
 	}
 	return out
 }

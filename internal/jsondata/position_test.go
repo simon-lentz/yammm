@@ -11,15 +11,16 @@ import (
 	"github.com/simon-lentz/yammm/location"
 )
 
-// Every position the parse reports must be the one the schema loader's converter gives its offset, and an
-// element's must be its opening brace. A comment, a line break and a malformed byte each shift a naive count.
-func TestParse_PositionsAgreeWithTheSourceRegistry(t *testing.T) {
+// Every position must be one of the bytes passed in, and an element's must be its opening brace. A comment, a
+// line break and a malformed byte each shift a naive count.
+func TestParse_PlacesEachPositionInTheBytesPassedIn(t *testing.T) {
 	t.Parallel()
-	// The runes straddle the line's checkpoints.
+	// The runes straddle the marks of [source.Text].
 	long := strings.Repeat("é", 300)
 	for name, doc := range map[string]string{
 		"an empty document":                "",
 		"one line":                         `{"Person": [{"name": "ada", "name": 1}]}`,
+		"a byte order mark":                "\uFEFF" + `{"Person": [{"name": "ada", "name": 1}]}`,
 		"line feeds":                       "{\n  \"Person\": [\n    {\"name\": \"ada\", \"name\": 1},\n    5\n  ]\n}\n",
 		"carriage returns and line feeds":  "{\r\n  \"Person\": [\r\n    {\"name\": \"ada\", \"name\": 1},\r\n    5\r\n  ]\r\n}\r\n",
 		"bare carriage returns":            "{\r  \"Person\": [{}, 5],\r  \"x\": []\r}\r",
@@ -44,8 +45,7 @@ func TestParse_PositionsAgreeWithTheSourceRegistry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			parsed, result := parseDoc(t, doc)
-			reg := source.NewRegistry()
-			require.NoError(t, reg.Register(testSource, []byte(doc)))
+			text := source.NewText([]byte(doc))
 			var points []location.Position
 			for issue := range result.Issues() {
 				if issue.HasSpan() {
@@ -61,7 +61,7 @@ func TestParse_PositionsAgreeWithTheSourceRegistry(t *testing.T) {
 			}
 			require.NotEmpty(t, points)
 			for _, p := range points {
-				assert.Equal(t, reg.PositionAt(testSource, p.Offset), p)
+				assert.Equal(t, text.Position(p.Offset), p)
 			}
 		})
 	}

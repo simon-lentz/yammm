@@ -1,0 +1,61 @@
+[
+  {
+    "EntityType": "NODE",
+    "LabelOrType": "basic_test__Entity",
+    "Source": "",
+    "Target": "",
+    "Properties": [
+      {
+        "Name": "id",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "name",
+        "TypeExpr": "STRING",
+        "Required": true
+      },
+      {
+        "Name": "description",
+        "TypeExpr": "STRING",
+        "Required": false
+      },
+      {
+        "Name": "count",
+        "TypeExpr": "INTEGER",
+        "Required": true
+      },
+      {
+        "Name": "score",
+        "TypeExpr": "FLOAT",
+        "Required": false
+      },
+      {
+        "Name": "active",
+        "TypeExpr": "BOOLEAN",
+        "Required": true
+      },
+      {
+        "Name": "created_at",
+        "TypeExpr": "ZONED DATETIME",
+        "Required": true
+      },
+      {
+        "Name": "birth_date",
+        "TypeExpr": "DATE",
+        "Required": false
+      },
+      {
+        "Name": "ref",
+        "TypeExpr": "STRING",
+        "Required": false
+      },
+      {
+        "Name": "embedding",
+        "TypeExpr": "VECTOR\u003cFLOAT NOT NULL\u003e(3)",
+        "Required": false
+      }
+    ],
+    "Statement": "CYPHER 25 ALTER CURRENT GRAPH TYPE ADD { (:`basic_test__Entity` =\u003e {`id` :: STRING NOT NULL, `name` :: STRING NOT NULL, `description` :: STRING, `count` :: INTEGER NOT NULL, `score` :: FLOAT, `active` :: BOOLEAN NOT NULL, `created_at` :: ZONED DATETIME NOT NULL, `birth_date` :: DATE, `ref` :: STRING, `embedding` :: VECTOR\u003cFLOAT NOT NULL\u003e(3)}) }"
+  }
+]

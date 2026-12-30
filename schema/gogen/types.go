@@ -42,8 +42,7 @@ func (g *generator) goType(c schema.Constraint, dataType, enum string) string {
 	}
 }
 
-// isSliceKind reports whether a resolved kind renders as a Go slice, which an optional field keeps
-// unpointered since nil already encodes absence.
+// isSliceKind reports whether a resolved kind renders as a Go slice.
 func isSliceKind(k schema.ConstraintKind) bool {
 	return k == schema.ConstraintList || k == schema.ConstraintVector
 }

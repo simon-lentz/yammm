@@ -5,14 +5,52 @@ type Place struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Place) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type Event struct {
 	ID     string                    `json:"id"`
 	HeldAt *EDGE_Event_held_at_Place `json:"held_at"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Event) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.HeldAt != nil {
+		m["held_at"] = v.HeldAt.raw()
+	}
+	return m
+}
+
 type EDGE_Event_held_at_Place struct {
 	TargetID string `json:"_target_id"`
 	Where    string `json:"where"`
+}
+
+func (v *EDGE_Event_held_at_Place) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+		"where":      v.Where,
+	}
+	return m
 }
 
 type Graph struct {

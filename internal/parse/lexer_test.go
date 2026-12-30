@@ -128,7 +128,7 @@ func TestParse_SourceRulesHoldInEveryToken(t *testing.T) {
 				_, issues := parseString(src)
 				require.Len(t, issues, 1)
 				assert.Equal(t, diagnostic.Error, issues[0].Severity())
-				assert.Equal(t, parse.InvalidSyntax, issues[0].Code())
+				assert.Equal(t, parse.E_SYNTAX, issues[0].Code())
 				assert.Equal(t, run.why, issues[0].Message())
 				assert.Equal(t, at, issues[0].Span().Start.Offset)
 				assert.Equal(t, at+len(run.bytes), issues[0].Span().End.Offset)

@@ -57,6 +57,36 @@ type Post struct {
 	Mood   *PostMood      `json:"mood,omitempty"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Post) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.Tags != nil {
+		m["tags"] = v.Tags
+	}
+	if v.Labels != nil {
+		m["labels"] = v.Labels
+	}
+	if v.Matrix != nil {
+		m["matrix"] = v.Matrix
+	}
+	if v.Tones != nil {
+		m["tones"] = v.Tones
+	}
+	if v.Grid != nil {
+		m["grid"] = v.Grid
+	}
+	if v.Mood != nil {
+		m["mood"] = *v.Mood
+	}
+	return m
+}
+
 type Graph struct {
 	Post []*Post `json:"Post,omitempty"`
 }

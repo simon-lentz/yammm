@@ -7,7 +7,7 @@ import (
 
 var (
 	// E_DUPLICATE_PK indicates one primary key stated by two root instances of one type.
-	E_DUPLICATE_PK = diagnosticbuild.DuplicatePK
+	E_DUPLICATE_PK = diagnosticbuild.E_DUPLICATE_PK
 
 	// E_UNRESOLVED_REQUIRED indicates a required association is unresolved.
 	E_UNRESOLVED_REQUIRED = diagnostic.NewCode("E_UNRESOLVED_REQUIRED")

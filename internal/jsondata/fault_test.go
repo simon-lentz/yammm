@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/jsonc"
 
-	"github.com/simon-lentz/yammm/internal/clicode"
 	"github.com/simon-lentz/yammm/internal/jsondata"
 )
 
@@ -115,7 +114,7 @@ func TestParse_PlacesAFaultAtTheOffendingByte(t *testing.T) {
 			found := false
 			for issue := range result.Issues() {
 				start := issue.Span().Start
-				if issue.Code() == clicode.DataParse && issue.Message() == c.msg &&
+				if issue.Code() == jsondata.E_DATA_PARSE && issue.Message() == c.msg &&
 					start.Offset == c.byteOffset && start.Line == c.line && start.Column == c.column {
 					found = true
 				}
@@ -192,7 +191,7 @@ func refusesTypeName(name string) bool {
 		panic(err)
 	}
 	_, result := jsondata.Parse(context.Background(), testSource, []byte("{"+string(key)+": []}"))
-	return result.HasCode(clicode.InvalidTypeTag)
+	return result.HasCode(jsondata.E_INVALID_TYPE_TAG)
 }
 
 // readPrefix performs Parse's sequence of reads over b with a fresh decoder. It calls Parse only to judge a

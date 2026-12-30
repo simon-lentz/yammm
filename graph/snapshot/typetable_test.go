@@ -19,7 +19,6 @@ import (
 	"github.com/simon-lentz/yammm/internal/schematest"
 	"github.com/simon-lentz/yammm/internal/snapparts"
 	"github.com/simon-lentz/yammm/internal/snappartstest"
-	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
 
@@ -41,7 +40,7 @@ func lidCut(s string) string {
 // row 1, under one long schema name.
 func lidInfoDoc(instances, duplicates, unresolved string) []byte {
 	return fmt.Appendf(nil,
-		`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":"sha256:00","schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":%q,"name":%q},{"schema":%q,"name":%q}],"instances":[%s],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
+		`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_hash":"sha256:00","schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":%q,"name":%q},{"schema":%q,"name":%q}],"instances":[%s],"diagnostics":{"duplicates":[%s],"unresolved":[%s]}}`,
 		schema.StructuralHashVersion,
 		lidSchemaName, lidOwnerName, lidSchemaName, lidPartName, instances, duplicates, unresolved)
 }
@@ -146,7 +145,7 @@ func TestLoad_AnUndocumentedReasonIsCut(t *testing.T) {
 	t.Parallel()
 	s := loadSchema(t, "lid")
 	doc := fmt.Appendf(nil,
-		`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{"EMPLOYER":[{"target_type":0,"target_key":["c1"],"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[{"source_type":1,"source_key":["p1"],"relation":"EMPLOYER","target_type":0,"target_key":null,"required":true,"reason":%q}]}}`,
+		`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{"EMPLOYER":[{"target_type":0,"target_key":["c1"],"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[{"source_type":1,"source_key":["p1"],"relation":"EMPLOYER","target_type":0,"target_key":null,"required":true,"reason":%q}]}}`,
 		schema.StructuralHash(s), schema.StructuralHashVersion, lidReason)
 	for _, opts := range [][]snapshot.Option{nil, {snapshot.WithRevalidation(diagnostic.Warning)}} {
 		_, res := loadIssues(t, doc, s, opts...)
@@ -161,7 +160,7 @@ func TestLoad_ADeclaredAssociationNameIsWhole(t *testing.T) {
 	require.NoError(t, err)
 	doc := func(targetKey string) []byte {
 		return fmt.Appendf(nil,
-			`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_source":"test://lid.yammm","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{%q:[{"target_type":0,"target_key":%s,"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[]}}`,
+			`{"yammm_snapshot":{"version":4,"schema_name":"lid","schema_hash":%q,"schema_hash_algorithm":%d,"integrity_hash":"","features":[]},"types":[{"schema":"lid","name":"Company"},{"schema":"lid","name":"Person"}],"instances":[{"type":0,"items":[{"key":["c1"],"properties":{"id":"c1"},"provenance":null}]},{"type":1,"items":[{"key":["p1"],"properties":{"id":"p1"},"edges":{%q:[{"target_type":0,"target_key":%s,"properties":{}}]},"provenance":null}]}],"diagnostics":{"duplicates":[],"unresolved":[]}}`,
 			schema.StructuralHash(s), schema.StructuralHashVersion, declared, targetKey)
 	}
 	for _, tt := range []struct {
@@ -412,7 +411,7 @@ func TestReaders_ARepeatedTypesRowIsShownWholeOnlyWhereASchemaDeclaresIt(t *test
 		_, load := loadIssues(t, doc, s, snapshot.WithIntegrityCheck(false))
 		_, stat := statIssues(t, doc)
 		_, header := headerIssues(t, bytes.NewReader(doc))
-		_, update := updateIssues(t, doc, yammmtest.ReplaceMetadata(map[string]string{"k": "v"}))
+		_, update := updateIssues(t, doc, replaceMetadata(map[string]string{"k": "v"}))
 		cut := name[:32] + "… (43 bytes)"
 		for surface, c := range map[string]struct {
 			res   diagnostic.Result

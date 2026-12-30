@@ -91,8 +91,10 @@ func TestGen_HelpStatesEachFlagsTargetAndDefault(t *testing.T) {
 	assert.Regexp(t, `^--to string +target: go, cypher or md \(required\)$`, rows["--to"])
 	assert.Regexp(t, `^--initialisms strings `, rows["--initialisms"])
 	assert.NotContains(t, rows["--initialisms"], "default")
-	for _, flag := range []string{"--edition", "--node-keys", "--prefix", "--separator", "--type-constraints"} {
-		assert.Contains(t, rows[flag], "cypher target: ", flag)
+	assert.Contains(t, rows["--labels"], "go target: ")
+	assert.Contains(t, rows["--edition"], "cypher target: ")
+	for _, flag := range []string{"--prefix", "--separator"} {
+		assert.Contains(t, rows[flag], "cypher target, and go with --labels: ", flag)
 	}
 	assert.Regexp(t, ` \(default "__"\)$`, rows["--separator"])
 }
@@ -134,7 +136,7 @@ func TestGen_CypherReportsEveryRefusedProperty(t *testing.T) {
 	assert.Empty(t, r.Stdout)
 	assert.Equal(t, types, strings.Count(r.Stderr, "error[E_NEO4J_UNSUPPORTED_TYPE]"))
 	for i := range types {
-		assert.Contains(t, r.Stderr, fmt.Sprintf(`unsupported list element type for property "nested" on type "T%03d": list element kind List`, i))
+		assert.Contains(t, r.Stderr, fmt.Sprintf(`unsupported type for property "nested" on type "T%03d": list element kind List`, i))
 	}
 	assert.NotContains(t, r.Stderr, "dropped at an issue limit")
 }

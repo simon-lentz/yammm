@@ -7,6 +7,7 @@
 ```go
 import (
 	"context"
+	"fmt"
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/graph"
@@ -15,18 +16,27 @@ import (
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
-// run executes one statement through the driver.
-type run func(statement string, params map[string]any) error
+// run executes one statement through the driver, and returns the Record.AsMap() of each record.
+type run func(statement string, params map[string]any) ([]map[string]any, error)
 
 func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(diagnostic.Issue), run run) error {
-	c := cypher.Config{Edition: cypher.Community} // the zero Config is Enterprise
+	c := cypher.Config{} // Enterprise; set Edition: cypher.Community for a Community server
 
-	constraints, err := c.Constraints(s, cypher.WithWarnings(warn))
+	elements, err := c.GraphType(s, cypher.WithWarnings(warn)) // none on Community
+	if err != nil {
+		return err
+	}
+	for _, e := range elements { // in order
+		if _, err := run(e.Statement, nil); err != nil {
+			return err
+		}
+	}
+	constraints, err := c.Constraints(s)
 	if err != nil {
 		return err
 	}
 	for _, k := range constraints { // before the indexes
-		if err := run(k.Statement, nil); err != nil {
+		if _, err := run(k.Statement, nil); err != nil {
 			return err
 		}
 	}
@@ -35,7 +45,7 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, x := range indexes {
-		if err := run(x.Statement, nil); err != nil {
+		if _, err := run(x.Statement, nil); err != nil {
 			return err
 		}
 	}
@@ -45,7 +55,7 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, q := range nodes { // in order, before the edges
-		if err := run(q.Statement, q.Params); err != nil {
+		if _, err := run(q.Statement, q.Params); err != nil {
 			return err
 		}
 	}
@@ -54,23 +64,44 @@ func write(ctx context.Context, s schema.Schema, snap graph.Snapshot, warn func(
 		return err
 	}
 	for _, q := range edges {
-		if err := run(q.Statement, q.Params); err != nil {
+		records, err := run(q.Statement, q.Params)
+		if err != nil {
 			return err
+		}
+		result, err := q.ParseResult(records)
+		if err != nil {
+			return err
+		}
+		if result.Missing > 0 || len(result.Refused) > 0 {
+			return fmt.Errorf("%s: %d edges with an end that is not stored, %d refused", q.RelationType, result.Missing, len(result.Refused))
 		}
 	}
 	return nil
 }
 ```
 
+The DDL provisions a new database. For one that holds a graph type or constraints, run the plan of `neo4j.Diff`.
+
 Give one `cypher.Config` to the DDL, the writes and the diff.
 
 | Field | Default | Meaning |
 | ----- | ------- | ------- |
-| `Edition` | `cypher.Enterprise` | `cypher.Community` gets UNIQUE constraints only |
-| `NodeKeys` | `false` | NODE KEY in place of UNIQUE and NOT NULL |
-| `TypeConstraints` | `cypher.AllProperties` | Or `cypher.RequiredProperties`, `cypher.NoProperties` |
+| `Edition` | `cypher.Enterprise` | `cypher.Community` has no graph type: UNIQUE constraints and indexes only |
 | `LabelSeparator` | `__` | Between schema and type |
 | `LabelPrefix` | none | Before every label |
+
+What an Enterprise database then enforces:
+
+- Each property's type, each required property and each key.
+- The label at each end of a relationship, when every relation of that name has one type there.
+- Not a bound, an enum's members, a pattern, an invariant or a relation's multiplicity. The validator and the graph check those.
+
+What an edge query does, which `ParseResult` returns:
+
+- It writes no edge with an end that is not stored. `Missing` counts these.
+- It refuses a second target of a `(one)` association, and the source keeps its edge. `Refused` holds the keys. To move the source, delete the held edge and run the query again, in one transaction.
+- `neo4j.UnresolvedEdgeQueries` takes the same arguments. It writes the edges whose target is in another snapshot, so run it after that snapshot's nodes.
+- `neo4j.CardinalityQuery(c, s)` returns the statement that counts the sources with more than one edge of a `(one)` association. Its rows are `label`, `type` and `sources`, zeros included.
 
 How the graph is stored:
 
@@ -78,7 +109,7 @@ How the graph is stored:
 - A relation's name is the relationship type, shared by every schema that writes the database.
 - A part is a node of its own, linked by its composition. Writing a parent replaces its parts.
 - A `@writeOnce` property is set when its node is created, and kept after that.
-- `Date` and `Timestamp` values become Neo4j temporal values.
+- `Date` and `Timestamp` values become Neo4j temporal values, and a `Vector` becomes a native `VECTOR` of 64-bit floats.
 
 Identifier rule (`c.CheckIdentifiers(s)`), else `E_NEO4J_INVALID_IDENTIFIER`:
 
@@ -89,6 +120,7 @@ Identifier rule (`c.CheckIdentifiers(s)`), else `E_NEO4J_INVALID_IDENTIFIER`:
 ## Values Neo4j Cannot Store
 
 - A `List` of `List` or `Vector`: the DDL fails as a whole with `E_NEO4J_UNSUPPORTED_TYPE`. Model the inner list as a `part type`.
+- A `Vector` past 4,096 numbers: the same code, and nothing is generated.
 - A `Timestamp` with an offset past 18 hours.
 
 A write refuses such a value with an error that matches `neo4j.ErrUnrepresentable`.
@@ -118,40 +150,52 @@ plan, err := neo4j.Diff(c, s, remoteConstraints, remoteIndexes, neo4j.WithWarnin
 if err != nil {
 	return err
 }
-k, x := plan.Constraints, plan.Indexes
-inSync := len(k.Drift)+len(k.Create)+len(k.Drop)+
+g, k, x := plan.GraphType, plan.Constraints, plan.Indexes
+inSync := len(g.Drift)+len(g.Create)+len(g.Drop)+
+	len(k.Drift)+len(k.Create)+len(k.Drop)+
 	len(x.Drift)+len(x.Create)+len(x.Drop)+len(x.Unverified) == 0
 ```
 
 | Set | Meaning |
 | --- | ------- |
 | `Match` | In the schema and the database |
-| `Create` | Missing from the database |
-| `Drop` | On a label or relationship type of the schema, of a kind it can declare, but not declared |
-| `Drift` | Blocked by other objects, named in `Blockers` |
+| `Create` | Missing from the database. A constraint whose name another object still holds at its create gets a free name, such as `app__Doc_id_unique_2` |
+| `Drop` | Undeclared. On a label of the schema: a uniqueness constraint, a node key, a constraint of one rule, or an index of a kind it can declare. On a relationship type of the schema: an element or a constraint of one rule. Under `cypher.Community`: uniqueness constraints and indexes alone |
+| `Drift` | Blocked by other objects, named in `Blockers`. An element with no blockers is altered in place |
 | `Unverified` | Indexes only: still populating, or a vector setting not reported. Not in sync |
-| `Served` | Indexes only: realised by a declared UNIQUE or NODE KEY constraint over the same properties in the same order. Never created |
-| `Excluded` | A count of the other objects, which the plan leaves alone |
+| `Served` | Indexes only: realised by a declared constraint over the same properties in the same order. Never created |
+| `Excluded` | The other objects, which the plan leaves alone. A constraint of a kind that yammm does not know is here, unless it holds a declared index's name |
 
-Apply a plan in this order:
+Apply a plan whole, each slice in one transaction:
 
-1. Drop every drift's `Blockers` and each `Drop` you accept, each object once. Use `cypher.DropConstraintStatement` and `cypher.DropIndexStatement`. Drop an index that has an `OwningConstraint` by dropping that constraint.
-2. Create `Constraints.Create` and the `Desired` of each constraint drift.
-3. Create `Indexes.Create` and the `Desired` of each index drift.
+```go
+for _, statements := range plan.Transactions() {
+	if err := runInOneTransaction(statements); err != nil {
+		return err
+	}
+}
+```
 
-Check the data before step 1: a constraint's create fails when existing data breaks it.
+The first slice holds every change to the graph type. A constraint is created before the plan drops the undeclared ones, so a refused create leaves the keys that the database had. A constraint in `Drift` is created after its blockers are dropped, and a refused create then leaves neither. Look for nodes that share its key before you apply such a plan.
 
-The schema describes the whole database. When several schemas write it, diff one schema that imports them all, or the plan drops what the others need.
+When stored data breaks a rule, the server refuses that slice, and the slices before it stay applied. Repair the data and plan again. Do not run the rest of the old plan.
+
+- A property that changes type: alter its element to hold both types, as `INTEGER | FLOAT`. If the drift names a constraint that states the old type alone, drop that constraint instead. Convert the values, then plan again.
+- A renamed type at the end of a relationship: add the new label to its nodes, apply the plan, then remove the old label.
+
+The schema describes the whole database, under one prefix and one separator. When several schemas write it, diff one schema that imports them all, or the plan drops what the others need.
 
 ## Go Source
 
 `gogen.Marshal(s, gogen.WithPackageName("models"), gogen.WithInitialisms("JWT"))` returns one file that covers the schema and its imports:
 
 - a struct per type, with `json` tags that match a data file
+- a `RawProperties` method on each concrete type's struct: `instance.RawInstance{Properties: person.RawProperties()}` validates the value with no JSON
 - a named string type and constants per `Enum`
 - an `EDGE_` struct per association
 - a `Graph` struct that decodes a whole data file
 - the schema's source and its `SchemaHash`
+- under `gogen.WithLabels(c.Label)`, with `c` the graph's `cypher.Config`, a constant per label and relationship type: `LabelPerson`, `RelWorksAt`
 
 Optional scalar fields are pointers. A `Date` is a generated type: build one as `Date{Time: t}`. Two types of one name in different schemas become `Type_<schema>__<Name>`.
 

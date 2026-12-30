@@ -15,6 +15,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
+	"github.com/simon-lentz/yammm/schema/cypher"
 	"github.com/simon-lentz/yammm/schema/gogen"
 )
 
@@ -24,8 +25,14 @@ func TestMarshal_WritesTheGolden(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var opts []gogen.Option
-			if name == "initialisms" {
+			switch name {
+			case "initialisms":
 				opts = append(opts, gogen.WithInitialisms("JWT"))
+			case "labels":
+				opts = append(opts, gogen.WithLabels(cypher.Config{}.Label))
+			case "library": // a test compiles this golden
+				yammmtest.GoldenFile(t, "library_model_test.go", marshal(t, loadFixture(t, name), gogen.WithPackageName("gogen_test")))
+				return
 			}
 			yammmtest.Golden(t, name+".go", marshal(t, loadFixture(t, name), opts...))
 		})

@@ -1,8 +1,6 @@
 schema "comment_operator"
 
-// A long invariant carrying a "&&" inside its trailing comment. The
-// wrapper looks for a top-level logical operator by scanning text, finds the
-// one in the comment, and breaks the line there.
+// A long invariant whose trailing comment holds a "&&".
 type T {
 	id    String primary
 	left  Integer

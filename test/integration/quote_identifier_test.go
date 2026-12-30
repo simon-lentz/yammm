@@ -6,11 +6,9 @@ import (
 	"context"
 	"testing"
 
-	neo4jdriver "github.com/neo4j/neo4j-go-driver/v6/neo4j"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	n4j "github.com/simon-lentz/yammm/neo4j"
 	"github.com/simon-lentz/yammm/schema/cypher"
 )
 
@@ -72,36 +70,4 @@ func holdsName(records []map[string]any, name string) bool {
 		}
 	}
 	return false
-}
-
-// rowFieldKeys are key names that a bare row field would read as an expression or a clause.
-var rowFieldKeys = []string{
-	"a.b",
-	"id OR true",
-	"k[0]",
-	"x}) DETACH DELETE from //",
-	"x}) RETURN 1 AS matched_rows UNION MATCH (n:QuotedRowL) DETACH DELETE n WITH count(*) AS c MATCH (from:QuotedRowM) WITH from, {to_id: 9} AS row //",
-}
-
-func TestBuildBatchRelationshipMergeQuery_ACallersKeyMatchesItsNode(t *testing.T) {
-	ctx := context.Background()
-	wipe := func() { run(t, ctx, "MATCH (n) DETACH DELETE n") }
-	wipe()
-	t.Cleanup(wipe)
-
-	for _, key := range rowFieldKeys {
-		t.Run(key, func(t *testing.T) {
-			wipe()
-			execWithParams(t, ctx, "CREATE (:QuotedRowL {"+cypher.QuoteIdentifier(key)+": 1}), (:QuotedRowL {other: 2}), (:QuotedRowM {id: 9})", nil)
-			stmt := n4j.BuildBatchRelationshipMergeQuery("QuotedRowL", []string{key}, "R", "QuotedRowM", []string{"id"}, false)
-			rows := []any{map[string]any{n4j.RelFromRowPrefix + key: int64(1), n4j.RelToRowPrefix + "id": int64(9)}}
-			result, err := neo4jdriver.ExecuteQuery(ctx, driver(t), stmt, map[string]any{"rows": rows},
-				neo4jdriver.EagerResultTransformer)
-			require.NoError(t, err, stmt)
-			require.Len(t, result.Records, 1, stmt)
-			m, _ := result.Records[0].AsMap()["matched_rows"].(int64)
-			assert.Equal(t, int64(1), m, stmt)
-			assert.Equal(t, int64(2), single(t, ctx, "MATCH (n:QuotedRowL) RETURN count(n) AS c")["c"], stmt)
-		})
-	}
 }

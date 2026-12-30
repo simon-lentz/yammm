@@ -6,13 +6,51 @@ type Site struct {
 	InZone *EDGE_Site_in_zone_Zone `json:"in_zone"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Site) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	if v.InZone != nil {
+		m["in_zone"] = v.InZone.raw()
+	}
+	return m
+}
+
 type Zone struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Zone) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"code": v.Code,
+		"name": v.Name,
+	}
+	return m
+}
+
 type EDGE_Site_in_zone_Zone struct {
 	TargetCode string `json:"_target_code"`
+}
+
+func (v *EDGE_Site_in_zone_Zone) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_code": v.TargetCode,
+	}
+	return m
 }
 
 type Graph struct {

@@ -5,6 +5,18 @@ type Org struct {
 	ID string `json:"id"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Org) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"id": v.ID,
+	}
+	return m
+}
+
 type Member struct {
 	ID        string                      `json:"id"`
 	BelongsTo *EDGE_Member_belongs_to_Org `json:"belongs_to"`
@@ -16,8 +28,34 @@ type Person struct {
 	BelongsTo *EDGE_Member_belongs_to_Org `json:"belongs_to"`
 }
 
+// RawProperties returns v as the property map that instance validation reads. A nil
+// field has no key in it.
+func (v *Person) RawProperties() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"name": v.Name,
+		"id":   v.ID,
+	}
+	if v.BelongsTo != nil {
+		m["belongs_to"] = v.BelongsTo.raw()
+	}
+	return m
+}
+
 type EDGE_Member_belongs_to_Org struct {
 	TargetID string `json:"_target_id"`
+}
+
+func (v *EDGE_Member_belongs_to_Org) raw() map[string]any {
+	if v == nil {
+		return nil
+	}
+	m := map[string]any{
+		"_target_id": v.TargetID,
+	}
+	return m
 }
 
 type Graph struct {

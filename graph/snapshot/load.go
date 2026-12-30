@@ -59,7 +59,7 @@ func (sd *streamDecoder) readDocument(ctx context.Context) ([]instanceGroupWire,
 	return sd.runPipeline(ctx)
 }
 
-// cancelled returns the failure of a call whose ctx is done at its entry.
+// cancelled returns the failure of a call whose ctx is done.
 func cancelled(err error) error {
 	return failure(diagnosticbuild.Cancelled(err, err.Error()).Build())
 }

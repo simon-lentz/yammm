@@ -41,9 +41,9 @@
 //
 // # Provenance
 //
-// Every instance carries a [instance.Provenance]: the caller's source, the instance's path in the document
-// ($.Person[0]), and a point span at its opening brace. The path indexes the document's own array, refused
-// elements included.
+// Every instance carries a [instance.Provenance]: the caller's name for the source, the instance's path in the
+// document ($.Person[0]), and a point span at its opening brace. The path indexes the document's own array,
+// refused elements included.
 //
 // Positions are measured in the bytes passed in, with a byte order mark counted as column 1 of line 1.
 // Columns count runes, and a malformed UTF-8 sequence counts byte by byte.

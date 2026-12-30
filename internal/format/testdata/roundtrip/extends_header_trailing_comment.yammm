@@ -9,7 +9,7 @@ type B {
 }
 
 // A trailing comment on an extends header whose parents follow on the
-// next lines. The join folds both parents into the comment and drops the "{".
+// next lines.
 type C extends // why
 	A,
 	B {

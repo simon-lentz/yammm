@@ -2,7 +2,7 @@
   "name": "yammm",
   "displayName": "YAMMM",
   "description": "Language support for YAMMM schema files",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "publisher": "simon-lentz",
   "license": "MIT",
   "icon": "icon.png",
@@ -88,7 +88,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Override the module root for import resolution. If empty, uses the nearest yammm.mod above the file, else the file's directory."
+          "description": "Override the module root for import resolution. If empty, uses the directory of the nearest yammm.mod file (it can be empty) above the schema, else the schema's directory."
         },
         "yammm.trace.server": {
           "type": "string",
@@ -139,8 +139,8 @@
   "overrides": {
     "brace-expansion@^1": "1.1.21",
     "brace-expansion@^2": "2.1.7",
-    "brace-expansion@^5": "5.0.12",
-    "minimatch@^10": "11.0.10",
+    "brace-expansion@^5": "5.1.6",
+    "minimatch@^10": "11.0.25",
     "mocha": {
       "glob": "14.0.7"
     },

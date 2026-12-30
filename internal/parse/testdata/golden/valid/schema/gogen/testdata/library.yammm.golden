@@ -1,0 +1,1172 @@
+{
+  "name": "\"library\"",
+  "span": {
+    "s": 0,
+    "e": 16
+  },
+  "datatypes": [
+    {
+      "name": "Day",
+      "constraint": {
+        "kind": "Date",
+        "span": {
+          "s": 35,
+          "e": 39
+        }
+      },
+      "span": {
+        "s": 18,
+        "e": 39
+      }
+    },
+    {
+      "name": "Stamp",
+      "constraint": {
+        "kind": "Timestamp",
+        "span": {
+          "s": 57,
+          "e": 66
+        }
+      },
+      "span": {
+        "s": 40,
+        "e": 66
+      }
+    },
+    {
+      "name": "Genre",
+      "constraint": {
+        "kind": "Enum",
+        "args": [
+          "\"fiction\"",
+          "\"history\""
+        ],
+        "span": {
+          "s": 84,
+          "e": 110
+        }
+      },
+      "span": {
+        "s": 67,
+        "e": 110
+      }
+    },
+    {
+      "name": "Closed",
+      "constraint": {
+        "kind": "List",
+        "elem": {
+          "kind": "Date",
+          "span": {
+            "s": 133,
+            "e": 137
+          }
+        },
+        "span": {
+          "s": 128,
+          "e": 138
+        }
+      },
+      "span": {
+        "s": 111,
+        "e": 138
+      }
+    },
+    {
+      "name": "Audits",
+      "constraint": {
+        "kind": "List",
+        "elem": {
+          "kind": "Alias",
+          "args": [
+            "Stamp"
+          ],
+          "span": {
+            "s": 161,
+            "e": 166
+          }
+        },
+        "span": {
+          "s": 156,
+          "e": 167
+        }
+      },
+      "span": {
+        "s": 139,
+        "e": 167
+      }
+    },
+    {
+      "name": "Years",
+      "constraint": {
+        "kind": "List",
+        "elem": {
+          "kind": "Alias",
+          "args": [
+            "Closed"
+          ],
+          "span": {
+            "s": 190,
+            "e": 196
+          }
+        },
+        "span": {
+          "s": 185,
+          "e": 197
+        }
+      },
+      "span": {
+        "s": 168,
+        "e": 197
+      }
+    },
+    {
+      "name": "Embedding",
+      "constraint": {
+        "kind": "Vector",
+        "args": [
+          "2"
+        ],
+        "span": {
+          "s": 215,
+          "e": 224
+        }
+      },
+      "span": {
+        "s": 198,
+        "e": 224
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "Dated",
+      "name_span": {
+        "s": 240,
+        "e": 245
+      },
+      "abstract": true,
+      "props": [
+        {
+          "name": "created_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 260,
+              "e": 269
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 249,
+            "e": 278
+          }
+        },
+        {
+          "name": "closed_on",
+          "constraint": {
+            "kind": "Date",
+            "span": {
+              "s": 291,
+              "e": 295
+            }
+          },
+          "span": {
+            "s": 280,
+            "e": 295
+          }
+        }
+      ],
+      "span": {
+        "s": 226,
+        "e": 297
+      }
+    },
+    {
+      "name": "Page",
+      "name_span": {
+        "s": 309,
+        "e": 313
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "number",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 324,
+              "e": 331
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 317,
+            "e": 340
+          }
+        },
+        {
+          "name": "read",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "Day"
+              ],
+              "span": {
+                "s": 354,
+                "e": 357
+              }
+            },
+            "span": {
+              "s": 349,
+              "e": 358
+            }
+          },
+          "span": {
+            "s": 342,
+            "e": 358
+          }
+        }
+      ],
+      "span": {
+        "s": 299,
+        "e": 360
+      }
+    },
+    {
+      "name": "Chapter",
+      "name_span": {
+        "s": 372,
+        "e": 379
+      },
+      "part": true,
+      "props": [
+        {
+          "name": "title",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 391,
+              "e": 397
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 383,
+            "e": 405
+          }
+        },
+        {
+          "name": "revised",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Stamp"
+            ],
+            "span": {
+              "s": 415,
+              "e": 420
+            }
+          },
+          "span": {
+            "s": 407,
+            "e": 420
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "HAS_PAGE",
+          "name_span": {
+            "s": 426,
+            "e": 434
+          },
+          "target": {
+            "name": "Page",
+            "span": {
+              "s": 442,
+              "e": 446
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 422,
+            "e": 446
+          }
+        }
+      ],
+      "span": {
+        "s": 362,
+        "e": 448
+      }
+    },
+    {
+      "name": "Branch",
+      "name_span": {
+        "s": 455,
+        "e": 461
+      },
+      "props": [
+        {
+          "name": "opened",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Day"
+            ],
+            "span": {
+              "s": 472,
+              "e": 475
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 465,
+            "e": 483
+          }
+        },
+        {
+          "name": "at",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Stamp"
+            ],
+            "span": {
+              "s": 492,
+              "e": 497
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 485,
+            "e": 505
+          }
+        },
+        {
+          "name": "town",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 514,
+              "e": 520
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 507,
+            "e": 528
+          }
+        }
+      ],
+      "span": {
+        "s": 450,
+        "e": 530
+      }
+    },
+    {
+      "name": "Book",
+      "name_span": {
+        "s": 537,
+        "e": 541
+      },
+      "extends": [
+        {
+          "name": "Dated",
+          "span": {
+            "s": 550,
+            "e": 555
+          }
+        }
+      ],
+      "props": [
+        {
+          "name": "id",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 574,
+              "e": 580
+            }
+          },
+          "primary": true,
+          "span": {
+            "s": 559,
+            "e": 588
+          }
+        },
+        {
+          "name": "pages",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 605,
+              "e": 612
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 590,
+            "e": 621
+          }
+        },
+        {
+          "name": "price",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 638,
+              "e": 643
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 623,
+            "e": 652
+          }
+        },
+        {
+          "name": "lent",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 669,
+              "e": 676
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 654,
+            "e": 685
+          }
+        },
+        {
+          "name": "genre",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Genre"
+            ],
+            "span": {
+              "s": 702,
+              "e": 707
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 687,
+            "e": 716
+          }
+        },
+        {
+          "name": "state",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"new\"",
+              "\"worn\""
+            ],
+            "span": {
+              "s": 733,
+              "e": 752
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 718,
+            "e": 761
+          }
+        },
+        {
+          "name": "bought",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Day"
+            ],
+            "span": {
+              "s": 778,
+              "e": 781
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 763,
+            "e": 790
+          }
+        },
+        {
+          "name": "audited",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Stamp"
+            ],
+            "span": {
+              "s": 807,
+              "e": 812
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 792,
+            "e": 821
+          }
+        },
+        {
+          "name": "tags",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 843,
+                "e": 849
+              }
+            },
+            "span": {
+              "s": 838,
+              "e": 850
+            }
+          },
+          "required": true,
+          "span": {
+            "s": 823,
+            "e": 859
+          }
+        },
+        {
+          "name": "weight",
+          "constraint": {
+            "kind": "Integer",
+            "span": {
+              "s": 876,
+              "e": 883
+            }
+          },
+          "span": {
+            "s": 861,
+            "e": 883
+          }
+        },
+        {
+          "name": "score",
+          "constraint": {
+            "kind": "Float",
+            "span": {
+              "s": 900,
+              "e": 905
+            }
+          },
+          "span": {
+            "s": 885,
+            "e": 905
+          }
+        },
+        {
+          "name": "signed",
+          "constraint": {
+            "kind": "Boolean",
+            "span": {
+              "s": 922,
+              "e": 929
+            }
+          },
+          "span": {
+            "s": 907,
+            "e": 929
+          }
+        },
+        {
+          "name": "serial",
+          "constraint": {
+            "kind": "UUID",
+            "span": {
+              "s": 946,
+              "e": 950
+            }
+          },
+          "span": {
+            "s": 931,
+            "e": 950
+          }
+        },
+        {
+          "name": "second",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Genre"
+            ],
+            "span": {
+              "s": 967,
+              "e": 972
+            }
+          },
+          "span": {
+            "s": 952,
+            "e": 972
+          }
+        },
+        {
+          "name": "cover",
+          "constraint": {
+            "kind": "Enum",
+            "args": [
+              "\"hard\"",
+              "\"soft\""
+            ],
+            "span": {
+              "s": 989,
+              "e": 1009
+            }
+          },
+          "span": {
+            "s": 974,
+            "e": 1009
+          }
+        },
+        {
+          "name": "sold",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Day"
+            ],
+            "span": {
+              "s": 1026,
+              "e": 1029
+            }
+          },
+          "span": {
+            "s": 1011,
+            "e": 1029
+          }
+        },
+        {
+          "name": "checked",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Stamp"
+            ],
+            "span": {
+              "s": 1046,
+              "e": 1051
+            }
+          },
+          "span": {
+            "s": 1031,
+            "e": 1051
+          }
+        },
+        {
+          "name": "seen_at",
+          "constraint": {
+            "kind": "Timestamp",
+            "span": {
+              "s": 1068,
+              "e": 1077
+            }
+          },
+          "span": {
+            "s": 1053,
+            "e": 1077
+          }
+        },
+        {
+          "name": "notes",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "String",
+              "span": {
+                "s": 1099,
+                "e": 1105
+              }
+            },
+            "span": {
+              "s": 1094,
+              "e": 1106
+            }
+          },
+          "span": {
+            "s": 1079,
+            "e": 1106
+          }
+        },
+        {
+          "name": "moods",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Enum",
+              "args": [
+                "\"dark\"",
+                "\"light\""
+              ],
+              "span": {
+                "s": 1128,
+                "e": 1149
+              }
+            },
+            "span": {
+              "s": 1123,
+              "e": 1150
+            }
+          },
+          "span": {
+            "s": 1108,
+            "e": 1150
+          }
+        },
+        {
+          "name": "genres",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "Genre"
+              ],
+              "span": {
+                "s": 1172,
+                "e": 1177
+              }
+            },
+            "span": {
+              "s": 1167,
+              "e": 1178
+            }
+          },
+          "span": {
+            "s": 1152,
+            "e": 1178
+          }
+        },
+        {
+          "name": "embedding",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Embedding"
+            ],
+            "span": {
+              "s": 1195,
+              "e": 1204
+            }
+          },
+          "span": {
+            "s": 1180,
+            "e": 1204
+          }
+        },
+        {
+          "name": "position",
+          "constraint": {
+            "kind": "Vector",
+            "args": [
+              "2"
+            ],
+            "span": {
+              "s": 1221,
+              "e": 1230
+            }
+          },
+          "span": {
+            "s": 1206,
+            "e": 1230
+          }
+        },
+        {
+          "name": "closed",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Closed"
+            ],
+            "span": {
+              "s": 1247,
+              "e": 1253
+            }
+          },
+          "span": {
+            "s": 1232,
+            "e": 1253
+          }
+        },
+        {
+          "name": "audits",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Audits"
+            ],
+            "span": {
+              "s": 1270,
+              "e": 1276
+            }
+          },
+          "span": {
+            "s": 1255,
+            "e": 1276
+          }
+        },
+        {
+          "name": "years",
+          "constraint": {
+            "kind": "Alias",
+            "args": [
+              "Years"
+            ],
+            "span": {
+              "s": 1293,
+              "e": 1298
+            }
+          },
+          "span": {
+            "s": 1278,
+            "e": 1298
+          }
+        },
+        {
+          "name": "loans",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Date",
+              "span": {
+                "s": 1320,
+                "e": 1324
+              }
+            },
+            "span": {
+              "s": 1315,
+              "e": 1325
+            }
+          },
+          "span": {
+            "s": 1300,
+            "e": 1325
+          }
+        },
+        {
+          "name": "returns",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "Day"
+              ],
+              "span": {
+                "s": 1347,
+                "e": 1350
+              }
+            },
+            "span": {
+              "s": 1342,
+              "e": 1351
+            }
+          },
+          "span": {
+            "s": 1327,
+            "e": 1351
+          }
+        },
+        {
+          "name": "reads",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Timestamp",
+              "span": {
+                "s": 1373,
+                "e": 1382
+              }
+            },
+            "span": {
+              "s": 1368,
+              "e": 1383
+            }
+          },
+          "span": {
+            "s": 1353,
+            "e": 1383
+          }
+        },
+        {
+          "name": "stamps",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "Stamp"
+              ],
+              "span": {
+                "s": 1405,
+                "e": 1410
+              }
+            },
+            "span": {
+              "s": 1400,
+              "e": 1411
+            }
+          },
+          "span": {
+            "s": 1385,
+            "e": 1411
+          }
+        },
+        {
+          "name": "grid",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "List",
+              "elem": {
+                "kind": "Date",
+                "span": {
+                  "s": 1438,
+                  "e": 1442
+                }
+              },
+              "span": {
+                "s": 1433,
+                "e": 1443
+              }
+            },
+            "span": {
+              "s": 1428,
+              "e": 1444
+            }
+          },
+          "span": {
+            "s": 1413,
+            "e": 1444
+          }
+        },
+        {
+          "name": "groups",
+          "constraint": {
+            "kind": "List",
+            "elem": {
+              "kind": "Alias",
+              "args": [
+                "Closed"
+              ],
+              "span": {
+                "s": 1466,
+                "e": 1472
+              }
+            },
+            "span": {
+              "s": 1461,
+              "e": 1473
+            }
+          },
+          "span": {
+            "s": 1446,
+            "e": 1473
+          }
+        },
+        {
+          "name": "raw_properties",
+          "constraint": {
+            "kind": "String",
+            "span": {
+              "s": 1490,
+              "e": 1496
+            }
+          },
+          "span": {
+            "s": 1475,
+            "e": 1496
+          }
+        }
+      ],
+      "rels": [
+        {
+          "kind": "comp",
+          "name": "HAS_CHAPTER",
+          "name_span": {
+            "s": 1502,
+            "e": 1513
+          },
+          "target": {
+            "name": "Chapter",
+            "span": {
+              "s": 1521,
+              "e": 1528
+            }
+          },
+          "optional": true,
+          "many": true,
+          "span": {
+            "s": 1498,
+            "e": 1528
+          }
+        },
+        {
+          "kind": "comp",
+          "name": "HAS_COVER",
+          "name_span": {
+            "s": 1534,
+            "e": 1543
+          },
+          "target": {
+            "name": "Page",
+            "span": {
+              "s": 1552,
+              "e": 1556
+            }
+          },
+          "span": {
+            "s": 1530,
+            "e": 1556
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "HELD_BY",
+          "name_span": {
+            "s": 1562,
+            "e": 1569
+          },
+          "target": {
+            "name": "Branch",
+            "span": {
+              "s": 1580,
+              "e": 1586
+            }
+          },
+          "props": [
+            {
+              "name": "since",
+              "constraint": {
+                "kind": "Alias",
+                "args": [
+                  "Day"
+                ],
+                "span": {
+                  "s": 1597,
+                  "e": 1600
+                }
+              },
+              "required": true,
+              "span": {
+                "s": 1591,
+                "e": 1609
+              }
+            },
+            {
+              "name": "until",
+              "constraint": {
+                "kind": "Date",
+                "span": {
+                  "s": 1618,
+                  "e": 1622
+                }
+              },
+              "span": {
+                "s": 1612,
+                "e": 1622
+              }
+            },
+            {
+              "name": "shelf",
+              "constraint": {
+                "kind": "Enum",
+                "args": [
+                  "\"a\"",
+                  "\"b\""
+                ],
+                "span": {
+                  "s": 1631,
+                  "e": 1645
+                }
+              },
+              "span": {
+                "s": 1625,
+                "e": 1645
+              }
+            }
+          ],
+          "span": {
+            "s": 1558,
+            "e": 1648
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "SEQUEL_OF",
+          "name_span": {
+            "s": 1654,
+            "e": 1663
+          },
+          "target": {
+            "name": "Book",
+            "span": {
+              "s": 1664,
+              "e": 1668
+            }
+          },
+          "optional": true,
+          "span": {
+            "s": 1650,
+            "e": 1668
+          }
+        },
+        {
+          "kind": "assoc",
+          "name": "CITES",
+          "name_span": {
+            "s": 1674,
+            "e": 1679
+          },
+          "target": {
+            "name": "Book",
+            "span": {
+              "s": 1691,
+              "e": 1695
+            }
+          },
+          "optional": true,
+          "many": true,
+          "props": [
+            {
+              "name": "noted",
+              "constraint": {
+                "kind": "Alias",
+                "args": [
+                  "Stamp"
+                ],
+                "span": {
+                  "s": 1706,
+                  "e": 1711
+                }
+              },
+              "span": {
+                "s": 1700,
+                "e": 1711
+              }
+            }
+          ],
+          "span": {
+            "s": 1670,
+            "e": 1714
+          }
+        }
+      ],
+      "span": {
+        "s": 532,
+        "e": 1716
+      }
+    }
+  ]
+}

@@ -364,6 +364,12 @@ type Holder {
 			assert.Equal(t, 1, res.Len(), "%s", res)
 			assert.True(t, res.HasCode(snapshot.E_SNAPSHOT_MALFORMED), "%s", res)
 			assert.Contains(t, res.String(), " of "+c.of+"[")
+
+			// The call reads its context at its entry and at its one group, both before the refusal.
+			_, stopped := snapshot.Marshal(yammmtest.NewCheckContext(t.Context(), 2), snap)
+			require.ErrorIs(t, stopped, diagnostic.E_CONTEXT_CANCELLED)
+			_, late := snapshot.Marshal(yammmtest.NewCheckContext(t.Context(), 3), snap)
+			assert.EqualError(t, late, err.Error())
 		})
 	}
 }

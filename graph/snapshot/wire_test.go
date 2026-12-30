@@ -249,7 +249,7 @@ func TestReaders_ReadValidTextBackUnchanged(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, c.want, header.Metadata["run"], "ReadHeader")
 
-			updated, err := snapshot.UpdateMetadata(ctx, data, yammmtest.ReplaceMetadata(map[string]string{"run": c.want}))
+			updated, err := snapshot.UpdateMetadata(ctx, data, replaceMetadata(map[string]string{"run": c.want}))
 			require.NoError(t, err)
 			assert.Contains(t, string(updated), `"body":"`+c.spelling+`"`, "UpdateMetadata changed the body's spelling")
 			loadTextNote(t, updated, s, note.ID(), c.want)
@@ -418,7 +418,7 @@ func TestMetadata_RefusesTextThatIsNotValidUTF8(t *testing.T) {
 			data, err := snapshot.Marshal(ctx, g.Snapshot(), snapshot.WithMetadata(c.meta))
 			assert.Nil(t, data)
 			require.EqualError(t, err, "snapshot.Marshal: WithMetadata: "+c.want)
-			out, res := updateIssues(t, doc, yammmtest.ReplaceMetadata(c.meta))
+			out, res := updateIssues(t, doc, replaceMetadata(c.meta))
 			assert.Nil(t, out)
 			assertOneMalformed(t, res, c.want, "UpdateMetadata")
 		})
@@ -431,7 +431,7 @@ func TestMetadata_ValidTextReadsBackAsWritten(t *testing.T) {
 	s := loadSchema(t, "rd")
 	meta := map[string]string{"run": "a�b", "étape": "日本", "": "empty key"}
 	data := mustMarshal(t, graph.New(s).Snapshot(), snapshot.WithMetadata(meta))
-	updated, err := snapshot.UpdateMetadata(ctx, []byte(readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})), yammmtest.ReplaceMetadata(meta))
+	updated, err := snapshot.UpdateMetadata(ctx, []byte(readerDoc(t, s, map[string]any{"$type": "Company", "id": "c1"})), replaceMetadata(meta))
 	require.NoError(t, err)
 	for surface, doc := range map[string][]byte{"Marshal": data, "UpdateMetadata": updated} {
 		_, err := snapshot.Unmarshal(ctx, doc, s)
