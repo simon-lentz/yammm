@@ -804,6 +804,8 @@ func TestLoad_AnIncompleteChainIsWalkedOncePerType(t *testing.T) {
 // type-checked from source, and a helper call that takes a schema.Type's Name() is refused.
 func TestCompleterMessages_NameATypeByTypeRef(t *testing.T) {
 	t.Parallel()
+	// The detector multiplies the type check, which runs none of the module's code.
+	raceskip.Skip(t)
 	helpers := map[string]bool{
 		"errorf": true, "errorfRelated": true, "invariantErrorf": true,
 		"annotationErrorf": true, "annotationErrorWithRelated": true,

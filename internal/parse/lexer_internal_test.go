@@ -86,6 +86,8 @@ func TestDefinition_LexesRandomSourcesAsParticiple(t *testing.T) {
 
 func TestDefinition_LexesTheModulesSchemasAsParticiple(t *testing.T) {
 	t.Parallel()
+	// The schemas are lexed on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	const root = "../.."
 	tracked, err := gittree.Files(root)
 	require.NoError(t, err)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/source"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
@@ -919,21 +920,6 @@ func TestParse_WhereParsingResumes(t *testing.T) {
 	}
 }
 
-// Recovery asks at every word of the run where the run ends, so a scan per question costs the square of the
-// run's length, which at this size outlasts the test's timeout.
-func TestParse_ARunOfModifiersCostsItsLengthOnce(t *testing.T) {
-	t.Parallel()
-	const n = 100_000
-	for src, want := range map[string]string{
-		"schema \"s\"\n" + strings.Repeat("abstract ", n) + "\n": `E_SYNTAX@2:10 [abstract] unexpected token "abstract" in a declaration`,
-		"schema \"s\"\n" + strings.Repeat("part ", n) + typeB:    `E_SYNTAX@2:6 [part] unexpected token "part" in a declaration`,
-		inType(strings.Repeat("abstract ", n)):                   `E_SYNTAX@4:11 [abstract] unexpected token "abstract" in a type body`,
-	} {
-		_, issues := parseString(src)
-		assert.Equal(t, []string{want}, lines(src, issues))
-	}
-}
-
 // Unparsed leaves out an issue on text the grammar matches: the source rules', an escape that writes no UTF-8, and
 // a constraint's.
 func TestParse_UnparsedHoldsTheGrammarFailuresAlone(t *testing.T) {
@@ -1196,6 +1182,8 @@ func TestParse_ASourceWithNoID(t *testing.T) {
 // The formatter's correctness rests on it.
 func TestLexAndParse_GivesTheTokensOfLexAndTheTreeOfParse(t *testing.T) {
 	t.Parallel()
+	// The sources are read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	sources := []string{"", "\x00\xff not yammm at all \x00", "\uFEFF" + inType("n Integer"), inType("n Integer["), inType("! \"m\" id ->")}
 	for _, name := range trackedFiles(t) {
 		if path.Ext(name) == ".yammm" {

@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
 func TestUnquote(t *testing.T) {
@@ -59,6 +61,8 @@ func TestUnquote(t *testing.T) {
 // STRING.
 func TestQuote_UnquoteReadsTheValueBack(t *testing.T) {
 	t.Parallel()
+	// The characters are read on one goroutine, and the detector multiplies each read.
+	raceskip.Skip(t)
 	values := []string{"", "m", `say "hi"`, `a\b`, "a\r\nb", "nul\x00", "mark\uFEFF", "tab\t", "bs\b", "ff\f", "tag\U000E0001", "it's", "é😀"}
 	for _, v := range values {
 		toks := Lex(Quote(v))

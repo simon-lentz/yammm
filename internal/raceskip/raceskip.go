@@ -1,6 +1,6 @@
 // Package raceskip lets a test skip under the race detector without leaving the suite: scripts/test.sh runs
 // again, without -race, each package whose tests import this one. Use it for a test whose measurement the
-// detector distorts, or on one goroutine whose cost it multiplies, never to hide a race.
+// detector distorts, or whose cost it multiplies while the module runs on one goroutine, never to hide a race.
 package raceskip
 
 import "testing"

@@ -21,6 +21,7 @@ import (
 	"github.com/simon-lentz/yammm/internal/format"
 	"github.com/simon-lentz/yammm/internal/gittree"
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -377,6 +378,8 @@ func TestSource_RewritesTheWhiteSpaceADocumentationLeavesOut(t *testing.T) {
 // The comments are drawn, and stand above the schema and the type, before a member and after one.
 func TestSource_KeepsTheDocumentationOfEveryDocComment(t *testing.T) {
 	t.Parallel()
+	// The sources are formatted on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	const alphabet = "   \t\t\n\n\rab\\"
 	indents := []string{"\t", "  ", "        ", " \t", "\t ", "      "}
 	rng := rand.New(rand.NewPCG(20261128, 1)) //nolint:gosec // a seeded generator makes the draws repeatable

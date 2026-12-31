@@ -4816,6 +4816,8 @@ func TestLoad_ASchemaNameThatIsNoIdentifierIsRefused(t *testing.T) {
 // The error has no position for the entry, and stands at the declaration for an import.
 func TestLoad_RefusesAnOversizedSource(t *testing.T) {
 	t.Parallel()
+	// The 16 MiB source is read on one goroutine, and the detector multiplies each byte.
+	raceskip.Skip(t)
 
 	sized := func(n int) []byte {
 		b := make([]byte, n)
