@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,8 @@ func at(line, char int) protocol.Range {
 // The rest of a line in a block's unit is the rest of the document's line, at every position.
 func TestResolveUnit_InAMarkdownDocument(t *testing.T) {
 	t.Parallel()
-	s := newSession(t, workspace.Config{})
+	// Only a request analyses the changed text.
+	s := newSession(t, workspace.Config{DebounceDelay: time.Hour})
 	uri, lines := openDocument(t, s)
 	// The first column of a block's text, by line.
 	columns := map[int]int{5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 13: 2, 14: 2, 15: 2, 21: 3, 22: 3, 23: 3}
@@ -65,7 +67,7 @@ func TestResolveUnit_InAMarkdownDocument(t *testing.T) {
 	assert.Equal(t, at(13, 2), part.Remap.RemapRange(at(0, 7)))
 	assert.Equal(t, at(14, 3), part.Remap.RemapRange(at(2, 1)))
 
-	s.ChangeDocument(uri, 5, "# Cars\n")
+	s.ChangeDocument(uri, 5, strings.Join(lines, "\n"))
 	s.Shutdown()
 	assert.Nil(t, s.ResolveUnit(t.Context(), uri, 13, 2), "a request after the shutdown")
 }
