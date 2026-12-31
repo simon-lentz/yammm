@@ -28,6 +28,8 @@ const goldenDir = "internal/parse/testdata/golden/valid/"
 // To write the golden of a new schema, stage the schema, run this test with -update, and stage the golden.
 func TestParse_EachCleanSchemaHasItsGolden(t *testing.T) {
 	t.Parallel()
+	// Each schema is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	var want, goldens []string
 	for _, name := range trackedFiles(t) {
 		if golden, ok := strings.CutPrefix(name, goldenDir); ok {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/simon-lentz/yammm/internal/gittree"
 	"github.com/simon-lentz/yammm/internal/parse"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/location"
 )
 
@@ -48,6 +49,8 @@ func TestInvariant_ExpressionIsTheTextAsWritten(t *testing.T) {
 // structural hash encodes them alike.
 func TestInvariant_ExpressionParsesToTheSameExpression(t *testing.T) {
 	t.Parallel()
+	// The schemas are read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	files, err := gittree.Files("..")
 	require.NoError(t, err)
 	read := 0

@@ -2171,6 +2171,8 @@ func TestRead_OneBreakDrawsOneIssue(t *testing.T) {
 
 func TestRead_ACappedReadKeepsTheSameIssues(t *testing.T) {
 	t.Parallel()
+	// Each document is read on one goroutine, and the detector multiplies each read.
+	raceskip.Skip(t)
 	s, doc := singleBreakDoc(t)
 	for name, edits := range map[string][][2]string{
 		"undeclared relations": {{sbMentor, sbMentor + `,"XA":[{"target_type":1,"target_key":["c1"],"properties":{}}],"XB":[{"target_type":1,"target_key":["c1"],"properties":{}}],"XC":[{"target_type":1,"target_key":["c1"],"properties":{}}],"XD":[{"target_type":1,"target_key":["c1"],"properties":{}}]`}},
@@ -2469,6 +2471,8 @@ func TestStructuralFacts_AnUndeclaredPropertyIsNamedInTheDetails(t *testing.T) {
 
 func TestStructuralFacts_TheReaderJudgesEveryRevision(t *testing.T) {
 	t.Parallel()
+	// Each revision is read on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 	base := loadRevisionSchema(t, schemaText("rev"))
 	snap := revisionGraph(t, base)
 	var accepted, refused int

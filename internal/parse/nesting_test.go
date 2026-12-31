@@ -57,6 +57,8 @@ func last(token string) func(string) int {
 
 func TestParse_ExpressionNestsAtMostMaxNestingLevels(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	for name, shape := range deepShapes {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -88,6 +90,8 @@ func TestParse_AnExpressionFarOverTheBoundIsRefusedOnce(t *testing.T) {
 // Each wrapper adds one level to its highest operand, whichever operand that is, and a wrapper of two adds two.
 func TestParse_ExpressionHeightReadsEveryOperand(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	for adds, wrappers := range map[int][]string{
 		1: {
 			"v[@]", "@[0]", "v -> Default(@)", "v -> Default(@, v)", "v -> Default(@) { v }", "v -> Then { @ }",
@@ -113,6 +117,8 @@ func TestParse_ExpressionHeightReadsEveryOperand(t *testing.T) {
 // starts on the next line or on the expression's own.
 func TestParse_ATooDeepExpressionIsOneIssueAndTheNextMemberIsRead(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	const over = parse.MaxNesting + 200
 	chain := memberChain(parse.MaxNesting)
 	for name, e := range map[string]string{
@@ -161,6 +167,8 @@ func TestParse_ATooDeepExpressionIsOneIssueAndTheNextMemberIsRead(t *testing.T) 
 // keeps the same members.
 func TestParse_WhatFollowsAWholeTooDeepExpressionIsReadAsItStands(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	for name, follower := range map[string]string{
 		"a member":                           " w String x Integer",
 		"nothing":                            "",
@@ -192,6 +200,8 @@ func TestParse_WhatFollowsAWholeTooDeepExpressionIsReadAsItStands(t *testing.T) 
 // member start, as it is none in the shallow one.
 func TestParse_ATooDeepExpressionWithAnOpenBracketRecoversAsAShallowOne(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	for name, tc := range map[string]struct {
 		opener, operand, closer string
 		keeps                   bool // the members after the expression are read
@@ -238,6 +248,8 @@ func requireListRefused(t *testing.T, opener string, n int) {
 
 func TestParse_ListNestsAtMostMaxNestingLevels(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	for _, opener := range []string{"List<", "List <", "List< ", "List< // an element\n\t", "List // a list\n\t<"} {
 		t.Run(opener, func(t *testing.T) {
 			t.Parallel()
@@ -266,6 +278,8 @@ func TestParse_AMemberAfterATooDeepListIsRead(t *testing.T) {
 // to no other.
 func TestParse_ListLevelMessageNamesANestPastTheBoundAlone(t *testing.T) {
 	t.Parallel()
+	// The text is read on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	list := func(levels int) string { return repeated("List<", "String", ">", levels) }
 	over, half := list(parse.MaxNesting+1), list(parse.MaxNesting/2+1)
 	unexpected := func(token string) string { return fmt.Sprintf("unexpected token %q in a type body", token) }

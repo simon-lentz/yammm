@@ -447,6 +447,8 @@ func TestLoad_AFailedDatatypeKeepsItsShape(t *testing.T) {
 
 func TestLoad_ListNestingCountsThroughDatatypes(t *testing.T) {
 	t.Parallel()
+	// Each source is loaded on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 	const limit = parse.MaxNesting
 	chain := func(n int) string {
 		var b strings.Builder

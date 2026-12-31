@@ -24,6 +24,7 @@ import (
 	"github.com/simon-lentz/yammm/instance"
 	"github.com/simon-lentz/yammm/instance/path"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/location"
 	"github.com/simon-lentz/yammm/schema"
@@ -1055,6 +1056,8 @@ func order(tb testing.TB, place string, value any) object {
 // once value stands there.
 func TestInvariant_WhatTheLoadAcceptsTheEvaluatorAnswers(t *testing.T) {
 	t.Parallel()
+	// Each invariant is loaded on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 	for _, row := range []struct {
 		invariant string
 		place     string

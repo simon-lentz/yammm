@@ -57,6 +57,8 @@ func variants(src string) map[string]string {
 
 func TestSource_HoldsItsPropertiesOnEachVariant(t *testing.T) {
 	t.Parallel()
+	// Each variant is formatted on one goroutine, and the detector multiplies each lex.
+	raceskip.Skip(t)
 	for path, src := range corpus(t) {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()

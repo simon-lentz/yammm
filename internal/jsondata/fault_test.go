@@ -16,6 +16,7 @@ import (
 	"github.com/tidwall/jsonc"
 
 	"github.com/simon-lentz/yammm/internal/jsondata"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
 // Most documents put that byte away from the start of the read that failed. The parse stops at the fault and
@@ -369,6 +370,8 @@ func assertPlacementAgrees(t *testing.T, doc []byte, from int, judge func([]byte
 // single-byte edit of them, less those whose rewrite is not exact.
 func TestParse_FaultPlacementAgreesWithAPrefixScan(t *testing.T) {
 	t.Parallel()
+	// Each document is read on one goroutine, and the detector multiplies each prefix scan.
+	raceskip.Skip(t)
 	seeds := []struct {
 		doc   string
 		exact int // the documents rewriteIsExact keeps, so the filter cannot empty the test
@@ -414,6 +417,8 @@ func TestParse_FaultPlacementAgreesWithAPrefixScan(t *testing.T) {
 // A document the decoder does not refuse ends too soon.
 func TestParse_FaultPlacementAgreesAtTheDepthLimit(t *testing.T) {
 	t.Parallel()
+	// Each document is read on one goroutine, and the detector multiplies each prefix scan.
+	raceskip.Skip(t)
 	for _, n := range []int{9997, 9998, 9999, 10000, 10001, 10002} {
 		for _, shape := range []struct{ name, open string }{
 			{"inside an element", `{"A": [{"d": `},

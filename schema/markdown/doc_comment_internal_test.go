@@ -9,6 +9,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 
 	"github.com/simon-lentz/yammm/internal/gfm"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 )
 
 // docCorpus holds doc comments a Markdown reader could take as structure: HTML, open blocks, deep nesting,
@@ -155,6 +156,8 @@ var docCorpus = []struct{ name, doc string }{
 // Every doc comment, at each position and at all of them, reads back as the generator wrote it.
 func TestMarshal_EveryDocCommentReadsBack(t *testing.T) {
 	t.Parallel()
+	// Each document is written on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 
 	generate := func(t *testing.T, docs map[string]string) {
 		t.Helper()

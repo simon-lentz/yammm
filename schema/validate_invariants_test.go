@@ -11,6 +11,7 @@ import (
 	"github.com/simon-lentz/yammm/diagnostic"
 	"github.com/simon-lentz/yammm/internal/diagnostictest"
 	"github.com/simon-lentz/yammm/internal/expr"
+	"github.com/simon-lentz/yammm/internal/raceskip"
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 	"github.com/simon-lentz/yammm/schema"
 )
@@ -556,6 +557,8 @@ func TestStaticInvariant_MinAndMaxYieldWhatTheTotalOrderRanks(t *testing.T) {
 
 func TestStaticInvariant_AnOperandIsWhatTheOperatorTakes(t *testing.T) {
 	t.Parallel()
+	// Each invariant is loaded on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 	operandIssue := func(operator, what, operand string) string {
 		return "E_INVALID_INVARIANT " + operator + " takes " + what + " as " + operand + ", and it is not one"
 	}
@@ -751,6 +754,8 @@ func TestStaticInvariant_AnAlwaysNilStageIsJudgedAsNil(t *testing.T) {
 // Min and Max with no argument, and Reduce with no seed, error on a list of no element.
 func TestStaticInvariant_AnEmptyReceiverIsRefusedAsNilIs(t *testing.T) {
 	t.Parallel()
+	// Each invariant is loaded on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 	const (
 		minEmpty    = "E_INVALID_INVARIANT Min takes a list that holds an element, and its receiver is not one"
 		maxEmpty    = "E_INVALID_INVARIANT Max takes a list that holds an element, and its receiver is not one"
@@ -866,6 +871,8 @@ func TestStaticInvariant_AListBoundedToLengthZeroIsEmpty(t *testing.T) {
 // then keeps nothing, and Min refuses it.
 func TestStaticInvariant_AValueIsKnownNeverNil(t *testing.T) {
 	t.Parallel()
+	// Each invariant is loaded on one goroutine, and the detector multiplies each load.
+	raceskip.Skip(t)
 	position := func(v string) string {
 		return `(["z"] -> Filter |$z| { ((` + v + `) -> Then { 0 }) != 0 } -> Min) == "z"`
 	}
