@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # test.sh — run the module's test suite: the full gate's test definition, which `make gate`, `make test` and
-# every CI test job run.
+# every CI host run.
 #
 # The suite runs under -race, shuffled and uncached. Each package whose tests call raceskip.Skip then runs again
 # without -race. Last, every benchmark runs once, with no threshold, so that one that fails fails the run.
 #
-# Usage: scripts/test.sh
+# With an argument it runs one part: `race` is the suite under -race, and `plain` is the rest.
+#
+# Usage: scripts/test.sh [race|plain]
 set -euo pipefail
+
+part="${*:-all}"
+case "${part}" in
+all | race | plain) ;;
+*)
+	printf 'test: no part has the name %s\n' "${part}" >&2
+	exit 2
+	;;
+esac
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -25,13 +36,17 @@ while IFS= read -r pkg; do
 done <<<"${list}"
 
 status=0
-go test -race -shuffle=on -count=1 -timeout=10m ./... || status=1
+if [ "${part}" != plain ]; then
+	go test -race -shuffle=on -count=1 -timeout=10m ./... || status=1
+fi
 
-printf 'test: the packages that skip a test under the race detector, without it\n'
-go test -shuffle=on -count=1 -timeout=10m "${skipping[@]}" || status=1
+if [ "${part}" != race ]; then
+	printf 'test: the packages that skip a test under the race detector, without it\n'
+	go test -shuffle=on -count=1 -timeout=10m "${skipping[@]}" || status=1
 
-printf 'test: every benchmark, once, without the race detector\n'
-go test -run '^$' -bench . -benchtime 1x -count=1 ./... || status=1
+	printf 'test: every benchmark, once, without the race detector\n'
+	go test -run '^$' -bench . -benchtime 1x -count=1 ./... || status=1
+fi
 
 if [ "${status}" -ne 0 ]; then
 	printf 'test: FAILED\n' >&2

@@ -12,8 +12,8 @@ on:
   workflow_dispatch: {}
   workflow_call: {}
 jobs:
-  # On every host the check job lints and vets that host's build, and the test job runs scripts/test.sh. A step
-  # runs after an earlier one fails, and fail-fast is off, so one run reports every failure.
+  # On every host the check job lints and vets that host's build, and two test jobs run the parts of
+  # scripts/test.sh. A step runs after an earlier one fails, and fail-fast is off, so one run reports every failure.
   #
   # Each job's timeout stands above its go test timeouts, so that a hung test prints its stack. Each runner is a
   # named OS release, since GitHub moves a -latest label under the same commit.
@@ -103,14 +103,25 @@ jobs:
             ${{ steps.go-caches.outputs.build }}
             ${{ steps.go-caches.outputs.mod }}
           key: ${{ steps.go-restore.outputs.cache-primary-key }}
+      # resolve_darwin_amd64.s builds for amd64 alone. The step follows the cache save, so its build stays out of the
+      # entry.
+      - name: Test darwin/amd64 under Rosetta
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+            GOARCH=amd64 go test -count=1 -timeout=5m ./internal/hostpath ./location
+          fi
   test:
-    name: Test ${{ matrix.name }}
+    name: Test ${{ matrix.name }}, ${{ matrix.part }}
     if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        name: [Linux, Windows, macOS]
+        part: [race, plain]
         include:
           - name: Linux
             os: ubuntu-26.04
@@ -144,14 +155,16 @@ jobs:
           path: |
             ${{ steps.go-caches.outputs.build }}
             ${{ steps.go-caches.outputs.mod }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ matrix.part }}
+          # A ref with no entry for its part takes one of the job's others.
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
       - name: Keep the restored build cache
         run: |
           mkdir -p "${{ steps.go-caches.outputs.build }}"
           date +%s > "${{ steps.go-caches.outputs.build }}/trim.txt"
       - name: Test
         if: ${{ !cancelled() }}
-        run: scripts/test.sh
+        run: scripts/test.sh ${{ matrix.part }}
       - name: Save this job's Go caches
         if: ${{ steps.go-restore.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review') }}
         uses: actions/cache/save@v6
@@ -160,15 +173,6 @@ jobs:
             ${{ steps.go-caches.outputs.build }}
             ${{ steps.go-caches.outputs.mod }}
           key: ${{ steps.go-restore.outputs.cache-primary-key }}
-      # resolve_darwin_amd64.s builds for amd64 alone. The step follows the cache save, so its build stays out of the
-      # entry.
-      - name: Test darwin/amd64 under Rosetta
-        if: ${{ !cancelled() }}
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            sudo softwareupdate --install-rosetta --agree-to-license
-            GOARCH=amd64 go test -count=1 -timeout=5m ./internal/hostpath ./location
-          fi
   # A job of its own, since with it the Linux host job would be the longest. With no cache entry it has run
   # for up to 674 s.
   cross-vet:
