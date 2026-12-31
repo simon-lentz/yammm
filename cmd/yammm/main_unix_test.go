@@ -237,12 +237,14 @@ func TestRun_ASignalEndsARunWhoseDiagnosticsWaitOnAReader(t *testing.T) {
 func TestRun_ASignalWhileTheDocumentIsWrittenEndsTheRunAtOnce(t *testing.T) {
 	t.Parallel()
 	data := clitest.WriteFile(t, "d.json", many(5000, `{"Person": [`, `{"id": "p%d"}`, ",", "]}"))
-	_, w := pipe(t)
+	r, w := pipe(t)
 	cmd := yammm(t, "--json", "check", validSchema, data)
 	cmd.Stderr = w
 	ended := start(t, cmd)
-	// Nothing reads the pipe, so the document's write blocks once the run has ended.
-	time.Sleep(3 * time.Second)
+	require.NoError(t, w.Close()) // so a run that writes nothing ends the read
+	// A byte read means the document is being written. Nothing reads after it, so the write blocks.
+	_, err := r.Read(make([]byte, 1))
+	require.NoError(t, err)
 	require.NoError(t, cmd.Process.Signal(syscall.SIGINT))
 	assertKilled(t, wait(t, ended, 3*time.Second), syscall.SIGINT)
 }
@@ -256,6 +258,7 @@ func TestRun_ASignalEndsCobrasOwnOutput(t *testing.T) {
 	defer r.Close()
 	defer w.Close()
 	for _, fd := range fds {
+		syscall.CloseOnExec(fd) // so no other test's process holds an end open
 		for _, opt := range []int{syscall.SO_SNDBUF, syscall.SO_RCVBUF} {
 			require.NoError(t, syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, opt, 1024))
 		}
@@ -263,8 +266,10 @@ func TestRun_ASignalEndsCobrasOwnOutput(t *testing.T) {
 	cmd := yammm(t, "completion", "bash")
 	cmd.Stdout = w
 	ended := start(t, cmd)
-	// Nothing reads the socket, so the script's write blocks.
-	time.Sleep(500 * time.Millisecond)
+	require.NoError(t, w.Close()) // so a run that writes nothing ends the read
+	// A byte read means the script is being written. Nothing reads after it, so the write blocks.
+	_, err = r.Read(make([]byte, 1))
+	require.NoError(t, err)
 	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 	assertKilled(t, wait(t, ended, 3*time.Second), syscall.SIGTERM)
 }
@@ -436,14 +441,13 @@ func TestOutput_ACharacterDeviceIsNotStandardErrorsFile(t *testing.T) {
 func TestLSP_ASignalEndsAServerBlockedOnItsOutput(t *testing.T) {
 	t.Parallel()
 	inR, inW := pipe(t)
-	_, outW := pipe(t)
+	outR, outW := pipe(t)
 	cmd := yammm(t, "lsp")
 	var stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, &stderr
 	ended := start(t, cmd)
 
-	// Nothing reads the error responses. The writer stops when the server stops reading, so it runs apart
-	// from the test.
+	// The writer stops when the server stops reading, so it runs apart from the test.
 	go func() {
 		for i := range 100000 {
 			if _, err := inW.WriteString(frames(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"no/such/method"}`, i))); err != nil {
@@ -451,6 +455,10 @@ func TestLSP_ASignalEndsAServerBlockedOnItsOutput(t *testing.T) {
 			}
 		}
 	}()
+	// A byte read means the server answers. Nothing reads after it, and the sleep lets the pipe fill.
+	require.NoError(t, outR.SetReadDeadline(time.Now().Add(bound)))
+	_, err := outR.Read(make([]byte, 1))
+	require.NoError(t, err)
 	time.Sleep(time.Second)
 
 	signalled := time.Now()

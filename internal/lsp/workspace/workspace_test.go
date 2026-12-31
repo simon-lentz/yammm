@@ -575,7 +575,7 @@ func TestOpenDocument_AChangeWhileTheAnalysisRuns(t *testing.T) {
 // The root is refused, so the analysis reads no document.
 func TestOpenDocument_AnEditWhileAnAnalysisThatReadNothingRuns(t *testing.T) {
 	t.Parallel()
-	s := newSession(t, workspace.Config{ModuleRoot: filepath.Join(t.TempDir(), "caf\xff")})
+	s := newSession(t, workspace.Config{ModuleRoot: filepath.Join(t.TempDir(), "caf\xff"), DebounceDelay: time.Hour})
 	uri := lsputil.PathToURI(filepath.Join(project(t), "main.yammm"))
 	s.once(func() { s.ChangeDocument(uri, 2, "schema \"b\"\n") })
 	s.OpenDocument(uri, 1, "schema \"a\"\n")

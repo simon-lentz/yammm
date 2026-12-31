@@ -44,9 +44,14 @@ const blockedRunEnv = "YAMMM_CLI_BLOCKED_RUN"
 // The first signal releases the signals, so a second ends a run that reads no context. A child process runs it.
 func TestWithDiagnostics_ASecondSignalEndsARunThatReadsNoContext(t *testing.T) {
 	if _, ok := os.LookupEnv(blockedRunEnv); ok {
-		_ = diagnose(t.Context(), io.Discard, io.Discard, true, func(*cobra.Command, []string, *cli.DiagnosticSink) error {
+		_ = diagnose(t.Context(), io.Discard, io.Discard, true, func(cmd *cobra.Command, _ []string, _ *cli.DiagnosticSink) error {
 			fmt.Println("running")
-			time.Sleep(time.Minute)
+			select {
+			case <-cmd.Context().Done():
+				fmt.Println("signalled")
+				time.Sleep(time.Minute)
+			case <-time.After(time.Minute):
+			}
 			return nil
 		})
 		return
@@ -58,13 +63,13 @@ func TestWithDiagnostics_ASecondSignalEndsARunThatReadsNoContext(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, child.Start())
 	t.Cleanup(func() { _ = child.Process.Kill() })
-	line, err := bufio.NewReader(out).ReadString('\n')
-	require.NoError(t, err)
-	require.Equal(t, "running\n", line)
-
-	require.NoError(t, child.Process.Signal(syscall.SIGINT))
-	time.Sleep(300 * time.Millisecond)
-	require.NoError(t, child.Process.Signal(syscall.SIGINT), "the child did not outlive the first signal")
+	lines := bufio.NewReader(out)
+	for _, want := range []string{"running\n", "signalled\n"} {
+		line, err := lines.ReadString('\n')
+		require.NoError(t, err)
+		require.Equal(t, want, line)
+		require.NoError(t, child.Process.Signal(syscall.SIGINT))
+	}
 	exitErr, ok := errors.AsType[*exec.ExitError](child.Wait())
 	require.True(t, ok)
 	status, ok := exitErr.Sys().(syscall.WaitStatus)
