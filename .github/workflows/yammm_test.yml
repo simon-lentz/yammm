@@ -93,7 +93,7 @@ jobs:
       - name: Vet
         if: ${{ !cancelled() }}
         run: scripts/vet.sh --host
-      # Only main and review save an entry, since one ref's entries hold over a third of the repository's 10 GB.
+      # Only main and review save an entry, since one ref's entries hold about half of the repository's 10 GB.
       # Another ref restores the default branch's.
       - name: Save this job's Go caches
         if: ${{ steps.go-restore.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review') }}
@@ -173,13 +173,17 @@ jobs:
             ${{ steps.go-caches.outputs.build }}
             ${{ steps.go-caches.outputs.mod }}
           key: ${{ steps.go-restore.outputs.cache-primary-key }}
-  # A job of its own, since with it the Linux host job would be the longest. With no cache entry it has run
-  # for up to 674 s.
+  # The targets that the Linux check job does not vet. One job of every target has run for up to 674 s with no
+  # cache entry.
   cross-vet:
-    name: Vet every target
+    name: Vet the other targets, ${{ matrix.share }} of ${{ strategy.job-total }}
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
     defaults:
       run:
         shell: bash
@@ -204,13 +208,13 @@ jobs:
           path: |
             ${{ steps.go-caches.outputs.build }}
             ${{ steps.go-caches.outputs.mod }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ matrix.share }}
       - name: Keep the restored build cache
         run: |
           mkdir -p "${{ steps.go-caches.outputs.build }}"
           date +%s > "${{ steps.go-caches.outputs.build }}/trim.txt"
       - name: Vet
-        run: scripts/vet.sh
+        run: scripts/vet.sh --cross=${{ matrix.share }}/${{ strategy.job-total }}
       - name: Save this job's Go caches
         if: ${{ steps.go-restore.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review') }}
         uses: actions/cache/save@v6
