@@ -59,6 +59,19 @@ func TestAssertSnippetsCompile(t *testing.T) {
 			want:  []string{"a.md:2: the Go snippet does not compile: \"m/gadget\" imported and not used"},
 		},
 		{
+			name: "imports that do not build or exist, beside another fault",
+			files: map[string]string{
+				"a.md":             fence("_ = broken.X") + fence("import \"m/missing\"\n\nvar x = missing.X") + fence("_, _ = gadget.New(\"1\")"),
+				"broken/broken.go": "package broken\n\nvar X int = \"\"\n",
+			},
+			count: doclint.SnippetCount{Fences: 3},
+			want: []string{
+				"a.md:2: the Go snippet does not compile: could not import m/broken (go list finds no package that builds)",
+				"a.md:5: the Go snippet does not compile: could not import m/missing (go list finds no package that builds)",
+				"a.md:10: the Go snippet does not compile: cannot use \"1\" (untyped string constant) as int value in argument to gadget.New",
+			},
+		},
+		{
 			name:  "a fence that does not parse",
 			files: map[string]string{"a.md": fence("for { ... }")},
 			count: doclint.SnippetCount{Fences: 1},
@@ -124,9 +137,8 @@ func TestAssertSnippetsCompile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			files := map[string]string{"gadget/gadget.go": gadgetPackage}
 			maps.Copy(files, tt.files)
-			t.Chdir(writeModule(t, files))
 			r := &recorder{}
-			count := doclint.AssertSnippetsCompile(r, ".", tt.rules)
+			count := doclint.AssertSnippetsCompile(r, writeModule(t, files), tt.rules)
 			yammmtest.Diff(t, tt.count, count)
 			yammmtest.Diff(t, tt.want, r.msgs)
 		})

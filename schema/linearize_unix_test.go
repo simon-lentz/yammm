@@ -27,7 +27,7 @@ const maxLinearRatio = 16
 // refused before the supertypes are reduced.
 func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := yammmtest.CostRatio(t, 8000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, maxLinearRatio, 8000, func(n int) time.Duration {
 		names := make([]string, n)
 		for i := range names {
 			names[i] = "T" + strconv.Itoa(i)
@@ -43,7 +43,7 @@ func TestExtendsClause_ALongClauseOfUnknownNamesLoadsInLinearTime(t *testing.T) 
 // Declared names reach the reduction over direct supertypes, which unknown names do not.
 func TestExtendsClause_ALongClauseOfDeclaredTypesLoadsInLinearTime(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := yammmtest.CostRatio(t, 2000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, maxLinearRatio, 2000, func(n int) time.Duration {
 		var src strings.Builder
 		src.WriteString("schema \"m\"\n")
 		names := make([]string, n)
@@ -71,7 +71,7 @@ const maxLinearMixinRatio = 12
 // Each mixin narrows the one before it and the last narrows none, so no definition narrows the rest.
 func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := yammmtest.CostRatio(t, 2000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, maxLinearMixinRatio, 2000, func(n int) time.Duration {
 		var src strings.Builder
 		src.WriteString("schema \"m\"\n")
 		for i := range n {
@@ -95,7 +95,7 @@ func TestInheritance_ManyMixinsOfOnePropertyCostTheirNumber(t *testing.T) {
 // never its merged view.
 func TestInheritance_AChainThatDeclaresAPropertyAtEachLevelCostsItsSquare(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := yammmtest.CostRatio(t, 150, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, maxQuadraticRatio, 150, func(n int) time.Duration {
 		var src strings.Builder
 		src.WriteString("schema \"m\"\nabstract type T0 { p0 String }\n")
 		for i := 1; i <= n; i++ {

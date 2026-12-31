@@ -58,7 +58,7 @@ func TestAddOrMerge_ListingsOfOneKeyCostLinearTime(t *testing.T) {
 	raceskip.Skip(t)
 	s := loadSchema(t, "people")
 	for name, targetsFirst := range map[string]bool{"to held targets": true, "to missing targets": false} {
-		ratio := yammmtest.CostRatio(t, 500, func(n int) time.Duration {
+		ratio := yammmtest.CostRatio(t, maxLinearRatio, 500, func(n int) time.Duration {
 			g := graph.New(s)
 			if targetsFirst {
 				mustAdd(t, g, companies(t, s, n)...)
@@ -73,7 +73,7 @@ func TestAddOrMerge_ResolvingForwardReferencesCostsLinearTime(t *testing.T) {
 	raceskip.Skip(t)
 	s := loadSchema(t, "people")
 	// Below 2000 listings the resolution's own cost hides a quadratic index.
-	ratio := yammmtest.CostRatio(t, 2000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, maxLinearRatio, 2000, func(n int) time.Duration {
 		g := graph.New(s)
 		cpuTimeOfAdding(t, g, clientListings(t, s, n))
 		return cpuTimeOfAdding(t, g, companies(t, s, n))

@@ -20,7 +20,7 @@ import (
 // placing each token of such a line would cost its square.
 func TestText_PlacesAnOffsetAtOneCostOnALineOfAnyLength(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := yammmtest.CostRatio(t, 1<<12, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, 4.0, 1<<12, func(n int) time.Duration {
 		text := source.NewText([]byte(strings.Repeat("é", n)))
 		start := yammmtest.CPUTime(t)
 		for range 10_000 {

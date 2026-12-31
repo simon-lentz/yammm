@@ -17,7 +17,7 @@ import (
 
 func TestBuiltinUnique_CostsLinearTime(t *testing.T) {
 	raceskip.Skip(t)
-	ratio := yammmtest.CostRatio(t, 2000, func(n int) time.Duration {
+	ratio := yammmtest.CostRatio(t, 32, 2000, func(n int) time.Duration {
 		list := make([]any, n)
 		for i := range list {
 			list[i] = int64(i)

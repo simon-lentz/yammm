@@ -40,7 +40,7 @@ func TestParse_ARunOfModifiersCostsItsLengthOnce(t *testing.T) {
 			inType,
 		},
 	} {
-		ratio := yammmtest.CostRatio(t, 4000, func(n int) time.Duration {
+		ratio := yammmtest.CostRatio(t, maxLinearRatio, 4000, func(n int) time.Duration {
 			src := tc.in(strings.Repeat(tc.word, n))
 			start := yammmtest.CPUTime(t)
 			_, issues := parseString(src)

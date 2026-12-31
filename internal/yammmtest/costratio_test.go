@@ -11,22 +11,33 @@ import (
 	"github.com/simon-lentz/yammm/internal/yammmtest"
 )
 
-// The sizes take turns, so neither size's tries fall in one busy stretch.
 func TestCostRatio_DividesEachSizesFastestTry(t *testing.T) {
 	t.Parallel()
-	tries := map[int][]time.Duration{
-		10: {5, 3, 4, 9, 6},
-		80: {40, 30, 24, 50, 60},
+	for name, c := range map[string]struct {
+		limit        float64
+		small, large []time.Duration
+		sizes        []int
+	}{
+		"never under the limit": {8, []time.Duration{5, 3, 4, 9, 6}, []time.Duration{40, 30, 24, 50, 60}, []int{10, 80, 10, 80, 10, 80, 10, 80, 10, 80}},
+		"under it at once":      {9, []time.Duration{3, 3, 4, 9, 6}, []time.Duration{24}, []int{10, 80, 10, 10, 10, 10}},
+		"over it again at the last small try": {
+			9, []time.Duration{5, 5, 5, 5, 3}, []time.Duration{40, 30, 24}, []int{10, 80, 10, 10, 10, 10, 80, 80},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tries := map[int][]time.Duration{10: c.small, 80: c.large}
+			var sizes []int
+			ratio := yammmtest.CostRatio(t, c.limit, 10, func(n int) time.Duration {
+				sizes = append(sizes, n)
+				cost := tries[n][0]
+				tries[n] = tries[n][1:]
+				return cost
+			})
+			assert.Equal(t, float64(8), ratio)
+			assert.Equal(t, c.sizes, sizes)
+		})
 	}
-	var sizes []int
-	ratio := yammmtest.CostRatio(t, 10, func(n int) time.Duration {
-		sizes = append(sizes, n)
-		cost := tries[n][0]
-		tries[n] = tries[n][1:]
-		return cost
-	})
-	assert.Equal(t, float64(8), ratio)
-	assert.Equal(t, []int{10, 80, 10, 80, 10, 80, 10, 80, 10, 80}, sizes)
 }
 
 type recorder struct {
@@ -55,7 +66,7 @@ func TestCostRatio_FailsARunThatMeasuresNoTime(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := &recorder{TB: t}
-			ratio := yammmtest.CostRatio(r, 4, func(n int) time.Duration {
+			ratio := yammmtest.CostRatio(r, 16, 4, func(n int) time.Duration {
 				if n == c.size {
 					return c.cost
 				}
@@ -74,7 +85,7 @@ func TestCostRatio_RefusesASizeWithNoEightTimesSize(t *testing.T) {
 			t.Parallel()
 			r := &recorder{TB: t}
 			runs := 0
-			ratio := yammmtest.CostRatio(r, small, func(int) time.Duration {
+			ratio := yammmtest.CostRatio(r, 16, small, func(int) time.Duration {
 				runs++
 				return time.Millisecond
 			})

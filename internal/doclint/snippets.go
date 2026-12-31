@@ -36,7 +36,7 @@ type SnippetCount struct {
 
 // AssertSnippetsCompile type-checks the Go snippets of the module's Markdown and of its public packages' docs,
 // and returns how many it checked. The package documentation states what a snippet is. It also reports an
-// import and a declaration of rules that no snippet uses. The working directory must be in the module.
+// import and a declaration of rules that no snippet uses.
 func AssertSnippetsCompile(t TB, root string, rules SnippetRules) SnippetCount {
 	t.Helper()
 	var n SnippetCount
@@ -203,8 +203,7 @@ type snippetDecl struct {
 
 func newSnippetChecker(m *Module, rules SnippetRules) (*snippetChecker, error) {
 	c := &snippetChecker{
-		// The struct hides ImportFrom, which would resolve an import from the directory of the document.
-		importer: struct{ types.Importer }{importer.ForCompiler(token.NewFileSet(), "source", nil)},
+		importer: importer.ForCompiler(token.NewFileSet(), "gc", exportData{root: m.root, files: make(map[string]string)}.open),
 		imports:  make(map[string]string),
 		decls:    make(map[string]snippetDecl),
 		used:     make(map[string]bool),

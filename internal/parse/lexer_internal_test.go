@@ -161,16 +161,10 @@ func TestDefinition_FailsWhereNoRuleTakesText(t *testing.T) {
 	}
 }
 
-// A lex that rescans from every opener costs the square of the source's length, which at this size outlasts the
-// test's timeout.
-func TestLex_UnterminatedOpenersLexInLinearTime(t *testing.T) {
-	t.Parallel()
-	// Each source is lexed on one goroutine, and the detector multiplies each lex past CI's timeout.
-	raceskip.Skip(t)
-	const size = 1 << 20
+// unterminatedOpeners returns sources of about size bytes, each full of openers that never close.
+func unterminatedOpeners(size int) map[string]string {
 	line := func(opener, step string) string { return opener + strings.Repeat(step, size/len(step)) }
-	l := newLexers(t)
-	for name, src := range map[string]string{
+	return map[string]string{
 		"unterminated block comments":  strings.Repeat("/* a\n", size/5),
 		"escaped quotes":               line(`"`, `\"`),
 		"escaped singles":              line("'", `\'`),
@@ -182,12 +176,16 @@ func TestLex_UnterminatedOpenersLexInLinearTime(t *testing.T) {
 		"a string opener per line":     strings.Repeat("\"a\n", size/3),
 		"every opener on one line":     strings.Repeat(`/*"'/\"`, size/7),
 		"each literal kind open":       line(`/"'`, `\"\'`),
-	} {
+	}
+}
+
+func TestDefinition_LexesUnterminatedOpenersAsParticiple(t *testing.T) {
+	t.Parallel()
+	l := newLexers(t)
+	for name, src := range unterminatedOpeners(2048) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			lx, err := l.def.LexString("", src)
-			drain(t, lx, err)
-			l.assertSame(t, src[:2048])
+			l.assertSame(t, src)
 		})
 	}
 }

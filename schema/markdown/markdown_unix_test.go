@@ -30,7 +30,7 @@ func TestMarshal_ALongDocCommentCostsLinearTime(t *testing.T) {
 		{"a cell of list items", "property", "  - a [A] | b\n"},
 		{"a block", "type", "Some <b>bold</b> text, [A] and `<i>` code.\n"},
 	} {
-		ratio := yammmtest.CostRatio(t, 8000, func(n int) time.Duration {
+		ratio := yammmtest.CostRatio(t, maxLinearRatio, 8000, func(n int) time.Duration {
 			s := loadSources(t, schemaWithDocs(map[string]string{tt.position: strings.Repeat(tt.line, n)}))
 			start := yammmtest.CPUTime(t)
 			_, err := Marshal(s)
